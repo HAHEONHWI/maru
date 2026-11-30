@@ -78,6 +78,7 @@ test("every state has a unique id and a known scenario", () => {
     assert.ok(
       [
         "default",
+        "queue",
         "long",
         "group",
         "server",
@@ -196,8 +197,12 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(gridImg?.scenario, "default");
   assert.deepEqual(gridImg?.enter, ["bot-image", 5]);
   const queueEdit = STATES.find((state) => state.id === "queue-edit");
-  assert.equal(queueEdit?.scenario, "default");
+  assert.equal(queueEdit?.scenario, "queue");
   assert.deepEqual(queueEdit?.enter, ["queue-edit", 2]);
+  const queueStrip = STATES.find((state) => state.id === "queue-strip");
+  assert.equal(queueStrip?.scenario, "queue");
+  assert.deepEqual(queueStrip?.enter, ["queue", 2]);
+  assert.equal(SCENARIOS.queue?.query?.fakeQueue, "1");
   const newTeam = STATES.find((state) => state.id === "new-team");
   assert.equal(newTeam?.scenario, "default");
   assert.deepEqual(newTeam?.enter, ["click", "button[aria-label='New team']"]);
@@ -496,6 +501,7 @@ test("scroll-up accepts a round overlay button and rejects a text label", async 
 
   const button = {
     textContent: "",
+    inert: true,
     closest: (selector) => (selector === ".scroll-to-bottom-bar" ? {} : null),
   };
   const box = {
@@ -512,11 +518,10 @@ test("scroll-up accepts a round overlay button and rejects a text label", async 
   };
   globalThis.WheelEvent = class WheelEvent {};
   globalThis.Event = class Event {};
-  let buttonReady = false;
   globalThis.document = {
     querySelector: (selector) => {
       if (selector === ".thread-scroll") return box;
-      if (selector === "button.scroll-to-bottom") return buttonReady ? button : null;
+      if (selector === "button.scroll-to-bottom") return button;
       return null;
     },
   };
@@ -530,7 +535,7 @@ test("scroll-up accepts a round overlay button and rejects a text label", async 
         }
       : { position: "absolute", backgroundColor: "rgba(0, 0, 0, 0)" };
   const arm = setTimeout(() => {
-    buttonReady = true;
+    button.inert = false;
   }, 30);
   try {
     assert.equal(await enterState("scroll-up"), true);

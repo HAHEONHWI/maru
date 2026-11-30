@@ -35,9 +35,7 @@ command -v node >/dev/null 2>&1 || {
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UPLOADED_NAMES="$(mktemp)"
-UPLOADED_PATHS="$(mktemp)"
-STORED="$(mktemp)"
-trap 'rm -f "${UPLOADED_NAMES}" "${UPLOADED_PATHS}" "${STORED}"' EXIT
+trap 'rm -f "${UPLOADED_NAMES}"' EXIT
 
 export AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}"
 export AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}"
@@ -45,43 +43,22 @@ export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-auto}"
 ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 BUCKET="s3://${R2_BUCKET:-maru-releases}"
 RELEASE_DIR="apps/desktop/release"
-STABLE_DIR="${RELEASE_DIR}/stable"
+POINTED_DIR="${RELEASE_DIR}/feed"
 VERSION_PREFIX="desktop/${TAG}"
 FEED_PREFIX="desktop/0/${CHANNEL}"
 ROOT_FILES=(scripts/install.sh llms.txt)
 UPLOADED_OBJECTS=0
 UPLOADED_BYTES=0
-COPIED_OBJECTS=0
-STARTED_AT="$(date +%s)"
-
-stored_copy_of() {
-  local path key
-  while IFS=$'\t' read -r path key; do
-    if cmp -s -- "${path}" "$1"; then
-      printf '%s' "${key}"
-      return 0
-    fi
-  done <"${STORED}"
-}
 
 put() {
   local src="$1"
-  local dst="$2"
-  shift 2
-  local stored
-  stored="$(stored_copy_of "${src}")"
-  if [ -n "${stored}" ]; then
-    aws s3 cp "${stored}" "${dst}" "$@" --metadata-directive REPLACE --endpoint-url "${ENDPOINT}"
-    COPIED_OBJECTS=$((COPIED_OBJECTS + 1))
-    return 0
-  fi
-  aws s3 cp "${src}" "${dst}" "$@" --endpoint-url "${ENDPOINT}"
-  printf '%s\t%s\n' "${src}" "${dst}" >>"${STORED}"
+  shift
+  aws s3 cp "${src}" "$@" --endpoint-url "${ENDPOINT}"
   UPLOADED_OBJECTS=$((UPLOADED_OBJECTS + 1))
   UPLOADED_BYTES=$((UPLOADED_BYTES + $(wc -c <"${src}")))
 }
 
-upload() {
+to_version() {
   local src="$1"
   local name
   name="$(basename "${src}")"
@@ -89,32 +66,11 @@ upload() {
     return 0
   fi
   put "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}"
-  to_feed "${src}" "${FEED_PREFIX}" "${name}"
-  printf '%s\n' "${name}" >> "${UPLOADED_NAMES}"
-  printf '%s\n' "${src}" >> "${UPLOADED_PATHS}"
+  printf '%s\n' "${name}" >>"${UPLOADED_NAMES}"
 }
 
 to_feed() {
   put "$1" "${BUCKET}/$2/$3" --cache-control "no-cache"
-}
-
-fall_through() {
-  local channel="$1"
-  local prefix="desktop/0/${channel}"
-  local src name
-  while IFS= read -r src; do
-    case "$(basename "${src}")" in
-      *.yml | support.json) ;;
-      *) to_feed "${src}" "${prefix}" "$(basename "${src}")" ;;
-    esac
-  done <"${UPLOADED_PATHS}"
-  if [ -f "${RELEASE_DIR}/support.json" ]; then
-    to_feed "${RELEASE_DIR}/support.json" "${prefix}" support.json
-  fi
-  for name in "${channel}-mac.yml" latest-mac.yml; do
-    to_feed "${RELEASE_DIR}/latest-mac.yml" "${prefix}" "${name}"
-  done
-  printf 'stable %s also published to %s/%s/\n' "${TAG}" "${BUCKET}" "${prefix}"
 }
 
 feed_names() {
@@ -136,16 +92,30 @@ ${names}
 EOF
 }
 
-upload_feed_files() {
+feed_files_to_version() {
   local yml="$1"
   local names name
   names="$(feed_names "${yml}")"
   while IFS= read -r name; do
     [ -n "${name}" ] || continue
-    upload "${RELEASE_DIR}/${name}"
+    to_version "${RELEASE_DIR}/${name}"
   done <<EOF
 ${names}
 EOF
+}
+
+point_feed() {
+  node "${SCRIPT_DIR}/release-feed-files.mjs" "$1" "${TAG}" >"${POINTED_DIR}/$(basename "$1")"
+}
+
+small_files_to_feed() {
+  local prefix="$1"
+  if [ -n "${SERVER_ARCHIVE}" ]; then
+    to_feed "${RELEASE_DIR}/${SERVER_ARCHIVE}" "${prefix}" "${SERVER_ARCHIVE}"
+  fi
+  if [ -f "${RELEASE_DIR}/support.json" ]; then
+    to_feed "${RELEASE_DIR}/support.json" "${prefix}" support.json
+  fi
 }
 
 to_root() {
@@ -166,45 +136,60 @@ fi
 
 shopt -s nullglob
 
-case "${PLATFORM}" in
-  mac)
-    test -f "${RELEASE_DIR}/latest-mac.yml"
-    test -f "${STABLE_DIR}/Maru-mac-arm64.dmg"
-    test -f "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
-    FEED_YMLS=("${RELEASE_DIR}/latest-mac.yml")
-    if [ -f "${RELEASE_DIR}/beta-mac.yml" ]; then
-      FEED_YMLS+=("${RELEASE_DIR}/beta-mac.yml")
-    fi
-    for yml in "${FEED_YMLS[@]}"; do
-      require_feed_files "${yml}"
-    done
-    upload "${STABLE_DIR}/Maru-mac-arm64.dmg"
-    upload "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
-    for yml in "${FEED_YMLS[@]}"; do
-      upload "${yml}"
-    done
-    if [ -f "${RELEASE_DIR}/support.json" ]; then
-      SERVER_ARCHIVE="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).serverArchive ?? "")' "${RELEASE_DIR}/support.json")"
-      if [ -n "${SERVER_ARCHIVE}" ]; then
-        test -f "${RELEASE_DIR}/${SERVER_ARCHIVE}"
-        upload "${RELEASE_DIR}/${SERVER_ARCHIVE}"
-      fi
-      upload "${RELEASE_DIR}/support.json"
-    fi
-    for yml in "${FEED_YMLS[@]}"; do
-      upload_feed_files "${yml}"
-    done
-    for f in "${RELEASE_DIR}"/*.zip "${RELEASE_DIR}"/*.zip.blockmap; do
-      upload "${f}"
-    done
-    ;;
-esac
+test -f "${RELEASE_DIR}/latest-mac.yml"
+mkdir -p "${POINTED_DIR}"
+FEED_YMLS=("${RELEASE_DIR}/latest-mac.yml")
+if [ -f "${RELEASE_DIR}/beta-mac.yml" ]; then
+  FEED_YMLS+=("${RELEASE_DIR}/beta-mac.yml")
+fi
+for yml in "${FEED_YMLS[@]}"; do
+  require_feed_files "${yml}"
+  point_feed "${yml}"
+done
+DMGS=("${RELEASE_DIR}"/*.dmg)
+if [ "${#DMGS[@]}" -ne 1 ]; then
+  printf 'expected exactly one DMG in %s, found %s\n' "${RELEASE_DIR}" "${#DMGS[@]}" >&2
+  exit 1
+fi
+SERVER_ARCHIVE=""
+if [ -f "${RELEASE_DIR}/support.json" ]; then
+  SERVER_ARCHIVE="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).serverArchive ?? "")' "${RELEASE_DIR}/support.json")"
+  if [ -n "${SERVER_ARCHIVE}" ]; then
+    test -f "${RELEASE_DIR}/${SERVER_ARCHIVE}"
+  fi
+fi
 
-printf 'published %s artifacts to %s/{%s,0/%s}/\n' \
-  "${PLATFORM}" "${BUCKET}/desktop" "${TAG}" "${CHANNEL}"
+for yml in "${FEED_YMLS[@]}"; do
+  feed_files_to_version "${yml}"
+done
+for f in "${RELEASE_DIR}"/*.zip.blockmap; do
+  to_version "${f}"
+done
+to_version "${DMGS[0]}"
+if [ -n "${SERVER_ARCHIVE}" ]; then
+  to_version "${RELEASE_DIR}/${SERVER_ARCHIVE}"
+fi
+if [ -f "${RELEASE_DIR}/support.json" ]; then
+  to_version "${RELEASE_DIR}/support.json"
+fi
+for yml in "${FEED_YMLS[@]}"; do
+  to_version "${yml}"
+done
+
+small_files_to_feed "${FEED_PREFIX}"
+for yml in "${FEED_YMLS[@]}"; do
+  to_feed "${POINTED_DIR}/$(basename "${yml}")" "${FEED_PREFIX}" "$(basename "${yml}")"
+done
+printf 'published %s to %s/%s/ and its feed to %s/%s/\n' \
+  "${PLATFORM}" "${BUCKET}" "${VERSION_PREFIX}" "${BUCKET}" "${FEED_PREFIX}"
 
 for channel in ${FALL_THROUGH}; do
-  fall_through "${channel}"
+  prefix="desktop/0/${channel}"
+  small_files_to_feed "${prefix}"
+  for name in "${channel}-mac.yml" latest-mac.yml; do
+    to_feed "${POINTED_DIR}/latest-mac.yml" "${prefix}" "${name}"
+  done
+  printf 'stable %s also published to %s/%s/\n' "${TAG}" "${BUCKET}" "${prefix}"
 done
 
 if [ "${CHANNEL}" = "latest" ]; then
@@ -214,9 +199,4 @@ if [ "${CHANNEL}" = "latest" ]; then
   printf 'published %s to %s/\n' "${ROOT_FILES[*]}" "${BUCKET}"
 fi
 
-SUMMARY="$(printf 'uploaded %s objects, %s bytes, copied %s objects in R2, %s s' \
-  "${UPLOADED_OBJECTS}" "${UPLOADED_BYTES}" "${COPIED_OBJECTS}" "$(($(date +%s) - STARTED_AT))")"
-printf '%s\n' "${SUMMARY}"
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  printf '\n### R2 publish\n\n%s\n' "${SUMMARY}" >>"${GITHUB_STEP_SUMMARY}"
-fi
+printf 'uploaded %s objects, %s bytes\n' "${UPLOADED_OBJECTS}" "${UPLOADED_BYTES}"

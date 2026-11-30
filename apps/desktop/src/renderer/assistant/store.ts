@@ -13,7 +13,6 @@ import {
   mainSessionKey,
   type Agent,
   type AssistantApi,
-  type ChatQueueMode,
   type AssistantIndex,
   type AssistantPush,
   type CreateAgentInput,
@@ -21,6 +20,8 @@ import {
   type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
+  type QueueAction,
+  type QueuedMessage,
   type ReplyRef,
   type Routine,
   type RoutineActionResult,
@@ -73,6 +74,7 @@ import { t } from '../i18n'
 import type { MediaUploadApi } from '../../shared/media-upload'
 import { isImageFile, type UploadedFile } from './attachmentModel'
 import { lastPrompt, promptFor, quoteMarkdown, truncateAt } from './messages'
+import { applyQueueAction } from './messageQueueModel'
 import {
   createLocalReactionStore,
   LOCAL_ONLY_REASON,
@@ -174,6 +176,7 @@ export type AssistantState = {
   optimistic: OptimisticOverlay
   rosterOrder: string[]
   chatActivity: Record<string, number>
+  queues: Record<string, QueuedMessage[]>
   synced: boolean
 }
 
@@ -206,6 +209,7 @@ export type LocalEvent =
     }
   | { type: 'history-older-failed'; sessionKey: string }
   | { type: 'outbox-add'; sessionKey: string; message: Message; clientKey?: string }
+  | { type: 'queue'; sessionKey: string; items: QueuedMessage[] }
   | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
   | { type: 'reactions-loaded'; sessionKey: string; reactions: SessionReactions }
   | { type: 'reactions-set'; sessionKey: string; messageId: string; views: ReactionView[] }
@@ -240,6 +244,7 @@ export const initialState: AssistantState = {
   optimistic: emptyOptimistic,
   rosterOrder: [],
   chatActivity: {},
+  queues: {},
   synced: false,
 }
 
@@ -872,6 +877,13 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
           : state.outbox
       return withOlderPage({ ...state, transcripts, view, outbox }, event.sessionKey, event.hasMore)
     }
+    case 'queue':
+      return {
+        ...state,
+        queues: event.items.length
+          ? { ...state.queues, [event.sessionKey]: event.items }
+          : omit(state.queues, event.sessionKey),
+      }
     case 'send-checked':
       return {
         ...state,
@@ -1029,6 +1041,27 @@ export function selectRoutines(state: AssistantState): Routine[] {
   return selectIndex(state).routines
 }
 
+const NO_QUEUE: QueuedMessage[] = []
+
+export function selectQueue(state: AssistantState, sessionKey: string | null): QueuedMessage[] {
+  return sessionKey ? (state.queues[sessionKey] ?? NO_QUEUE) : NO_QUEUE
+}
+
+export function selectWorking(state: AssistantState, sessionKey: string | null): boolean {
+  if (!sessionKey) return false
+  return Object.values(state.runs).some(
+    (run) => run.sessionKey === sessionKey && run.state === 'running' && !run.routine,
+  )
+}
+
+function withoutQueued(entries: TimelineEntry[], queue: readonly QueuedMessage[]): TimelineEntry[] {
+  if (queue.length === 0) return entries
+  const ids = new Set(queue.map((item) => item.messageId))
+  return entries.filter(
+    (entry) => !ids.has(entry.message.id) && !(entry.clientKey && ids.has(entry.clientKey)),
+  )
+}
+
 export function selectActiveRun(state: AssistantState, sessionKey: string | null): Run | null {
   if (!sessionKey) return null
   const runId = state.streaming[sessionKey]
@@ -1149,7 +1182,10 @@ function groupTimelineFor(
   }))
   const thread: GroupThread = { coordinatorId, coordinatorSessionKey: sessionKey }
   return buildTimeline({
-    entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
+    entries: withoutQueued(
+      [...delivered, ...(state.outbox[sessionKey] ?? [])],
+      selectQueue(state, sessionKey),
+    ),
     firstUnreadId: unreadId,
     runs: runsForGroup(state, sessionKey, memberIds),
     draft: selectActiveRun(state, sessionKey),
@@ -1171,7 +1207,10 @@ function timelineFor(
       ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
       : []
   return buildTimeline({
-    entries: [...delivered, ...(state.outbox[sessionKey] ?? [])],
+    entries: withoutQueued(
+      [...delivered, ...(state.outbox[sessionKey] ?? [])],
+      selectQueue(state, sessionKey),
+    ),
     firstUnreadId: unreadId,
     runs: selectSessionRuns(state, sessionKey),
     draft: selectActiveRun(state, sessionKey),
@@ -1261,6 +1300,7 @@ export type AssistantStore = {
     previous?: ControlsView,
   ): Promise<PatchResult>
   abort(sessionKey?: string): Promise<void>
+  queue(sessionKey: string, action: QueueAction): Promise<void>
   loadTranscript(sessionKey: string): void
   loadOlder(sessionKey: string): void
   reading(sessionKey: string, atBottom: boolean): void
@@ -1286,7 +1326,6 @@ export type SendOptions = {
   replyTo?: ReplyRef
   replaceId?: string
   attachments?: Message['attachments']
-  queueMode?: ChatQueueMode
   keepCompose?: boolean
 }
 
@@ -1799,7 +1838,6 @@ export function createAssistantStore(
         attachments: files.map((file) => file.attachment),
         ...(linked ? { replyToId: linked } : {}),
         ...(replaceId ? { replaceId } : {}),
-        ...(options.queueMode ? { queueMode: options.queueMode } : {}),
         ...(clientKey ? { clientKey } : {}),
       }))
       if (replaceId && delivery.state === 'failed') load(sessionKey)
@@ -1894,6 +1932,19 @@ export function createAssistantStore(
     async abort(target) {
       const sessionKey = target ?? openSessionKey(state)
       if (sessionKey) await api.abort(sessionKey)
+    },
+    async queue(sessionKey, action) {
+      if (!api.queue) return
+      const before = selectQueue(state, sessionKey)
+      const optimistic = applyQueueAction(before, action)
+      dispatch({ type: 'queue', sessionKey, items: optimistic })
+      const result = await api
+        .queue(sessionKey, action)
+        .catch((error: unknown) => ({ ok: false as const, error: errorText(error) }))
+      if (result.ok) return
+      if (state.queues[sessionKey] === optimistic)
+        dispatch({ type: 'queue', sessionKey, items: before })
+      showToast(t('composer.queue.failed', { error: result.error }))
     },
     async setRoutineEnabled(id, enabled) {
       const snapshot = state.optimistic

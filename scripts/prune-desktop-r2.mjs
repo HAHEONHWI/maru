@@ -1,11 +1,21 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { feedReferences } from './release-feed-files.mjs'
 
 const PRERELEASE = /^v(\d+)\.(\d+)\.(\d+)-([a-z]+)\.(\d+)$/
 const VERSION_FIELD = /^version:[ \t]*['"]?([^'"\s#]+)['"]?[ \t]*$/m
 const PRERELEASE_IN_TEXT = /\d+\.\d+\.\d+-[a-z]+\.\d+/g
 const FEED_YML = /^desktop\/0\/[^/]+\/[^/]+\.yml$/
+const LIVE_FEEDS = ['latest', 'beta']
+const LIVE_PRERELEASES = ['beta']
+const FEED_OBJECT = /^desktop\/0\/([^/]+)\/([^/]+)$/
+const VERSION_OBJECT = /^desktop\/(v\d+\.\d+\.\d+(?:-([a-z]+)\.\d+)?)\/([^/]+)$/
+const FEED_FILE = /^(?:(?:latest|beta)-mac\.yml|support\.json)$/
+const VERSION_FILE = /^(?:Maru-[^/]+-mac\.zip(?:\.blockmap)?|(?:latest|beta)-mac\.yml|support\.json|maru-server-[^/]+\.tar\.gz)$/
+const SERVER_ARCHIVE = /^maru-server-[^/]+\.tar\.gz$/
+const DMG = /\.dmg(?:\.sha256|\.blockmap)?$/
+const INSTALLER_ASSET = /^\s*ASSET_NAME="([^"/]+)"/m
 
 export function parseFolder(name) {
   const match = PRERELEASE.exec(name)
@@ -57,16 +67,81 @@ export function selectPrunable({ folders, referenced, keep = 3, channel }) {
   return prunable.sort()
 }
 
+export function legacyReason(key, namedArchives) {
+  const feed = FEED_OBJECT.exec(key)
+  if (feed) {
+    const [, channel, name] = feed
+    if (!LIVE_FEEDS.includes(channel)) return 'retired feed'
+    if (FEED_FILE.test(name) || namedArchives.has(key)) return null
+    if (SERVER_ARCHIVE.test(name)) return 'server archive no feed names'
+    if (DMG.test(name)) return 'DMG'
+    return 'binary copy in a feed folder'
+  }
+  const version = VERSION_OBJECT.exec(key)
+  if (version) {
+    const [, , channel, name] = version
+    if (name.endsWith('.dmg')) return null
+    if (channel && !LIVE_PRERELEASES.includes(channel)) return 'build of a retired channel'
+    if (VERSION_FILE.test(name)) return null
+    if (DMG.test(name)) return 'DMG blockmap or checksum'
+    return 'file no release produces'
+  }
+  return 'outside the release layout'
+}
+
+export function keysInUse({ feeds, supports, installer }) {
+  const keys = new Set()
+  for (const { key, text } of feeds) {
+    const folder = key.slice(0, key.lastIndexOf('/'))
+    for (const { tag, name } of feedReferences(text)) {
+      const target = tag ? `desktop/${tag}/${name}` : `${folder}/${name}`
+      keys.add(target)
+      keys.add(`${target}.blockmap`)
+    }
+  }
+  const namedArchives = new Set()
+  for (const { key, text } of supports) {
+    const archive = JSON.parse(text).serverArchive
+    if (typeof archive === 'string' && SERVER_ARCHIVE.test(archive)) {
+      namedArchives.add(`${key.slice(0, key.lastIndexOf('/'))}/${archive}`)
+    }
+  }
+  const asset = INSTALLER_ASSET.exec(String(installer ?? ''))?.[1]
+  const installerNames = asset ? [asset, `${asset}.sha256`] : []
+  const installerReads = (key) => {
+    const feed = FEED_OBJECT.exec(key)
+    const name = feed ? feed[2] : VERSION_OBJECT.exec(key)?.[3]
+    return installerNames.includes(name) && (!feed || LIVE_FEEDS.includes(feed[1]))
+  }
+  return {
+    namedArchives,
+    has: (key) => keys.has(key) || namedArchives.has(key) || installerReads(key),
+  }
+}
+
+export function planLegacy({ objects, feeds, supports, installer }) {
+  const inUse = keysInUse({ feeds, supports, installer })
+  const remove = []
+  const held = []
+  for (const object of [...objects].sort((a, b) => a.key.localeCompare(b.key))) {
+    const reason = legacyReason(object.key, inUse.namedArchives)
+    if (!reason) continue
+    ;(inUse.has(object.key) ? held : remove).push({ ...object, reason })
+  }
+  return { remove, held }
+}
+
 export function parseArgs(argv) {
-  const options = { apply: false, keep: 3, channel: undefined }
+  const options = { apply: false, keep: 3, channel: undefined, legacy: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === '--apply') options.apply = true
+    else if (arg === '--legacy') options.legacy = true
     else if (arg === '--keep') options.keep = Number(argv[++i])
     else if (arg === '--channel') {
       options.channel = argv[++i]
       if (!/^[a-z]+$/.test(options.channel ?? '')) throw new Error(`invalid channel: ${options.channel}`)
-    } else throw new Error(`unknown argument: ${arg}\nusage: prune-desktop-r2.mjs [--channel <name>] [--keep N] [--apply]`)
+    } else throw new Error(`unknown argument: ${arg}\nusage: prune-desktop-r2.mjs [--channel <name>] [--keep N] [--apply]\n       prune-desktop-r2.mjs --legacy [--apply]`)
   }
   return options
 }
@@ -103,8 +178,10 @@ function r2() {
         p.Prefix.slice('desktop/'.length).replace(/\/$/, ''),
       ),
     feedKeys: () => (list(['--prefix', 'desktop/0/']).Contents ?? []).map((o) => o.Key).filter((key) => FEED_YML.test(key)),
+    objects: (prefix) => (list(['--prefix', prefix]).Contents ?? []).map((o) => ({ key: o.Key, size: Number(o.Size ?? 0) })),
     read: (key) => aws(['s3', 'cp', `s3://${bucket}/${key}`, '-']),
     remove: (name) => aws(['s3', 'rm', `s3://${bucket}/desktop/${name}/`, '--recursive']),
+    removeKey: (key) => aws(['s3', 'rm', `s3://${bucket}/${key}`]),
   }
 }
 
@@ -132,9 +209,42 @@ export function prune(options, store, log = console.log) {
   return prunable
 }
 
+export function pruneLegacy(options, store, log = console.log) {
+  const objects = store.objects('desktop/')
+  const live = (pattern) =>
+    objects
+      .map(({ key }) => key)
+      .filter((key) => pattern.test(key) && LIVE_FEEDS.includes(FEED_OBJECT.exec(key)[1]))
+      .map((key) => ({ key, text: store.read(key) }))
+  const feeds = live(FEED_YML)
+  if (feeds.length === 0) throw new Error('no live feed yml under desktop/0/; refusing to list without the feed guard')
+  let installer = ''
+  try {
+    installer = store.read('install.sh')
+  } catch {
+    log('no install.sh at the bucket root; nothing is held for it')
+  }
+  const plan = planLegacy({ objects, feeds, supports: live(/^desktop\/0\/[^/]+\/support\.json$/), installer })
+  const bytes = (list) => list.reduce((sum, { size }) => sum + size, 0)
+  for (const { key, size, reason } of plan.held) log(`held s3://${store.bucket}/${key} ${size} (${reason}; a live feed or install.sh needs it)`)
+  for (const { key, size, reason } of plan.remove) {
+    if (options.apply) {
+      store.removeKey(key)
+      log(`deleted s3://${store.bucket}/${key} ${size} (${reason})`)
+    } else {
+      log(`would delete s3://${store.bucket}/${key} ${size} (${reason})`)
+    }
+  }
+  log(`${plan.remove.length} objects, ${bytes(plan.remove)} bytes no longer produced; ${plan.held.length} held, ${bytes(plan.held)} bytes`)
+  if (!options.apply) log('dry run; pass --apply to delete')
+  return plan
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    prune(parseArgs(process.argv.slice(2)), r2())
+    const options = parseArgs(process.argv.slice(2))
+    if (options.legacy) pruneLegacy(options, r2())
+    else prune(options, r2())
   } catch (error) {
     console.error(error instanceof Error ? error.message : error)
     process.exit(1)

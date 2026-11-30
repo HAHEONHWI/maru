@@ -35,9 +35,9 @@ If this fails, your GitHub account has no access yet: accept the repository invi
 MARU_CHANNEL=beta sh "$HOME/maru-source/scripts/install.sh"
 ```
 
-The installer downloads the Beta disk image from `https://releases.maru.chaeyn.com/desktop/0/beta/`, checks its SHA-256, and copies `Maru.app` into `/Applications`. Add `--dry-run` to see the plan without installing.
+The installer reads the Beta feed at `https://releases.maru.chaeyn.com/desktop/0/beta/`, downloads the app zip it names, checks its SHA-512, and copies `Maru.app` into `/Applications`. Add `--dry-run` to see the plan without installing.
 
-Prefer to download it yourself? `latest-mac.yml` in that folder names the current `.dmg`. A Beta build is signed but not notarized, so if you download it in a browser, macOS blocks the first open: right-click Maru → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Maru.app`.
+Prefer to download it yourself? The `path:` line of `latest-mac.yml` in that folder names the current zip in its version folder. A Beta build is signed but not notarized, so if you download it in a browser, macOS blocks the first open: right-click Maru → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Maru.app`.
 
 ## 4. Install Maru Server
 

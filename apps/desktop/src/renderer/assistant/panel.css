@@ -1425,11 +1425,20 @@ button.context-chip:active {
   background: var(--bg-elevated);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  pointer-events: auto;
-  transition: opacity var(--duration-fast) var(--easing);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  translate: 0 var(--space-1);
 }
 
-.scroll-to-bottom:hover {
+.scroll-to-bottom[data-visible] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  translate: none;
+}
+
+.scroll-to-bottom[data-visible]:hover {
   opacity: 0.88;
 }
 
@@ -1799,11 +1808,21 @@ html:lang(ko) .system-line-model-name {
 }
 
 .message[data-role='user'] .bubble {
+  --user-bubble-ink: var(--text-on-primary);
+
   max-width: var(--user-bubble-max);
   padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-4xl);
   background: var(--fill-bubble-user);
-  color: var(--text-on-primary);
+  color: var(--user-bubble-ink);
+}
+
+:where(:root[data-theme='light']) .message[data-role='user'] .bubble {
+  --user-bubble-ink: var(--ink-dark);
+
+  border: var(--hairline) solid var(--border-tertiary-translucent);
+  background: var(--ink-light);
+  box-shadow: 0 0 var(--space-2) var(--shadow-ink-tertiary);
 }
 
 .message[data-role='user'] .bubble :where(a, code) {
@@ -1811,7 +1830,7 @@ html:lang(ko) .system-line-model-name {
 }
 
 .message[data-role='user'] .bubble .markdown code {
-  background: color-mix(in srgb, var(--text-on-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--user-bubble-ink) 14%, transparent);
 }
 
 .message[data-error] .bubble {
@@ -1829,6 +1848,10 @@ html:lang(ko) .system-line-model-name {
 
 .plain-text {
   white-space: pre-wrap;
+}
+
+.message[data-role='user'] > .bubble > .plain-text {
+  word-break: normal;
 }
 
 .mention-chip {
@@ -2290,7 +2313,7 @@ button.mention-chip:focus-visible {
 }
 
 .step-row[data-state='open'] > .icon:nth-child(3) {
-  rotate: 180deg;
+  rotate: 90deg;
 }
 
 .step-detail-content {
@@ -3212,6 +3235,10 @@ button.mention-chip:focus-visible {
     box-shadow var(--duration) var(--easing);
 }
 
+.composer:not([data-compact]) .composer-bar {
+  padding: var(--space-2);
+}
+
 .mention-picker {
   position: absolute;
   left: 0;
@@ -3340,6 +3367,10 @@ button.mention-chip:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+}
+
+.composer:not([data-compact]) .composer-row {
+  margin-block-start: var(--space-1);
 }
 
 .composer-row-spacer {
@@ -4421,7 +4452,7 @@ html:lang(ko) .composer-input {
 }
 
 .routine-row-open:focus-visible .routine-row-title {
-  text-decoration: underline;
+  color: inherit;
 }
 
 .routine-row-detail [data-status='error'] {
@@ -5243,8 +5274,15 @@ button.library-row:hover {
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
 }
 
-.schedule-day-chip:focus-visible {
-  text-decoration: underline;
+.schedule-day-chip[aria-pressed='true']:focus-visible {
+  background: color-mix(in srgb, var(--bg-secondary-active) 88%, var(--text-primary));
+}
+
+@media (forced-colors: active) {
+  .schedule-day-chip[aria-pressed='true']:focus-visible {
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 .schedule-times {

@@ -1,0 +1,33 @@
+name: Site publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: apps/web to R2 site/
+    runs-on: [self-hosted, macOS, ARM64, maru-mac]
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+      - name: Sync apps/web to the site prefix
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bash scripts/publish-site-r2.sh
+      - name: Check the live page
+        run: |
+          set -euo pipefail
+          for f in index.html styles.css; do
+            live="$(curl -fsSL "https://maru.chaeyn.com/${f}?v=${GITHUB_RUN_ID}" | shasum -a 256 | cut -d' ' -f1)"
+            want="$(shasum -a 256 "apps/web/${f}" | cut -d' ' -f1)"
+            echo "${f} live=${live} repo=${want}"
+          done

@@ -252,7 +252,7 @@ const Item = memo(function Item({
   persistentActions: boolean
   active: boolean
   onActivate(id: string): void
-  onExpandWork(header: HTMLButtonElement): void
+  onExpandWork(header: HTMLButtonElement, automatic?: boolean): void
   compactWorkTrace: boolean
 }) {
   const t = useT()
@@ -737,7 +737,8 @@ export function Thread({
     setStick(next)
   }, [])
   const holdWorkExpansion = useCallback(
-    (header: HTMLButtonElement) => {
+    (header: HTMLButtonElement, automatic = false) => {
+      if (automatic && stickRef.current.following) return
       const element = scroller.current
       const row = header.closest<HTMLElement>('.work')
       if (!element || !row || !visibleRef.current) return
@@ -1202,9 +1203,9 @@ export function Thread({
   const typing = rows.some((item) => item.kind === 'typing')
   const cue = scrollCue(stick.unseen.length, stick.hasNew, typing)
   const showScrollButton = !stick.following && (pastJump || cue.count !== null || cue.dot)
-  const showActivity =
-    showScrollButton &&
-    (typing ||
+  const showActivity = useMemo(
+    () =>
+      typing ||
       items.some((item) => {
         if (item.kind === 'streaming-run') return item.run.state === 'running'
         return (
@@ -1212,7 +1213,9 @@ export function Thread({
           (item.work.state === 'running' ||
             item.work.subagents.some((subagent) => subagent.state === 'running'))
         )
-      }))
+      }),
+    [items, typing],
+  )
 
   return (
     <ThreadContext.Provider value={services}>
@@ -1250,31 +1253,32 @@ export function Thread({
           </p>
         </div>
         <div className="scroll-to-bottom-bar">
-          {showScrollButton && (
-            <button
-              type="button"
-              className="scroll-to-bottom"
-              data-count={cue.count !== null || undefined}
-              aria-label={cue.label}
-              onClick={jumpToLatest}
-            >
-              {showActivity ? (
-                <span className="scroll-to-bottom-activity" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
-              ) : (
-                <Icon name="arrowDown" size={16} />
-              )}
-              {cue.count !== null && (
-                <span className="scroll-to-bottom-count" aria-hidden="true">
-                  {cue.count}
-                </span>
-              )}
-              {cue.dot && <span className="scroll-to-bottom-dot" aria-hidden="true" />}
-            </button>
-          )}
+          <button
+            type="button"
+            className="scroll-to-bottom"
+            data-visible={showScrollButton || undefined}
+            data-count={cue.count !== null || undefined}
+            aria-label={cue.label}
+            aria-hidden={!showScrollButton || undefined}
+            inert={!showScrollButton}
+            onClick={showScrollButton ? jumpToLatest : undefined}
+          >
+            {showActivity ? (
+              <span className="scroll-to-bottom-activity" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            ) : (
+              <Icon name="arrowDown" size={16} />
+            )}
+            {cue.count !== null && (
+              <span className="scroll-to-bottom-count" aria-hidden="true">
+                {cue.count}
+              </span>
+            )}
+            {cue.dot && <span className="scroll-to-bottom-dot" aria-hidden="true" />}
+          </button>
         </div>
       </div>
     </ThreadContext.Provider>

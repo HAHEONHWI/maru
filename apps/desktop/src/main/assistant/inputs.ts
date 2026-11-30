@@ -1,5 +1,5 @@
 import { attachment, parse, type Attachment } from '@chaeyn/maru-protocol'
-import type { ReactInput, SendInput } from '../../shared/assistant'
+import type { QueueAction, ReactInput, SendInput } from '../../shared/assistant'
 
 type Raw = Record<string, unknown>
 
@@ -46,4 +46,26 @@ export function parseReactInput(raw: unknown): ReactInput | null {
   if (!sessionKey || !messageId || !emoji || emoji.length > MAX_EMOJI_LENGTH) return null
   if (typeof raw.remove !== 'boolean') return null
   return { sessionKey, messageId, emoji, remove: raw.remove }
+}
+
+export function parseQueueAction(raw: unknown): QueueAction | null {
+  if (!isRecord(raw)) return null
+  const turnId = str(raw.turnId)
+  if (!turnId) return null
+  switch (raw.kind) {
+    case 'edit':
+      return typeof raw.text === 'string' && raw.text.trim() !== ''
+        ? { kind: 'edit', turnId, text: raw.text }
+        : null
+    case 'remove':
+      return { kind: 'remove', turnId }
+    case 'move':
+      return Number.isInteger(raw.index) && (raw.index as number) >= 0
+        ? { kind: 'move', turnId, index: raw.index as number }
+        : null
+    case 'send-now':
+      return { kind: 'send-now', turnId }
+    default:
+      return null
+  }
 }

@@ -306,6 +306,39 @@ describe("conversation queue", () => {
     await untilState(world.db, routineTurn, "done");
   });
 
+  it("interrupts a turn another bot started when a waiting message is sent now", async () => {
+    const world = await boot();
+    const holdSender = world.model.hold(0);
+    const holdBotTurn = world.model.hold(1);
+    const sender = await send(world.a, world.other, "msg-other", "ask bot one");
+    await world.model.called(1);
+    const token = tokenForTurn(sender.turn);
+    if (token === null) throw new Error("no turn token");
+    const started = await callMethod(
+      world.daemon.socketPath,
+      "bot.message",
+      { bot: "bot-1", text: "please check this", key: "bot-msg-1" },
+      undefined,
+      { MARU_HOME: world.dataDir, [TURN_TOKEN_ENV]: token },
+    );
+    expect(started.state).toBe("started");
+    await world.model.called(2);
+    const botTurn = onlyTurn(world.db, "bot");
+    const waiting = await send(world.a, world.conversation, "msg-1", "stop and do this");
+    expect((await list(world.b, world.conversation)).map((item) => item.turn)).toEqual([waiting.turn]);
+
+    ok<"conversation.queue.sendNow">(
+      await world.b.call("conversation.queue.sendNow", { conversation: world.conversation, turn: waiting.turn, key: "now-1" }),
+    );
+    await untilState(world.db, waiting.turn, "done");
+    expect(stateOf(world.db, botTurn)).toBe("interrupted");
+    expect(await list(world.a, world.conversation)).toEqual([]);
+
+    holdSender.release();
+    holdBotTurn.release();
+    await untilState(world.db, sender.turn, "done");
+  });
+
   it("replays the queue event by seq with the list as it is at replay time", async () => {
     const world = await boot();
     world.model.hold(0);

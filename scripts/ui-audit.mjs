@@ -487,7 +487,8 @@ export const STATES = [
     enter: ["models-page", "catalog-open"],
     reveal: ".model-catalog",
   },
-  { id: "queue-edit", scenario: "default", enter: ["queue-edit", 2] },
+  { id: "queue-strip", scenario: "queue", enter: ["queue", 2] },
+  { id: "queue-edit", scenario: "queue", enter: ["queue-edit", 2] },
   {
     id: "routine-message",
     scenario: "server",
@@ -933,6 +934,7 @@ export const STATES = [
 
 export const SCENARIOS = {
   default: { messages: 0 },
+  queue: { messages: 0, query: { fakeQueue: "1" } },
   "uuid-bots": { messages: 0, query: { fakeUuidBots: "1" } },
   wide: { messages: 0, query: { fakeWide: "1" } },
   "line-breaks": { messages: 0, query: { fakeLines: "1" } },
@@ -1232,30 +1234,13 @@ export async function enterState(action, arg, mac) {
     chord(String(arg), `Digit${arg}`, true);
     return wait(() => document.querySelector(".composer-input"), "composer");
   }
-  if (action === "queue-edit") {
-    const key = "maru.messageQueue";
-    localStorage.setItem(
-      key,
-      JSON.stringify({
-        "agent:research:main": [
-          { id: "audit-queue-1", text: "Also compare the two battery papers from last week." },
-          {
-            id: "audit-queue-2",
-            text: "Then draft a short summary I can send to the team,\nwith the open questions at the end.",
-          },
-          { id: "audit-queue-3", text: "Skip the charts for now." },
-        ],
-      }),
-    );
+  if (action === "queue" || action === "queue-edit") {
     chord(String(arg), `Digit${arg}`, true);
-    try {
-      await wait(
-        () => document.querySelectorAll(".message-queue-item").length === 3,
-        "three queued messages",
-      );
-    } finally {
-      localStorage.removeItem(key);
-    }
+    await wait(
+      () => document.querySelectorAll(".message-queue-item").length === 3,
+      "three queued messages",
+    );
+    if (action === "queue") return true;
     document
       .querySelector("button[aria-label='Edit queued message 2']")
       .click();
@@ -1626,7 +1611,10 @@ export async function enterState(action, arg, mac) {
           box.scrollHeight - box.scrollTop - box.clientHeight > 96;
         if (away) box.dispatchEvent(new Event("scroll", { bubbles: true }));
         return wait(
-          () => document.querySelector("button.scroll-to-bottom"),
+          () => {
+            const button = document.querySelector("button.scroll-to-bottom");
+            return button && !button.inert ? button : null;
+          },
           "scroll to bottom button",
         ).then((button) => {
           assertRoundScrollButton(button);

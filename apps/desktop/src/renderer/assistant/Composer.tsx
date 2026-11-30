@@ -584,6 +584,8 @@ export function Composer({
               <IconButton
                 label={t('composer.attachFiles')}
                 icon="plus"
+                size={compact ? undefined : 'sm'}
+                iconSize={compact ? undefined : 14}
                 onClick={() => picker.current?.click()}
               />
               <input

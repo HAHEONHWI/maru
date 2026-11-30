@@ -114,7 +114,7 @@ function StepRowView({
         >
           <Icon name={face.icon} size={14} />
           <span className="step-title">{face.label}</span>
-          {hasDetail && <Icon name="chevronDown" size={12} />}
+          {hasDetail && <Icon name="chevronRight" size={12} />}
         </Collapsible.Trigger>
         <Collapsible.Content className="step-detail" inert={!expanded}>
           <div className="step-detail-content">
@@ -277,7 +277,7 @@ export function WorkTrace({
 }: {
   work: Work
   workKey?: string
-  onExpand?: (header: HTMLButtonElement) => void
+  onExpand?: (header: HTMLButtonElement, automatic?: boolean) => void
   compactLive?: boolean
 }) {
   const t = useT()
@@ -298,7 +298,9 @@ export function WorkTrace({
   const wasExpanded = useRef(expanded)
   const automatic = override?.phase !== phase
   useLayoutEffect(() => {
-    if (automatic && expanded && !wasExpanded.current && header.current) onExpand?.(header.current)
+    if (automatic && expanded && !wasExpanded.current && header.current) {
+      onExpand?.(header.current, true)
+    }
     wasExpanded.current = expanded
   }, [automatic, expanded, onExpand])
   const compactSummary = awaitingReply && hasBody && !expanded

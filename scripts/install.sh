@@ -467,11 +467,9 @@ fi
 case "${os}:${arch}" in
   Darwin:arm64 | Darwin:aarch64)
     PLATFORM="macos-arm64"
-    KIND="dmg"
-    ASSET_NAME="Maru-mac-arm64.dmg"
     ;;
   Darwin:x86_64 | Darwin:amd64)
-    die "unsupported OS/arch: ${os}/${arch} (desktop publishes macOS arm64 DMG/ZIP only)"
+    die "unsupported OS/arch: ${os}/${arch} (desktop publishes macOS arm64 only)"
     ;;
   Linux:*)
     die "the desktop app is macOS arm64 only. On Linux, install Maru Server with: sh install.sh --server"
@@ -485,6 +483,7 @@ need_cmd curl
 need_cmd mktemp
 need_cmd awk
 need_cmd tr
+need_cmd sed
 
 resolve_release_path() {
   case "${MARU_VERSION}" in
@@ -513,8 +512,7 @@ esac
 CHANNEL="$(resolve_release_path)"
 [ -n "${CHANNEL}" ] || die "unknown MARU_CHANNEL: ${MARU_CHANNEL} (use stable or beta)"
 BASE="${MARU_RELEASES_BASE%/}/${CHANNEL}"
-ASSET_URL="${BASE}/${ASSET_NAME}"
-CHECKSUM_URL="${ASSET_URL}.sha256"
+FEED_URL="${BASE}/latest-mac.yml"
 
 info "platform=${PLATFORM} version=${MARU_VERSION} maru-channel=${MARU_CHANNEL} path=${CHANNEL}"
 info "releases-base=${MARU_RELEASES_BASE}"
@@ -523,27 +521,62 @@ if [ "${DRY_RUN}" -eq 1 ]; then
 fi
 
 default_install_dir() {
-  case "${KIND}" in
-    dmg)
-      if [ -n "${MARU_INSTALL_DIR}" ]; then
-        printf '%s\n' "${MARU_INSTALL_DIR}"
-      elif [ -w /Applications ] 2>/dev/null; then
-        printf '%s\n' "/Applications"
-      else
-        printf '%s\n' "${HOME}/Applications"
-      fi
-      ;;
-    *)
-      die "internal error: unknown kind ${KIND}"
-      ;;
-  esac
+  if [ -n "${MARU_INSTALL_DIR}" ]; then
+    printf '%s\n' "${MARU_INSTALL_DIR}"
+  elif [ -w /Applications ] 2>/dev/null; then
+    printf '%s\n' "/Applications"
+  else
+    printf '%s\n' "${HOME}/Applications"
+  fi
 }
 
 DEST_DIR="$(default_install_dir)"
 
-info "asset=${ASSET_URL}"
+info "feed=${FEED_URL}"
 info "install-dir=${DEST_DIR}"
-info "checksum=${CHECKSUM_URL}"
+
+feed_value() {
+  sed -n "s/^$1:[[:space:]]*['\"]\{0,1\}\([^'\"[:space:]]*\).*/\1/p" "$2" | head -n 1
+}
+
+resolve_zip() {
+  zip_ref="$(feed_value path "$1")"
+  ZIP_SHA512="$(feed_value sha512 "$1")"
+  case "${zip_ref}" in
+    ../../v*/*)
+      zip_tag="${zip_ref#../../}"
+      zip_tag="${zip_tag%%/*}"
+      ZIP_NAME="${zip_ref#../../"${zip_tag}"/}"
+      zip_root="${MARU_RELEASES_BASE%/}/${zip_tag}"
+      ;;
+    *)
+      zip_tag="v0.0.0"
+      ZIP_NAME="${zip_ref}"
+      zip_root="${BASE}"
+      ;;
+  esac
+  case "${zip_tag}" in
+    v[0-9]*.[0-9]*.[0-9]*) ;;
+    *) die "${FEED_URL} names an invalid version folder: ${zip_ref}" ;;
+  esac
+  case "${zip_tag}/${ZIP_NAME}" in
+    */.* | *[!A-Za-z0-9._+/-]* | */*/*) die "${FEED_URL} names an invalid file: ${zip_ref}" ;;
+  esac
+  case "${ZIP_NAME}" in
+    ?*.zip) ;;
+    *) die "${FEED_URL} names no zip: ${zip_ref:-nothing}" ;;
+  esac
+  case "${ZIP_SHA512}" in
+    *[!A-Za-z0-9+/=]*) die "${FEED_URL} names an invalid sha512 for ${ZIP_NAME}" ;;
+  esac
+  [ "${#ZIP_SHA512}" -eq 88 ] || die "${FEED_URL} names no sha512 for ${ZIP_NAME}"
+  ZIP_URL="${zip_root}/${ZIP_NAME}"
+}
+
+sha512_base64() {
+  command -v openssl >/dev/null 2>&1 || die "need openssl to verify download"
+  openssl dgst -sha512 -binary "$1" | openssl base64 -A
+}
 
 detect_linux_pkg() {
   if command -v apt-get >/dev/null 2>&1; then
@@ -653,48 +686,39 @@ install_host_deps() {
   esac
 }
 
-if [ "${DRY_RUN}" -eq 1 ]; then
-  HTTP_CODE="$(curl -fsSIL -o /dev/null -w '%{http_code}' "${ASSET_URL}" || true)"
-  if [ "${HTTP_CODE}" = "200" ]; then
-    info "dry-run: asset is reachable (HTTP ${HTTP_CODE})"
-  else
-    info "dry-run: asset probe returned HTTP ${HTTP_CODE:-000} (publish may not have run yet)"
-  fi
-  info "dry-run: would download ${ASSET_URL}"
-  info "dry-run: would install into ${DEST_DIR}"
-  install_host_deps
-  info "done (dry-run)"
-  exit 0
-fi
-
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maru-install.XXXXXX")"
 cleanup() {
   rm -rf "${WORK_DIR}"
 }
 trap cleanup EXIT INT TERM HUP
 
-ARTIFACT_PATH="${WORK_DIR}/${ASSET_NAME}"
+FEED_PATH="${WORK_DIR}/latest-mac.yml"
 
-info "downloading ${ASSET_URL}"
-curl -fsSL -L -H 'User-Agent: maru-install' -o "${ARTIFACT_PATH}" "${ASSET_URL}" \
-  || die "download failed: ${ASSET_URL}. Publish desktop assets to ${BASE}/ (desktop-build on a release tag)."
-
-CHECKSUM_PATH="${WORK_DIR}/${ASSET_NAME}.sha256"
-curl -fsSL -L -H 'User-Agent: maru-install' -o "${CHECKSUM_PATH}" "${CHECKSUM_URL}" \
-  || die "checksum download failed: ${CHECKSUM_URL}"
-EXPECTED="$(awk '{print $1; exit}' "${CHECKSUM_PATH}")"
-[ -n "${EXPECTED}" ] || die "empty checksum file: ${CHECKSUM_URL}"
-
-if command -v sha256sum >/dev/null 2>&1; then
-  ACTUAL="$(sha256sum "${ARTIFACT_PATH}" | awk '{print $1}')"
-elif command -v shasum >/dev/null 2>&1; then
-  ACTUAL="$(shasum -a 256 "${ARTIFACT_PATH}" | awk '{print $1}')"
-else
-  die "need sha256sum or shasum to verify download"
+if [ "${DRY_RUN}" -eq 1 ]; then
+  if curl -fsSL -H 'User-Agent: maru-install' -o "${FEED_PATH}" "${FEED_URL}" 2>/dev/null; then
+    resolve_zip "${FEED_PATH}"
+    info "dry-run: would download ${ZIP_URL}"
+  else
+    info "dry-run: could not read ${FEED_URL} (publish may not have run yet)"
+  fi
+  info "dry-run: would install into ${DEST_DIR}"
+  install_host_deps
+  info "done (dry-run)"
+  exit 0
 fi
 
-[ "${EXPECTED}" = "${ACTUAL}" ] \
-  || die "checksum mismatch for ${ASSET_NAME} (expected ${EXPECTED}, got ${ACTUAL})"
+curl -fsSL -H 'User-Agent: maru-install' -o "${FEED_PATH}" "${FEED_URL}" \
+  || die "could not read ${FEED_URL}. Publish desktop assets to ${BASE}/ (desktop-build on a release tag)."
+resolve_zip "${FEED_PATH}"
+
+ARTIFACT_PATH="${WORK_DIR}/${ZIP_NAME}"
+info "downloading ${ZIP_URL}"
+curl -fsSL -H 'User-Agent: maru-install' -o "${ARTIFACT_PATH}" "${ZIP_URL}" \
+  || die "download failed: ${ZIP_URL}"
+
+ACTUAL="$(sha512_base64 "${ARTIFACT_PATH}")"
+[ "${ZIP_SHA512}" = "${ACTUAL}" ] \
+  || die "checksum mismatch for ${ZIP_NAME} (expected sha512 ${ZIP_SHA512}, got ${ACTUAL})"
 info "checksum ok"
 
 confirm_sudo() {
@@ -710,20 +734,14 @@ confirm_sudo() {
   need_cmd sudo
 }
 
-install_macos_dmg() {
-  need_cmd hdiutil
-  MOUNT_POINT="${WORK_DIR}/mnt"
-  mkdir -p "${MOUNT_POINT}"
+install_macos_zip() {
+  need_cmd ditto
+  UNPACK_DIR="${WORK_DIR}/unpack"
+  mkdir -p "${UNPACK_DIR}"
+  ditto -x -k "${ARTIFACT_PATH}" "${UNPACK_DIR}" || die "failed to extract ${ZIP_NAME}"
 
-  hdiutil attach -nobrowse -readonly -mountpoint "${MOUNT_POINT}" "${ARTIFACT_PATH}" \
-    >/dev/null || die "failed to attach DMG"
-  detach_dmg() {
-    hdiutil detach "${MOUNT_POINT}" >/dev/null 2>&1 || true
-  }
-  trap 'detach_dmg; cleanup' EXIT INT TERM HUP
-
-  APP_SRC="${MOUNT_POINT}/Maru.app"
-  [ -d "${APP_SRC}" ] || die "Maru.app not found inside DMG"
+  APP_SRC="${UNPACK_DIR}/Maru.app"
+  [ -d "${APP_SRC}" ] || die "Maru.app not found inside ${ZIP_NAME}"
 
   DEST_APP="${DEST_DIR}/Maru.app"
   if mkdir -p "${DEST_DIR}" 2>/dev/null \
@@ -737,17 +755,11 @@ install_macos_dmg() {
     sudo cp -R "${APP_SRC}" "${DEST_APP}" || die "failed to copy Maru.app to ${DEST_DIR}"
   fi
 
-  detach_dmg
-  trap cleanup EXIT INT TERM HUP
-
   info "installed ${DEST_APP}"
   info "open with: open -a Maru"
 }
 
-case "${KIND}" in
-  dmg) install_macos_dmg ;;
-  *) die "internal error: unknown kind ${KIND}" ;;
-esac
+install_macos_zip
 
 install_host_deps
 

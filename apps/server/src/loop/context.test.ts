@@ -25,6 +25,21 @@ describe("composeSystem", () => {
     expect(system).not.toContain("BODY-SENTINEL");
   });
 
+  it("instructs the bot to announce even a single tool action in a separate call", () => {
+    const system = composeSystem({
+      instructions: "",
+      profile: "",
+      facts: "",
+      brief: "",
+      decisions: "",
+      skills: [],
+    });
+    expect(system).toContain("even for a single search, file read, or command");
+    expect(system).toContain("standalone maru send --progress");
+    expect(system).toContain("wait for it to finish before making any other tool call");
+    expect(system).toContain("response you can give without tools");
+  });
+
   it("reports a cut in the request and lists skills after the note", () => {
     const system = composeSystem({
       instructions: "",

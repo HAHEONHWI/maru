@@ -80,6 +80,7 @@ Each bot has a `bots` row, one instruction file, and its own folder. Each bot ha
 What the assistant is doing is shown right inside the conversation.
 
 - During a 1:1 chat run, the first visible tool step or progress report opens the work trace automatically. If the user closes it, its toggle shows a localized summary of the current tool or subagent, the latest completed step when tools are between calls, a newer progress report, or the latest server status. Its label stays on one line and truncates long text. Before any step or report it can show left-aligned "Thinking…" text with a light sweep. The first recorded activity or reply text replaces it, and gaps between tool calls keep the latest activity summary. Retry statuses use the same light sweep with a spinner before the text. Both stay static with reduced motion. The first reply text dismisses the waiting line and puts the running "Working for" timer above the reply. Consecutive tool steps are always grouped in the 1:1 trace, including when there are no reports. Reports appear in order between groups. Text streamed before a tool call is preserved as a report directly before that call, including after reopening the chat. Each group starts collapsed under a localized summary of the active or latest step. The next tool joins that group until a report starts a new one. New steps preserve the group’s open state. The trace collapses when the reply starts. On completion it returns to the collapsed state and the header reads "Worked for 21s" above the answer. A completed reply with recorded timing retains that line even if it used no tools, including when history is reopened. The line is expandable only when there are details. A turn ends with an answer or an error (spec 0027 §2.2). In a team thread each working bot gets one typing line at the bottom (spec 0018). (issue #223, #799, #874)
+- When a 1:1 user turn starts a tool without an opening report, show a localized introduction based on that first tool. An actual opening report or tool narration already in the trace takes precedence.
 - Opening a tool group lists each tool with its icon and original label. Running tool labels shimmer. Command labels stay in place when the motion ends. Accessible descriptions expose the execution status. Expanding a step animates its arguments and result downward as code blocks. A step is one `step` row, which may also carry the tool arguments and the result (spec 0027 §2.3). Live steps arrive as `message` events, and past steps arrive in the `conversation.read` page. The same labels are used for a Worker's transcript.
 - When a run creates Workers, a "Running N Workers" group is shown. Each Worker is one line with a color dot, label, current activity, engine, elapsed time, and an in-progress spinner or a done mark (spec 0027 §2.3).
 - A Worker is found by its owning bot and the conversation that started it. `worker.list` returns only that bot's Workers (spec 0027 §2.3).
@@ -87,6 +88,7 @@ What the assistant is doing is shown right inside the conversation.
 - While at least one Worker is running, an "N Workers" chip is shown above the composer.
 - Clicking a Worker line opens that Worker in the "Workers" tab of the right panel. It shows a back button, the Worker label, the task instruction (as a user bubble), and the steps and answer, and it updates live from `worker` events. The composer at the bottom ("Send follow-up to Worker.") sends to that Worker (`worker.steer`).
 - Tool input and output are only rendered, never executed. Long output is truncated.
+- Tool detail chevrons point right when closed and down when open. Keyboard focus emphasizes disclosure labels and icons.
 
 ### Delivery of a sent message
 
@@ -98,22 +100,22 @@ What the assistant is doing is shown right inside the conversation.
 
 ### Message queue
 
-The composer stays open while a run is in progress. A message entered with Enter/Send is not sent at once; it is added to a queue above the composer (the same pattern as Codex and Claude Code).
+The composer stays open while a turn is in progress. The server owns the queue: a message entered with Enter/Send always goes to `conversation.send`, and when the conversation already has a running turn the server keeps the new turn waiting (spec 0027 §2.3). The strip above the composer lists those waiting turns (the same pattern as Codex and Claude Code).
 
 | Name | What it does |
 |---|---|
-| Default | When the run ends, fails, or is stopped, the first item in the queue is sent automatically |
-| Send now | Cuts the current run and sends that item at once (`conversation.queue.sendNow`) |
-| Edit | Edit the text of a queue item in place |
-| Order | Change by dragging or with the keyboard (↑/↓) |
-| Delete | Remove the item from the queue |
+| Default | When the running turn ends, fails, or is stopped, the server starts the first waiting turn |
+| Send now | Interrupts the running turn and starts that waiting turn at once (`conversation.queue.sendNow`) |
+| Edit | Edit the text of a waiting turn in place (`conversation.queue.edit`) |
+| Order | Change by dragging or with the keyboard (↑/↓) (`conversation.queue.move`) |
+| Delete | Remove the waiting turn (`conversation.queue.remove`) |
 
-- The queue is kept in `localStorage` per session key so it can be restored after a reload. Attachments are kept only in memory; what is saved and restored is the text.
-- Dispatch follows state, not the open chat. The main window runs one dispatcher: whenever a session has queued items, the server is connected, the first snapshot has landed, and that session has no turn of its own running, the first item is sent. This holds while another chat or screen is open and after a reload or restart. Running Workers and subagents do not hold the queue.
-- One item goes per turn. After an item is sent, the next waits until a new turn for that session starts and ends, or 30 s pass after delivery with no new turn. Send now goes through the same path, so the item it takes is sent once and the rest wait for the turn it starts.
-- Pop-out windows enqueue into the same `localStorage` queue and do not dispatch; the main window picks their items up through the `storage` event.
-- When no run is in progress, Send is an immediate `conversation.send` as before. Stop is shown only during a run.
-- The server holds waiting turns, and `conversation.queue.*` edits, reorders, deletes, and sends them now. The client `localStorage` queue is not used (spec 0027 §2.3).
+- The strip shows `conversation.queue.list` when a chat opens or reloads, and each `conversation.queue` event replaces it. So every waiting message shows, whatever started the running turn: this device, another device, a bot message, a wake, a Worker report, or a retry.
+- Edit, move, delete, and Send now change the strip at once and put it back if the server refuses, with a toast.
+- A waiting message is shown only in the strip. Its bubble joins the thread when its turn starts.
+- The composer counts as running while any non-routine turn of the conversation runs, not only a turn this device started. Stop is shown only then.
+- Send now interrupts every running turn of the conversation except a routine run.
+- Older versions kept a queue in `localStorage` (`maru.messageQueue`). On the first connected start after an upgrade, the app sends what is left there to the server once, in order, and deletes it.
 
 ### Message actions
 
