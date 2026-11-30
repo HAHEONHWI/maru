@@ -270,6 +270,13 @@ export const STATES = [
     hover: ".composer-row button[aria-label='Attach files']",
   },
   {
+    id: "composer-voice-notice",
+    scenario: "default",
+    enter: ["composer-voice-notice"],
+    localizedEntry: true,
+    reveal: ".toast-host[data-placement='titlebar'] .toast",
+  },
+  {
     id: "composer-images",
     scenario: "default",
     enter: ["composer-images", 4],
@@ -2375,6 +2382,15 @@ export async function enterState(action, arg, mac) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
+  if (action === "composer-voice-notice") {
+    const voice = await wait(() => document.querySelector(".composer-voice-button"), "voice button");
+    voice.click();
+    await wait(
+      () => document.querySelector(".toast-host[data-placement='titlebar'] .toast[role='status']"),
+      "voice notice",
+    );
+    return true;
+  }
   if (action === "usage-limit") {
     const bot = await wait(
       () =>
@@ -4271,7 +4287,7 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
       }, theme);
       for (const state of states) {
         await setSize(cdp, sizes[sizes.length - 1]);
-        await cdp.evaluate(setLanguage, "en");
+        await cdp.evaluate(setLanguage, state.localizedEntry ? lang : "en");
         await reload(cdp, Boolean(scenario.empty));
         await cdp.evaluate(inspect);
         let enterError = null;
@@ -4330,7 +4346,7 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
               await cdp.evaluate(settle);
             }
           }
-          if (lang !== "en") {
+          if (lang !== "en" && !state.localizedEntry) {
             await cdp.evaluate(setLanguage, lang);
             await cdp.evaluate(settle);
           }
