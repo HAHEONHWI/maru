@@ -79,6 +79,7 @@ export type ThreadItem = TimelineItem | BriefingFeedItem
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 const initialStick: StickState = { following: true, hasNew: false, unseen: [] }
+const THREAD_EDGE_FADE_SCROLL_DISTANCE = 24
 
 function StreamingRun({ run, statusInWork }: { run: Run; statusInWork?: true }) {
   const t = useT()
@@ -425,6 +426,22 @@ function maxScrollTop(element: HTMLElement): number {
   return Math.max(0, element.scrollHeight - element.clientHeight)
 }
 
+function edgeFadeOpacity(distance: number): string {
+  const progress = Math.min(1, Math.max(0, distance / THREAD_EDGE_FADE_SCROLL_DISTANCE))
+  return String(progress * progress * (3 - 2 * progress))
+}
+
+function updateThreadEdgeFades(element: HTMLElement): void {
+  const frame = element.parentElement
+  if (!frame) return
+  const top = element.scrollTop
+  frame.style.setProperty('--thread-top-fade-opacity', edgeFadeOpacity(top))
+  frame.style.setProperty(
+    '--thread-bottom-fade-opacity',
+    edgeFadeOpacity(maxScrollTop(element) - top),
+  )
+}
+
 function useStable<T>(next: T, reuse: (previous: T, value: T) => T): T {
   const [state, setState] = useState<{ prev: T; value: T }>(() => ({ prev: next, value: next }))
   if (state.prev !== next) {
@@ -714,6 +731,7 @@ export function Thread({
       topEdge.current.first = rowsRef.current[0]?.key ?? null
       topEdge.current.last = rowsRef.current.at(-1)?.key ?? null
       rememberAnchor(element)
+      updateThreadEdgeFades(element)
     },
     [applyStick, rememberAnchor],
   )
@@ -878,13 +896,15 @@ export function Thread({
           syncVisibility()
           return
         }
-        if (programmaticScroll.current.ignore) return
-        if (stickRef.current.following) {
-          if (!isAtBottom(element)) scrollToBottom(element, programmaticScroll.current)
-          return
+        if (!programmaticScroll.current.ignore) {
+          if (stickRef.current.following) {
+            if (!isAtBottom(element)) scrollToBottom(element, programmaticScroll.current)
+          } else {
+            holdReadingPosition(element, false)
+            noteJumpDistance(element)
+          }
         }
-        holdReadingPosition(element, false)
-        noteJumpDistance(element)
+        updateThreadEdgeFades(element)
       })
       resizeObserver.observe(element)
       if (contentRef.current) resizeObserver.observe(contentRef.current)
@@ -1099,6 +1119,7 @@ export function Thread({
   const onScroll = () => {
     const element = scroller.current
     if (!element) return
+    updateThreadEdgeFades(element)
     if (programmaticScroll.current.ignore) {
       rememberAnchor(element)
       noteJumpDistance(element)
