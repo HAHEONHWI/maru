@@ -146,7 +146,14 @@ function isDrawn(name: IconName): name is keyof typeof DRAWN {
   return name in DRAWN
 }
 
-export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
+export const FALLBACK_ICON: IconName = 'fileCode'
+
+export function isIconName(name: unknown): name is IconName {
+  return typeof name === 'string' && (Object.hasOwn(DRAWN, name) || Object.hasOwn(ICONS, name))
+}
+
+export function Icon({ name: requested, size = 16 }: { name: IconName; size?: number }) {
+  const name = isIconName(requested) ? requested : FALLBACK_ICON
   if (isDrawn(name)) {
     return (
       <svg

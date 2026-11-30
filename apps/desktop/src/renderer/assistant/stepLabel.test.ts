@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { StepStatus } from '../../shared/assistant'
 import { setCurrentLanguage } from '../../shared/i18n'
+import { isIconName } from './icons'
 import { presentStep, presentStepSummary } from './stepLabel'
 
 const step = (
@@ -162,5 +163,34 @@ describe('presentStepSummary', () => {
     expect(presentStepSummary({ ...shell, status: 'done' }).label).toBe('명령 실행')
     expect(presentStepSummary({ ...shell, status: 'error' }).label).toBe('명령 실행')
     expect(presentStep({ ...shell, status: 'error' }).label).toBe('printf ok')
+  })
+})
+
+describe('step icons', () => {
+  it('names only icons the icon set draws', () => {
+    for (const tool of [
+      'shell',
+      'exec',
+      'grep',
+      'connector_search',
+      'connector_call',
+      'history',
+      'memory_search',
+      'read',
+      'write',
+      'edit',
+      'web_fetch',
+      'browser',
+      'worker',
+      'mcp__maru__shell',
+      'unknown_tool',
+    ]) {
+      expect(isIconName(step(tool, '').icon), tool).toBe(true)
+    }
+  })
+
+  it('does not accept a name the icon set lacks', () => {
+    expect(isIconName('notAnIcon')).toBe(false)
+    expect(isIconName('toString')).toBe(false)
   })
 })

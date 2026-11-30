@@ -2140,7 +2140,11 @@ button.mention-chip:focus-visible {
   flex: none;
   width: var(--size-step-icon);
   place-items: center;
-  color: var(--text-quaternary);
+  color: var(--text-tertiary);
+}
+
+.work-toggle-icon:empty {
+  display: none;
 }
 
 .work-toggle > .icon {
