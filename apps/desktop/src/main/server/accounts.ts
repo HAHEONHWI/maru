@@ -1294,7 +1294,7 @@ export function createServerAccountsService(
           }
           const added = await state.source.call('account.add', {
             kind: 'subscription',
-            id: input.id,
+            id: freeAccountId(state.accounts, input.id),
             label,
             engine: input.engine,
           })
@@ -1340,5 +1340,13 @@ export function createServerAccountsService(
       cancelledSignIns.clear()
       listeners.clear()
     },
+  }
+}
+
+export function freeAccountId(taken: ReadonlyMap<string, unknown>, id: string): string {
+  if (!taken.has(id)) return id
+  for (let n = 2; ; n += 1) {
+    const next = `${id}-${n}`
+    if (!taken.has(next)) return next
   }
 }

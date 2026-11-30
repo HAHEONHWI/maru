@@ -2,7 +2,12 @@ import { generateKeyPairSync, sign as signBytes } from 'node:crypto'
 import type { Account } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MaruServerStatus } from '../../shared/connection'
-import { createServerAccountsService, signInPhaseOf, type ServerAccountSource } from './accounts'
+import {
+  createServerAccountsService,
+  freeAccountId,
+  signInPhaseOf,
+  type ServerAccountSource,
+} from './accounts'
 import { connectMaruServer, type MaruServerClient } from './client'
 import { FakeMaruServer } from './fake-server'
 
@@ -370,5 +375,16 @@ describe('Claude sign-in when the server is already signed in', () => {
     } finally {
       service.stop()
     }
+  })
+})
+
+describe('freeAccountId', () => {
+  it('keeps a free id and numbers one that is taken', () => {
+    expect(freeAccountId(new Map(), 'claude-claude')).toBe('claude-claude')
+    const taken = new Map([
+      ['claude-claude', {}],
+      ['claude-claude-2', {}],
+    ])
+    expect(freeAccountId(taken, 'claude-claude')).toBe('claude-claude-3')
   })
 })
