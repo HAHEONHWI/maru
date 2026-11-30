@@ -199,6 +199,7 @@ export type Run = {
   failedModel?: string | null
   routine?: true
   statusLine?: true
+  stoppedWhileRunning?: true
   steps: RunStep[]
 }
 

@@ -1,7 +1,7 @@
 # 0052. Notes in an Obsidian-compatible vault
 
 - Status: accepted
-- Issue: [#1119](https://github.com/chaeyn/maru/issues/1119)
+- Issue: [#1119](https://github.com/chaeyn/maru/issues/1119); links on move, daily notes, and templates: [#1168](https://github.com/chaeyn/maru/issues/1168)
 - Related: ADR [0021](../adr/0021-notes-in-an-obsidian-vault.md); spec [0040](0040-documents-and-knowledge.md) (Maru Documents, the MCP endpoint in §6); spec [0028](0028-connectors.md) (connectors, effects); spec [0004](0004-memory-and-profile.md) (bot memory)
 
 ## Goal
@@ -28,7 +28,9 @@ In this change (first PR):
 
 Second PR: the bundled `obsidianmd/obsidian-skills` (§7) and the desktop Notes panel on the vault (tree, preview and edit, backlinks), with Settings → Notes → **Use an existing vault**.
 
-Not in scope: sync between machines, bundling Obsidian, rewriting links on rename, more than one vault per server.
+Third PR (#1168): moving a note updates the links to it (§3.1), and the daily note and templates follow the vault's Obsidian settings (§3.2), so a bot needs neither the Obsidian app nor `obsidian-cli` for them.
+
+Not in scope: sync between machines, bundling Obsidian, more than one vault per server.
 
 ## Design
 
@@ -82,10 +84,11 @@ The endpoint `/mcp` and `maru mcp` serve the vault (spec 0040 §6.1 and §6.2 ar
 | `search_documents` | `query`, `limit?` (at most 20), `folder?` | Searches the index (§2). Returns path, title, snippet, and updated | read |
 | `read_document` | `path` or `id` | Returns path, title, `version`, props, body, tags, tasks, links (each with the note it resolves to, or `null`), and backlinks | read |
 | `list_documents` | `path?`, `tag?`, `tasks?`, `limit?`, `cursor?` | Lists the notes and folders in a folder, or the notes with a tag, or the open (`tasks: "open"`), done, or all tasks in the vault | read |
-| `write_document` | `path` or `id`, or `title` with `parent?`; `body?`, `props?`, `version?` | Creates a note, or replaces the body and merges props of an existing one. Replacing needs the `version` from a read | write |
+| `write_document` | `path` or `id`, or `title` with `parent?`; `body?`, `props?`, `version?`, `template?` | Creates a note, or replaces the body and merges props of an existing one. Replacing needs the `version` from a read. A new note can start from a template (§3.2) | write |
 | `edit_document` | `path` or `id`, `old_text`, `new_text`, `version?` | Replaces one exact occurrence. Refused when the text occurs zero times or more than once, or when `version` is given and stale | write |
 | `add_to_inbox` | `text`, `title?` | Appends a dated entry to `Inbox.md` at the root, created on first use | write |
-| `move_document` | `path` or `id`, `to` | Moves or renames a note. Refused when `to` exists | irreversible |
+| `daily_note` | `date?` (`YYYY-MM-DD`, default today), `text?` | Returns the daily note for that day. With `text`, appends it as a new line. A missing note is created from the daily note template (§3.2). A read-only token can read an existing daily note | write |
+| `move_document` | `path` or `id`, `to` | Moves or renames a note and updates the links to it (§3.1). Refused when `to` exists | irreversible |
 | `delete_document` | `path` or `id`, `version?` | Moves the note into `.trash/`, keeping its folders | irreversible |
 
 Write rules:
@@ -98,16 +101,45 @@ Write rules:
 
 An add_to_inbox entry starts with a heading of the UTC date (`## YYYY-MM-DD`), then the title as a second heading when one was given, then the text, as before.
 
+#### 3.1 Links on move
+
+`move_document` updates links the way Obsidian does with **Automatically update internal links** on.
+
+- Every note in the vault is scanned for `[[target]]` and `![[target]]` links, with `#heading`, `#^block`, and `|alias` parts, and for Markdown links `[text](path.md)` and `[text](<path.md>)` with an optional `#fragment` and title. Links in fenced code and inline code are skipped. Links in front matter are included.
+- For each link, the note it resolves to before the move (§2) is compared with the note it would resolve to after. A link that still reaches the same note is left as written, so `[[Plan]]` stays when `Plan.md` only changes folder. A link with a `/` counts as still reaching it only through an exact path. The moved note's own links are checked from its new folder.
+- A link that breaks gets a new target. Only the target text changes: the `!`, the heading, block, alias, label, title, and the wiki or Markdown form of each link are kept. The target follows `newLinkFormat` in `.obsidian/app.json` (default `shortest`): `shortest` writes the file name when no other note has it and the vault path otherwise, `absolute` writes the vault path, and `relative` writes the path from the linking note's folder. Wiki links drop `.md`. Markdown links keep `.md` and write a space as `%20`, except inside `<…>`. When the preferred form would not resolve to the note, the vault path is written. `useMarkdownLinks` does not apply, because a move never changes a link's form.
+- A link by bare name that two or more notes share (file names or aliases), one of them the moved note, is ambiguous. It is left as is and returned in `ambiguousLinks` with the note that holds it.
+- Before planning, the index re-reads every file whose modified time changed, so an edit made in Obsidian just before the move is not lost.
+- The result is the moved note as `read_document` returns it, plus `updatedLinks` (each changed note's new path and how many links changed) and `ambiguousLinks`.
+
+#### 3.2 Daily notes and templates
+
+Settings come from the vault's `.obsidian` folder each time a tool runs. A missing or unreadable file, or a missing key, falls back to Obsidian's default.
+
+| File | Key | Default |
+| --- | --- | --- |
+| `daily-notes.json` | `folder` | the vault root |
+| `daily-notes.json` | `format` | `YYYY-MM-DD` |
+| `daily-notes.json` | `template` | none |
+| `templates.json` | `folder` | the vault root |
+| `templates.json` | `dateFormat` | `YYYY-MM-DD` |
+| `templates.json` | `timeFormat` | `HH:mm` |
+
+- The daily note's path is `<folder>/<date in format>.md`. A format with `/` makes subfolders, as in Obsidian. A missing daily note is created from its template, or empty when the template is not set or not found. Appending adds the text as a new line at the end of the note. The commit message is `daily <path>`.
+- `write_document` with `template` looks for the template in the templates folder first, then at that path from the vault root. A template that is not found is refused with `not_found`. A template on a note that exists is refused. The filled template is the note's text. `props` are merged into the template's front matter, and `body` is added on a new line after the template's body.
+- Variables, as the core Templates plugin fills them: `{{title}}` is the new note's file name without `.md`, `{{date}}` and `{{time}}` use the templates `dateFormat` and `timeFormat`, and `{{date:FORMAT}}` or `{{time:FORMAT}}` use the given format. In a daily note template, `{{date}}` uses the daily note format and the date is the daily note's day.
+- Dates use the server's local time and these Moment.js tokens: `YYYY YY Q MMMM MMM MM M DDDD DDD DD Do D dddd ddd dd d E GGGG WW W HH H hh h mm m ss s A a X x`, with English names, and `[text]` for literal text. Other letters are written as they are.
+
 ### 4. Approval
 
-The plugin's `maru.json` marks the read tools `read`, the write tools `write`, and `move_document` and `delete_document` `irreversible`. The server treats those two as `irreversible` for the notes connector even when an older copy of the plugin has no rule for them. `decide` asks before a bot calls `move_document` or `delete_document` on the notes connector. Every other run stays Full access as in #750: create and edit run with no approval. An agent outside Maru that holds a write token is the person's own agent and is not asked.
+The plugin's `maru.json` marks the read tools `read`, the write tools `write`, and `move_document` and `delete_document` `irreversible`. The server treats those two as `irreversible` for the notes connector even when an older copy of the plugin has no rule for them. `decide` asks before a bot calls `move_document` or `delete_document` on the notes connector. The approval for a move also says how many other notes will have their links changed ("Updates links in 3 notes."), from the same plan the move uses. Every other run stays Full access as in #750: create and edit run with no approval. An agent outside Maru that holds a write token is the person's own agent and is not asked.
 
 ### 5. Git
 
 Each change through a tool is one commit that touches only the files of that change (`git add` and `git commit` limited to those paths), so the person's own uncommitted edits elsewhere in the vault are not swept in.
 
 - The author is `<bot name> <bot@maru.invalid>`, the committer `Maru <maru@maru.invalid>`. A call through a bearer token uses the token's name. A call through `maru mcp` with no bot uses `Maru`.
-- The message is `<verb> <path>`, for example `write Projects/Plan.md` or `move A.md to B/A.md`.
+- The message is `<verb> <path>`, for example `write Projects/Plan.md` or `move A.md to B/A.md`. A move that changes links in other notes commits the move and every changed note together, with the message `move A.md to B/A.md and update links in 2 notes`, so one revert undoes all of it.
 - Commits run one at a time per vault.
 - A change the watcher sees under `Maru/<bot name>/` is committed with that bot as the author, so memory a bot writes with its own file tools is committed too. Other changes the watcher sees are the person's and are not committed by Maru.
 - When `git` is missing or a commit fails, the change stays on disk and the failure is logged. The tool still succeeds.
@@ -159,8 +191,11 @@ All tests use synthetic vaults in temporary folders.
 - Each write is a commit whose author is the bot.
 - Memory migration keeps every file's content, leaves `memory.backup`, and can run twice.
 - Links, backlinks, tags, and tasks are found, including a link with a label, `[[name#heading]]`, and aliases.
+- A rename rewrites wikilinks, embeds, heading, block, and alias links, and Markdown links, skips code, and is one commit with every changed note.
+- A move to another folder keeps a name link that still resolves, rewrites path links and the moved note's own relative links, and follows `newLinkFormat` `absolute` and `relative`. A shared name gets the full path. An ambiguous name is left alone and reported.
+- The move approval says how many notes will change.
+- The daily note path and template follow `daily-notes.json`, and the defaults when it is missing. A template from `templates.json` fills `{{title}}`, `{{date}}`, `{{time}}`, and `{{date:FORMAT}}`.
 
 ## Open questions
 
-- Rewriting links when a note is renamed, as Obsidian does.
 - Whether the index should be stored on disk for very large vaults.

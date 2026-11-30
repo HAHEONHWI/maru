@@ -4,7 +4,7 @@
   "private": true,
   "description": "Orchestrated job record schema, validation, and native-source merge for Maru.",
   "author": "Geunyoung Chae (chaeyn)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"

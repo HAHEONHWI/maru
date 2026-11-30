@@ -459,19 +459,53 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     expect(page.messages.find((row) => row.id === 'q')?.replyTo).toBeUndefined()
   })
 
-  it('Stop ends the turn and draws the server’s end row', async () => {
+  it('marks a running stop for timing and hides the server’s confirmation', async () => {
     const h = await setup()
     await h.chat.send({ sessionKey: KEY, text: 'Go', attachments: [] })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
-    h.server.delta('turn-id-1', 'partial', 'Half')
 
     await h.chat.abort(KEY)
     await until(() => h.lastRun('turn-id-1')?.state === 'aborted')
+    expect(h.lastRun('turn-id-1')?.stoppedWhileRunning).toBe(true)
     expect(h.server.requests.at(-1)).toMatchObject({
       method: 'conversation.stop',
       params: { conversation: CONVERSATION },
     })
-    expect(h.messages().at(-1)).toMatchObject({ role: 'system', text: 'Stopped.' })
+    expect(h.messages().at(-1)).toMatchObject({
+      role: 'system',
+      text: 'Stopped.',
+      display: false,
+      serverTurnId: 'turn-id-1',
+    })
+  })
+
+  it('hides queued stops and keeps timing on stopped partial replies in history', async () => {
+    const h = await setup()
+    await h.chat.send({ sessionKey: KEY, text: 'Go', attachments: [] })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+    await h.chat.send({ sessionKey: KEY, text: 'Queue this', attachments: [] })
+    expect(h.server.turn('turn-id-2').state).toBe('queued')
+    h.server.endTurn('turn-id-2', 'stopped', false)
+    await until(() => h.lastRun('turn-id-2')?.state === 'aborted')
+    expect(h.lastRun('turn-id-2')?.stoppedWhileRunning).toBeUndefined()
+
+    h.server.addRow({
+      kind: 'assistant',
+      id: 'partial',
+      conversation: CONVERSATION,
+      turn: 'turn-id-1',
+      text: 'Half',
+      post: 'reply',
+      attachments: [],
+      model: null,
+    })
+    h.server.endTurn('turn-id-1', 'stopped')
+    const { messages } = await h.chat.openSession(KEY)
+    expect(messages.find((row) => row.id === 'end-turn-id-2')).toMatchObject({ display: false })
+    expect(messages.find((row) => row.id === 'partial')).toMatchObject({
+      text: 'Half',
+      workTurn: { id: 'turn-id-1', state: 'aborted', endedAt: expect.any(Number) },
+    })
   })
 
   it.each([

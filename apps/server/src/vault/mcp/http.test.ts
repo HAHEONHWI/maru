@@ -27,6 +27,7 @@ describe("notes MCP over HTTP", () => {
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
     expect(names).toEqual([
       "add_to_inbox",
+      "daily_note",
       "delete_document",
       "edit_document",
       "list_documents",

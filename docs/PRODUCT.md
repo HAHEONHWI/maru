@@ -44,7 +44,7 @@ In this document, "home server" means the always-on machine that runs Maru Serve
 - **Remote work (home server terminal / Claude Code) is required** on Web and iOS.
 - iOS: **native SwiftUI**, internal distribution (Xcode install or TestFlight internal testing, no App Store review).
 - Milestones were reordered so that **replacing the previous assistant setup comes first**.
-- License: **MIT** (the same as OpenClaw).
+- License: **Apache-2.0** (changed from MIT on 2026-11-29; releases up to 0.2.1-beta.1 stay MIT).
 - External access: **Cloudflare Tunnel + Access (app), Tailscale (administration)** (§5.1).
 - GitHub is run at open-source quality from the start (§13).
 
@@ -52,7 +52,7 @@ In this document, "home server" means the always-on machine that runs Maru Serve
 
 ## 1. One-line definition and why it exists
 
-**Maru is an on-premises (MIT) control plane that ties together agent bots that run like CLIs across the user's machines.**
+**Maru is an on-premises (Apache-2.0) control plane that ties together agent bots that run like CLIs across the user's machines.**
 
 The short wedge, the copy, and the competitive frame are collected in [`POSITIONING.md`](POSITIONING.md). This section is the body of the product definition.
 
@@ -99,7 +99,7 @@ Name: *maru* is the central hall of a traditional Korean house, the space every 
 |---|---|---|---|---|---|---|
 | One line | Hosted assistant bot | Open chat app in the hosted-bot style | Powerful open agent | Open agent runtime | Single-machine multi-agent coding | **On-prem bot control plane + workspace** |
 | First use | No setup | Signed installer | Works right after install | Needs Gateway and channel setup | Differs per tool | No setup (goal) |
-| Openness | Closed | Open source (Apache-2.0) | Open source (MIT) | Open source (MIT) | Mixed | Open source (MIT) |
+| Openness | Closed | Open source (Apache-2.0) | Open source (MIT) | Open source (MIT) | Mixed | Open source (Apache-2.0) |
 | Where agents run | Hosted service | Local + a cloud computer per bot | Self-run | Self-hosted | Usually one development machine | **The user's nodes** (Maru Server, v0.5) |
 | Bot/skill package | Inside the app | Connected apps | Skills and tools | Plugins and skills | Harness-specific | **Maru Bot + standard skills** |
 | Work continues across devices | Tied to the app | Chat-centered | Out of scope | Runtime only | Usually a single host | **Control plane goal** (MVP: app + home server) |
@@ -125,7 +125,7 @@ OpenMausBot code is Apache-2.0, so it can be read and copied. Copied code is rec
 
 - Hosted assistant bots, coding CLIs, notes, and calendars are scattered, so the same context is explained again and again.
 - **What can be replaced is replaced by Maru bots and skills.** What does not need replacing is connected inside Maru.
-- Maru is **open source (MIT) from the start**, so that anyone with a home server can run the same plane (§14).
+- Maru is **open source (Apache-2.0)**, so that anyone with a home server can run the same plane (§14).
 - Assumed success measures: sustained real use without a hosted bot, a five-minute install path, portable bot and skill packs, and later a two-node demo. Star count is not a goal.
 
 ---
@@ -368,7 +368,7 @@ Assumption: if the M1 schedule is at risk, features are cut (for example, Drive 
 
 | Item | Status | To do |
 |---|---|---|
-| Maru license | **Decided: MIT** | Add LICENSE to the repository (M0) |
+| Maru license | **Decided: Apache-2.0** (MIT until 2026-11-29) | LICENSE and NOTICE in the repository |
 | Use of reference repository code | **Resolved** | The Workspace repository is a design reference project. Its author confirmed there is no license issue (§8) |
 | Provenance record | In operation | [`PROVENANCE.md`](PROVENANCE.md) records copied and modified files and their original location |
 | Third-party licenses | Not checked | Generate the dependency license list and confirm that no proprietary bundle is included |
@@ -392,7 +392,7 @@ The v0.1 questions on storage, local versus server source of truth, the external
 | 5 | Public name and package names | Keep `maru` + scoped packages / a different public name | See §11. Needed before the server and protocol packages are published (§14) (v0.5) | Public alpha (P) |
 | 6 | How performance is measured against comparable agent runtimes | Public benchmark / a set of real task scenarios / both | Assumption: a set of real task scenarios (briefing, mail, delegated coding) + a recorded success rate | Public alpha (P) |
 | 7 | Copyright holder line in `LICENSE` | Keep the real name / GitHub handle only / "Maru contributors" | **Decided:** the name is kept, as it is in `LICENSE` | Decided |
-| 8 | One-line install method | Install script / npm / package manager | **Decided (desktop):** `scripts/install.sh` is served as `maru.chaeyn.com/install.sh`, and downloads come from the public R2 bucket `releases.maru.chaeyn.com` (spec [0007](specs/0007-one-line-installer.md), ADR [0011](adr/0011-desktop-auto-update.md)). The repository is public (MIT). The server side and `INSTALL_FOR_AGENTS.md` (planned, not in the repository yet) continue in the public alpha | Public alpha (P) |
+| 8 | One-line install method | Install script / npm / package manager | **Decided (desktop):** `scripts/install.sh` is served as `maru.chaeyn.com/install.sh`, and downloads come from the public R2 bucket `releases.maru.chaeyn.com` (spec [0007](specs/0007-one-line-installer.md), ADR [0011](adr/0011-desktop-auto-update.md)). The repository is public (Apache-2.0). The server side and `INSTALL_FOR_AGENTS.md` (planned, not in the repository yet) continue in the public alpha | Public alpha (P) |
 | 9 | **(Added in v0.5)** Order of the Maru Server transition and M2 | Transition first / finish M2 on the Gateway, then transition / in parallel | **Decided (2026-11-18):** phases 0–1 start at once, in parallel with M2 bug fixes. No new feature that depends on the Gateway is built. The device phase (5) comes after the switch-over (4) (spec 0027 §8, question 3) | Decided |
 | 10 | **(Added in v0.5)** The remaining questions of the Maru Server design | Spec [0027 §8](specs/0027-maru-server.md#8-owner-decisions) | **Decided (2026-11-19):** question 1a: a Claude or ChatGPT subscription may be used from the bot loop through the vendor's own sign-in, and every subscription entry in a chain has an API-key entry or another vendor's entry behind it. Users are responsible for the terms of their provider. Question 1b: a ChatGPT subscription does not go through the Codex CLI; Maru signs in directly with the "Sign in with ChatGPT" token sharing that OpenAI publishes for open-source and local apps, and a Claude subscription keeps using Claude Code over ACP. (Decided before that: own loop, all providers, no Discord, no "New topic", reactions kept, edit and resend kept, a Claude subscription connects the agent CLI over ACP, the primary device is the always-on home server, the sealing key comes from a systemd credential, the Keychain, or `maru unlock`, and the fallback chain also stands behind a model picked in the composer) | Decided |
 | 11 | **(Added 2026-11-19)** Connectors and plugins (spec [0028](specs/0028-connectors.md) §12) | — | **Decided (2026-11-19):** two fixed tools (`connector_search`, `connector_call`); a default account per service (the first one attached, changeable); a message that goes to another person is always a draft card, even under Full access; the OAuth client metadata document is at `/oauth/client-metadata.json` on the project site; the plugin system is built now; Slack, Gmail, Google Calendar, Google Drive, and Figma are required in v1 (no X; if needed, the user enters the client id of their own developer app). Built inside Maru Server phase 1 (1d). **Decided (2026-11-25, #847, spec [0046](specs/0046-google-mcp-gateway.md)):** Gmail, Google Calendar, and Google Drive are served by Maru's own gateway, so those three need no typed client id. Slack and Figma still use the user's own app. | Decided |
@@ -414,7 +414,7 @@ The project is run **as a public project** from the first commit, so that nothin
 | Dependencies | Dependabot (npm, GitHub Actions) weekly updates. Manual bumps of the OpenClaw packages end when the transition is finished (v0.5, §7) |
 | Documents | `docs/specs/` (feature spec first), `docs/adr/` (decision records; decisions in this document are moved into ADRs), `AGENTS.md` (rules for AI coding agents) |
 | Personal data | Never commit real names, emails, phone numbers, addresses, account IDs, tokens/keys, IPs or host names of personal machines, chat or assistant exports, memory/profile files, or screenshots of the real app in use. Private material stays in a private folder outside the repository, and tests use synthetic data only. The detailed rules are in `AGENTS.md` |
-| Community files | `LICENSE` (MIT), `README`, `CONTRIBUTING`, `CODE_OF_CONDUCT` (Contributor Covenant), `SECURITY`, `CODEOWNERS` |
+| Community files | `LICENSE` (Apache-2.0), `NOTICE`, `README`, `CONTRIBUTING`, `CODE_OF_CONDUCT` (Contributor Covenant), `SECURITY`, `CODEOWNERS` |
 | Secrets | No secrets in the repository. Only `.env.example` is committed, and GitHub secret scanning and push protection are on |
 
 ### 13.1 Build and distribution

@@ -4,7 +4,7 @@
   "private": true,
   "description": "Maru Server client protocol: frames, error codes, and the types and validators of every method and event.",
   "author": "Geunyoung Chae (chaeyn)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24"

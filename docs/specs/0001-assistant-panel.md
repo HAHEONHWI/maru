@@ -70,7 +70,9 @@ Each bot has a `bots` row, one instruction file, and its own folder. Each bot ha
 - While streaming, tool progress (the progress draft) is shown as one line, and it is replaced when the final answer arrives.
 - An answer is one bubble per turn. Progress notes and files are separate rows that the bot leaves with `maru send`. There is no handling that hides delivery mirrors or control tokens (such as `NO_REPLY`) (spec 0027 §1 item 21, §2.3). (issue #173)
 - A CLI agent is an `agent` account, and its answer for each turn is the single text of the last model step. The explanation before a tool call stays as that step's narration; it is drawn in the trace and does not become a bubble. Progress remarks the CLI leaves on its own do not become a second answer either. The answer of a turn started by an event, with no user row, is shown as is (spec 0027 §2.3).
-- System events written by the server (routine created, bot-to-bot message, Worker started, model switched, turn failed or stopped) are shown as one collapsible `event` row, not as a user bubble. They are told apart by type; the text is not parsed. A message from another bot shows the sending bot's name and avatar (spec 0027 §2.3). (issue #190)
+- System events written by the server (routine created, bot-to-bot message, Worker started, model switched, turn failed) are shown as one collapsible `event` row, not as a user bubble. They are told apart by type; the text is not parsed. A message from another bot shows the sending bot's name and avatar (spec 0027 §2.3). (issue #190)
+
+- A stop event adds no separate chat line. A turn observed running or with saved work shows its elapsed time in the left-aligned work trace. A queued turn cancelled before starting has no elapsed line.
 
 ### Work in progress and Workers
 

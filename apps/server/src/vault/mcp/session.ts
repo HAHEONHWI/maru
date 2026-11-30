@@ -9,6 +9,7 @@ const WRITES: ReadonlySet<VaultTool> = new Set([
   "write_document",
   "edit_document",
   "add_to_inbox",
+  "daily_note",
   "move_document",
   "delete_document",
 ]);

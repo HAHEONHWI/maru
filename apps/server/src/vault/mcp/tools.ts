@@ -44,7 +44,7 @@ const TOOLS: readonly ToolSpec[] = [
   {
     name: "write_document",
     title: "Write a note",
-    description: "Create a note, or replace the body and merge the props of an existing note. Replacing needs the version from read_document; a stale version is refused, so read the note again. Link notes with [[Name]].",
+    description: "Create a note, or replace the body and merge the props of an existing note. Replacing needs the version from read_document; a stale version is refused, so read the note again. A new note can start from a template (its name in the vault's templates folder): {{title}}, {{date}}, {{time}}, and {{date:FORMAT}} are filled in, and body is added after it. Link notes with [[Name]].",
     schema: {
       path: { type: "string", minLength: 1, maxLength: 4096 },
       id: { type: "string", minLength: 1, maxLength: 4096 },
@@ -53,6 +53,7 @@ const TOOLS: readonly ToolSpec[] = [
       body: { type: "string" },
       props: { type: "object" },
       version: { type: "string", maxLength: 64 },
+      template: { type: "string", minLength: 1, maxLength: 4096 },
     },
   },
   {
@@ -76,9 +77,15 @@ const TOOLS: readonly ToolSpec[] = [
     required: ["text"],
   },
   {
+    name: "daily_note",
+    title: "Daily note",
+    description: "Read today's daily note, or the one for date (YYYY-MM-DD), at the folder and file name the vault's daily notes settings give. With text, append it as a new line. A missing note is created from the daily note template.",
+    schema: { date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" }, text: { type: "string", minLength: 1 } },
+  },
+  {
     name: "move_document",
     title: "Move a note",
-    description: "Move or rename a note. The person approves it first. Refused when the destination exists.",
+    description: "Move or rename a note. The person approves it first. Refused when the destination exists. Every link to the note in the vault is updated in the same commit; a link whose name two notes share is left as is and returned in ambiguousLinks.",
     schema: { path: { type: "string", minLength: 1, maxLength: 4096 }, id: { type: "string", minLength: 1, maxLength: 4096 }, to: { type: "string", minLength: 1, maxLength: 4096 } },
     required: ["to"],
   },

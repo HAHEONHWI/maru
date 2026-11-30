@@ -1,4 +1,4 @@
-import type { Note } from "./note.js";
+import { titleOf, type Note } from "./note.js";
 
 export interface SearchHit {
   readonly path: string;
@@ -48,16 +48,35 @@ export class NoteIndex {
     const clean = target.trim().replace(/^\/+/u, "");
     if (clean.length === 0) return null;
     const withExt = clean.toLowerCase().endsWith(".md") ? clean : `${clean}.md`;
-    if (clean.includes("/")) {
-      const folder = from === undefined ? "" : from.split("/").slice(0, -1).join("/");
-      for (const candidate of [withExt, folder.length === 0 ? withExt : normalize(`${folder}/${withExt}`)]) {
-        const found = this.findPath(candidate);
-        if (found !== null) return found;
-      }
-    }
+    const found = this.resolvePath(clean, from);
+    if (found !== null) return found;
     const name = (withExt.split("/").at(-1) ?? withExt).slice(0, -3).toLowerCase();
     const names = this.nameMap();
     return names.get(name)?.[0] ?? names.get(clean.toLowerCase())?.[0] ?? null;
+  }
+
+  resolvePath(target: string, from?: string): string | null {
+    const clean = target.trim().replace(/^\/+/u, "");
+    if (!clean.includes("/")) return null;
+    const withExt = clean.toLowerCase().endsWith(".md") ? clean : `${clean}.md`;
+    const folder = from === undefined ? "" : from.split("/").slice(0, -1).join("/");
+    for (const candidate of [withExt, folder.length === 0 ? withExt : normalize(`${folder}/${withExt}`)]) {
+      const found = this.findPath(candidate);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+
+  candidates(target: string): readonly string[] {
+    const clean = target.trim().replace(/\.md$/iu, "").toLowerCase();
+    if (clean.length === 0 || clean.includes("/")) return [];
+    return this.nameMap().get(clean) ?? [];
+  }
+
+  withMove(from: string, to: string): NoteIndex {
+    const next = new NoteIndex();
+    for (const note of this.notes.values()) next.set(note.path === from ? { ...note, path: to, title: titleOf(to) } : note);
+    return next;
   }
 
   backlinks(path: string): string[] {

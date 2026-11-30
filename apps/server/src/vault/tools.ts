@@ -1,7 +1,9 @@
 import { isPlainObject, type VaultTool } from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
-import { joinFrontMatter, splitFrontMatter, type Note } from "./note.js";
-import { folderPath, notePath, type Vault } from "./vault.js";
+import { formatDate, parseDay } from "./moment.js";
+import { joinFrontMatter, splitFrontMatter, titleOf, type Note } from "./note.js";
+import { applyTemplate, readObsidianSettings } from "./obsidian.js";
+import { countOf, folderPath, notePath, type Vault } from "./vault.js";
 
 type Args = Readonly<Record<string, unknown>>;
 
@@ -32,6 +34,8 @@ export async function callVaultTool(vault: Vault, tool: VaultTool, args: Args, c
     case "add_to_inbox":
       refuseWrite(context);
       return inbox(vault, args, context);
+    case "daily_note":
+      return daily(vault, args, context);
     case "move_document":
       refuseWrite(context);
       return move(vault, args, context);
@@ -108,12 +112,14 @@ async function write(vault: Vault, args: Args, context: VaultCallContext): Promi
   const body = optionalString(args, "body");
   const props = propsOf(args["props"]);
   const version = optionalString(args, "version");
+  const template = optionalString(args, "template");
   const current = await vault.read(path);
   if (current === null) {
-    const text = joinFrontMatter(props ?? {}, body ?? "");
+    const text = template === undefined ? joinFrontMatter(props ?? {}, body ?? "") : await fromTemplate(vault, template, path, props, body, context);
     const note = await vault.write(path, text, { kind: "new" }, context.author, `write ${path}`);
     return view(vault, note);
   }
+  if (template !== undefined) throw new MethodError("invalid_params", `a template applies only to a new note, and ${path} exists`);
   if (version === undefined) throw new MethodError("conflict", `the note ${path} exists; read the note first and pass its version`);
   const parts = splitFrontMatter(current.text);
   const nextProps = props === undefined ? parts.props : { ...parts.props, ...props };
@@ -159,12 +165,74 @@ async function inbox(vault: Vault, args: Args, context: VaultCallContext): Promi
   return view(vault, note);
 }
 
+async function daily(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
+  const settings = await readObsidianSettings(vault.root);
+  const date = dayArg(args, context.now());
+  const name = formatDate(date, settings.daily.format);
+  const folder = folderPath(settings.daily.folder);
+  const path = notePath(folder.length === 0 ? name : `${folder}/${name}`);
+  const text = optionalString(args, "text");
+  const current = await vault.read(path);
+  if (current !== null && text === undefined) return view(vault, current);
+  refuseWrite(context);
+  if (current === null) {
+    const template = settings.daily.template.length === 0 ? null : await vault.read(notePath(settings.daily.template));
+    const filled = applyTemplate(template?.text ?? "", { title: titleOf(path), date, dateFormat: settings.daily.format, timeFormat: settings.templates.timeFormat });
+    const note = await vault.write(path, text === undefined ? filled : appended(filled, text), { kind: "new" }, context.author, `daily ${path}`);
+    return view(vault, note);
+  }
+  const note = await vault.write(path, appended(current.text, text ?? ""), { kind: "version", version: current.version }, context.author, `daily ${path}`);
+  return view(vault, note);
+}
+
+async function fromTemplate(
+  vault: Vault,
+  name: string,
+  path: string,
+  props: Record<string, unknown> | undefined,
+  body: string | undefined,
+  context: VaultCallContext,
+): Promise<string> {
+  const settings = await readObsidianSettings(vault.root);
+  const folder = folderPath(settings.templates.folder);
+  const paths = [...(folder.length === 0 ? [] : [notePath(`${folder}/${name}`)]), notePath(name)];
+  let template: Note | null = null;
+  for (const candidate of paths) {
+    template = await vault.read(candidate);
+    if (template !== null) break;
+  }
+  if (template === null) throw new MethodError("not_found", `no template ${name}`);
+  const filled = applyTemplate(template.text, {
+    title: titleOf(path),
+    date: context.now(),
+    dateFormat: settings.templates.dateFormat,
+    timeFormat: settings.templates.timeFormat,
+  });
+  if (props === undefined && body === undefined) return filled;
+  const parts = splitFrontMatter(filled);
+  const nextBody = body === undefined ? parts.body : appended(parts.body, body);
+  if (props === undefined && parts.raw !== null) return `${filled.slice(0, filled.length - parts.body.length)}${nextBody}`;
+  return joinFrontMatter({ ...parts.props, ...props }, nextBody);
+}
+
+export async function moveApprovalNote(vault: Vault, args: Args): Promise<string> {
+  const from = pathArg(args);
+  const to = notePath(requiredString(args, "to"));
+  const plan = await vault.previewMove(from, to);
+  const others = plan.changes.filter((change) => change.path !== to).length;
+  return others === 0 ? "No other note links to it." : `Updates links in ${countOf(others)}.`;
+}
+
 async function move(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
   const from = pathArg(args);
   const to = notePath(requiredString(args, "to"));
   if (from === to) throw new MethodError("invalid_params", "the note is already there");
-  const note = await vault.move(from, to, context.author);
-  return view(vault, note);
+  const { note, plan } = await vault.move(from, to, context.author);
+  return {
+    ...view(vault, note),
+    updatedLinks: plan.changes.map((change) => ({ path: change.path, links: change.links })),
+    ambiguousLinks: plan.ambiguous,
+  };
 }
 
 async function remove(vault: Vault, args: Args, context: VaultCallContext): Promise<unknown> {
@@ -173,7 +241,21 @@ async function remove(vault: Vault, args: Args, context: VaultCallContext): Prom
   return { path, trashedTo: trashed };
 }
 
-function view(vault: Vault, note: Note): unknown {
+function appended(existing: string, text: string): string {
+  const head = existing.replace(/\s*$/u, "");
+  return head.length === 0 ? `${text}\n` : `${head}\n${text}\n`;
+}
+
+function dayArg(args: Args, now: Date): Date {
+  const raw = optionalString(args, "date");
+  if (raw === undefined) return now;
+  const day = parseDay(raw);
+  if (day === null) throw new MethodError("invalid_params", "date must be YYYY-MM-DD");
+  day.setHours(now.getHours(), now.getMinutes(), now.getSeconds());
+  return day;
+}
+
+function view(vault: Vault, note: Note): Record<string, unknown> {
   return {
     id: note.path,
     path: note.path,
