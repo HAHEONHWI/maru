@@ -258,6 +258,7 @@ const subscriptions: SubscriptionsApi = {
   submitCode: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.submitCode, input),
   submitKey: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.submitKey, input),
   check: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.check, input),
+  rename: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.rename, input),
 }
 
 const agentAppearance: AgentAppearanceApi = {

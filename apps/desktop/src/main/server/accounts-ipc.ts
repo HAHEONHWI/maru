@@ -10,6 +10,8 @@ import {
   type SubscriptionActionResult,
   type SubscriptionCodeInput,
   type SubscriptionKeyInput,
+  type SubscriptionRenameInput,
+  ACCOUNT_LABEL_MAX,
 } from '../../shared/subscriptions'
 import { broadcastToWindows } from '../broadcast'
 import type { ServerAccountsService } from './accounts'
@@ -52,6 +54,16 @@ function parseKeyInput(raw: unknown): SubscriptionKeyInput | null {
   const apiKey = (raw as Record<string, unknown>).apiKey
   if (typeof apiKey !== 'string' || apiKey.length === 0 || apiKey.length > 4096) return null
   return { ...input, apiKey }
+}
+
+function parseRenameInput(raw: unknown): SubscriptionRenameInput | null {
+  const input = parseActionInput(raw)
+  if (!input) return null
+  const label = (raw as Record<string, unknown>).label
+  if (typeof label !== 'string') return null
+  const trimmed = label.trim()
+  if (trimmed.length === 0 || trimmed.length > ACCOUNT_LABEL_MAX) return null
+  return { ...input, label: trimmed }
 }
 
 function isHttpProvider(value: unknown): value is HttpProvider {
@@ -182,6 +194,14 @@ export function registerSubscriptionsIpc({
     },
   )
   ipc.handle(
+    SUBSCRIPTIONS_CHANNELS.rename,
+    async (event, raw: unknown): Promise<SubscriptionActionResult> => {
+      if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
+      const input = parseRenameInput(raw)
+      return input ? service.rename(input) : { ok: false, error: 'Enter a name.' }
+    },
+  )
+  ipc.handle(
     SUBSCRIPTIONS_CHANNELS.add,
     async (event, raw: unknown): Promise<SubscriptionActionResult> => {
       if (!fromWindow(event.sender)) return { ok: false, error: 'Unknown sender.' }
@@ -202,6 +222,7 @@ export function registerSubscriptionsIpc({
       SUBSCRIPTIONS_CHANNELS.submitCode,
       SUBSCRIPTIONS_CHANNELS.submitKey,
       SUBSCRIPTIONS_CHANNELS.check,
+      SUBSCRIPTIONS_CHANNELS.rename,
     ]) {
       ipc.removeHandler(channel)
     }

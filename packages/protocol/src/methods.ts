@@ -560,6 +560,10 @@ export const METHODS = {
     params: object({ id, key }),
     result: empty,
   },
+  "account.rename": {
+    params: object({ id, key, label }),
+    result: account,
+  },
   "account.test": {
     params: object({ id }),
     result: tagged("outcome", {

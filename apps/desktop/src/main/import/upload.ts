@@ -35,7 +35,6 @@ export type ComputerImportDeps = {
   target(): { url: string; device: string } | null
   sign(text: string): string
   headers(url: string): Record<string, string> | undefined
-  fetch(url: string, init: RequestInit & { duplex?: 'half' }): Promise<Response>
   env?: NodeJS.ProcessEnv
   home?: string
   platform?: NodeJS.Platform
@@ -183,7 +182,7 @@ async function putTar(
   )
   let response: Response
   try {
-    response = await deps.fetch(importUploadUrl(target.url, pathname), {
+    response = await fetch(importUploadUrl(target.url, pathname), {
       method: 'PUT',
       headers: {
         ...deps.headers(target.url),

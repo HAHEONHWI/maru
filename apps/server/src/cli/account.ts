@@ -17,6 +17,7 @@ import type { CliResult, RunOptions } from "./run.js";
 export type AccountArgs =
   | { readonly action: "ls" }
   | { readonly action: "rm"; readonly id: string }
+  | { readonly action: "rename"; readonly id: string; readonly label: string }
   | { readonly action: "test"; readonly id: string }
   | {
       readonly action: "add";
@@ -39,6 +40,7 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
   account add <id> --engine claude [--label <label>]
                                        add a Claude subscription that uses Claude Code on this server
   account rm <id>                      remove an account and its key
+  account rename <id> <label>          change the name an account shows
   account test <id>                    check that the key is accepted
   account signin <id> [--label <label>]
                                        sign in with ChatGPT; an existing Claude subscription opens Claude's page
@@ -100,9 +102,10 @@ export function parseAccountArgs(argv: readonly string[]): AccountArgs {
   }
   if (action === "rm") return { action, id: oneId(rest, "usage: maru account rm <id>") };
   if (action === "test") return { action, id: oneId(rest, "usage: maru account test <id>") };
+  if (action === "rename") return parseRename(rest);
   if (action === "add") return parseAdd(rest);
   if (action === "signin") return parseSignin(rest);
-  throw new UsageError("usage: maru account ls | add | rm | test | signin");
+  throw new UsageError("usage: maru account ls | add | rm | rename | test | signin");
 }
 
 export async function runAccount(args: AccountArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
@@ -148,6 +151,10 @@ export async function runAccount(args: AccountArgs, socketPath: string, options:
     case "rm":
       await callMethod(socketPath, "account.remove", { id: args.id, key: randomUUID() }, undefined, options.env);
       return { exitCode: 0, stdout: `removed ${args.id}\n`, stderr: "" };
+    case "rename": {
+      const renamed = await callMethod(socketPath, "account.rename", { id: args.id, key: randomUUID(), label: args.label }, undefined, options.env);
+      return { exitCode: 0, stdout: `renamed ${renamed.id} to ${renamed.label}\n`, stderr: "" };
+    }
     case "test": {
       const result = await callMethod(socketPath, "account.test", { id: args.id }, TEST_TIMEOUT_MS, options.env);
       if (result.outcome === "failed") return { exitCode: 1, stdout: `failed: ${result.error}\n`, stderr: "" };
@@ -212,6 +219,15 @@ function parseAdd(argv: readonly string[]): AccountArgs {
   const parsed: AccountArgs = { action: "add", id, provider: known, label: label ?? derivedAccountLabel(known) };
   if (baseUrl !== undefined) return { ...parsed, baseUrl };
   return parsed;
+}
+
+function parseRename(argv: readonly string[]): AccountArgs {
+  const [id, label, ...extra] = argv;
+  const usage = "usage: maru account rename <id> <label>";
+  if (id === undefined || id.startsWith("-") || label === undefined || extra.length > 0) throw new UsageError(usage);
+  const trimmed = label.trim();
+  if (trimmed.length === 0) throw new UsageError(usage);
+  return { action: "rename", id, label: trimmed };
 }
 
 function oneId(argv: readonly string[], usage: string): string {

@@ -156,6 +156,21 @@ describe('Models providers', () => {
     if (input) await api.cancel(input)
   })
 
+  it('renames a Claude subscription from the row menu', async () => {
+    const api = createFakeSubscriptions()
+    const rename = vi.spyOn(api, 'rename')
+    await mount(api)
+    await screen.findByText('Subscription · Claude Pro')
+    await openMenu(row('Subscription · Claude Pro'), 'Claude actions')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const input = await screen.findByRole('textbox', { name: 'Rename Claude' })
+    fireEvent.change(input, { target: { value: '  Work plan  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Subscription · Work plan')).toBeTruthy()
+    expect(rename).toHaveBeenCalledWith(expect.objectContaining({ label: 'Work plan' }))
+    expect(screen.queryByRole('textbox', { name: 'Rename Claude' })).toBeNull()
+  })
+
   it('shows a ChatGPT account as a subscription row like the Claude row, with no Codex row', async () => {
     await mount(createFakeSubscriptions({ set: 'chatgpt-single' }))
     const chatgpt = row((await screen.findByText('ChatGPT')).textContent ?? 'ChatGPT')

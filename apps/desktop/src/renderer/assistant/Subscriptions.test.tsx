@@ -96,6 +96,7 @@ function createHarnessApi(initial: ServerAccountEntry[]) {
   const submitCode = vi.fn(async () => ({ ok: true as const }))
   const submitKey = vi.fn(async () => ({ ok: true as const }))
   const check = vi.fn(async () => ({ ok: true as const }))
+  const rename = vi.fn(async () => ({ ok: true as const }))
 
   const api: SubscriptionsApi = {
     snapshot: vi.fn(async () => snapshot()),
@@ -111,6 +112,7 @@ function createHarnessApi(initial: ServerAccountEntry[]) {
     submitCode,
     submitKey,
     check,
+    rename,
   }
 
   return {
@@ -119,6 +121,7 @@ function createHarnessApi(initial: ServerAccountEntry[]) {
     signOut,
     test,
     add,
+    rename,
     pushAccount(serverId: string, deviceName: string, account: Account) {
       const idx = entries.findIndex(
         (entry) => entry.serverId === serverId && entry.account.id === account.id,

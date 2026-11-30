@@ -328,6 +328,7 @@ export const STATES = [
   { id: "group-live", scenario: "group", enter: ["group-live"] },
   { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
   { id: "group-mention", scenario: "group", enter: ["group-mention"] },
+  { id: "group-mention-delete", scenario: "group", enter: ["group-mention-delete"] },
   {
     id: "sent-mention",
     scenario: "group",
@@ -397,6 +398,12 @@ export const STATES = [
     scenario: "default",
     enter: ["models-page", "usage"],
     reveal: ".models-usage",
+  },
+  {
+    id: "models-rename",
+    scenario: "default",
+    enter: ["models-page", "rename"],
+    reveal: ".models-rename",
   },
   {
     id: "models-needs-sign-in",
@@ -848,6 +855,12 @@ export const STATES = [
     scenario: "default",
     enter: ["exchange", "single"],
     reveal: ".system-event",
+  },
+  {
+    id: "bot-message-queued",
+    scenario: "default",
+    enter: ["exchange", "queued"],
+    reveal: ".system-event-wait",
   },
   {
     id: "work-running-search",
@@ -1986,6 +1999,38 @@ export async function enterState(action, arg, mac) {
       "mention picker",
     ).then(() => true);
   }
+  if (action === "group-mention-delete") {
+    await enterState("group-mention", arg, mac);
+    const composer = document.querySelector("textarea.composer-input");
+    const frame = () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+    const key = (name) =>
+      composer.dispatchEvent(
+        new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }),
+      );
+    key("Enter");
+    await frame();
+    const picked = composer.value;
+    if (!/^Hey @\S.* $/.test(picked)) throw new Error(`picked mention is ${picked}`);
+    key("Backspace");
+    await frame();
+    if (composer.value !== "Hey ") {
+      throw new Error(`Backspace left ${JSON.stringify(composer.value)}`);
+    }
+    document.execCommand("undo");
+    await frame();
+    if (composer.value !== picked) {
+      throw new Error(`undo restored ${JSON.stringify(composer.value)}`);
+    }
+    await wait(
+      () => document.querySelector(".composer-highlight .mention-ink"),
+      "restored mention ink",
+    );
+    composer.setSelectionRange(picked.length, picked.length);
+    return true;
+  }
   if (action === "mention-uuid") {
     const setReactValue = (el, value) => {
       const proto =
@@ -2071,6 +2116,27 @@ export async function enterState(action, arg, mac) {
       );
       usage.click();
       await wait(() => document.querySelector(".models-usage"), "usage list");
+    } else if (arg === "rename") {
+      const menu = document.querySelector("button[aria-label='ChatGPT actions']");
+      if (!menu) throw new Error("no ChatGPT actions");
+      menu.focus();
+      menu.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+      const rename = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find(
+            (item) => item.textContent.trim() === "Rename",
+          ),
+        "Rename item",
+      );
+      rename.click();
+      await wait(() => document.querySelector(".models-rename"), "rename strip");
     } else if (arg === "status") {
       await wait(
         () => (document.body.textContent || "").includes("Signed out"),
@@ -3672,6 +3738,14 @@ export async function enterState(action, arg, mac) {
     );
     if (!button) throw new Error("no Writing bot");
     button.click();
+    if (arg === "queued") {
+      await wait(
+        () => (document.querySelector(".system-event-wait")?.textContent || "").includes("#1 in line"),
+        "the waiting bot message",
+      );
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
     if (arg === "single") {
       const row = await wait(
         () =>

@@ -15,10 +15,11 @@ import {
   clipText,
   insertMessage,
   listStoredMessages,
+  QUEUE_ORDER,
   updateStep,
   type StepData,
 } from "../conversations/messages.js";
-import { applyOnce, clearTurnRead, listQueue, noteTurnRead, QUEUE_ORDER, requireQueued } from "../conversations/queue.js";
+import { applyOnce, clearTurnRead, listQueue, noteQueueMoved, noteTurnRead, requireQueued } from "../conversations/queue.js";
 import { userReactionLines } from "../conversations/reactions.js";
 import { namedMembers, teamRoster } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
@@ -504,9 +505,10 @@ export function sendQueuedNow(
     const interrupted = withTransaction(host.db, () => {
       requireQueued(host.db, params.conversation, params.turn);
       const ended = interruptActive(host, params.conversation);
-      host.db.prepare("UPDATE turns SET queued = 0 WHERE id = ?").run(params.turn);
+      host.db.prepare("UPDATE turns SET queued = 0, started_at = ? WHERE id = ?").run(nowIso(host), params.turn);
       appendEvent(host.db, { type: "turn", ref: params.turn, createdAt: nowIso(host) });
       appendEvent(host.db, { type: "queue", ref: params.conversation, createdAt: nowIso(host) });
+      noteQueueMoved(host.db, params.conversation, nowIso(host));
       return ended;
     });
     for (const id of interrupted) controllerFor(host.db, id)?.abort();
@@ -1137,6 +1139,7 @@ function endTurnRow(
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
   if (int(row, "queued") === 0 && trigger !== "routine") clearTurnRead(db, conversationId);
+  if (int(row, "queued") === 1) noteQueueMoved(db, conversationId, now);
   return { conversationId, trigger };
 }
 
@@ -1342,10 +1345,11 @@ function claimNext(host: LoopHost, conversationId: string): void {
     if (row === undefined) return null;
     const id = text(row, "id");
     const updated = host.db
-      .prepare("UPDATE turns SET queued = 0 WHERE id = ? AND status = 'running' AND queued = 1")
-      .run(id);
+      .prepare("UPDATE turns SET queued = 0, started_at = ? WHERE id = ? AND status = 'running' AND queued = 1")
+      .run(nowIso(host), id);
     if (Number(updated.changes) === 0) return null;
     appendEvent(host.db, { type: "turn", ref: id, createdAt: nowIso(host) });
+    noteQueueMoved(host.db, conversationId, nowIso(host));
     if (text(row, "trigger") === "user") {
       appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
     }

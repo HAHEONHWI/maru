@@ -56,6 +56,7 @@ export type SystemEvent = {
   teamName?: string
   actions?: readonly SystemEventAction[]
   speakUpCase?: MemorySpeakUpCase
+  queuePosition?: number
 }
 
 export type DirectGroupOrigin = {
@@ -171,6 +172,7 @@ function fromProvenance(message: Message): SystemEvent | null {
       sourceSessionKey,
       sourceAgentId,
       senderName: name,
+      ...(message.queuePosition === undefined ? {} : { queuePosition: message.queuePosition }),
     })
   }
 
