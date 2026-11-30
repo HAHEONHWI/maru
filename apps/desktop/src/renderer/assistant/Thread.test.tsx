@@ -182,6 +182,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('draws the model change as a divider while keeping other system lines plain', () => {
+  renderThread([
+    {
+      kind: 'system-line',
+      key: 'model',
+      modelChange: {
+        before: { name: 'GPT-6.2 Sol', provider: 'chatgpt' },
+        after: { name: 'Claude Opus', provider: 'anthropic' },
+      },
+      message: message('model', 'system', 'Model changed from GPT-6.2 Sol to Claude Opus.'),
+    },
+    { kind: 'system-line', key: 'stop', message: message('stop', 'system', 'Stopped.') },
+  ])
+
+  const notice = screen.getByText('GPT-6.2 Sol').closest('.system-line-model-change')
+  expect(notice?.textContent).toBe('Model changed from GPT-6.2 Sol to Claude Opus.')
+  expect(
+    notice?.querySelectorAll('.system-line-model-name > svg[aria-hidden="true"]'),
+  ).toHaveLength(2)
+  expect(screen.getByText('GPT-6.2 Sol').querySelector('path')?.getAttribute('d')).toContain(
+    'M22.2819 9.8211',
+  )
+  expect(screen.getByText('Claude Opus').querySelector('path')?.getAttribute('d')).toContain(
+    'm4.7144 15.9555',
+  )
+  expect(notice?.closest('button')).toBeNull()
+  expect(screen.getByText('Stopped.').closest('.system-line-model-change')).toBeNull()
+})
+
 describe('Thread streaming focus', () => {
   it('does not move document.activeElement or set an active outline while the draft grows', () => {
     const start = [bubble('u1', 'user', 'Hello'), streaming('Hi')]
