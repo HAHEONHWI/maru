@@ -222,7 +222,7 @@ export function ComposerOverride({
           >
             <DropdownMenu.RadioGroup
               value={
-                settings.model ?? (settings.thinkingLevel === null ? DEFAULT_CHOICE : undefined)
+                settings.model ?? (settings.thinkingLevel === null ? DEFAULT_CHOICE : 'unselected')
               }
               onValueChange={(id) =>
                 select(id === DEFAULT_CHOICE ? { model: null, thinkingLevel: null } : { model: id })
