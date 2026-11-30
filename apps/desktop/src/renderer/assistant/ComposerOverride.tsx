@@ -76,6 +76,10 @@ function foldedModelItems(
   })
 }
 
+function composerEffortLabel(effort: string): string {
+  return effort === 'max' ? t('composer.ultraMaru') : thinkingLabel(effort)
+}
+
 function defaultMenuLabel(view: ControlsView): string {
   const levels = (
     view.defaults.thinkingLevels.length
@@ -83,7 +87,7 @@ function defaultMenuLabel(view: ControlsView): string {
       : thinkingLevelsFor(view, view.defaults.model)
   ).map((level) => level.id)
   const name = compactModelName(modelName(view, view.defaults.model))
-  const effort = thinkingLabel(shownEffort(null, view.defaults.thinkingLevel, levels))
+  const effort = composerEffortLabel(shownEffort(null, view.defaults.thinkingLevel, levels))
   return t('composer.useDefaultWith', { name, effort })
 }
 
@@ -96,13 +100,14 @@ function gateFor(loaded: Loaded, saving = t('common.saving')) {
   }
 }
 
-function MenuItem({ item }: { item: Item }) {
+function MenuItem({ item, isEffort }: { item: Item; isEffort?: boolean }) {
   if (item.older) {
     return null
   }
   return (
     <DropdownMenu.RadioItem
       value={item.id}
+      data-effort={isEffort ? item.id : undefined}
       className="menu-item choice-item"
       disabled={Boolean(item.disabledReason)}
       {...(item.group
@@ -162,7 +167,7 @@ export function ComposerOverride({
     levels.map((level) => level.id),
   )
   const name = compactModelName(rawName)
-  const effortLabel = thinkingLabel(effort)
+  const effortLabel = composerEffortLabel(effort)
   const label = t('composer.modelAndEffortWith', { text: `${name} ${effortLabel}` })
   const status = modelListStatus(loaded, () => reload(true))
   const availability =
@@ -172,13 +177,15 @@ export function ComposerOverride({
   const models = foldedModelItems(view?.models ?? [], shownRef, olderOpen)
   const efforts: Item[] = levels.map((level) => ({
     id: level.id,
-    label: thinkingLabel(level.id),
+    label: composerEffortLabel(level.id),
   }))
   const rows = models.length + efforts.length + 3
   const chip = (
     <>
       <span className="control-chip-text">{name}</span>
-      <span className="composer-model-effort">{effortLabel}</span>
+      <span className="composer-model-effort" data-effort={effort}>
+        {effortLabel}
+      </span>
     </>
   )
 
@@ -294,7 +301,7 @@ export function ComposerOverride({
                 </DropdownMenu.ItemIndicator>
               </DropdownMenu.RadioItem>
               {efforts.map((item) => (
-                <MenuItem key={item.id} item={item} />
+                <MenuItem key={item.id} item={item} isEffort />
               ))}
             </DropdownMenu.RadioGroup>
             {status && (

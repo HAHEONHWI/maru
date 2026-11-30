@@ -192,7 +192,7 @@ describe('composer controls for a Maru Server bot', () => {
       'Low',
       'Medium',
       'High',
-      'Max',
+      'UltraMaru',
     ])
     const opus = within(menu).getByRole('menuitemradio', {
       name: 'Claude Opus, Claude subscription · Claude Pro',
@@ -252,6 +252,25 @@ describe('composer controls for a Maru Server bot', () => {
     await pick(view, /^Model and effort:/, 'High')
     expect(await view.findByRole('button', { name: 'Model and effort: Sonnet High' })).toBeTruthy()
     expect(server.conversation('scout-main').effort).toBe('high')
+  })
+
+  it('selects UltraMaru and sends the existing max effort', async () => {
+    const server = await startServer()
+    server.setModelList({
+      state: 'fresh',
+      account: 'work',
+      models: [{ ...SONNET, efforts: [...SONNET.efforts, 'max'] }],
+      builtIn: false,
+      fetchedAt: null,
+    })
+    const view = openWindow(windowApi(await openDevice(server)))
+    const menu = await openMenu(view, /^Model and effort: Sonnet/)
+    const ultra = within(menu).getByRole('menuitemradio', { name: 'UltraMaru' })
+    expect(ultra.getAttribute('data-effort')).toBe('max')
+    await act(async () => fireEvent.click(ultra))
+    const trigger = await view.findByRole('button', { name: 'Model and effort: Sonnet UltraMaru' })
+    expect(within(trigger).getByText('UltraMaru').getAttribute('data-effort')).toBe('max')
+    expect(server.conversation('scout-main').effort).toBe('max')
   })
 
   it('shows a failed list with Retry, which refreshes the list on the server', async () => {
