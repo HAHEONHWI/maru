@@ -109,11 +109,16 @@ function stallSmoothScroll() {
   })
 }
 
+type ThreadTestOptions = {
+  older?: OlderStatus
+  onLoadOlder?: () => void
+  pinLatestReplyActions?: boolean
+}
+
 function renderThread(
   items: ThreadItem[],
-  agentsOrProps:
-    { id: string; name: string }[] | { older?: OlderStatus; onLoadOlder?: () => void } = [],
-  maybeProps: { older?: OlderStatus; onLoadOlder?: () => void } = {},
+  agentsOrProps: { id: string; name: string }[] | ThreadTestOptions = [],
+  maybeProps: ThreadTestOptions = {},
 ) {
   const agents = Array.isArray(agentsOrProps) ? agentsOrProps : []
   const props = Array.isArray(agentsOrProps) ? maybeProps : agentsOrProps
@@ -128,6 +133,7 @@ function renderThread(
           label="Conversation"
           older={extra.older}
           onLoadOlder={extra.onLoadOlder}
+          pinLatestReplyActions={extra.pinLatestReplyActions}
         />
       </UiProvider>
     </AssistantContext.Provider>
@@ -212,6 +218,41 @@ it('draws the model change as a divider while keeping other system lines plain',
 })
 
 describe('Thread streaming focus', () => {
+  it('pins actions only to the newest completed reply in the main conversation', () => {
+    const olderReply = bubble('a1', 'assistant', 'First answer.')
+    const latestReply = bubble('a2', 'assistant', 'Second answer.')
+    const ineligible: ThreadItem[] = [
+      {
+        kind: 'bubble',
+        key: 'progress',
+        message: { ...message('progress', 'assistant', 'Progress.'), progressNote: true },
+        delivery: { state: 'delivered' },
+      },
+      {
+        kind: 'bubble',
+        key: 'error',
+        message: { ...message('error', 'assistant', 'Error.'), error: true },
+        delivery: { state: 'delivered' },
+      },
+      bubble('u1', 'user', 'Follow-up'),
+      streaming('Still writing'),
+    ]
+    const { container, rerenderItems } = renderThread([olderReply, ...ineligible], {
+      pinLatestReplyActions: true,
+    })
+    const pinnedMessageIds = () =>
+      Array.from(
+        container.querySelectorAll('.message-actions[data-persistent]'),
+        (actions) => actions.closest<HTMLElement>('[data-message-id]')?.dataset.messageId,
+      )
+
+    expect(pinnedMessageIds()).toEqual(['a1'])
+    rerenderItems([olderReply, latestReply, ...ineligible])
+    expect(pinnedMessageIds()).toEqual(['a2'])
+    rerenderItems([olderReply, latestReply], { pinLatestReplyActions: false })
+    expect(pinnedMessageIds()).toEqual([])
+  })
+
   it('does not move document.activeElement or set an active outline while the draft grows', () => {
     const start = [bubble('u1', 'user', 'Hello'), streaming('Hi')]
     const { rerenderItems } = renderThread(start)
