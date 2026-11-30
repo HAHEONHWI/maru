@@ -912,6 +912,35 @@ describe('buildTimeline work items', () => {
     })
   })
 
+  it('introduces a first server tool when the run has no opening report', () => {
+    const startedAt = at(15, 10, 0)
+    const question = message('question', 'user', startedAt)
+    const shell = { ...step('command'), tool: 'shell', seq: 3, startedAt: startedAt + 2000 }
+    const active = run('active-turn', startedAt, { statusLine: true, steps: [shell] })
+    const withoutReport = build([question], null, { runs: [active] })
+    expect(works(withoutReport)[0]?.progressNotes).toEqual([
+      {
+        id: 'opening-command',
+        text: 'First, I’ll run a command to check.',
+        at: shell.startedAt,
+        seq: 3,
+      },
+    ])
+
+    const report = {
+      ...message('I will check the file.', 'assistant', startedAt + 1000),
+      seq: 2,
+      progressNote: true as const,
+      serverTurnId: active.runId,
+    }
+    const withReport = build([question, report], null, { runs: [active] })
+    expect(works(withReport)[0]?.progressNotes).toBeUndefined()
+    expect(withReport.map(describeItem)).toContain('bubble I will check the file.')
+
+    const plain = build([question], null, { runs: [{ ...active, steps: [] }] })
+    expect(works(plain)[0]?.progressNotes).toBeUndefined()
+  })
+
   it('keeps tool narration in one trace during the reply and when history is reloaded', () => {
     const startedAt = at(15, 10, 0)
     const first = message('question', 'user', startedAt)
