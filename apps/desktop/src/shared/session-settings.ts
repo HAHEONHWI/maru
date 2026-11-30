@@ -50,6 +50,7 @@ export type ModelOption = {
   thinkingDefault: string | null
   group?: string
   provider?: string
+  account?: string
   short?: string
   status?: 'current' | 'legacy'
   isNew?: boolean

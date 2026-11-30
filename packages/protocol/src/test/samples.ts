@@ -1933,6 +1933,23 @@ export const EVENT_SAMPLES: EventSamples = {
     { change: "delete", id: "note-1" },
   ],
   "document.update": [{ id: "note-1", update: "AQ", origin: "dev-1" }],
+  usage: [
+    { agents: [], checkedAt: at },
+    {
+      agents: [
+        {
+          agent: "antigravity",
+          device: "Test box",
+          plan: null,
+          limits: [{ name: "Gemini", usedPercent: 12, resetsAt: at, window: 300 }],
+          unknown: null,
+          checkedAt: at,
+          refreshing: true,
+        },
+      ],
+      checkedAt: at,
+    },
+  ],
   backup: [
     {
       id: "bak-1",

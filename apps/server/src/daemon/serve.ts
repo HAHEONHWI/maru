@@ -32,6 +32,7 @@ import { refreshSshAgents } from "../agents/ssh.js";
 import { registerPrimary } from "../devices/devices.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
+import { startUsage } from "../usage/list.js";
 import { startDailyJob } from "../daily/daily.js";
 import { startDesktopIdleLoop } from "../desktop/lifecycle.js";
 import { remoteDesktop } from "../desktop/remote.js";
@@ -457,6 +458,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     watcher.start();
     const stopWorkerEvents = deviceAsks(db).onConnect((device) => void pullWorkerEvents(services, device).catch(() => undefined));
     const stopCapacity = startCapacitySweep(services);
+    const stopUsage = startUsage(services);
     stopDesktopIdle = startDesktopIdleLoop({
       dataDir: paths.root,
       now: services.now,
@@ -486,6 +488,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopDaily();
         stopBackup();
         stopCapacity();
+        stopUsage();
         stopDesktopIdle?.();
         closeDocumentStore(db);
         move.close();

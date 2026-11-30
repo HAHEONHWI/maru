@@ -751,6 +751,7 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     getWindow: () => mainWindow,
     call: (refresh) => maruServer.call('usage.list', refresh ? { refresh: true } : {}),
+    onEvent: (listener) => maruServer.onEvent(listener),
   })
   app.on('will-quit', stopUsageIpc)
   const notificationSettings = createNotificationSettingsStore(

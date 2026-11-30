@@ -6,8 +6,14 @@ const gpu: UsageDevice = { id: "dev-gpu", name: "gpu", kind: "ssh", sshAlias: "t
 const other: UsageDevice = { id: "dev-other", name: "other", kind: "ssh", sshAlias: "test-other" };
 const joined: UsageDevice = { id: "dev-joined", name: "joined", kind: "joined", sshAlias: null };
 
-function install(deviceId: string, signedIn: boolean | null, name = "grok", identity: string | null = null): UsageInstall {
-  return { deviceId, name, signedIn, identity };
+function install(
+  deviceId: string,
+  signedIn: boolean | null,
+  name = "grok",
+  identity: string | null = null,
+  connected = true,
+): UsageInstall {
+  return { deviceId, name, signedIn, connected, identity };
 }
 
 describe("usageTarget", () => {
@@ -52,5 +58,15 @@ describe("usageTarget", () => {
       kind: "seats",
       seats: [{ id: gpu.id }],
     });
+  });
+
+  it("leaves out an agent that is not connected, and hides the agent when no device has it connected", () => {
+    const installs = [install(primary.id, true, "grok", null, false), install(gpu.id, true)];
+    expect(usageTarget("grok", primary.id, [primary, gpu], installs)).toEqual({
+      kind: "seats",
+      seats: [{ id: gpu.id, name: "gpu", kind: "ssh", sshAlias: "test-box", identity: null }],
+    });
+    const signedOut = [install(primary.id, true, "grok", null, false), install(gpu.id, true, "claude")];
+    expect(usageTarget("grok", primary.id, [primary, gpu], signedOut)).toEqual({ kind: "hidden" });
   });
 });

@@ -12,6 +12,23 @@ describe("runUsage", () => {
     callMethod.mockReset();
   });
 
+  it("polls after a refresh until no row is refreshing", async () => {
+    const reading = { agent: "claude", device: "Test box", plan: null, limits: [], unknown: null, checkedAt: AT };
+    callMethod
+      .mockResolvedValueOnce({ agents: [{ ...reading, refreshing: true }], checkedAt: AT })
+      .mockResolvedValueOnce({ agents: [{ ...reading, refreshing: true }], checkedAt: AT })
+      .mockResolvedValueOnce({ agents: [{ ...reading, limits: [{ name: "All models", usedPercent: 12, resetsAt: null, window: 300 }] }], checkedAt: AT });
+    const waits: number[] = [];
+    const text = await runUsage(true, "test.sock", undefined, (ms) => {
+      waits.push(ms);
+      return Promise.resolve();
+    });
+    expect(callMethod.mock.calls.map((call: unknown[]) => call[2])).toEqual([{ refresh: true }, {}, {}]);
+    expect(waits).toHaveLength(2);
+    expect(text).toContain("All models  5-hour  12%");
+    expect(text).not.toContain("refreshing");
+  });
+
   it("waits longer than one agent CLI read", async () => {
     callMethod.mockResolvedValue({ agents: [], checkedAt: AT });
     await runUsage(true, "test.sock");

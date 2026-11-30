@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UiProvider } from '../assistant/ui'
 import { previewUsage, seatsPreview, unknownPreview, type UsageLoad } from './fixture'
@@ -27,6 +27,43 @@ afterEach(() => {
 })
 
 describe('UsageSettings', () => {
+  it('shows stored values at once, follows pushed readings, and marks a seat that is refreshing', async () => {
+    let push: ((list: ReturnType<typeof previewUsage>) => void) | null = null
+    const base = previewUsage(NOW)
+    const reading = {
+      ...base,
+      agents: base.agents.map((agent) =>
+        agent.agent === 'grok' ? { ...agent, limits: [], refreshing: true } : agent,
+      ),
+    }
+    renderUsage({
+      list: async () => ({ ok: true, list: reading }),
+      watch: (listener) => {
+        push = listener
+        return () => {
+          push = null
+        }
+      },
+    })
+    const grok = await screen.findByRole('button', { name: 'Grok usage' })
+    expect(grok.textContent).toContain('Reading…')
+    act(() =>
+      push?.({
+        ...base,
+        agents: base.agents.map((agent) =>
+          agent.agent === 'claude' ? { ...agent, refreshing: true } : agent,
+        ),
+      }),
+    )
+    expect(screen.getByRole('button', { name: 'Grok usage' }).textContent).not.toContain('Reading…')
+    expect(screen.getByRole('button', { name: 'Claude usage' }).textContent).toContain(
+      'Refreshing…',
+    )
+    expect(
+      screen.getByRole('button', { name: 'Claude usage' }).querySelector('.usage-chip'),
+    ).not.toBeNull()
+  })
+
   it('shows detailed rows by used, with short labels and a warning at 90 percent', async () => {
     renderUsage({ list: async () => ({ ok: true, list: previewUsage(NOW) }) })
     expect((await screen.findByRole('region', { name: 'Usage' })).getAttribute('data-view')).toBe(

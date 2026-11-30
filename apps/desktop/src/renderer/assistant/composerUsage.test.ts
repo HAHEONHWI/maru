@@ -1,0 +1,96 @@
+import { describe, expect, it } from 'vitest'
+import type { UsageAgentView, UsageListView } from '../../shared/usage'
+import { composerUsage } from './composerUsage'
+
+const AT = '2026-03-10T09:00:00.000Z'
+
+function row(change: Partial<UsageAgentView>): UsageAgentView {
+  return {
+    agent: 'claude',
+    device: 'Test box',
+    plan: 'Max',
+    unknown: null,
+    checkedAt: AT,
+    limits: [
+      { name: 'All models', usedPercent: 42, resetsAt: AT, window: 300 },
+      { name: 'All models', usedPercent: 18, resetsAt: AT, window: 10_080 },
+    ],
+    ...change,
+  }
+}
+
+function list(...agents: UsageAgentView[]): UsageListView {
+  return { agents, checkedAt: AT }
+}
+
+describe('composerUsage', () => {
+  it('shows the higher of the five-hour and weekly windows of the matching agent', () => {
+    expect(composerUsage(list(row({})), 'claude', undefined)).toMatchObject({
+      used: 42,
+      tone: 'normal',
+      windows: [
+        { name: null, span: 'fiveHour', usedPercent: 42 },
+        { name: null, span: 'week', usedPercent: 18 },
+      ],
+    })
+    const codex = row({
+      agent: 'codex',
+      limits: [{ name: 'Codex', usedPercent: 51, resetsAt: null, window: 10_080 }],
+    })
+    expect(composerUsage(list(codex), 'chatgpt', undefined)?.used).toBe(51)
+  })
+
+  it('warns from 80 percent and turns to danger from 95 percent', () => {
+    const at = (used: number) =>
+      composerUsage(
+        list(
+          row({ limits: [{ name: 'All models', usedPercent: used, resetsAt: null, window: 300 }] }),
+        ),
+        'claude',
+        undefined,
+      )?.tone
+    expect([at(79.9), at(80), at(94.9), at(95)]).toEqual(['normal', 'warning', 'warning', 'danger'])
+  })
+
+  it('is hidden for API-key models, without a reading, and for an agent that cannot report', () => {
+    expect(composerUsage(list(row({})), 'anthropic', undefined)).toBeNull()
+    expect(composerUsage(list(row({})), undefined, undefined)).toBeNull()
+    expect(composerUsage(null, 'claude', undefined)).toBeNull()
+    expect(
+      composerUsage(list(row({ limits: [], refreshing: true })), 'claude', undefined),
+    ).toBeNull()
+    expect(
+      composerUsage(list(row({ unknown: 'Not signed in', limits: [] })), 'claude', undefined),
+    ).toBeNull()
+    expect(composerUsage(list(), 'claude', undefined)).toBeNull()
+  })
+
+  it('prefers the seat signed in to the model account, then an online seat', () => {
+    const away = row({ device: 'Mac', offline: true, account: 'other@example.com' })
+    const home = row({
+      device: 'Home',
+      account: 'home@example.com',
+      limits: [{ name: 'All models', usedPercent: 7, resetsAt: null, window: 300 }],
+    })
+    const lab = row({
+      device: 'Lab',
+      account: 'Lab@Example.com',
+      limits: [{ name: 'All models', usedPercent: 64, resetsAt: null, window: 300 }],
+    })
+    expect(composerUsage(list(away, home, lab), 'claude', 'lab@example.com')?.used).toBe(64)
+    expect(composerUsage(list(away, home, lab), 'claude', 'Team key')?.used).toBe(7)
+  })
+
+  it('names each window when the seat has more than one limit name', () => {
+    const anti = row({
+      agent: 'antigravity',
+      limits: [
+        { name: 'Gemini', usedPercent: 13, resetsAt: null, window: 300 },
+        { name: 'Claude and GPT', usedPercent: 3, resetsAt: null, window: 10_080 },
+      ],
+    })
+    expect(
+      composerUsage(list(anti), 'antigravity', undefined)?.windows.map((window) => window.name),
+    ).toEqual(['Gemini', 'Claude and GPT'])
+  })
+})

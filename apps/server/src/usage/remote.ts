@@ -2,7 +2,7 @@ import { shellQuote } from "@chaeyn/maru-runner";
 import type { UsageAgentName } from "@chaeyn/maru-protocol";
 import { remoteAgentPathPrelude } from "../engines/acp-transport.js";
 import type { SshScript } from "../agents/ssh.js";
-import type { UsageDeps } from "./read.js";
+import { ANTIGRAVITY_QUOTA_URL, type UsageDeps } from "./read.js";
 
 const MARK = "MARU_USAGE";
 const FRAME = "maru-usage";
@@ -60,6 +60,10 @@ export function cursorPeriodScript(): string {
   return nodeProgram(cursorSource());
 }
 
+export function antigravityQuotaScript(bin: string): string {
+  return nodeProgram(antigravitySource(), `MARU_BIN=${shellQuote(bin)}\nexport MARU_BIN\n`);
+}
+
 export function codexLimitsScript(bin: string): string {
   return nodeProgram(codexSource(), `MARU_BIN=${shellQuote(bin)}\nexport MARU_BIN\n`);
 }
@@ -99,6 +103,12 @@ export function sshUsageDeps(host: string, run: SshScript, now: () => Date): Usa
       const frame = await framed(run, host, grokBillingScript());
       if (frame.kind === "privacy") throw new Error("privacy mode");
       if (frame.kind !== "json") throw new Error("not signed in");
+      return frame.value;
+    },
+    antigravityQuota: async (path) => {
+      const frame = await framed(run, host, antigravityQuotaScript(path));
+      if (frame.kind === "signed-out") throw new Error("not signed in");
+      if (frame.kind !== "json") throw new Error("the usage request failed");
       return frame.value;
     },
   };
@@ -265,6 +275,66 @@ function main() {
   req.on("error", () => finish("failed", ""));
   req.setTimeout(15000, () => { req.destroy(); finish("failed", ""); });
   req.end("{}");
+}
+main();
+`;
+}
+
+function antigravitySource(): string {
+  return String.raw`
+const fs = require("node:fs");
+const https = require("node:https");
+const os = require("node:os");
+const path = require("node:path");
+const { execFile } = require("node:child_process");
+let done = false;
+function finish(status, body) {
+  if (done) return;
+  done = true;
+  process.stdout.write("${FRAME} " + status + "\n" + (body || ""), () => process.exit(0));
+}
+function main() {
+  const home = (process.env.HOME || process.env.USERPROFILE || os.homedir() || "").trim();
+  let raw = "";
+  try { raw = fs.readFileSync(path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"), "utf8"); } catch { finish("signed-out", ""); return; }
+  if (!raw || raw.length > 1000000) { finish("signed-out", ""); return; }
+  let token = "";
+  let expiry = NaN;
+  try {
+    const parsed = JSON.parse(raw);
+    const entry = parsed && parsed.token;
+    if (entry && typeof entry.access_token === "string") token = entry.access_token.trim();
+    if (entry && typeof entry.expiry === "string") expiry = Date.parse(entry.expiry);
+  } catch { finish("signed-out", ""); return; }
+  if (!token || !Number.isFinite(expiry) || expiry - 60000 <= Date.now()) { finish("signed-out", ""); return; }
+  const bin = process.env.MARU_BIN || "";
+  if (!bin) { finish("failed", ""); return; }
+  execFile(bin, ["--version"], { timeout: 15000 }, (error, stdout) => {
+    const match = error ? null : /^\s*v?(\d{1,4}\.\d{1,4}\.\d{1,6})\s*$/m.exec(String(stdout));
+    if (!match) { finish("failed", ""); return; }
+    const req = https.request(${JSON.stringify(ANTIGRAVITY_QUOTA_URL)}, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "user-agent": "antigravity/cli/" + match[1],
+        authorization: "Bearer " + token,
+      },
+    }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on("data", (chunk) => {
+        size += chunk.length;
+        if (size <= 1000000) chunks.push(chunk);
+      });
+      res.on("end", () => {
+        if (size > 1000000 || res.statusCode !== 200) { finish("failed", ""); return; }
+        finish("0", Buffer.concat(chunks).toString("utf8"));
+      });
+    });
+    req.on("error", () => finish("failed", ""));
+    req.setTimeout(15000, () => { req.destroy(); finish("failed", ""); });
+    req.end("{}");
+  });
 }
 main();
 `;

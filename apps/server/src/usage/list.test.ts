@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
-import type { UsageLimit, UsageReading } from "@chaeyn/maru-protocol";
-import { applyAgentReport, listAgents } from "../agents/agents.js";
+import { describe, expect, it, vi } from "vitest";
+import type { EventFrame, UsageLimit, UsageList, UsageReading } from "@chaeyn/maru-protocol";
+import { applyAgentReport, disconnectAgent, listAgents } from "../agents/agents.js";
 import type { SshScript } from "../agents/ssh.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
-import { listUsage, USAGE_CACHE_MS, type UsageServices } from "./list.js";
+import { CLI_FALLBACK_MS, listUsage, READ_EVERY_MS, tickUsage, usageChanged, type UsageServices } from "./list.js";
 import type { UsageDeps } from "./read.js";
 
 const START = Date.parse("2026-03-10T09:00:00.000Z");
@@ -19,7 +19,7 @@ function setup(
   installed: readonly string[],
   outputs: Readonly<Record<string, string>> = OUTPUTS,
   errors: Readonly<Record<string, string>> = {},
-  extra: Partial<Pick<UsageDeps, "claudeControl" | "cursorPeriod" | "grokBilling" | "codexRateLimits">> = {},
+  extra: Partial<Pick<UsageDeps, "claudeControl" | "cursorPeriod" | "grokBilling" | "codexRateLimits" | "antigravityQuota">> = {},
 ) {
   const db = openDatabase(":memory:");
   migrate(db);
@@ -44,16 +44,143 @@ function setup(
     claudeControl: () => Promise.resolve(null),
     cursorPeriod: () => Promise.resolve({}),
     grokBilling: () => Promise.reject(new Error("not signed in")),
+    antigravityQuota: () => Promise.reject(new Error("not signed in")),
     ...extra,
   };
-  const services = { db, now: () => new Date(clock), runEnv: {}, usage };
-  return { services, runs, advance: (ms: number) => (clock += ms) };
+  const frames: EventFrame[] = [];
+  const services = { db, now: () => new Date(clock), runEnv: {}, usage, hub: { pass: (frame: EventFrame) => frames.push(frame) } };
+  return { services, runs, frames, advance: (ms: number) => (clock += ms) };
 }
+
+async function settled(services: UsageServices): Promise<UsageList> {
+  listUsage(services, { refresh: true });
+  return vi.waitFor(() => {
+    const list = listUsage(services, {});
+    if (list.agents.some((agent) => agent.refreshing === true)) throw new Error("still reading");
+    return list;
+  });
+}
+
+function latest(frames: readonly EventFrame[]): UsageList {
+  const frame = frames.findLast((entry) => entry.event === "usage");
+  if (frame?.event !== "usage") throw new Error("no usage event");
+  return frame.data;
+}
+
+function rowOf(list: UsageList, agent: string) {
+  return list.agents.find((entry) => entry.agent === agent);
+}
+
+describe("background usage reads", () => {
+  it("answers at once while a slow agent reads, and pushes each reading as it lands", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    const { services, frames } = setup(["claude", "codex"], OUTPUTS, {}, {
+      claudeControl: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const first = listUsage(services, {});
+    expect(rowOf(first, "claude")).toMatchObject({ limits: [], refreshing: true });
+    expect(rowOf(first, "codex")).toMatchObject({ limits: [], refreshing: true });
+    await vi.waitFor(() => {
+      expect(rowOf(latest(frames), "codex")).toMatchObject({ plan: "Pro", limits: [{ usedPercent: 12 }] });
+    });
+    expect(rowOf(latest(frames), "claude")).toMatchObject({ limits: [], refreshing: true });
+    finish(claudeControl(40));
+    await vi.waitFor(() => {
+      expect(rowOf(latest(frames), "claude")).toMatchObject({ limits: [{ usedPercent: 40 }] });
+    });
+    expect(rowOf(latest(frames), "claude")?.refreshing).toBeUndefined();
+  });
+
+  it("reads each agent again every minute and keeps the last value while it reads", async () => {
+    let calls = 0;
+    let release: () => void = () => undefined;
+    const { services, frames, advance } = setup(["claude"], OUTPUTS, {}, {
+      claudeControl: () => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve(claudeControl(20));
+        return new Promise((resolve) => {
+          release = () => {
+            resolve(claudeControl(30));
+          };
+        });
+      },
+    });
+    await settled(services);
+    advance(READ_EVERY_MS - 1);
+    tickUsage(services);
+    expect(rowOf(listUsage(services, {}), "claude")?.refreshing).toBeUndefined();
+    advance(1);
+    tickUsage(services);
+    expect(rowOf(listUsage(services, {}), "claude")).toMatchObject({ refreshing: true, limits: [{ usedPercent: 20 }] });
+    await vi.waitFor(() => {
+      expect(calls).toBe(2);
+    });
+    release();
+    await vi.waitFor(() => {
+      expect(rowOf(latest(frames), "claude")).toMatchObject({ limits: [{ usedPercent: 30 }] });
+    });
+  });
+
+  it("drops an agent as soon as it is disconnected", async () => {
+    const { services, frames } = setup(["grok"], {}, {}, { grokBilling: () => Promise.resolve(GROK_BILLING) });
+    const primary = requirePrimary(services.db);
+    report(services.db, primary, "grok", true);
+    expect(rowOf(await settled(services), "grok")).toMatchObject({ limits: [{ usedPercent: 34 }] });
+    disconnectAgent(services.db, { device: primary, name: "grok", key: "key-1" }, new Date(START).toISOString());
+    usageChanged(services);
+    expect(rowOf(latest(frames), "grok")).toBeUndefined();
+    expect(rowOf(listUsage(services, {}), "grok")).toBeUndefined();
+  });
+
+  it("forgets a reading when the account behind it changes", async () => {
+    const { services } = setup(["grok"], {}, {}, { grokBilling: () => Promise.resolve(GROK_BILLING) });
+    const primary = requirePrimary(services.db);
+    report(services.db, primary, "grok", true, "first@example.com");
+    expect(rowOf(await settled(services), "grok")).toMatchObject({ account: "first@example.com", limits: [{ usedPercent: 34 }] });
+    report(services.db, primary, "grok", true, "second@example.com");
+    expect(rowOf(listUsage(services, {}), "grok")).toMatchObject({ account: "second@example.com", limits: [], refreshing: true });
+  });
+
+  it("reads Antigravity over HTTP, and spawns agy at most every five minutes when HTTP fails", async () => {
+    const summary = {
+      groups: [
+        {
+          displayName: "Gemini Models",
+          buckets: [
+            { window: "5h", remainingFraction: 0.87, resetTime: "2026-03-10T12:00:00Z" },
+            { window: "weekly", remainingFraction: 0.5, resetTime: "2026-03-16T00:00:00Z" },
+          ],
+        },
+        { displayName: "Claude and GPT models", buckets: [{ window: "weekly", remainingFraction: 1 }] },
+      ],
+    };
+    const http = setup(["agy"], OUTPUTS, {}, { antigravityQuota: () => Promise.resolve(summary) });
+    expect(rowOf(await settled(http.services), "antigravity")?.limits).toEqual([
+      { name: "Gemini", usedPercent: 13, resetsAt: "2026-03-10T12:00:00.000Z", window: 300 },
+      { name: "Gemini", usedPercent: 50, resetsAt: "2026-03-16T00:00:00.000Z", window: 10_080 },
+      { name: "Claude and GPT", usedPercent: 0, resetsAt: null, window: 10_080 },
+    ]);
+    expect(http.runs).not.toContain("/fake/agy -p /quota");
+
+    const cli = setup(["agy"], OUTPUTS, {}, { antigravityQuota: () => Promise.reject(new Error("the usage request failed")) });
+    expect(rowOf(await settled(cli.services), "antigravity")).toMatchObject({ limits: [{ name: "Gemini", usedPercent: 13, window: 10_080 }] });
+    expect(cli.runs.filter((run) => run === "/fake/agy -p /quota")).toHaveLength(1);
+    cli.advance(READ_EVERY_MS);
+    tickUsage(cli.services);
+    expect(rowOf(listUsage(cli.services, {}), "antigravity")?.refreshing).toBeUndefined();
+    cli.advance(CLI_FALLBACK_MS - READ_EVERY_MS);
+    tickUsage(cli.services);
+    expect(rowOf(listUsage(cli.services, {}), "antigravity")?.refreshing).toBe(true);
+  });
+});
 
 describe("listUsage", () => {
   it("reports every agent, and says why when an agent has no figures", async () => {
     const { services } = setup(["claude", "codex", "cursor-agent", "agy"]);
-    const { agents, checkedAt } = await listUsage(services, {});
+    const { agents, checkedAt } = await settled(services);
     expect(checkedAt).toBe("2026-03-10T09:00:00.000Z");
     expect(agents.map((agent) => [agent.agent, agent.plan, agent.limits.length, agent.unknown])).toEqual([
       ["claude", null, 2, null],
@@ -68,7 +195,7 @@ describe("listUsage", () => {
 
   it("names a CLI that fails, prints nothing usable, or has no usage command as unknown", async () => {
     const { services } = setup(["claude", "agy", "grok"], { "/fake/agy -p /quota": "Signed out\n" });
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     const unknown = Object.fromEntries(agents.map((agent) => [agent.agent, agent.unknown]));
     expect(unknown).toMatchObject({
       claude: "Couldn't read Claude usage: failed",
@@ -78,24 +205,9 @@ describe("listUsage", () => {
     expect(agents.every((agent) => agent.unknown === null || agent.limits.length === 0)).toBe(true);
   });
 
-  it("answers from the cache for five minutes, and reads again on refresh", async () => {
-    const { services, runs, advance } = setup(["claude"]);
-    await listUsage(services, {});
-    advance(USAGE_CACHE_MS - 1);
-    const cached = await listUsage(services, {});
-    expect(cached.checkedAt).toBe("2026-03-10T09:00:00.000Z");
-    expect(runs).toHaveLength(1);
-    const fresh = await listUsage(services, { refresh: true });
-    expect(runs).toHaveLength(2);
-    expect(Date.parse(fresh.checkedAt)).toBeGreaterThan(Date.parse(cached.checkedAt));
-    advance(USAGE_CACHE_MS);
-    await listUsage(services, {});
-    expect(runs).toHaveLength(3);
-  });
-
   it("reports a team-managed grok plan as unknown, with no limits", async () => {
     const { services, runs } = setup(["grok"], { "/fake/grok usage --json": "Usage limits are managed by your team.\n" });
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
       limits: [],
       unknown: "Usage limits are managed by your team",
@@ -106,7 +218,7 @@ describe("listUsage", () => {
   it("names the grok shell route as unable to report usage", async () => {
     const phrase = "Error: `grok usage` can't show your plan's usage here yet.";
     const { services } = setup(["grok"], {}, { "/fake/grok usage --json": phrase });
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe(
       "Couldn't read Grok usage: Grok cannot report usage here",
     );
@@ -115,7 +227,7 @@ describe("listUsage", () => {
   it("keeps a CLI's file path out of the failure phrase", async () => {
     const message = "Command failed: /tmp/secret/claude -p /usage\nbad token at /tmp/secret/claude";
     const { services } = setup(["claude"], {}, { "/fake/claude -p /usage": message });
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     const unknown = agents.find((agent) => agent.agent === "claude")?.unknown ?? "";
     expect(unknown.startsWith("Couldn't read Claude usage:")).toBe(true);
     expect(unknown).not.toMatch(/[/\\]/);
@@ -129,7 +241,7 @@ describe("listUsage", () => {
       rate_limits: { five_hour: { utilization: 11, resets_at: "2026-03-10T12:00:00Z" } },
     };
     const { services, runs } = setup(["claude"], {}, {}, { claudeControl: () => Promise.resolve(control) });
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "claude")).toMatchObject({
       plan: "Pro",
       unknown: null,
@@ -156,7 +268,7 @@ describe("listUsage", () => {
           }),
       },
     );
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "cursor")).toMatchObject({
       plan: "Ultra",
       unknown: null,
@@ -171,7 +283,7 @@ describe("listUsage", () => {
 
   it("names Grok privacy mode and does not fall through to the CLI", async () => {
     const { services, runs } = setup(["grok"], {}, {}, { grokBilling: () => Promise.reject(new Error("privacy mode")) });
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "grok")?.unknown).toBe(
       "Switch your xAI account to Privacy Mode to show Grok usage limits.",
     );
@@ -180,7 +292,7 @@ describe("listUsage", () => {
 
   it("says when Cursor has no stored session", async () => {
     const { services } = setup(["cursor-agent"], {}, {}, { cursorPeriod: () => Promise.reject(new Error("not signed in")) });
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "cursor")?.unknown).toBe("Not signed in");
   });
 
@@ -190,7 +302,7 @@ describe("listUsage", () => {
     addSsh(services.db);
     report(services.db, "dev-gpu", "grok", true);
     const calls: string[] = [];
-    const { agents } = await listUsage({ ...services, ssh: grokHost(calls) }, {});
+    const { agents } = await settled({ ...services, ssh: grokHost(calls) });
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
       device: "gpu",
       unknown: null,
@@ -206,7 +318,7 @@ describe("listUsage", () => {
     const { services } = setup([]);
     addSsh(services.db);
     report(services.db, "dev-gpu", "grok", null);
-    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    const { agents } = await settled({ ...services, ssh: grokHost([]) });
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
       device: "gpu",
       limits: [{ name: "Weekly", usedPercent: 34 }],
@@ -232,7 +344,7 @@ describe("listUsage", () => {
     const primary = requirePrimary(services.db);
     report(services.db, primary, "grok", true);
     report(services.db, "dev-gpu", "grok", true);
-    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    const { agents } = await settled({ ...services, ssh: grokHost([]) });
     expect(agents.filter((agent) => agent.agent === "grok")).toMatchObject([
       { device: "primary", limits: [{ usedPercent: 10 }] },
       { device: "gpu", limits: [{ usedPercent: 34 }] },
@@ -245,7 +357,7 @@ describe("listUsage", () => {
     const primary = requirePrimary(services.db);
     report(services.db, primary, "grok", true);
     report(services.db, "dev-gpu", "grok", true);
-    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    const { agents } = await settled({ ...services, ssh: grokHost([]) });
     expect(agents.filter((agent) => agent.agent === "grok")).toMatchObject([
       { device: "primary", unknown: "Couldn't read Grok usage: failed" },
       { device: "gpu", unknown: null },
@@ -257,14 +369,14 @@ describe("listUsage", () => {
     addSsh(services.db);
     report(services.db, requirePrimary(services.db), "grok", true);
     report(services.db, "dev-gpu", "grok", true);
-    const { agents } = await listUsage({ ...services, ssh: grokHost([]) }, {});
+    const { agents } = await settled({ ...services, ssh: grokHost([]) });
     expect(agents.filter((agent) => agent.agent === "grok")).toMatchObject([{ device: "gpu", unknown: null }]);
   });
 
   it("says Grok is not installed when detection ran and no device has it", async () => {
     const { services, runs } = setup(["grok"]);
     report(services.db, requirePrimary(services.db), "claude", true);
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({ unknown: "Not installed", limits: [] });
     expect(runs.some((run) => run.includes("grok"))).toBe(false);
   });
@@ -272,7 +384,7 @@ describe("listUsage", () => {
   it("says not signed in when every Grok install is signed out", async () => {
     const { services, runs } = setup(["grok"]);
     report(services.db, requirePrimary(services.db), "grok", false);
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({ device: "primary", unknown: "Not signed in" });
     expect(runs.some((run) => run.includes("grok"))).toBe(false);
   });
@@ -281,7 +393,7 @@ describe("listUsage", () => {
     const { services } = setup(["grok"]);
     addDevice(services.db, "dev-client", "other", "client");
     report(services.db, "dev-client", "grok", true);
-    const { agents } = await listUsage(services, {});
+    const { agents } = await settled(services);
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
       device: "other",
       unknown: "Couldn't read Grok usage: that device cannot run a usage read",
@@ -297,7 +409,7 @@ describe("listUsage", () => {
     report(services.db, "dev-gpu", "claude", true, "gpu@example.com");
     report(services.db, "dev-mac", "claude", true, "mac@example.com");
     const asks = fakeAsks({ "dev-mac": { plan: "Pro", limits: [limit(55)], unknown: null } });
-    const { agents } = await listUsage({ ...services, ssh: claudeHost(33), asks }, {});
+    const { agents } = await settled({ ...services, ssh: claudeHost(33), asks });
     expect(agents.filter((agent) => agent.agent === "claude")).toEqual([
       expect.objectContaining({ device: "primary", account: "home@example.com", plan: "Max", limits: [expect.objectContaining({ usedPercent: 11 })] }),
       expect.objectContaining({ device: "gpu", account: "gpu@example.com", plan: null, limits: [expect.objectContaining({ usedPercent: 33 })] }),
@@ -314,7 +426,7 @@ describe("listUsage", () => {
     report(services.db, primary, "claude", true, "Person@Example.com");
     report(services.db, "dev-mac", "claude", true, "person@example.com");
     const asks = fakeAsks({ "dev-mac": { plan: "Max", limits: [limit(12)], unknown: null } });
-    const { agents } = await listUsage({ ...services, asks }, {});
+    const { agents } = await settled({ ...services, asks });
     const claude = agents.filter((agent) => agent.agent === "claude");
     expect(claude).toHaveLength(1);
     expect(claude[0]).toMatchObject({ device: "primary", devices: ["primary", "mac"], account: "Person@Example.com" });
@@ -325,12 +437,12 @@ describe("listUsage", () => {
     addDevice(services.db, "dev-mac", "mac", "joined");
     report(services.db, "dev-mac", "claude", true, "mac@example.com");
     const asks = fakeAsks({ "dev-mac": { plan: "Pro", limits: [limit(55)], unknown: null } });
-    const first = await listUsage({ ...services, asks }, {});
+    const first = await settled({ ...services, asks });
     expect(first.agents.find((agent) => agent.agent === "claude")).toMatchObject({ device: "mac", limits: [{ usedPercent: 55 }] });
     asks.online = () => false;
     report(services.db, "dev-mac", "codex", true);
     advance(60_000);
-    const later = await listUsage({ ...services, asks }, { refresh: true });
+    const later = await settled({ ...services, asks });
     expect(later.agents.find((agent) => agent.agent === "claude")).toMatchObject({
       device: "mac",
       offline: true,

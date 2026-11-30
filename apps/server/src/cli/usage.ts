@@ -5,6 +5,7 @@ import { READ_TIMEOUT_MS } from "../usage/read.js";
 import { callMethod } from "./client.js";
 
 export const USAGE_CALL_TIMEOUT_MS = READ_TIMEOUT_MS + 15_000;
+export const USAGE_POLL_MS = 1_000;
 
 export const USAGE_COMMAND_USAGE = "  usage [--refresh]                    print each agent's plan usage, one line per device or account\n";
 
@@ -16,10 +17,19 @@ export function parseUsageCommand(argv: readonly string[]): UsageCommand {
   throw new UsageError("usage: maru usage [--refresh]");
 }
 
-export async function runUsage(refresh: boolean, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
-  return formatUsage(
-    await callMethod(socketPath, "usage.list", refresh ? { refresh: true } : {}, USAGE_CALL_TIMEOUT_MS, env),
-  );
+export async function runUsage(
+  refresh: boolean,
+  socketPath: string,
+  env?: NodeJS.ProcessEnv,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<string> {
+  let result = await callMethod(socketPath, "usage.list", refresh ? { refresh: true } : {}, USAGE_CALL_TIMEOUT_MS, env);
+  if (!refresh) return formatUsage(result);
+  for (let waited = 0; waited < USAGE_CALL_TIMEOUT_MS && result.agents.some((agent) => agent.refreshing === true); waited += USAGE_POLL_MS) {
+    await wait(USAGE_POLL_MS);
+    result = await callMethod(socketPath, "usage.list", {}, USAGE_CALL_TIMEOUT_MS, env);
+  }
+  return formatUsage(result);
 }
 
 export function formatUsage(result: Result<"usage.list">): string {
@@ -32,7 +42,8 @@ export function formatUsage(result: Result<"usage.list">): string {
         ? `unknown  ${agent.unknown ?? "No usage reported"}`
         : agent.limits.map(limitPhrase).join("; ");
     const away = agent.offline === true && agent.unknown !== DEVICE_OFFLINE ? `  (device offline, read ${agent.checkedAt})` : "";
-    return `${head}  ${body}${away}`;
+    const busy = agent.refreshing === true ? "  (refreshing)" : "";
+    return `${head}  ${body}${away}${busy}`;
   });
   return `${lines.join("\n")}\nchecked ${result.checkedAt}\n`;
 }

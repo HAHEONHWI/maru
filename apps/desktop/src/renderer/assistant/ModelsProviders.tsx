@@ -30,7 +30,8 @@ import {
   type SubscriptionsApi,
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
-import { usageRingFor } from '../../shared/usage-ring-cache'
+import { forgetUsageRing, usageRingFor } from '../../shared/usage-ring-cache'
+import { reloadUsageFeed } from '../usage/feed'
 import { useT } from '../i18n'
 import { useAssistant, usePortalContainer } from './context'
 import { formatUsageWindow } from './format'
@@ -648,11 +649,13 @@ async function signOutGroup(
   api: SubscriptionsApi,
   group: SubscriptionAccountGroup,
 ): Promise<SubscriptionActionResult> {
+  forgetUsageRing(group.key)
   let last: SubscriptionActionResult = { ok: true }
   for (const device of group.devices) {
     last = await api.signOut(deviceActionInput(device))
-    if (!last.ok) return last
+    if (!last.ok) break
   }
+  reloadUsageFeed()
   return last
 }
 
@@ -660,10 +663,12 @@ async function removeGroup(
   api: SubscriptionsApi,
   group: SubscriptionAccountGroup,
 ): Promise<SubscriptionActionResult> {
+  forgetUsageRing(group.key)
   let last: SubscriptionActionResult = { ok: true }
   for (const device of group.devices) {
     last = await api.signOut(deviceActionInput(device, 'remove'))
-    if (!last.ok) return last
+    if (!last.ok) break
   }
+  reloadUsageFeed()
   return last
 }

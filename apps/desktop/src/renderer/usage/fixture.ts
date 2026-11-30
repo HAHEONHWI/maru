@@ -105,6 +105,7 @@ export function seatsPreview(now: number): UsageListView {
       device: 'GPU box',
       account: 'lab@example.com',
       plan: 'Team',
+      refreshing: true,
       unknown: null,
       checkedAt,
       limits: [

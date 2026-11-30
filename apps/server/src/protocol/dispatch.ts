@@ -75,7 +75,7 @@ import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.
 import { readSettings, updateSettings } from "../settings/settings.js";
 import { backupStatus, setBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { queryCollection } from "../documents/collections.js";
-import { listUsage } from "../usage/list.js";
+import { listUsage, usageChanged } from "../usage/list.js";
 import type { UsageDeps } from "../usage/read.js";
 import { backlinksFor, searchDocuments } from "../documents/search.js";
 import { documentImport } from "../documents/import/core.js";
@@ -265,11 +265,15 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   },
   "agent.connect": async (services, _caller, params) => {
     await agentsReady(services);
-    return connectAgent(services.db, params, services.now().toISOString());
+    const agent = connectAgent(services.db, params, services.now().toISOString());
+    usageChanged(services);
+    return agent;
   },
   "agent.disconnect": async (services, _caller, params) => {
     await agentsReady(services);
-    return disconnectAgent(services.db, params, services.now().toISOString());
+    const agent = disconnectAgent(services.db, params, services.now().toISOString());
+    usageChanged(services);
+    return agent;
   },
   "agent.report": ({ db, now }, caller, params) => {
     if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {

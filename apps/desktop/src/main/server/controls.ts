@@ -123,6 +123,7 @@ export function serverControlsView(input: {
         thinkingDefault: null,
         group,
         ...(provider ? { provider } : {}),
+        ...(account ? { account: account.label } : {}),
         short: readable,
         ...(model.status === undefined ? {} : { status: model.status }),
         ...(model.isNew === true ? { isNew: true } : {}),

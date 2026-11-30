@@ -227,7 +227,7 @@ export class PrimaryLink {
       return;
     }
     const held = this.#options.onEvent?.(frame) === false;
-    if (frame.event === "message.delta" || frame.event === "account.signIn" || frame.event === "import" || frame.event === "document.update") return;
+    if (frame.event === "message.delta" || frame.event === "account.signIn" || frame.event === "import" || frame.event === "document.update" || frame.event === "usage") return;
     if (held) return;
     this.#moveTo(frame.seq);
   }

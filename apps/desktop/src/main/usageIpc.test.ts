@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
-import type { Result } from '@chaeyn/maru-protocol'
-import { USAGE_CHANNEL, type UsageListResult } from '../shared/usage'
+import type { EventFrame, Result } from '@chaeyn/maru-protocol'
+import { USAGE_CHANNEL, USAGE_EVENT_CHANNEL, type UsageListResult } from '../shared/usage'
 import { MaruServerCallError } from './server/client'
 import { registerUsageIpc } from './usageIpc'
 
@@ -21,29 +21,52 @@ const LIST: Result<'usage.list'> = {
   ],
 }
 
-function setup(call: UsageIpcDepsCall) {
+function setup(
+  call: UsageIpcDepsCall,
+  onEvent?: (listener: (frame: EventFrame) => void) => () => void,
+) {
   const handlers = new Map<string, Handler>()
   const ipc = {
     handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
     removeHandler: (channel: string) => handlers.delete(channel),
   } as unknown as Pick<IpcMain, 'handle' | 'removeHandler'>
-  const webContents = { id: 1 }
+  const sent: unknown[][] = []
+  const webContents = { id: 1, send: (...args: unknown[]) => sent.push(args) }
   const stop = registerUsageIpc({
     ipc,
     getWindow: () => ({ isDestroyed: () => false, webContents }),
     call,
+    ...(onEvent ? { onEvent } : {}),
   })
   async function invoke(sender: unknown = webContents, raw?: unknown): Promise<UsageListResult> {
     const fn = handlers.get(USAGE_CHANNEL)
     if (!fn) throw new Error('missing usage handler')
     return fn({ sender }, raw) as Promise<UsageListResult>
   }
-  return { stop, invoke, webContents }
+  return { stop, invoke, webContents, sent }
 }
 
 type UsageIpcDepsCall = (refresh: boolean) => Promise<Result<'usage.list'>>
 
 describe('usage ipc', () => {
+  it('forwards each usage event to the window until stopped', () => {
+    let listener: ((frame: EventFrame) => void) | null = null
+    const unsubscribe = vi.fn()
+    const t = setup(
+      vi.fn(async () => LIST),
+      (next) => {
+        listener = next
+        return unsubscribe
+      },
+    )
+    const emit = (frame: EventFrame) => (listener as ((frame: EventFrame) => void) | null)?.(frame)
+    emit({ event: 'usage', seq: 4, data: LIST })
+    emit({ event: 'pin', seq: 5, data: { change: 'delete', id: 'pin-1' } } as unknown as EventFrame)
+    expect(t.sent).toEqual([[USAGE_EVENT_CHANNEL, LIST]])
+    t.stop()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
   it('returns the list and asks for a fresh read only when refresh is true', async () => {
     const call = vi.fn(async () => LIST)
     const t = setup(call)

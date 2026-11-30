@@ -134,7 +134,7 @@ export class SettingsCache {
   }
 
   onFrame(frame: EventFrame): boolean {
-    if (frame.event === "message.delta" || frame.event === "account.signIn" || frame.event === "import" || frame.event === "document.update") return true;
+    if (frame.event === "message.delta" || frame.event === "account.signIn" || frame.event === "import" || frame.event === "document.update" || frame.event === "usage") return true;
     if (this.#phase !== "live") {
       this.#queue.push(frame);
       return false;
@@ -457,6 +457,7 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
     case "import":
     case "document":
     case "document.update":
+    case "usage":
     case "backup":
     case "reaction":
     case "approval":

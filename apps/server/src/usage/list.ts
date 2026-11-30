@@ -1,22 +1,317 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Params, Result } from "@chaeyn/maru-protocol";
-import { collectUsage, type UsageServices } from "./collect.js";
-
-export const USAGE_CACHE_MS = 5 * 60 * 1000;
-
-type UsageList = Result<"usage.list">;
-type Held = { readonly at: number; readonly list: Promise<UsageList> };
-
-const held = new WeakMap<DatabaseSync, Held>();
+import { MAX_USAGE_ROWS, type Params, type UsageAgent, type UsageAgentName, type UsageList } from "@chaeyn/maru-protocol";
+import { eventsAfter, newestSeq } from "../db/database.js";
+import { readProtocolTurn } from "../conversations/messages.js";
+import { absent, planUsage, readSeat, seatOnline, type AgentPlan, type Seat, type SeatResult, type UsageServices } from "./collect.js";
+import { DEVICE_OFFLINE } from "./place.js";
+import { readFailure, systemUsageDeps, type AgentReading, type UsageDeps } from "./read.js";
 
 export type { UsageServices };
 
-export function listUsage(services: UsageServices, params: Params<"usage.list">): Promise<UsageList> {
-  const now = services.now().getTime();
-  const last = held.get(services.db);
-  if (last !== undefined && params.refresh !== true && now - last.at < USAGE_CACHE_MS) return last.list;
-  const list = collectUsage(services);
-  held.set(services.db, { at: now, list });
-  list.catch(() => held.delete(services.db));
-  return list;
+export const READ_EVERY_MS = 60_000;
+export const CLI_FALLBACK_MS = 5 * 60_000;
+export const MAX_BACKOFF_MS = 15 * 60_000;
+export const TICK_MS = 2_000;
+export const TURN_QUIET_MS = 2_000;
+export const TURN_BATCH_MS = 10_000;
+
+const ENDED = new Set(["done", "error", "stopped", "interrupted"]);
+
+type Slot = {
+  readonly seat: Seat;
+  reading: AgentReading | null;
+  checkedAt: string | null;
+  offline: boolean;
+  running: Promise<void> | null;
+  dueAt: number;
+  readAt: number;
+  failures: number;
+  online: boolean | null;
+};
+
+type Row = {
+  readonly device: string;
+  readonly identity: string | null;
+  readonly reading: AgentReading;
+  readonly checkedAt: string;
+  readonly offline: boolean;
+  readonly refreshing: boolean;
+};
+
+class UsageMonitor {
+  readonly #services: UsageServices;
+  readonly #local: UsageDeps;
+  #plan: readonly AgentPlan[] = [];
+  readonly #slots = new Map<string, Slot>();
+  #pushed = "";
+  #seq: number;
+  #turnFirst: number | null = null;
+  #turnLast = 0;
+  #stopped = false;
+
+  constructor(services: UsageServices) {
+    this.#services = services;
+    this.#local = services.usage ?? systemUsageDeps(services.runEnv, services.now);
+    this.#seq = newestSeq(services.db);
+    this.replan();
+  }
+
+  replan(): void {
+    const plan = planUsage(this.#services.db);
+    const keep = new Map(plan.flatMap((entry) => entry.seats).map((seat) => [seat.key, seat]));
+    for (const [key, slot] of this.#slots) {
+      if (keep.get(key)?.credential !== slot.seat.credential) this.#slots.delete(key);
+    }
+    for (const seat of keep.values()) {
+      if (this.#slots.has(seat.key)) continue;
+      this.#slots.set(seat.key, {
+        seat,
+        reading: null,
+        checkedAt: null,
+        offline: false,
+        running: null,
+        dueAt: 0,
+        readAt: 0,
+        failures: 0,
+        online: seatOnline(seat, this.#services),
+      });
+    }
+    this.#plan = plan;
+    this.push();
+  }
+
+  kick(): void {
+    if (this.#stopped) return;
+    const now = this.#clock();
+    for (const slot of this.#slots.values()) {
+      if (slot.running === null && slot.dueAt <= now) void this.#read(slot);
+    }
+  }
+
+  refresh(): void {
+    this.replan();
+    for (const slot of this.#slots.values()) slot.dueAt = 0;
+    this.kick();
+  }
+
+  tick(): void {
+    this.replan();
+    this.#noteTurns();
+    const now = this.#clock();
+    for (const slot of this.#slots.values()) {
+      const online = seatOnline(slot.seat, this.#services);
+      if (online === true && slot.online === false) slot.dueAt = 0;
+      slot.online = online;
+    }
+    if (this.#turnFirst !== null && (now - this.#turnLast >= TURN_QUIET_MS || now - this.#turnFirst >= TURN_BATCH_MS)) {
+      this.#turnFirst = null;
+      for (const slot of this.#slots.values()) {
+        if (now - slot.readAt >= TURN_BATCH_MS) slot.dueAt = 0;
+      }
+    }
+    this.kick();
+  }
+
+  list(): UsageList {
+    const checkedAt = this.#services.now().toISOString();
+    const agents = this.#plan.flatMap((entry) => this.#rows(entry, checkedAt));
+    return { agents: agents.slice(0, MAX_USAGE_ROWS), checkedAt };
+  }
+
+  stop(): void {
+    this.#stopped = true;
+  }
+
+  push(): void {
+    const hub = this.#services.hub;
+    if (hub === undefined || this.#stopped) return;
+    const data = this.list();
+    const shape = JSON.stringify(data.agents);
+    if (shape === this.#pushed) return;
+    this.#pushed = shape;
+    hub.pass({ event: "usage", seq: newestSeq(this.#services.db), data });
+  }
+
+  #read(slot: Slot): Promise<void> {
+    if (slot.running !== null) return slot.running;
+    const running = readSeat(slot.seat, this.#services, this.#local)
+      .catch((error: unknown): SeatResult => ({ reading: absent(readFailure(slot.seat.agent, error)), offline: false }))
+      .then((result) => {
+        slot.running = null;
+        if (this.#stopped || this.#slots.get(slot.seat.key) !== slot) return;
+        this.#apply(slot, result);
+        this.push();
+      });
+    slot.running = running;
+    this.push();
+    return running;
+  }
+
+  #apply(slot: Slot, result: SeatResult): void {
+    const now = this.#clock();
+    slot.readAt = now;
+    if (result.offline || result.reading === null) {
+      slot.offline = result.offline;
+      slot.dueAt = now + READ_EVERY_MS;
+      return;
+    }
+    const reading = result.reading;
+    slot.offline = false;
+    if (failed(reading)) {
+      slot.failures += 1;
+      slot.dueAt = now + Math.min(READ_EVERY_MS * 2 ** (slot.failures - 1), MAX_BACKOFF_MS);
+      if (signedOut(reading) || slot.reading === null || slot.reading.limits.length === 0) {
+        slot.reading = reading;
+        slot.checkedAt = this.#services.now().toISOString();
+      }
+      return;
+    }
+    slot.failures = 0;
+    slot.dueAt = now + (reading.spawned === true ? CLI_FALLBACK_MS : READ_EVERY_MS);
+    slot.reading = reading;
+    slot.checkedAt = this.#services.now().toISOString();
+  }
+
+  #noteTurns(): void {
+    const db = this.#services.db;
+    const newest = newestSeq(db);
+    if (newest === this.#seq) return;
+    const ended = eventsAfter(db, this.#seq).some(
+      (event) => event.type === "turn" && event.ref !== null && ENDED.has(readProtocolTurn(db, event.ref)?.state ?? ""),
+    );
+    this.#seq = newest;
+    if (!ended) return;
+    const now = this.#clock();
+    this.#turnFirst ??= now;
+    this.#turnLast = now;
+  }
+
+  #rows(entry: AgentPlan, checkedAt: string): UsageAgent[] {
+    if (entry.fixed !== null) {
+      return [toAgent(entry.agent, { ...entry.fixed, identity: null, reading: absent(entry.fixed.unknown), checkedAt, offline: false, refreshing: false }, [])];
+    }
+    const rows = entry.seats.flatMap((seat): Row[] => {
+      const slot = this.#slots.get(seat.key);
+      if (slot === undefined) return [];
+      const refreshing = slot.running !== null || slot.reading === null;
+      if (slot.reading === null) {
+        const reading = absent(slot.offline ? DEVICE_OFFLINE : null);
+        return [{ device: seat.device, identity: seat.identity, reading, checkedAt, offline: slot.offline, refreshing: refreshing && !slot.offline }];
+      }
+      return [
+        {
+          device: seat.device,
+          identity: seat.identity,
+          reading: slot.reading,
+          checkedAt: slot.checkedAt ?? checkedAt,
+          offline: slot.offline,
+          refreshing: slot.running !== null,
+        },
+      ];
+    });
+    const installed = rows.filter((row) => row.reading.unknown !== "Not installed");
+    if (installed.length === 0) {
+      const first = rows[0];
+      if (first === undefined) return [];
+      return [toAgent(entry.agent, { ...first, identity: null }, [])];
+    }
+    return merge(installed).map((group) => toAgent(entry.agent, group.row, group.devices));
+  }
+
+  #clock(): number {
+    return this.#services.now().getTime();
+  }
+}
+
+const monitors = new WeakMap<DatabaseSync, UsageMonitor>();
+
+function monitorOf(services: UsageServices): UsageMonitor {
+  const known = monitors.get(services.db);
+  if (known !== undefined) return known;
+  const made = new UsageMonitor(services);
+  monitors.set(services.db, made);
+  return made;
+}
+
+export function listUsage(services: UsageServices, params: Params<"usage.list">): UsageList {
+  const monitor = monitorOf(services);
+  if (params.refresh === true) {
+    monitor.refresh();
+  } else {
+    monitor.replan();
+    monitor.kick();
+  }
+  return monitor.list();
+}
+
+export function usageChanged(services: UsageServices): void {
+  const monitor = monitorOf(services);
+  monitor.replan();
+  monitor.kick();
+}
+
+export function startUsage(services: UsageServices, tickMs = TICK_MS): () => void {
+  const monitor = monitorOf(services);
+  monitor.kick();
+  const timer = setInterval(() => {
+    monitor.tick();
+  }, tickMs);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    monitor.stop();
+    monitors.delete(services.db);
+  };
+}
+
+export function tickUsage(services: UsageServices): void {
+  monitorOf(services).tick();
+}
+
+function failed(reading: AgentReading): boolean {
+  return reading.unknown !== null && reading.unknown.startsWith("Couldn't read ");
+}
+
+function signedOut(reading: AgentReading): boolean {
+  return reading.unknown !== null && /not signed in/i.test(reading.unknown);
+}
+
+function merge(rows: readonly Row[]): Array<{ readonly row: Row; readonly devices: readonly string[] }> {
+  const groups = new Map<string, Row[]>();
+  const out: Row[][] = [];
+  for (const row of rows) {
+    const key = row.identity?.trim().toLowerCase() ?? "";
+    const group = key.length > 0 ? groups.get(key) : undefined;
+    if (group !== undefined) {
+      group.push(row);
+      continue;
+    }
+    const next = [row];
+    if (key.length > 0) groups.set(key, next);
+    out.push(next);
+  }
+  return out.map((group) => {
+    const first = group[0] as Row;
+    const best =
+      group.find((row) => row.reading.limits.length > 0 && !row.offline) ??
+      group.find((row) => row.reading.unknown === null && !row.offline && !row.refreshing) ??
+      group.find((row) => !row.offline) ??
+      first;
+    return { row: best, devices: group.map((row) => row.device) };
+  });
+}
+
+function toAgent(agent: UsageAgentName, row: Row, devices: readonly string[]): UsageAgent {
+  return {
+    agent,
+    device: row.device,
+    plan: row.reading.plan,
+    limits: [...row.reading.limits],
+    unknown: row.reading.unknown,
+    checkedAt: row.checkedAt,
+    ...(devices.length > 1 ? { devices: [...devices] } : {}),
+    ...(row.identity === null ? {} : { account: row.identity }),
+    ...(row.offline ? { offline: true } : {}),
+    ...(row.refreshing ? { refreshing: true } : {}),
+  };
 }

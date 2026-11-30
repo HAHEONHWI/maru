@@ -1,6 +1,11 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useRef, useState } from 'react'
-import type { UsageAgentName, UsageAgentView, UsageLimitView } from '../../shared/usage'
+import type {
+  UsageAgentName,
+  UsageAgentView,
+  UsageLimitView,
+  UsageListView,
+} from '../../shared/usage'
 import { Icon } from '../assistant/icons'
 import { providerMarkId } from '../assistant/provider-mark-paths'
 import { ProviderMark } from '../assistant/provider-marks'
@@ -27,6 +32,7 @@ import './usage.css'
 
 export type UsageSource = {
   list(refresh: boolean): Promise<UsageLoad>
+  watch?(listener: (list: UsageListView) => void): () => void
 }
 
 type UsageSettingsProps = {
@@ -65,8 +71,12 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
     void active.list(false).then((next) => {
       if (alive && mine === token.current) setFetched(next)
     })
+    const stop = active.watch?.((list) => {
+      if (alive) setFetched({ ok: true, list })
+    })
     return () => {
       alive = false
+      stop?.()
     }
   }, [source, now])
 
@@ -241,7 +251,8 @@ function AgentRow({
         <span className="usage-device">{seatWhere(agent)}</span>
         {away && <span className="usage-reset">{away}</span>}
         {reset && <span className="usage-reset">{reset}</span>}
-        {blocked && <span className="usage-note">{agent.unknown ?? 'unknown'}</span>}
+        {blocked && <span className="usage-note">{blockedNote(agent)}</span>}
+        {agent.refreshing && !blocked && <span className="usage-refreshing">Refreshing…</span>}
         {!blocked && view === 'compact' && top && topPercent !== null && (
           <>
             <span className="usage-callout">
@@ -334,8 +345,9 @@ function SeatCard({ seat, clock }: { seat: UsageAgentView; clock: number }) {
       <h3 className="usage-account-title">{title}</h3>
       {meta && <p className="usage-device">{meta}</p>}
       {away && <p className="usage-note">{away}</p>}
+      {seat.refreshing && !blocked && <p className="usage-refreshing">Refreshing…</p>}
       {blocked ? (
-        <p className="usage-note">{seat.unknown ?? 'unknown'}</p>
+        <p className="usage-note">{blockedNote(seat)}</p>
       ) : (
         <div className="usage-limits">
           {seat.limits.map((limit, index) => (
@@ -350,6 +362,11 @@ function SeatCard({ seat, clock }: { seat: UsageAgentView; clock: number }) {
       )}
     </article>
   )
+}
+
+function blockedNote(agent: UsageAgentView): string {
+  if (agent.unknown !== null) return agent.unknown
+  return agent.refreshing ? 'Reading…' : 'unknown'
 }
 
 function AgentMark({ agent }: { agent: UsageAgentName }) {
@@ -428,6 +445,7 @@ function sourceFromWindow(): UsageSource | null {
   const usage = window.maru?.usage
   if (!usage) return null
   return {
+    watch: (listener) => usage.onList(listener),
     async list(refresh) {
       try {
         const result = await usage.list(refresh)

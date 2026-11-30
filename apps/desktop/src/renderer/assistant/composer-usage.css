@@ -1,0 +1,49 @@
+.composer-usage {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  transition: background var(--duration-fast) var(--easing);
+}
+
+.composer-usage:hover {
+  background: var(--bg-hover);
+}
+
+.composer-usage[data-tone='warning'] {
+  color: var(--text-warn-primary);
+}
+
+.composer-usage[data-tone='danger'] {
+  color: var(--text-danger-primary);
+}
+
+.composer-usage-track,
+.composer-usage-value {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.composer-usage-track {
+  opacity: 0.28;
+}
+
+.composer-usage-value {
+  transform: rotate(-90deg);
+  transform-origin: 8px 8px;
+}
+
+.composer-usage-tip {
+  display: grid;
+  gap: var(--space-0);
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-usage-read {
+  color: var(--text-secondary);
+  font-weight: var(--weight-regular);
+}

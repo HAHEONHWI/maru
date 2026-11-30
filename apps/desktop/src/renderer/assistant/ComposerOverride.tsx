@@ -12,6 +12,7 @@ import {
   type ModelOption,
 } from '../../shared/session-settings'
 import { t, useT } from '../i18n'
+import { ComposerUsageRing } from './ComposerUsageRing'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
 import { providerMarkId } from './provider-mark-paths'
@@ -167,6 +168,8 @@ export function ComposerOverride({
     levels.map((level) => level.id),
   )
   const name = compactModelName(rawName)
+  const shownOption = view?.models.find((option) => option.ref === shownRef)
+  const ring = <ComposerUsageRing provider={shownOption?.provider} account={shownOption?.account} />
   const effortLabel = composerEffortLabel(effort)
   const label = t('composer.modelAndEffortWith', { text: `${name} ${effortLabel}` })
   const status = modelListStatus(loaded, () => reload(true))
@@ -192,6 +195,7 @@ export function ComposerOverride({
   if (!availability.ok) {
     return (
       <div className="composer-model">
+        {ring}
         <Hint label={availability.reason} side="top">
           <button
             type="button"
@@ -209,6 +213,7 @@ export function ComposerOverride({
 
   return (
     <div className="composer-model">
+      {ring}
       <DropdownMenu.Root
         {...(menuOpen === undefined ? {} : { open: menuOpen })}
         onOpenChange={(next) => {
