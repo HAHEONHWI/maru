@@ -234,3 +234,73 @@ export function tokenizeGroupMentions(
 
   return segments
 }
+
+export type MentionRange = { start: number; end: number }
+
+export type MentionEdit = { start: number; end: number; text: '' }
+
+export function mentionRanges(segments: readonly MentionSegment[]): MentionRange[] {
+  const ranges: MentionRange[] = []
+  let at = 0
+  for (const segment of segments) {
+    if (segment.kind === 'mention') ranges.push({ start: at, end: at + segment.text.length })
+    at += segment.text.length
+  }
+  return ranges
+}
+
+function withTrailingSpace(text: string, range: MentionRange): MentionEdit {
+  const end = text[range.end] === ' ' ? range.end + 1 : range.end
+  return { start: range.start, end, text: '' }
+}
+
+export function mentionDeletion(
+  text: string,
+  ranges: readonly MentionRange[],
+  key: 'Backspace' | 'Delete',
+  selectionStart: number,
+  selectionEnd: number = selectionStart,
+): MentionEdit | null {
+  if (selectionStart === selectionEnd) {
+    const caret = selectionStart
+    const hit =
+      key === 'Backspace'
+        ? ranges.find(
+            (range) =>
+              (range.start < caret && caret <= range.end) ||
+              (caret === range.end + 1 && text[range.end] === ' '),
+          )
+        : ranges.find((range) => range.start <= caret && caret < range.end)
+    return hit ? withTrailingSpace(text, hit) : null
+  }
+  const from = Math.min(selectionStart, selectionEnd)
+  const to = Math.max(selectionStart, selectionEnd)
+  let start = from
+  let end = to
+  for (const range of ranges) {
+    if (range.start < to && range.end > from) {
+      start = Math.min(start, range.start)
+      end = Math.max(end, range.end)
+    }
+  }
+  return start === from && end === to ? null : { start, end, text: '' }
+}
+
+export function mentionCaretStep(
+  ranges: readonly MentionRange[],
+  key: 'ArrowLeft' | 'ArrowRight',
+  caret: number,
+): number | null {
+  const hit =
+    key === 'ArrowLeft'
+      ? ranges.find((range) => range.start < caret && caret <= range.end)
+      : ranges.find((range) => range.start <= caret && caret < range.end)
+  if (!hit) return null
+  return key === 'ArrowLeft' ? hit.start : hit.end
+}
+
+export function snapCaretOutOfMention(ranges: readonly MentionRange[], caret: number): number {
+  const hit = ranges.find((range) => range.start < caret && caret < range.end)
+  if (!hit) return caret
+  return caret - hit.start < hit.end - caret ? hit.start : hit.end
+}
