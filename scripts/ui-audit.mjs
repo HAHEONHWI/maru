@@ -888,7 +888,7 @@ export const STATES = [
   {
     id: "work-step-hover",
     scenario: "work-steps",
-    enter: ["work-steps", "search"],
+    enter: ["work-steps", "search-open"],
     reveal: ".work[data-run='running']",
     hover: ".work[data-run='running'] .step[data-status='running'] .step-row",
   },
@@ -896,7 +896,7 @@ export const STATES = [
     id: "work-running-thinking",
     scenario: "work-steps",
     enter: ["work-steps", "thinking"],
-    reveal: ".work-live-thinking",
+    reveal: ".work[data-run='running'] .work-live-thinking",
   },
   {
     id: "work-finished",
@@ -2323,21 +2323,28 @@ export async function enterState(action, arg, mac) {
         "activity rail hidden",
       );
     }
-    if (arg === "search") {
-      await wait(
-        () =>
-          [...document.querySelectorAll(".work[data-run='running'][data-state='open'] .step[data-status='running'] .step-title")].some((el) =>
-            (el.textContent || "").includes("Searching"),
-          ),
-        "live search step",
-      );
-    } else if (arg === "thinking") {
+    if (arg === "search" || arg === "search-open") {
       const toggle = await wait(
-        () => document.querySelector(".work[data-run='running'] .work-toggle"),
-        "running work",
+        () => {
+          const summary = document.querySelector(
+            ".work[data-run='running'] .work-step-group-toggle[data-running][aria-expanded='false']",
+          );
+          return summary?.textContent.includes("Searching") ? summary : null;
+        },
+        "collapsed live search summary",
       );
-      if (toggle.getAttribute("aria-expanded") === "true") toggle.click();
-      await wait(() => document.querySelector(".work-live-thinking"), "thinking line");
+      if (arg === "search-open") {
+        toggle.click();
+        await wait(
+          () => document.querySelector(".work[data-run='running'][data-state='open'] .step[data-status='running']"),
+          "expanded live search step",
+        );
+      }
+    } else if (arg === "thinking") {
+      await wait(
+        () => document.querySelector(".work[data-run='running'] .work-live-thinking"),
+        "initial thinking status",
+      );
     } else if (arg === "finished") {
       await wait(() => document.querySelector(".work[data-run='done'] .work-toggle"), "finished work");
     } else if (arg === "open") {
@@ -2346,17 +2353,22 @@ export async function enterState(action, arg, mac) {
         "finished work",
       );
       toggle.click();
-      await wait(() => {
+      const group = await wait(() => {
         const work = document.querySelector(".work[data-run='done']");
         if (work?.dataset.state === "closed")
           work.querySelector(".work-toggle")?.click();
-        return document.querySelector(".step-list .step");
-      }, "open steps");
-      const row = document.querySelector(".step-list .step-row");
-      if (row instanceof HTMLElement && row.getAttribute("aria-expanded") !== "true" && !row.disabled) {
-        row.click();
-      }
-      await wait(() => document.querySelector(".step-detail .code-block"), "step arguments");
+        return work?.querySelector(".work-step-group-toggle[aria-expanded='false']");
+      }, "a collapsed summary inside the finished work");
+      group.click();
+      const row = await wait(
+        () => document.querySelector(".work[data-run='done'] .step-row:not(:disabled)"),
+        "a tool inside the open group",
+      );
+      if (row.getAttribute("aria-expanded") !== "true") row.click();
+      await wait(
+        () => document.querySelector(".work[data-run='done'] .step-detail .code-block"),
+        "step arguments",
+      );
     } else {
       throw new Error(`unknown work step ${arg}`);
     }

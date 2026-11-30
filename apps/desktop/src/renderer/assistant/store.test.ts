@@ -190,7 +190,7 @@ describe('applyPush', () => {
     })
 
     const settled = applyPush(final, { type: 'run', run: run('done', 'Here is your week.') })
-    expect(kinds(settled)).toEqual(['day-stamp', 'bubble', 'bubble'])
+    expect(kinds(settled)).toEqual(['day-stamp', 'bubble', 'work', 'bubble'])
   })
 
   it('merges a live delivered reply with its reloaded transcript row', () => {

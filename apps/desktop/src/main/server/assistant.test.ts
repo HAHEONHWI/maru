@@ -173,6 +173,28 @@ describe('Maru Server chat: history', () => {
       startedAt: Date.parse(turn.startedAt),
       endedAt: Date.parse(turn.endedAt ?? ''),
     })
+    expect(page.messages[2]?.workTurn).toEqual(page.messages[1]?.workTurn)
+  })
+
+  it('carries the measured turn time on a reloaded reply with no tool steps', async () => {
+    const h = await setup()
+    const turn = h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
+    if (!turn) throw new Error('missing test turn')
+    h.server.reply(turn.id, 'Hi there')
+    const end = h.server.turn(turn.id).endedAt
+    if (!end) throw new Error('missing test turn end')
+
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages[1]).toMatchObject({
+      role: 'assistant',
+      serverTurnId: turn.id,
+      workTurn: {
+        id: turn.id,
+        state: 'done',
+        startedAt: Date.parse(turn.startedAt),
+        endedAt: Date.parse(end),
+      },
+    })
   })
 })
 
