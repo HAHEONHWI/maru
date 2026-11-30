@@ -1425,11 +1425,20 @@ button.context-chip:active {
   background: var(--bg-elevated);
   box-shadow: var(--shadow-md);
   color: var(--text-primary);
-  pointer-events: auto;
-  transition: opacity var(--duration-fast) var(--easing);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  translate: 0 var(--space-1);
 }
 
-.scroll-to-bottom:hover {
+.scroll-to-bottom[data-visible] {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+  translate: none;
+}
+
+.scroll-to-bottom[data-visible]:hover {
   opacity: 0.88;
 }
 

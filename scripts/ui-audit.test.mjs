@@ -501,6 +501,7 @@ test("scroll-up accepts a round overlay button and rejects a text label", async 
 
   const button = {
     textContent: "",
+    inert: true,
     closest: (selector) => (selector === ".scroll-to-bottom-bar" ? {} : null),
   };
   const box = {
@@ -517,11 +518,10 @@ test("scroll-up accepts a round overlay button and rejects a text label", async 
   };
   globalThis.WheelEvent = class WheelEvent {};
   globalThis.Event = class Event {};
-  let buttonReady = false;
   globalThis.document = {
     querySelector: (selector) => {
       if (selector === ".thread-scroll") return box;
-      if (selector === "button.scroll-to-bottom") return buttonReady ? button : null;
+      if (selector === "button.scroll-to-bottom") return button;
       return null;
     },
   };
@@ -535,7 +535,7 @@ test("scroll-up accepts a round overlay button and rejects a text label", async 
         }
       : { position: "absolute", backgroundColor: "rgba(0, 0, 0, 0)" };
   const arm = setTimeout(() => {
-    buttonReady = true;
+    button.inert = false;
   }, 30);
   try {
     assert.equal(await enterState("scroll-up"), true);

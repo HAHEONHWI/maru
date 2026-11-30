@@ -104,6 +104,7 @@ Motion follows spec 0010. `--duration` is `--duration-normal` (.15s). `--duratio
 | Working for… | The header and running tool labels sweep left to right in 1.8 seconds, including under the pointer. The highlight is white in dark mode and uses the primary text color in light mode. The trace grows below its anchored header as it opens and the chevron rotates. Reduced motion switches the trace immediately and keeps labels static. |
 | Team typing dots | Left-to-right dim wave (static under reduced motion) |
 | Tab indicator | Slides with `--tab-index` / `--tab-count` |
+| Scroll-to-bottom button | Fades and moves vertically by `--space-1` over `--duration-slow`. It stops accepting pointer and keyboard input as soon as it starts hiding. Reduced motion switches visibility instantly. |
 | Connection banner | Fade and a short drop on appear |
 
 A menu opened inside a modal (Settings, a dialog) sits one step above `--z-overlay`, so it is never stacked under that modal's scrim.
