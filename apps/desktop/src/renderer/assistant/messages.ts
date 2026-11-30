@@ -22,6 +22,18 @@ export function reactionName(emoji: string): string {
   return reaction ? t(reaction.name) : emoji
 }
 
+export function systemLineText(message: Message): string {
+  if (!message.modelFallback) return message.text
+  const [, model, reason] = /^Switched to (.+?)(?: because ([\s\S]+))?$/.exec(message.text) ?? []
+  if (!model) return message.text
+  if (reason === 'the provider request failed') {
+    return t('chat.modelFallback.providerFailed', { model })
+  }
+  if (reason === 'it failed') return t('chat.modelFallback.failed', { model })
+  if (reason) return t('chat.modelFallback.reason', { model, reason })
+  return t('chat.modelFallback.switched', { model })
+}
+
 const EXCERPT_LENGTH = 140
 
 export function excerpt(text: string, max = EXCERPT_LENGTH): string {

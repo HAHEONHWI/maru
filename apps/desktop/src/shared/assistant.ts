@@ -274,6 +274,7 @@ export type Message = {
   tool: ToolCall | null
   workTurn?: { id: string; state: RunState; startedAt: number; endedAt: number | null }
   progressNote?: true
+  modelFallback?: true
   serverTurnId?: string
   replyTo?: ReplyRef
   provenance?: MessageProvenance

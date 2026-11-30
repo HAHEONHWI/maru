@@ -28,6 +28,7 @@ import { HandoffReplyCard } from './HandoffReplyCard'
 import { useAssistantSelector, useNow } from './context'
 import type { BriefingFeedItem } from './briefingFeed'
 import { Icon } from './icons'
+import { systemLineText } from './messages'
 import { providerMarkId } from './provider-mark-paths'
 import { ProviderMark } from './provider-marks'
 import { Bubble } from './MessageBubble'
@@ -281,7 +282,7 @@ const Item = memo(function Item({
           </span>
         </p>
       ) : (
-        <p className="system-line">{item.message.text}</p>
+        <p className="system-line">{systemLineText(item.message)}</p>
       )
     case 'system-event':
       return <SystemEvent event={item.event} work={item.work} />

@@ -193,6 +193,7 @@ export function toMessage(
         role: 'system',
         text: row.text,
         attachments: [],
+        ...(row.type === 'model-switched' ? { modelFallback: true } : {}),
         ...(row.type === 'turn-stopped'
           ? { display: false, ...(row.turn === null ? {} : { serverTurnId: row.turn }) }
           : {}),
