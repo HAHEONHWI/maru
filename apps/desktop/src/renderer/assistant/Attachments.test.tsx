@@ -283,24 +283,19 @@ describe('AttachmentList', () => {
     expect(screen.getByText('1 / 2')).toBeTruthy()
   })
 
-  it('places a single message image in the full-width layout and opens the lightbox', () => {
+  it('places a single message image in the thumbnail row and opens the lightbox', () => {
     renderList([transcriptLocalImage], 'above-bubble')
     const list = screen.getByRole('list', { name: 'Attachments' })
     expect(list.className).toContain('message-images')
-    expect(list.className).toContain('message-images-single')
-    expect(list.getAttribute('data-layout')).toBe('single')
-    expect(list.className).not.toContain('message-images-grid')
 
     fireEvent.click(screen.getByRole('button', { name: 'Open desk.png' }))
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
-  it('places several message images in a two-column grid with corner hover actions', () => {
+  it('places several message thumbnails in one wrapping list with corner actions', () => {
     renderList([png, transcriptImageFromMedia, transcriptLocalImage], 'above-bubble')
     const grid = screen.getByRole('list', { name: 'Attachments' })
     expect(grid.className).toContain('message-images')
-    expect(grid.className).toContain('message-images-grid')
-    expect(grid.getAttribute('data-layout')).toBe('grid')
     expect(within(grid).getAllByRole('img')).toHaveLength(3)
 
     const actionGroups = within(grid).getAllByRole('group')
@@ -315,15 +310,8 @@ describe('AttachmentList', () => {
     expect(screen.getAllByRole('button', { name: 'Reveal file' })).toHaveLength(1)
   })
 
-  it('collapses hover actions to a single menu button on narrow single images', async () => {
+  it('opens the image actions from a message thumbnail', async () => {
     renderList([transcriptLocalImage], 'above-bubble')
-    const img = screen.getByRole('img', { name: 'Local desk photo' })
-    Object.defineProperty(img, 'naturalWidth', { configurable: true, value: 140 })
-    fireEvent.load(img)
-
-    const item = img.closest('li.attachment-thumb')
-    expect(item?.getAttribute('data-compact-actions')).toBe('true')
-
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
     const menu = await screen.findByRole('menu')
     expect(within(menu).getByText('Copy image')).toBeTruthy()
@@ -332,7 +320,7 @@ describe('AttachmentList', () => {
     expect(within(menu).getByText('Reveal file')).toBeTruthy()
   })
 
-  it('styles single images full-width, multi-image grids two-column, and actions as a bounded corner row', () => {
+  it('styles message images as compact square thumbnails with corner actions', () => {
     const rule = (selector: string) => {
       const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       const match = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`).exec(panelCss)
@@ -340,15 +328,19 @@ describe('AttachmentList', () => {
       return match?.[1] ?? ''
     }
 
-    const singleImg = rule('.message-images-single .attachment-thumb-image')
-    expect(singleImg).toMatch(/width:\s*auto/)
-    expect(singleImg).toMatch(/height:\s*auto/)
-    expect(singleImg).toMatch(/max-width:\s*100%/)
-    expect(singleImg).toMatch(/max-height:\s*var\(--message-image-max-height\)/)
-
-    const grid = rule('.message-images-grid')
-    expect(grid).toMatch(/display:\s*grid/)
-    expect(grid).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/)
+    const messageImages = rule('.message-images')
+    expect(messageImages).toMatch(/display:\s*flex/)
+    expect(messageImages).toMatch(/flex-wrap:\s*wrap/)
+    expect(rule(".message[data-role='user'] .message-images")).toMatch(
+      /justify-content:\s*flex-end/,
+    )
+    expect(rule('.message-images .attachment-thumb')).toMatch(/container-type:\s*inline-size/)
+    expect(rule('.attachment-thumb')).toMatch(/width:\s*var\(--size-thumb\)/)
+    expect(rule('.attachment-thumb-button')).toMatch(/aspect-ratio:\s*1;/)
+    expect(rule('.message-images .attachment-thumb-button')).toMatch(
+      /border-radius:\s*var\(--radius-lg\)/,
+    )
+    expect(rule('.attachment-thumb-image')).toMatch(/object-fit:\s*cover/)
 
     const actions = rule('.attachment-thumb-actions')
     expect(actions).toMatch(/position:\s*absolute/)
@@ -361,13 +353,7 @@ describe('AttachmentList', () => {
     expect(actionButton).toMatch(/width:\s*var\(--size-step-icon\)/)
     expect(actionButton).toMatch(/height:\s*var\(--size-step-icon\)/)
 
-    const stepIconPx = Number(/--size-step-icon:\s*(\d+)px/.exec(tokensCss)?.[1] ?? 0)
-    const space0Px = Number(/--space-0:\s*(\d+)px/.exec(tokensCss)?.[1] ?? 0)
-    const maxRowWidth = stepIconPx * 4 + space0Px * 3 + space0Px * 2
-    const rowHeight = stepIconPx + space0Px * 2
-    expect(maxRowWidth).toBeLessThanOrEqual(110)
-    expect(rowHeight).toBeLessThanOrEqual(30)
-    expect((maxRowWidth * rowHeight) / (211 * 158)).toBeLessThan(0.1)
+    expect(tokensCss).toMatch(/--size-thumb:\s*72px/)
     expect(panelCss).toMatch(/@container\s*\(max-width:\s*210px\)/)
   })
 
