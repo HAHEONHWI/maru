@@ -1676,7 +1676,7 @@ button.context-chip:active {
   min-width: 0;
   max-width: 100%;
   color: var(--text-primary);
-  font-size: var(--text-base);
+  font-size: var(--text-md);
   line-height: var(--leading);
   overflow-wrap: anywhere;
 }
@@ -2068,7 +2068,7 @@ button.mention-chip:focus-visible {
 .work-report {
   margin-block: var(--space-2);
   color: var(--text-primary);
-  font-size: var(--text-base);
+  font-size: var(--text-md);
   line-height: var(--leading);
   overflow-wrap: anywhere;
 }
@@ -3346,7 +3346,7 @@ button.mention-chip:focus-visible {
   padding: var(--space-1) var(--space-2);
   border: 0;
   font-family: var(--font-sans);
-  font-size: var(--text-base);
+  font-size: var(--text-md);
   font-weight: var(--weight-regular);
   font-style: normal;
   font-stretch: normal;
@@ -3425,6 +3425,7 @@ html:lang(ko) .composer-input {
 
 .composer-input::placeholder {
   color: var(--text-quaternary);
+  font-size: inherit;
 }
 
 .composer-input:placeholder-shown {
