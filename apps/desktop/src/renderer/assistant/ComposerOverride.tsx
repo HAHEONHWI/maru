@@ -227,6 +227,7 @@ export function ComposerOverride({
             aria-label={t('composer.modelAndEffort')}
           >
             <DropdownMenu.RadioGroup
+              className="composer-model-choices"
               value={
                 settings.model ?? (settings.thinkingLevel === null ? DEFAULT_CHOICE : 'unselected')
               }
@@ -280,6 +281,7 @@ export function ComposerOverride({
               {t('composer.effort')}
             </DropdownMenu.Label>
             <DropdownMenu.RadioGroup
+              className="composer-effort-choices"
               value={settings.thinkingLevel ?? DEFAULT_CHOICE}
               onValueChange={(id) => select({ thinkingLevel: id || null })}
             >

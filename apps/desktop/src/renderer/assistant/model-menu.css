@@ -2,6 +2,15 @@
   align-self: center;
 }
 
+.composer-model-choices {
+  font-size: var(--text-sm);
+}
+
+.composer-effort-choices .menu-item-title {
+  font-size: var(--text-sm);
+  line-height: calc(var(--text-md) * var(--leading));
+}
+
 .model-choice-line {
   display: flex;
   align-items: center;
