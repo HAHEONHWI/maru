@@ -3460,18 +3460,13 @@ html:lang(ko) .composer-input {
   opacity: 1;
 }
 
-.send-button:disabled {
+.send-button:disabled:not([data-variant='stop']) {
   background: var(--bg-secondary-active);
   color: var(--text-quaternary);
 }
 
 .send-button:hover:not(:disabled) {
   opacity: 0.88;
-}
-
-.send-button[data-variant='stop'] {
-  background: var(--text-primary);
-  color: var(--bg-pane);
 }
 
 .send-button[data-state='stopping'] {
