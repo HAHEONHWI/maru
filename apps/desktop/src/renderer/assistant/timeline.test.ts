@@ -1287,3 +1287,77 @@ describe('Maru Server routine cards in the timeline', () => {
     })
   })
 })
+
+describe('stopped work timing in the timeline', () => {
+  it('keeps one elapsed line above a stopped partial reply in live and loaded history', () => {
+    const startedAt = at(15, 9, 0, 1)
+    const endedAt = at(15, 9, 0, 30)
+    const turn = run('run-1', startedAt, { state: 'aborted', endedAt })
+    const opener = message('u1', 'user', at(15, 9, 0))
+    const next = message('u2', 'user', at(15, 9, 0, 31))
+    const stopped = {
+      ...message('stop', 'system', endedAt),
+      text: 'Stopped.',
+      display: false,
+      serverTurnId: turn.runId,
+    }
+    const reply = { ...message('a1', 'assistant', endedAt), serverTurnId: turn.runId }
+    const saved = {
+      ...reply,
+      workTurn: { id: turn.runId, state: 'aborted' as const, startedAt, endedAt },
+    }
+    const work = { state: 'aborted', startedAt, endedAt, steps: [], subagents: [] }
+    for (const items of [
+      build([opener, reply, stopped, next], null, { runs: [turn] }),
+      build([opener, saved, stopped, next]),
+      build([opener, saved, stopped, next], null, { runs: [turn] }),
+    ]) {
+      expect(items.map(describeItem)).toEqual([
+        'stamp Today 9:00 AM',
+        'bubble u1',
+        'work',
+        'bubble a1',
+        'bubble u2',
+      ])
+      expect(works(items)).toEqual([work])
+    }
+  })
+
+  it('times a running stop and omits a cancelled queued turn with no work', () => {
+    const startedAt = at(15, 9, 0, 1)
+    const endedAt = at(15, 9, 0, 30)
+    const active = run('active', startedAt, {
+      state: 'aborted',
+      endedAt,
+      stoppedWhileRunning: true,
+    })
+    const queued = run('queued', at(15, 9, 0, 5), { state: 'aborted', endedAt })
+    const stopped = (serverTurnId: string): Message => ({
+      ...message(`stop-${serverTurnId}`, 'system', endedAt),
+      text: 'Stopped.',
+      display: false,
+      serverTurnId,
+    })
+    const items = build(
+      [
+        { ...message('u1', 'user', at(15, 9, 0)), text: 'Stopped.' },
+        message('u2', 'user', at(15, 9, 0, 5)),
+        stopped(queued.runId),
+        stopped(active.runId),
+        message('u3', 'user', at(15, 9, 0, 31)),
+      ],
+      null,
+      { runs: [active, queued] },
+    )
+    expect(items.map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'bubble u2',
+      'work',
+      'bubble u3',
+    ])
+    expect(works(items)).toEqual([
+      { state: 'aborted', startedAt, endedAt, steps: [], subagents: [] },
+    ])
+  })
+})

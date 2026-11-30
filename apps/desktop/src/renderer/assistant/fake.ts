@@ -1857,8 +1857,15 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     for (const timer of timers.get(sessionKey) ?? []) window.clearTimeout(timer)
     timers.delete(sessionKey)
     const active = runs.find((run) => run.sessionKey === sessionKey && run.state === 'running')
-    if (active) setRun({ ...active, state: 'aborted', endedAt: Date.now(), progress: null })
-    append(sessionKey, msg('system', 'Stopped', Date.now()))
+    if (active) {
+      setRun({
+        ...active,
+        state: 'aborted',
+        endedAt: Date.now(),
+        progress: null,
+        ...(!isChild(sessionKey) ? { stoppedWhileRunning: true } : {}),
+      })
+    }
     const subagent = subagents.find((candidate) => candidate.sessionKey === sessionKey)
     if (subagent?.state === 'running') {
       setSubagent({ ...subagent, state: 'aborted', activity: 'Stopped', endedAt: Date.now() })
