@@ -48,7 +48,7 @@ A conversation is overridden when its `model` or its `effort` is set. The effort
 
 ### Composer override
 
-The composer shows one control, for example `Opus 5.5 · Medium`. Its menu sets a model or an effort for this conversation only (`conversation.settings`). **Use default (<model> · <effort>)** at the top of the menu clears both overrides and the chat returns to the bot's model and effort. A new chat does not ask: it uses Settings → Models. The account default is the Default task tier's model (the manifest's default chat model when that model is on an account) and the account effort. Each bot stores its own model chain and effort, and a turn uses those unless the conversation overrides them.
+The composer shows one control, for example `Opus 5.5 · Medium`. Its menu sets a model or an effort for this conversation only (`conversation.settings`). The single **Default** row at the top of the model menu shows **Recommended model** and clears both overrides so the chat returns to the bot's model and effort. A new chat does not ask: it uses Settings → Models. The account default is the Default task tier's model (the manifest's default chat model when that model is on an account) and the account effort. Each bot stores its own model chain and effort, and a turn uses those unless the conversation overrides them.
 
 Maru Server has one permission field, `permissionMode`; the retired Gateway session fields `execSecurity` and `execAsk` do not exist.
 
@@ -75,7 +75,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 - The composer reads the three values from the `conversation` row that `bot.list` and `conversation.read` return, the bot's own mode from `bot.list`, and the choices from `model.list`.
 - `conversation.settings { conversation, model?, effort?, permission?, key }` writes the change, stores the `conversation` event, and returns the conversation. On failure the menu shows the old value again and the composer shows the error.
-- A model choice sets the head of that conversation's fallback chain; the rest of the chain still stands behind it (spec 0027 §2.2, spec 0026). The conversation marks a manual model change with a centered notice and uses the known models' names and provider marks.
+- A model choice sets the head of that conversation's fallback chain; the rest of the chain still stands behind it (spec 0027 §2.2, spec 0026). The conversation marks a manual model change with a centered notice and uses the known models' names and provider marks. Reasoning-only changes and resets are reflected in the composer control.
 - Settings → General reads `settings.get` and writes `settings.update { permission, effort, key }`. These are account defaults, so they hold on every device and for the `maru` CLI; a conversation that sets its own value ignores them.
 
 ### When the model list does not load
@@ -89,7 +89,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 ### Highest effort label
 
-When a model offers `max`, the composer displays it as **UltraMaru** in the effort menu and selected pill. The label uses a subtle gradient based on the accent chosen in Settings, with theme-specific lightness and plain text in forced colors. Selecting it sends the existing `max` value.
+When a model offers `max`, the composer displays it as **UltraMaru** in the effort menu and selected pill. The label uses a subtle gradient based on the accent chosen in Settings, with lighter, more saturated stops in light theme and plain text in forced colors or higher contrast. It uses the same weight as other effort labels. Selecting it sends the existing `max` value.
 
 ### Model names
 

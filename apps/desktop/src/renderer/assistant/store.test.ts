@@ -708,7 +708,7 @@ describe('createAssistantStore', () => {
     return { api, store }
   }
 
-  it('shows model changes as plain timeline sentences and keeps other settings details', async () => {
+  it('shows model and permission changes while keeping reasoning changes out of the timeline', async () => {
     const { api, store } = await started()
     const sol = 'chatgpt/gpt-6.2-sol'
     const luna = 'chatgpt/gpt-6-luna'
@@ -735,7 +735,7 @@ describe('createAssistantStore', () => {
     await store.patchSession(mainKey, { model: sol })
     await store.patchSession(
       mainKey,
-      { model: luna },
+      { model: luna, thinkingLevel: 'max' },
       { models, settings: { ...NO_OVERRIDES, model: sol }, defaults },
     )
     await store.patchSession(
@@ -744,7 +744,12 @@ describe('createAssistantStore', () => {
       { models, settings: { ...NO_OVERRIDES, model: luna }, defaults },
     )
     await store.patchSession(mainKey, { model: null, thinkingLevel: null })
-    await store.patchSession(mainKey, { thinkingLevel: 'high' })
+    await expect(store.patchSession(mainKey, { thinkingLevel: 'high' })).resolves.toMatchObject({
+      ok: true,
+      view: { settings: { thinkingLevel: 'high' } },
+    })
+    await store.patchSession(mainKey, { thinkingLevel: null })
+    await store.patchSession(mainKey, { permissionMode: 'guarded', thinkingLevel: 'max' })
 
     const notices = selectTimeline(store.getState(), Date.now()).filter((item) =>
       item.key.startsWith('settings-'),
@@ -763,13 +768,13 @@ describe('createAssistantStore', () => {
         },
         message: { text: 'Model changed from GPT-6.2 Sol to GPT-6 Luna.' },
       },
-      { kind: 'system-line', message: { text: 'Model and reasoning reset to agent defaults' } },
+      { kind: 'system-line', message: { text: 'Model reset to agent default.' } },
       {
         kind: 'system-event',
         event: {
           kind: 'settings',
-          label: 'Settings changed · Reasoning set to high',
-          rawText: 'Reasoning set to high',
+          label: 'Settings changed · Permission set to Ask first',
+          rawText: 'Permission set to Ask first',
         },
       },
     ])

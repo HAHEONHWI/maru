@@ -342,10 +342,10 @@ function ModelChangeText({ change }: { change: ModelChange }) {
             : part === '{after}' || part === '{model}'
               ? change.after
               : null
-        if (!model?.provider) return model?.name ?? part
+        if (!model) return part
         return (
           <span className="system-line-model-name" key={part}>
-            <ProviderMark id={providerMarkId(model.provider)} size={12} />
+            {model.provider && <ProviderMark id={providerMarkId(model.provider)} size={12} />}
             {model.name}
           </span>
         )

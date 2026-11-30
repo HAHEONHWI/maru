@@ -2069,26 +2069,14 @@ function settingsPatchNotice(
         ? t('chat.settings.modelSet', { model: chosen.name })
         : t('chat.settings.modelReset')
     if (patch.permissionMode === undefined) {
-      if (patch.thinkingLevel === undefined || (transition && patch.thinkingLevel === null)) {
-        return {
-          agentId,
-          label: `${label}.`,
-          rawText: '',
-          modelChange: transition ?? (chosen ? { after: chosen } : true),
-        }
-      }
-      if (patch.model === null && patch.thinkingLevel === null) {
-        return { agentId, label: t('chat.settings.modelAndReasoningReset'), rawText: '' }
+      return {
+        agentId,
+        label: `${label}.`,
+        rawText: '',
+        modelChange: transition ?? (chosen ? { after: chosen } : true),
       }
     }
     parts.push(label)
-  }
-  if (patch.thinkingLevel !== undefined) {
-    parts.push(
-      patch.thinkingLevel
-        ? t('chat.settings.reasoningSet', { level: patch.thinkingLevel })
-        : t('chat.settings.reasoningReset'),
-    )
   }
   if (patch.permissionMode !== undefined) {
     const mode = patch.permissionMode

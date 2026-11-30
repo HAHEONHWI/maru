@@ -359,7 +359,7 @@ export const models = defineMessages(
     'models.chain.fallbackRef': '대체 모델은 제공자/모델 형식으로 지정해야 해요',
     'models.chain.maxFallbacks': '대체 모델은 최대 {count}개까지 쓸 수 있어요',
     'models.chain.duplicate': '체인에는 같은 모델을 한 번만 넣을 수 있어요',
-    'models.chain.pickEffort': '노력 수준을 선택하세요',
+    'models.chain.pickEffort': '추론 수준을 선택하세요',
 
     'models.accountLabel.required':
       '이 계정의 레이블을 입력하세요. 영문 소문자, 숫자, 하이픈만 쓸 수 있어요.',
@@ -381,8 +381,8 @@ export const models = defineMessages(
       'Maru Server에 연결되어 있지 않아요. 다시 연결하면 작업별 모델을 바꿀 수 있어요.',
     'models.task.noModel': '모델 없음',
     'models.task.options': '{title} 옵션',
-    'models.task.effort': '노력 수준',
-    'models.task.noEffort': '이 모델은 노력 수준이 없어요.',
+    'models.task.effort': '추론 수준',
+    'models.task.noEffort': '이 모델은 추론 수준이 없어요.',
     'models.task.effortNone': '없음',
     'models.task.fallbacks': '대체 모델',
     'models.task.noFallbacks': '대체 모델이 없어요.',
@@ -594,12 +594,12 @@ export const models = defineMessages(
     'models.chat.title': '채팅 모델',
     'models.chat.accountDefault': '계정 기본값',
     'models.chat.accountDefaultDescription':
-      '봇이 따로 정하지 않으면 새 채팅은 이 모델과 노력 수준을 써요.',
+      '봇이 따로 정하지 않으면 새 채팅은 이 모델과 추론 수준을 써요.',
     'models.chat.accountDefaultModel': '계정 기본 모델',
-    'models.chat.accountDefaultEffort': '계정 기본 노력 수준',
+    'models.chat.accountDefaultEffort': '계정 기본 추론 수준',
     'models.chat.botDescription': '이 봇과의 새 채팅에 써요. 대체 모델은 체인에 그대로 남아요.',
     'models.chat.botModel': '{name} 모델',
-    'models.chat.botEffort': '{name} 노력 수준',
+    'models.chat.botEffort': '{name} 추론 수준',
     'models.chat.chooseModel': '모델 선택',
 
     'models.fallback.noModel': '아직 모델이 없어요. 봇이 답장할 수 있게 하나를 고르세요.',

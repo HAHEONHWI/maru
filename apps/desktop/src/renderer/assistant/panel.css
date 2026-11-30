@@ -1548,12 +1548,17 @@ button.context-chip:active {
 
 .system-line-model-name {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--space-1);
   max-width: 100%;
 }
 
+html:lang(ko) .system-line-model-name {
+  margin-inline: var(--space-0);
+}
+
 .system-line-model-name > .provider-mark {
+  align-self: center;
   flex: none;
 }
 
