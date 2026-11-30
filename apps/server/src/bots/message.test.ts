@@ -57,14 +57,30 @@ describe("bot message args", () => {
       text: "only a reference",
       handoff: "skip",
     });
+    expect(parseBotArgs(["message", "--urgent", "--handoff", "bot-2", "outage"])).toEqual({
+      action: "message",
+      bot: "bot-2",
+      text: "outage",
+      handoff: "send",
+      urgent: true,
+    });
+    expect(parseBotArgs(["message", "--urgent", "bot-2", "outage"])).toEqual({
+      action: "message",
+      bot: "bot-2",
+      text: "outage",
+      urgent: true,
+    });
+    expect(() => parseBotArgs(["message", "--urgent", "--no-handoff", "bot-2", "why"])).toThrow(
+      new UsageError("--urgent does not go with --no-handoff"),
+    );
     expect(() => parseBotArgs(["message", "--handoff", "bot-2"])).toThrow(
-      new UsageError("usage: maru bot message [--handoff | --no-handoff] <bot> <text>"),
+      new UsageError("usage: maru bot message [--urgent] [--handoff | --no-handoff] <bot> <text>"),
     );
   });
 
   it("reports usage when the text or the action is missing", () => {
-    expect(() => parseBotArgs(["message"])).toThrow(new UsageError("usage: maru bot message [--handoff | --no-handoff] <bot> <text>"));
-    expect(() => parseBotArgs(["message", "bot-2"])).toThrow(new UsageError("usage: maru bot message [--handoff | --no-handoff] <bot> <text>"));
+    expect(() => parseBotArgs(["message"])).toThrow(new UsageError("usage: maru bot message [--urgent] [--handoff | --no-handoff] <bot> <text>"));
+    expect(() => parseBotArgs(["message", "bot-2"])).toThrow(new UsageError("usage: maru bot message [--urgent] [--handoff | --no-handoff] <bot> <text>"));
     expect(() => parseBotArgs(["message", "bot-2", "--file", "x"])).toThrow(new UsageError("unknown option --file"));
     expect(() => parseBotArgs(["nope"])).toThrow(new UsageError("usage: maru bot ls | add | templates | set | rm | message | file"));
   });
@@ -96,6 +112,7 @@ describe("bot messages", () => {
     const queued = page.turns.filter((turn) => turn.trigger === "bot");
     expect(queued.map((turn) => turn.state)).toEqual(["queued"]);
     expect(sent.turn).toBe(queued[0]?.id ?? null);
+    expect(sent).toMatchObject({ state: "queued", position: 1, behind: sentB.turn });
     const releaseB = releases[1];
     if (releaseB === undefined) throw new Error("no hold for bot 2");
     releaseB(reply("done"));
@@ -107,6 +124,69 @@ describe("bot messages", () => {
     if (seen === undefined) throw new Error("no bot prompt");
     expect(blob(seen)).toContain(body);
     expect(sentB.turn).not.toBe(turnId);
+  });
+
+  it("starts at once when the recipient is idle", async () => {
+    const world = await boot("hold");
+    const env = await senderEnv(world);
+    const sent = await sendBot(world, env, "are you free?", "k-idle");
+    if (sent.turn === null) throw new Error("expected a turn");
+    expect(sent).toEqual({ message: sent.message, turn: sent.turn, state: "started" });
+    expect(turnStatus(world.db, sent.turn)).toEqual({ status: "running", queued: 0 });
+  });
+
+  it("keeps two messages to a busy bot in order and never runs them beside its turn", async () => {
+    const world = await boot("hold");
+    const env = await senderEnv(world);
+    const sentB = ok<"conversation.send">(
+      await world.b.call("conversation.send", { conversation: world.conversationB, id: "msg-b", text: "from b" }),
+    );
+    await untilCaptured(world.captured, 2);
+    const first = await sendBot(world, env, "first note", "k-first");
+    if (first.turn === null) throw new Error("expected a turn");
+    expect(first).toMatchObject({ state: "queued", position: 1, behind: sentB.turn });
+    const printed = await run(["bot", "message", "bot-2", "second", "note"], {
+      env: { ...env, MARU_HOME: world.dataDir },
+      home: world.home,
+    });
+    expect(printed).toMatchObject({ exitCode: 0, stdout: `queued (position 2, behind ${first.turn})\n` });
+    const secondTurn = turnIds(world.db, world.conversationB, "bot")[1];
+    if (secondTurn === undefined) throw new Error("expected a second turn");
+    expect(await sendBot(world, env, "first note", "k-first")).toEqual(first);
+    await pause(30);
+    expect(world.captured.filter(isBotPrompt)).toHaveLength(0);
+    const releaseB = releases[1];
+    if (releaseB === undefined) throw new Error("no hold for bot 2");
+    releaseB(reply("done"));
+    await untilQueued(world.db, first.turn, 0);
+    expect(turnStatus(world.db, secondTurn)).toEqual({ status: "running", queued: 1 });
+    await untilCaptured(world.captured, 3);
+    expect(world.captured.filter(isBotPrompt).map(blob)).toEqual([expect.stringContaining("first note")]);
+    releaseBotPrompt(world, "");
+    await untilQueued(world.db, secondTurn, 0);
+    await untilCaptured(world.captured, 3);
+    expect(world.captured.filter(isBotPrompt).map(blob)).toEqual([expect.stringContaining("second note")]);
+  });
+
+  it("stops the running turn and starts now when the message is urgent", async () => {
+    const world = await boot("hold");
+    const env = await senderEnv(world);
+    const sentB = ok<"conversation.send">(
+      await world.b.call("conversation.send", { conversation: world.conversationB, id: "msg-b", text: "from b" }),
+    );
+    await untilCaptured(world.captured, 2);
+    const waiting = await sendBot(world, env, "when you can", "k-later");
+    const sent = await sendBot(world, env, "the release is broken", "k-urgent", true);
+    if (sent.turn === null || waiting.turn === null) throw new Error("expected turns");
+    expect(sent).toEqual({ message: sent.message, turn: sent.turn, state: "started" });
+    expect(turnStatus(world.db, sentB.turn).status).toBe("interrupted");
+    expect(turnStatus(world.db, sent.turn)).toEqual({ status: "running", queued: 0 });
+    expect(turnStatus(world.db, waiting.turn)).toEqual({ status: "running", queued: 1 });
+    await untilCaptured(world.captured, 3);
+    expect(world.captured.filter(isBotPrompt).map(blob)).toEqual([expect.stringContaining("the release is broken")]);
+    const stored = world.db.prepare("SELECT data FROM messages WHERE id = ?").get(sent.message);
+    if (stored === undefined) throw new Error("no message");
+    expect(JSON.parse(text(stored, "data"))).toMatchObject({ type: "bot-message", urgent: true });
   });
 
   it("delivers the answer back to the sender", async () => {
@@ -240,6 +320,7 @@ describe("bot messages", () => {
     }
     if (sixth === undefined) throw new Error("no sixth result");
     expect(sixth.turn).toBeNull();
+    expect(sixth.state).toBe("refused");
     expect(sixth.reason).toBe(EXCHANGE_CAP_REASON);
     expect(turnIds(world.db, world.conversationB, "bot")).toHaveLength(5);
     const stored = world.db.prepare("SELECT kind, text, turn_id FROM messages WHERE id = ?").get(sixth.message);
@@ -467,6 +548,8 @@ interface World {
   readonly captured: ModelRequest[];
   readonly hideSenderMain: { id: string | null };
   readonly logs: string[];
+  readonly home: string;
+  readonly dataDir: string;
 }
 
 async function boot(mode: Mode): Promise<World> {
@@ -515,7 +598,7 @@ async function boot(mode: Mode): Promise<World> {
   const conversationA = listed.conversations.find((item) => item.bot === "bot-1" && item.kind === "main")?.id;
   const conversationB = listed.conversations.find((item) => item.bot === "bot-2" && item.kind === "main")?.id;
   if (conversationA === undefined || conversationB === undefined) throw new Error("no conversation");
-  return { daemon, db, a, b, conversationA, conversationB, captured, hideSenderMain, logs };
+  return { daemon, db, a, b, conversationA, conversationB, captured, hideSenderMain, logs, home, dataDir };
 }
 
 async function senderEnv(world: World): Promise<NodeJS.ProcessEnv> {
@@ -530,8 +613,21 @@ function sendBot(
   env: NodeJS.ProcessEnv,
   body: string,
   key: string,
-): Promise<{ readonly message: string; readonly turn: string | null; readonly reason?: string }> {
-  return callMethod(world.daemon.socketPath, "bot.message", { bot: "bot-2", text: body, key }, undefined, env);
+  urgent?: true,
+): Promise<Result<"bot.message">> {
+  return callMethod(
+    world.daemon.socketPath,
+    "bot.message",
+    { bot: "bot-2", text: body, key, ...(urgent === undefined ? {} : { urgent }) },
+    undefined,
+    env,
+  );
+}
+
+function turnStatus(db: DatabaseSync, turnId: string): { status: string; queued: number } {
+  const row = db.prepare("SELECT status, queued FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined) throw new Error(`no turn ${turnId}`);
+  return { status: text(row, "status"), queued: int(row, "queued") };
 }
 
 function releaseBotPrompt(world: World, body: string): void {

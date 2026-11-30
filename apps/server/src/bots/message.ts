@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { Result } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { botMessageName } from "./bot-name.js";
 import { readBot } from "../bots/bots.js";
@@ -12,6 +13,7 @@ import {
   logSkippedExchange,
 } from "../bots/exchange-cap.js";
 import { insertMessage } from "../conversations/messages.js";
+import { queuePlace } from "../conversations/queue.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
 import { onBotTurnEnded, startTurn, type LoopHost } from "../loop/engine.js";
@@ -26,6 +28,7 @@ type BotMessageRequest = {
   readonly text: string;
   readonly key: string;
   readonly from?: string;
+  readonly urgent?: boolean;
 };
 
 type HandoffDelivery = {
@@ -38,6 +41,7 @@ type ResolvedBotMessage = {
   readonly text: string;
   readonly key: string;
   readonly handoff?: HandoffDelivery;
+  readonly urgent?: boolean;
 };
 
 type BotMessageInput = BotMessageRequest | ResolvedBotMessage;
@@ -50,11 +54,7 @@ export function onHandoffAnswer(next: HandoffAnswer): void {
   handoffAnswer = next;
 }
 
-type BotMessageResult = {
-  readonly message: string;
-  readonly turn: string | null;
-  readonly reason?: string;
-};
+type BotMessageResult = Result<"bot.message">;
 
 export function deliverBotMessage(host: DeliveryHost, input: BotMessageInput): BotMessageResult {
   const outcome = withTransaction(host.db, () => deliverOnce(host, input));
@@ -112,23 +112,27 @@ function deliverOnce(host: DeliveryHost, input: BotMessageInput): {
       key: input.key,
       exchange: marked,
       ...(relay === undefined ? {} : { forUser: true, handoff: { source: relay.source, reply: null } }),
+      ...(input.urgent === true ? { urgent: true } : {}),
     },
     createdAt,
     unread: false,
   });
   let turn: string | null = null;
   if (count < EXCHANGE_CAP) {
-    turn = startTurn(host, { conversationId, trigger: "bot", prompt: body }).turn;
+    turn = startTurn(host, { conversationId, trigger: "bot", prompt: body, interrupt: input.urgent === true }).turn;
     host.db.prepare("UPDATE messages SET turn_id = ? WHERE id = ?").run(turn, messageId);
   } else {
     insertExchangeLimit(host.db, conversationId, createdAt);
   }
   appendEvent(host.db, { type: "message", ref: messageId, createdAt });
-  if (turn !== null) return { result: { message: messageId, turn }, skippedExchange: null };
-  return {
-    result: { message: messageId, turn: null, reason: EXCHANGE_CAP_REASON },
-    skippedExchange: marked.id,
-  };
+  return { result: deliveryState(host.db, messageId, turn), skippedExchange: turn === null ? marked.id : null };
+}
+
+function deliveryState(db: DatabaseSync, message: string, turn: string | null): BotMessageResult {
+  if (turn === null) return { message, turn, state: "refused", reason: EXCHANGE_CAP_REASON };
+  const place = queuePlace(db, turn);
+  if (place === null) return { message, turn, state: "started" };
+  return { message, turn, state: "queued", ...place };
 }
 
 function senderOf(input: BotMessageInput): string {
@@ -157,9 +161,7 @@ function messageForKey(db: DatabaseSync, key: string): BotMessageResult | null {
     )
     .get(key);
   if (row === undefined) return null;
-  const turn = textOrNull(row, "turn_id");
-  if (turn === null) return { message: text(row, "id"), turn: null, reason: EXCHANGE_CAP_REASON };
-  return { message: text(row, "id"), turn };
+  return deliveryState(db, text(row, "id"), textOrNull(row, "turn_id"));
 }
 
 function mainConversation(db: DatabaseSync, botId: string): string {

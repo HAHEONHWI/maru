@@ -372,6 +372,7 @@ export function startTurn(
     readonly trigger: "worker" | "bot" | "routine" | "retry" | "connect" | "wake";
     readonly routineId?: string;
     readonly prompt?: string;
+    readonly interrupt?: boolean;
   },
 ): { readonly turn: string } {
   if ((input.trigger === "connect" || input.trigger === "wake") && (input.prompt === undefined || input.prompt.length === 0)) {
@@ -386,11 +387,12 @@ export function startTurn(
     }
   }
   const turnId = randomUUID();
-  const launchNow = withTransaction(host.db, () => {
+  const started = withTransaction(host.db, () => {
     const conversation = requireConversation(host.db, input.conversationId);
     if (input.trigger === "routine" && conversation.kind !== "main") {
       throw new MethodError("invalid_params", "a routine runs in the bot's main conversation");
     }
+    const interrupted = input.interrupt === true ? interruptActive(host, input.conversationId) : [];
     const queued = input.trigger !== "routine" && hasActiveWorkTurn(host.db, input.conversationId);
     insertTurn(
       host,
@@ -402,10 +404,11 @@ export function startTurn(
       input.prompt ?? null,
     );
     appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
-    return !queued;
+    return { launchNow: !queued, interrupted };
   });
+  for (const id of started.interrupted) controllerFor(host.db, id)?.abort();
   host.hub.flush();
-  if (launchNow) launch(host, turnId);
+  if (started.launchNow) launch(host, turnId);
   return { turn: turnId };
 }
 

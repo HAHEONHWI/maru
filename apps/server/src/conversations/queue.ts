@@ -49,6 +49,23 @@ export function listQueue(db: DatabaseSync, conversationId: string): QueuedItem[
   return items;
 }
 
+export function queuePlace(db: DatabaseSync, turnId: string): { readonly position: number; readonly behind?: string } | null {
+  const rows = db
+    .prepare(
+      `SELECT id, queued FROM turns
+       WHERE conversation_id = (SELECT conversation_id FROM turns WHERE id = ?)
+         AND status = 'running' AND trigger != 'routine'
+       ORDER BY queued ASC, ${QUEUE_ORDER}`,
+    )
+    .all(turnId);
+  const index = rows.findIndex((row) => text(row, "id") === turnId);
+  const target = rows[index];
+  if (target === undefined || int(target, "queued") === 0) return null;
+  const running = rows.filter((row) => int(row, "queued") === 0).length;
+  const ahead = rows[index - 1];
+  return { position: index - running + 1, ...(ahead === undefined ? {} : { behind: text(ahead, "id") }) };
+}
+
 export function readQueue(db: DatabaseSync, params: Params<"conversation.queue.list">): Result<"conversation.queue.list"> {
   requireConversation(db, params.conversation);
   return { items: listQueue(db, params.conversation) };
