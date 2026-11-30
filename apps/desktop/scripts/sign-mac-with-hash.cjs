@@ -35,4 +35,5 @@ module.exports = async function signMacWithHash(configuration) {
   }
 
   await sign({ ...configuration, identity })
+  console.log('sign-mac-with-hash: signed')
 }

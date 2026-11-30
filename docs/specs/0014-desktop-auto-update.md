@@ -161,6 +161,10 @@ Beta (`desktop-beta-build`):
 selects the feed prefix (`desktop/0/latest` by default). It ends with one line that
 counts the objects and bytes it uploaded.
 
+The Beta package step pipes its log through `scripts/phase-times.mjs`, which writes
+the time of each phase (compile, package, sign, notarize, zip and DMG) to the job
+summary.
+
 The GitHub Actions artifact of a build is a fallback only. It is uploaded when the
 R2 publish step failed (R2 secrets absent included) or was skipped after a good
 package, as in a `desktop-build` dispatch on a branch. It holds the zip, the zip
