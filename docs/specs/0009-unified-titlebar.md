@@ -38,24 +38,25 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ```text
 ┌─ title bar (full width) ──────────────────────────────────────┐
-│ [traffic] toggle search compose │  [avatar name]  │          │
+│ [traffic] toggle search compose │  [avatar name]  │     more │
 ├─ sidebar ───────┬─ conversation ──────────────────────────────┤
 ```
 
 - The assistant root is a column: title bar, then a row body (sidebar | workspace). There is no right sidebar.
-- Title bar height is `--size-topbar`. On macOS the left padding is `--titlebar-traffic-inset` so controls clear the traffic lights.
+- Title bar height is `--size-topbar`. On macOS the left control group starts at `--titlebar-traffic-inset` so it clears the traffic lights. The chip is centered within the workspace portion of the bar, with equal space reserved on either side for the right controls.
+- The title bar above the sidebar uses the sidebar surface, and the workspace side fades downward. The gradient at the open chat's top edge strengthens over the first 24px of scrolling and gently eases into the pane without shifting the toolbar or the main layout.
 - The title bar is `-webkit-app-region: drag`. Buttons, the context chip, and menu triggers are `no-drag`.
 - Sidebar no longer has a top icon row. Conversation no longer has its own top bar.
 - Keyboard shortcuts stay on the panel: ⌘K / Ctrl+K opens the command palette; ⌘1–9 / Ctrl+1–9 select agents.
 
 ### Center chip
 
-- For a bot conversation the avatar and name are one button. Rest uses `--bg-hover`, the radius is `--radius-full`, hover uses `--bg-active`, and pressed uses `--bg-secondary-active`. Clicking it opens Bot info.
+- For a bot conversation the avatar and name are one button. Rest uses the neutral `--bg-hover` fill, the radius is `--radius-full`, hover uses `--bg-active`, and pressed uses `--bg-secondary-active`. Clicking it opens Bot info.
 - A team chip stays a static label. It does not open Bot info.
 
 ### Conversation menu
 
-- After the context chip, a `more` button labelled "Conversation menu" opens Export, Library, and Artifacts. It is not an Actions menu and has no Share item.
+- At the right edge of the toolbar, a `more` button labelled "Conversation menu" opens Export, Library, and Artifacts. It is not an Actions menu and has no Share item.
 - Export writes the open transcript as Markdown through the existing documents save dialog. Tool rows and blank text are left out.
 - Library lists files shared in this chat. Artifacts lists this conversation's files and documents when the server supports `artifact.list`.
 

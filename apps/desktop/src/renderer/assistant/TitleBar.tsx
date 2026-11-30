@@ -120,20 +120,23 @@ export function TitleBar({
         <IconButton label={searchLabel} icon="search" onClick={onSearch} />
         <IconButton label={t('sidebar.newBot')} icon="plus" onClick={handleNewBot} />
       </div>
-      <div className="titlebar-section titlebar-center">
-        <ContextChip
-          state={state}
-          agent={agent}
-          onOpen={
-            agent && onOpenBotInfo && state.view?.kind === 'agent'
-              ? () => onOpenBotInfo(agent.id)
-              : undefined
-          }
-        />
-        <ConversationMenu />
-        {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
+      <div className="titlebar-workspace">
+        <div className="titlebar-section titlebar-center">
+          <ContextChip
+            state={state}
+            agent={agent}
+            onOpen={
+              agent && onOpenBotInfo && state.view?.kind === 'agent'
+                ? () => onOpenBotInfo(agent.id)
+                : undefined
+            }
+          />
+        </div>
+        <div className="titlebar-section titlebar-end">
+          {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
+          <ConversationMenu />
+        </div>
       </div>
-      <div className="titlebar-section titlebar-end" />
     </header>
   )
 }
