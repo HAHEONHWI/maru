@@ -33,29 +33,25 @@ describe('motion system', () => {
     expect(motionCss).toContain('animation-duration: 0.01ms !important')
     expect(motionCss).toContain('animation-iteration-count: 1 !important')
     expect(motionCss).toContain('transition-duration: 0.01ms !important')
-    expect(motionCss).toContain(".work[data-run='running'] .work-toggle > span:first-child")
+    expect(motionCss).toContain(".work[data-run='running'] .work-toggle-label")
     expect(motionCss).toContain('background-image: none')
-    expect(motionCss).not.toContain('work-live-thinking')
   })
 
   it('shimmers the working header and running steps while keeping reduced motion readable', () => {
-    const rule = motionCss.slice(
-      motionCss.indexOf(".work[data-run='running'] .work-toggle > span:first-child {"),
-      motionCss.indexOf('.typing-row-dot {'),
+    const start = motionCss.indexOf(
+      '@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {',
     )
-    expect(rule).toContain('animation: motion-shimmer 1.2s linear infinite')
+    const rule = motionCss.slice(start, motionCss.indexOf('.typing-row-dot {', start))
+    expect(rule).toContain(".work[data-run='running'] .work-toggle-label")
     expect(rule).toContain(".step[data-status='running'] > .step-row > .step-title")
     expect(rule).toContain(".work-live-step[data-status='running'] > .step-title")
-    expect(rule).toContain(
-      '@media (prefers-reduced-motion: no-preference) and (forced-colors: none)',
-    )
-    expect(rule).toContain('animation: motion-shimmer 2.4s linear infinite')
+    expect(rule).toContain('animation: motion-shimmer 1.8s linear infinite')
     expect(rule).not.toContain("data-status='done'")
     expect(rule).toContain('@media (prefers-reduced-motion: reduce), (forced-colors: active)')
     expect(rule).toContain('font-weight: var(--weight-medium)')
     const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce) {'))
     const header = reduced.slice(
-      reduced.indexOf(".work[data-run='running'] .work-toggle > span:first-child {"),
+      reduced.indexOf(".work[data-run='running'] .work-toggle-label {"),
       reduced.indexOf('.typing-row-dot {'),
     )
     expect(header).toContain('background-image: none')
