@@ -54,7 +54,7 @@ The server stores, per conversation, the read-through `seq` and the count of `as
 
 A conversation is **being read** when it is the open conversation, the window is focused, and the renderer reports that its thread is at the bottom (`following` in spec 0020). Becoming read (open, refocus, or scrolling back to the bottom) calls `conversation.markRead` with the newest `seq` it has shown; the call sends nothing when the server already reads zero unread or is read through that `seq`, and the other devices update from the `read` event. A routine card counts in the bot's main conversation like a reply (spec [0018](0018-agent-first-conversations.md)); there is no separate briefing count.
 
-The renderer reports the bottom state with `assistant.reading(conversation, atBottom)`. The NEW divider sits above the first assistant row with a `seq` after the `readThrough` captured when the conversation opens, skipping a row that carries `exchange`. The sidebar badge sums `unreadCount` per bot. The Dock badge sums `unreadCount` over all conversations, plus pending approvals.
+The renderer reports the bottom state with `assistant.reading(conversation, atBottom)`. The NEW divider sits above the first assistant row with a `seq` after the `readThrough` captured when the conversation opens, skipping a row that carries `exchange`. The divider disappears when the server reports no unread messages in the open conversation or accepts a message sent there. The sidebar badge sums `unreadCount` per bot. The Dock badge sums `unreadCount` over all conversations, plus pending approvals.
 
 ### Turn coalescing
 
