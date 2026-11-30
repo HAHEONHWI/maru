@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   channelBase,
+  checkRequestedVersion,
+  compareVersions,
   computeChannelVersion,
   feedsBehindStable,
   fetchPublishedVersions,
@@ -283,4 +285,42 @@ test("only a stable version falls through, and an unreadable feed fails", async 
   );
   const { impl } = fakeFetch({ "latest-mac.yml": { status: 503 } });
   await assert.rejects(feedsBehindStable("0.1.0", impl), /HTTP 503/);
+});
+
+test("compareVersions orders base, then pre-release before stable, then number", () => {
+  assert.ok(compareVersions("0.2.1-beta.1", "0.2.0") > 0);
+  assert.ok(compareVersions("0.2.0-beta.20", "0.2.0") < 0);
+  assert.ok(compareVersions("0.2.1-beta.2", "0.2.1-beta.10") < 0);
+  assert.equal(compareVersions("0.2.0", "0.2.0"), 0);
+});
+
+test("a requested beta version newer than every feed is used as is", () => {
+  assert.equal(
+    checkRequestedVersion({
+      channel: "beta",
+      requested: "0.2.1-beta.1",
+      published: ["0.2.0", "0.2.0"],
+    }),
+    "0.2.1-beta.1",
+  );
+});
+
+test("a requested beta version is refused when it is not newer or not a beta", () => {
+  for (const requested of ["0.2.0-beta.20", "0.2.1-beta.1"]) {
+    assert.throws(
+      () =>
+        checkRequestedVersion({
+          channel: "beta",
+          requested,
+          published: ["0.2.0", "0.2.1-beta.1"],
+        }),
+      /not newer/,
+    );
+  }
+  for (const requested of ["0.2.1", "0.2.1-nightly.1", "0.2.1-beta.0", "x"]) {
+    assert.throws(
+      () => checkRequestedVersion({ channel: "beta", requested, published: [] }),
+      /must look like/,
+    );
+  }
 });

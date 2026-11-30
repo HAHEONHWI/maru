@@ -150,6 +150,47 @@ export async function feedsBehindStable(stable, fetchImpl = fetch) {
   return behind;
 }
 
+export function compareVersions(a, b) {
+  const pa = parseOrThrow(a);
+  const pb = parseOrThrow(b);
+  const base = compareBase(pa.base, pb.base);
+  if (base !== 0) return base;
+  if (pa.channel === "stable" || pb.channel === "stable") {
+    return Number(pa.channel === "stable") - Number(pb.channel === "stable");
+  }
+  return pa.n - pb.n;
+}
+
+/** @param {{ channel: string, requested: string, published: string[] }} input */
+export function checkRequestedVersion({ channel, requested, published }) {
+  const parsed = parseVersion(String(requested ?? "").trim());
+  if (!parsed || parsed.channel !== channel || parsed.n < 1) {
+    throw new Error(
+      `requested version must look like X.Y.Z-${channel}.N: ${requested}`,
+    );
+  }
+  const version = String(requested).trim();
+  const newest = published.filter((v) => compareVersions(v, version) >= 0);
+  if (newest.length > 0) {
+    throw new Error(
+      `requested version ${version} is not newer than published ${newest.join(", ")}`,
+    );
+  }
+  return version;
+}
+
+export async function requestedChannelVersion({
+  channel,
+  requested,
+  fetchImpl = fetch,
+}) {
+  const published = [];
+  for (const feed of [channel, ...MORE_STABLE[channel]]) {
+    published.push(...(await fetchPublishedVersions(feed, fetchImpl)));
+  }
+  return checkRequestedVersion({ channel, requested, published });
+}
+
 function normalBase(packageVersion) {
   const base = String(packageVersion ?? "").split("-")[0];
   parseBase(base);
@@ -165,8 +206,17 @@ async function main() {
   }
   if (!CHANNELS.includes(channel)) {
     throw new Error(
-      "usage: desktop-channel-version.mjs beta | behind <stable-version>",
+      "usage: desktop-channel-version.mjs beta [--version X.Y.Z-beta.N] | behind <stable-version>",
     );
+  }
+  if (process.argv[3] === "--version") {
+    const version = await requestedChannelVersion({
+      channel,
+      requested: process.argv[4] ?? "",
+    });
+    console.error(`requested ${channel} version ${version}`);
+    process.stdout.write(`${version}\n`);
+    return;
   }
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const pkg = JSON.parse(
