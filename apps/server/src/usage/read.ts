@@ -238,6 +238,9 @@ function codexRateLimits(path: string, env: NodeJS.ProcessEnv): Promise<unknown>
     lines.on("close", () => {
       finish(new Error("codex app-server exited"));
     });
+    child.stdin.on("error", (error) => {
+      finish(error);
+    });
     child.stdin.write(CODEX_REQUESTS.map((request) => JSON.stringify(request)).join("\n") + "\n");
   });
 }
@@ -282,6 +285,9 @@ function claudeControl(path: string, env: NodeJS.ProcessEnv): Promise<unknown> {
       finish(null);
     });
     lines.on("close", () => {
+      finish(null);
+    });
+    child.stdin.on("error", () => {
       finish(null);
     });
     const request = { type: "control_request", request_id: "1", request: { subtype: "get_usage", skip_behaviors: true } };
