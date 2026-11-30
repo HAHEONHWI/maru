@@ -479,6 +479,25 @@ describe("controls and the watcher", () => {
     expect(await checkWorker(world.services, "wrk-trust")).toMatchObject({ status: "running", progress: null });
   }, 60_000);
 
+  it("accepts Claude Code's Bypass Permissions warning for a full-access Worker and keeps it running", async () => {
+    const world = await bootTmuxWorld();
+    const bin = (world.runEnv["PATH"] ?? "").split(delimiter)[0] ?? "";
+    writeFileSync(join(bin, "claude"), BYPASS_SCRIPT, { mode: 0o755 });
+    await record(world, "wrk-bypass", "claude");
+    await launchWorker(world.services, "wrk-bypass", { device: world.primary, folder: world.work });
+    const log = join(world.work, "bypass.log");
+    const answer = await until(
+      async () => {
+        await checkWorker(world.services, "wrk-bypass");
+        return existsSync(log) ? readFileSync(log, "utf8") : "";
+      },
+      (text) => text !== "",
+      "the bypass answer",
+    );
+    expect(answer).toContain("[B");
+    expect(await checkWorker(world.services, "wrk-bypass")).toMatchObject({ status: "running", progress: null });
+  }, 60_000);
+
   it("places a start by its pins and never moves a pin that cannot run the job", async () => {
     const world = await bootTmuxWorld();
     const socket = world.daemon.socketPath;
@@ -637,6 +656,15 @@ const TRUST_SCRIPT = `#!/bin/sh
 printf ' Quick safety check: Is this a project you created or one you trust?\\n ❯ No, exit\\n   Yes, I trust this folder\\n Enter to confirm\\n'
 IFS= read -r answer
 printf '%s\\n' "$answer" > trust.log
+printf '\\033[2J\\033[Hready\\n'
+while IFS= read -r line; do :; done
+`;
+
+const BYPASS_SCRIPT = `#!/bin/sh
+case " $* " in *" --version "*) echo 1.0.0; exit 0 ;; *" --dangerously-skip-permissions "*) ;; *) exit 3 ;; esac
+printf ' WARNING: Claude Code running in Bypass Permissions mode\\n ❯ 1. No, exit\\n   2. Yes, I accept\\n Enter to confirm\\n'
+IFS= read -r answer
+printf '%s\\n' "$answer" > bypass.log
 printf '\\033[2J\\033[Hready\\n'
 while IFS= read -r line; do :; done
 `;

@@ -106,4 +106,4 @@ The read-only path of the briefing and the sending path during a conversation ar
 ## Open questions
 
 1. Creating calendar events has no "suggestion" state until M4. In M1 it stays approval required; decide whether to change it to a suggestion model in M4.
-2. Decided 2026-11-24: Workers always start with the engine's full-access flags, so no trust or permission screen appears (spec 0027 §2.6).
+2. Decided 2026-11-24: Workers always start with the engine's full-access flags, so no permission screen appears. The folder-trust question and Claude Code's one-time Bypass Permissions warning are answered by Maru (spec 0027 §2.6).

@@ -53,6 +53,11 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
         accept: /Yes, I trust this folder/,
       },
       {
+        pattern: /Claude Code running in Bypass Permissions mode/,
+        reason: "Claude Code asks to confirm Bypass Permissions mode. Open the terminal and answer it.",
+        accept: /Yes, I accept/,
+      },
+      {
         pattern: /Do you want to (proceed|make this edit|create|overwrite|allow)/,
         reason: "Claude Code asks for permission. Open the terminal and answer it.",
       },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { acceptKeys, ENGINES, modelArgs, screenMatch, screenPrompt, type EnginePrompt } from "./worker.js";
+import { PERMISSION_MODES } from "@chaeyn/maru-protocol";
+import { acceptKeys, ENGINES, launchArgs, modelArgs, screenMatch, screenPrompt, type EnginePrompt } from "./worker.js";
 
 const CLAUDE_TRUST = ` Accessing workspace:
  /srv/work/demo
@@ -8,6 +9,13 @@ const CLAUDE_TRUST = ` Accessing workspace:
  take a moment to review what's in this folder first.
  ❯ No, exit
    Yes, I trust this folder
+ Enter to confirm · Esc to cancel`;
+
+const CLAUDE_BYPASS = ` WARNING: Claude Code running in Bypass Permissions mode
+ In Bypass Permissions mode, Claude Code will not ask for your approval before
+ running potentially dangerous commands.
+ ❯ 1. No, exit
+   2. Yes, I accept
  Enter to confirm · Esc to cancel`;
 
 const CLAUDE_WORKING = `⏺ Reading the test files
@@ -38,6 +46,12 @@ describe("a screen that waits on a person", () => {
   it("names Claude Code's trust question", () => {
     expect(screenPrompt(ENGINES.claude, CLAUDE_TRUST)).toBe(
       "Claude Code asks whether to trust this folder. Open the terminal and answer it.",
+    );
+  });
+
+  it("names Claude Code's Bypass Permissions warning", () => {
+    expect(screenPrompt(ENGINES.claude, CLAUDE_BYPASS)).toBe(
+      "Claude Code asks to confirm Bypass Permissions mode. Open the terminal and answer it.",
     );
   });
 
@@ -77,6 +91,17 @@ describe("a question Maru answers itself", () => {
     expect(acceptKeys(promptOf("claude", yesFirst), yesFirst)).toEqual(["Enter"]);
     const below = CLAUDE_TRUST.replace(" ❯ No, exit\n   Yes, I trust this folder", "   Yes, I trust this folder\n ❯ No, exit");
     expect(acceptKeys(promptOf("claude", below), below)).toEqual(["Up", "Enter"]);
+  });
+
+  it("accepts Claude Code's Bypass Permissions warning", () => {
+    expect(acceptKeys(promptOf("claude", CLAUDE_BYPASS), CLAUDE_BYPASS)).toEqual(["Down", "Enter"]);
+  });
+
+  it("starts Claude Code in bypass mode only for full, so no other mode meets the warning", () => {
+    for (const mode of PERMISSION_MODES) {
+      const bypass = launchArgs(ENGINES.claude, mode)?.includes("--dangerously-skip-permissions") === true;
+      expect(bypass).toBe(mode === "full");
+    }
   });
 
   it("answers Codex's trust question", () => {
