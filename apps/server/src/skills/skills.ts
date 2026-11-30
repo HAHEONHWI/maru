@@ -20,6 +20,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { errorCode } from "../daemon/errors.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
+import { skillShown } from "./obsidian.js";
 
 const SKILL_NAME = /^[a-z0-9-]+$/;
 const FRONT_BYTES = 8192;
@@ -41,7 +42,7 @@ export function listSkills(dataDir: string): SkillInfo[] {
   }
   const skills: SkillInfo[] = [];
   for (const name of names) {
-    if (!SKILL_NAME.test(name)) continue;
+    if (!SKILL_NAME.test(name) || !skillShown(name)) continue;
     let info;
     try {
       info = statSync(join(root, name));

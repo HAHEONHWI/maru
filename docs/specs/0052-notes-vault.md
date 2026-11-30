@@ -26,7 +26,7 @@ In this change (first PR):
 - A git commit per change, with the bot's name as the author.
 - Bot memory moved into `Maru/<bot name>/`, with a backup.
 
-Next (second PR): the bundled `obsidianmd/obsidian-skills` and the desktop Notes panel on the vault (tree, preview and edit, backlinks), with Settings → Notes → **Use an existing vault**.
+Second PR: the bundled `obsidianmd/obsidian-skills` (§7) and the desktop Notes panel on the vault (tree, preview and edit, backlinks), with Settings → Notes → **Use an existing vault**.
 
 Not in scope: sync between machines, bundling Obsidian, rewriting links on rename, more than one vault per server.
 
@@ -126,7 +126,11 @@ Bot memory moves from `bots/<id>/memory/` in the data directory into `Maru/<bot 
 - The turn prompt keeps reading `memory/facts.md` through the link. Deleting a bot removes the link and keeps its memory in the vault.
 - `maru backup` follows the `memory` link, so a backup and the move of the main device (spec 0038) carry each bot's memory as plain files. After a restore or a move, the next start moves them into that machine's vault again.
 
-### 7. Protocol
+### 7. Obsidian skills
+
+Every bot gets the skills from [`obsidianmd/obsidian-skills`](https://github.com/obsidianmd/obsidian-skills) (MIT), pinned to 1.2.3 (`a53f5910`): `obsidian-markdown`, `obsidian-bases`, `json-canvas`, `defuddle`, and `knap`. They are copied unmodified into `skills/` with the upstream `LICENSE`, and Maru Server links them into every data directory like its own skills. `obsidian-cli` ships too, and is listed to a bot only when the server runs on a Mac where the Obsidian app is running (checked at most every 30 seconds). Markdownlint skips these folders so they stay byte-for-byte upstream.
+
+### 8. Protocol
 
 | Method | Params | Result |
 | --- | --- | --- |
