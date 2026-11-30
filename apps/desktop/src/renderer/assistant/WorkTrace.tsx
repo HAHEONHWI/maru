@@ -82,14 +82,30 @@ function CodeBlock({ label, text }: { label: string; text: string }) {
   )
 }
 
-function StepRowView({ step }: { step: RunStep }) {
+function StepRowView({
+  step,
+  onExpand,
+}: {
+  step: RunStep
+  onExpand?: (header: HTMLButtonElement) => void
+}) {
   const t = useT()
+  const header = useRef<HTMLButtonElement>(null)
+  const [expanded, setExpanded] = useState(false)
   const face = presentStep(step)
   const hasDetail = step.input !== null || step.output !== null
   return (
-    <Collapsible.Root asChild>
+    <Collapsible.Root
+      asChild
+      open={expanded}
+      onOpenChange={(next) => {
+        if (next && header.current) onExpand?.(header.current)
+        setExpanded(next)
+      }}
+    >
       <li className="step" data-status={step.status}>
         <Collapsible.Trigger
+          ref={header}
           className="step-row"
           disabled={!hasDetail}
           aria-description={t(STEP_STATUS_LABEL[step.status])}
@@ -98,9 +114,13 @@ function StepRowView({ step }: { step: RunStep }) {
           <span className="step-title">{face.label}</span>
           {hasDetail && <Icon name="chevronDown" size={12} />}
         </Collapsible.Trigger>
-        <Collapsible.Content className="step-detail">
-          {step.input !== null && <CodeBlock label={t('chat.draft.arguments')} text={step.input} />}
-          {step.output !== null && <CodeBlock label={t('chat.work.result')} text={step.output} />}
+        <Collapsible.Content className="step-detail" inert={!expanded}>
+          <div className="step-detail-content">
+            {step.input !== null && (
+              <CodeBlock label={t('chat.draft.arguments')} text={step.input} />
+            )}
+            {step.output !== null && <CodeBlock label={t('chat.work.result')} text={step.output} />}
+          </div>
         </Collapsible.Content>
       </li>
     </Collapsible.Root>
@@ -109,7 +129,8 @@ function StepRowView({ step }: { step: RunStep }) {
 
 const StepRow = memo(
   StepRowView,
-  ({ step: a }, { step: b }) =>
+  ({ step: a, onExpand: expandA }, { step: b, onExpand: expandB }) =>
+    expandA === expandB &&
     a.id === b.id &&
     a.tool === b.tool &&
     a.status === b.status &&
@@ -118,7 +139,15 @@ const StepRow = memo(
     a.output === b.output,
 )
 
-export function WorkBody({ work, now }: { work: Work; now: number }) {
+export function WorkBody({
+  work,
+  now,
+  onExpand,
+}: {
+  work: Work
+  now: number
+  onExpand?: (header: HTMLButtonElement) => void
+}) {
   const t = useT()
   const rows = [
     ...visibleSteps(work).map((step) => ({
@@ -142,7 +171,7 @@ export function WorkBody({ work, now }: { work: Work; now: number }) {
         <ul className="step-list" aria-label={t('chat.work.steps')}>
           {rows.map((row) =>
             row.kind === 'step' ? (
-              <StepRow key={row.id} step={row.step} />
+              <StepRow key={row.id} step={row.step} onExpand={onExpand} />
             ) : (
               <li key={row.id} className="work-report">
                 <Suspense fallback={<p className="plain-text">{row.text}</p>}>
@@ -233,7 +262,7 @@ export function WorkTrace({
         ) : null}
         <Collapsible.Content className="work-body" inert={!expanded}>
           <div className="work-body-content">
-            <WorkBody work={work} now={now} />
+            <WorkBody work={work} now={now} onExpand={onExpand} />
           </div>
         </Collapsible.Content>
       </section>

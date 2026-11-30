@@ -1047,61 +1047,69 @@ describe('Thread stream scroll hold', () => {
       }) as DOMRect
   }
 
-  it('holds the viewport when a visible work trace opens', () => {
-    let notify: ResizeObserverCallback | null = null
-    class FakeResizeObserver {
-      constructor(callback: ResizeObserverCallback) {
-        notify = callback
+  it.each(['work trace', 'tool detail'])(
+    'holds the viewport when a visible %s opens',
+    (opening) => {
+      let notify: ResizeObserverCallback | null = null
+      class FakeResizeObserver {
+        constructor(callback: ResizeObserverCallback) {
+          notify = callback
+        }
+        observe() {}
+        disconnect() {
+          notify = null
+        }
       }
-      observe() {}
-      disconnect() {
-        notify = null
-      }
-    }
-    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+      vi.stubGlobal('ResizeObserver', FakeResizeObserver)
 
-    const step: RunStep = {
-      id: 'check',
-      tool: 'shell',
-      title: 'Check the result',
-      status: 'done',
-      startedAt: NOW,
-      endedAt: NOW + 1_000,
-      input: null,
-      output: 'Ready',
-    }
-    const work: ThreadItem = {
-      kind: 'work',
-      key: 'work-1',
-      work: {
-        state: 'done',
+      const step: RunStep = {
+        id: 'check',
+        tool: 'shell',
+        title: 'Check the result',
+        status: 'done',
         startedAt: NOW,
         endedAt: NOW + 1_000,
-        steps: [step],
-        subagents: [],
-      },
-    }
-    const question = bubble('u1', 'user', 'Check the result')
-    const { box } = renderThread([question, work])
-    const toggle = screen.getByRole('button', { name: /^Worked/ })
-    paintScrollbar(box)
-    toggle.getBoundingClientRect = () => new DOMRect(0, 120, 100, 24)
-    expect(atTrueBottom(box)).toBe(true)
-    const heldTop = box.scrollTop
+        input: null,
+        output: 'Ready',
+      }
+      const work: ThreadItem = {
+        kind: 'work',
+        key: 'work-1',
+        work: {
+          state: 'done',
+          startedAt: NOW,
+          endedAt: NOW + 1_000,
+          steps: [step],
+          subagents: [],
+        },
+      }
+      const question = bubble('u1', 'user', 'Check the result')
+      const { box } = renderThread([question, work])
+      const traceToggle = screen.getByRole('button', { name: /^Worked/ })
+      if (opening === 'tool detail') fireEvent.click(traceToggle)
+      const toggle =
+        opening === 'tool detail'
+          ? screen.getByRole('button', { name: 'Check the result' })
+          : traceToggle
+      paintScrollbar(box)
+      toggle.getBoundingClientRect = () => new DOMRect(0, 120, 100, 24)
+      expect(atTrueBottom(box)).toBe(true)
+      const heldTop = box.scrollTop
 
-    fireEvent.click(toggle)
-    box._scrollHeight = box.scrollHeight + 160
-    act(() => notify?.([], {} as ResizeObserver))
+      fireEvent.click(toggle)
+      box._scrollHeight = box.scrollHeight + 160
+      act(() => notify?.([], {} as ResizeObserver))
 
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    expect(box.scrollTop).toBe(heldTop)
+      expect(toggle.getAttribute('aria-expanded')).toBe('true')
+      expect(box.scrollTop).toBe(heldTop)
 
-    box.scrollTop = box.scrollHeight - box.clientHeight
-    fireEvent.scroll(box)
-    box._scrollHeight += 120
-    act(() => notify?.([], {} as ResizeObserver))
-    expect(atTrueBottom(box)).toBe(true)
-  })
+      box.scrollTop = box.scrollHeight - box.clientHeight
+      fireEvent.scroll(box)
+      box._scrollHeight += 120
+      act(() => notify?.([], {} as ResizeObserver))
+      expect(atTrueBottom(box)).toBe(true)
+    },
+  )
 
   function grow(rerenderItems: (next: ThreadItem[]) => void, draft: string, box: ScrollBox) {
     box._scrollHeight = (box._scrollHeight ?? box.scrollHeight) + 80

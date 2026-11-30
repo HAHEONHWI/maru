@@ -1,5 +1,5 @@
 import type { IconName } from './icons'
-import type { RunStep, StepStatus } from '../../shared/assistant'
+import type { RunStep } from '../../shared/assistant'
 import { t, type MessageKey } from '../i18n'
 
 export type StepFace = {
@@ -38,16 +38,14 @@ export function presentStep(step: Pick<RunStep, 'tool' | 'title' | 'input' | 'st
   if (mcp) return bound(mcp)
   const args = readArgs(step)
   if (args) {
-    const labeled = labelFromArgs(tool, args, step.status)
+    const labeled = labelFromArgs(tool, args)
     if (labeled) return bound(labeled)
   }
   const title = step.title.trim()
   if (title && !isRawOutput(title)) {
-    const label =
-      SHELL_TOOLS.has(tool) && step.status === 'error' ? commandLabel(title, 'error') : title
-    return bound({ icon: iconFor(tool), label })
+    return bound({ icon: iconFor(tool), label: title })
   }
-  return bound({ icon: iconFor(tool), label: genericLabel(tool, step.status) })
+  return bound({ icon: iconFor(tool), label: t(genericKey(tool)) })
 }
 
 function bound(face: StepFace): StepFace {
@@ -95,31 +93,23 @@ function parseObject(value: string | null): Record<string, unknown> | null {
   }
 }
 
-function labelFromArgs(
-  tool: string,
-  args: Record<string, unknown>,
-  status: StepStatus,
-): StepFace | null {
-  const specific = specificLabel(tool, args, status)
+function labelFromArgs(tool: string, args: Record<string, unknown>): StepFace | null {
+  const specific = specificLabel(tool, args)
   if (specific) return { icon: iconFor(tool), label: specific }
   const description = textArg(args, 'description')
   if (description && !isRawOutput(description)) return { icon: iconFor(tool), label: description }
-  if (KNOWN_TOOLS.has(tool)) return { icon: iconFor(tool), label: genericLabel(tool, status) }
+  if (KNOWN_TOOLS.has(tool)) return { icon: iconFor(tool), label: t(genericKey(tool)) }
   return null
 }
 
-function specificLabel(
-  tool: string,
-  args: Record<string, unknown>,
-  status: StepStatus,
-): string | null {
+function specificLabel(tool: string, args: Record<string, unknown>): string | null {
   if (tool === 'connector_search') return searchLabel('chat.step.searchingConnectorsFor', args)
   if (SEARCH_TOOLS.has(tool)) return searchLabel('chat.step.searchingFor', args)
   if (tool === 'history') return searchLabel('chat.step.searchingHistoryFor', args)
   if (tool === 'memory_search' || tool === 'memory_get') {
     return searchLabel('chat.step.searchingMemoryFor', args) ?? memoryPathLabel(args)
   }
-  if (SHELL_TOOLS.has(tool)) return shellLabel(tool, args, status)
+  if (SHELL_TOOLS.has(tool)) return shellLabel(tool, args)
   if (tool === 'read') return fileLabel('chat.step.readingName', args)
   if (tool === 'write') return fileLabel('chat.step.writingName', args)
   if (EDIT_TOOLS.has(tool)) return fileLabel('chat.step.editingName', args)
@@ -142,28 +132,19 @@ function memoryPathLabel(args: Record<string, unknown>): string | null {
   return t('chat.step.searchingMemoryFor', { query: quoted(baseName(path)) })
 }
 
-function shellLabel(
-  tool: string,
-  args: Record<string, unknown>,
-  status: StepStatus,
-): string | null {
+function shellLabel(tool: string, args: Record<string, unknown>): string | null {
   const description = textArg(args, 'description')
   if (description && !isRawOutput(description)) {
-    return status === 'running' ? description : commandLabel(description, status)
+    return clip(description, COMMAND_MAX)
   }
   const command = commandOf(args)
-  if (tool === 'process' && textArg(args, 'action') === 'poll' && !command && status !== 'error') {
+  if (tool === 'process' && textArg(args, 'action') === 'poll' && !command) {
     return t('chat.step.checkingCommand')
   }
   if (!command) return null
   const line = command.split('\n')[0]?.replace(/\s+/g, ' ').trim() ?? ''
   if (!line) return null
-  return commandLabel(line, status)
-}
-
-function commandLabel(command: string, status: StepStatus): string {
-  const label = clip(command, COMMAND_MAX)
-  return status === 'error' ? t('chat.step.failedCommand', { command: label }) : label
+  return clip(line, COMMAND_MAX)
 }
 
 function fileLabel(key: MessageKey, args: Record<string, unknown>): string | null {
@@ -293,13 +274,8 @@ function iconFor(tool: string): IconName {
   return 'fileCode'
 }
 
-function genericLabel(tool: string, status: StepStatus): string {
-  if (SHELL_TOOLS.has(tool))
-    return t(status === 'error' ? 'chat.step.failedACommand' : 'chat.step.command')
-  return t(genericKey(tool))
-}
-
 function genericKey(tool: string): MessageKey {
+  if (SHELL_TOOLS.has(tool)) return 'chat.step.command'
   if (SEARCH_TOOLS.has(tool)) return 'chat.step.searching'
   if (tool === 'connector_search') return 'chat.step.searchingConnectors'
   if (tool === 'history') return 'chat.step.searchingHistory'

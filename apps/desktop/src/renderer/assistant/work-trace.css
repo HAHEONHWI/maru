@@ -1,7 +1,12 @@
-.assistant .work > .work-toggle:focus-visible {
+.assistant .work > .work-toggle:focus-visible,
+.assistant .step > .step-row:focus-visible {
   outline: none;
   background: transparent;
   color: var(--text-primary);
+}
+
+.assistant .work > .work-toggle:focus-visible,
+.step-row:focus-visible > .step-title {
   text-decoration: underline;
   text-underline-offset: 0.17em;
 }
@@ -23,14 +28,17 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .step-row > .icon:nth-child(3),
   .work-toggle > .icon {
     transition: rotate var(--duration-slow) var(--easing-standard);
   }
 
+  .step-detail[data-state='open'],
   .work-body[data-state='open'] {
     animation: motion-work-expand var(--duration-slow) var(--easing-standard);
   }
 
+  .step-detail[data-state='closed']:not([hidden]),
   .work-body[data-state='closed']:not([hidden]) {
     animation: motion-work-collapse var(--duration-slow) var(--easing-standard);
   }
@@ -64,6 +72,7 @@
 }
 
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .step-row > .icon:nth-child(3),
   .work-toggle > .icon {
     transition-property: none;
   }
@@ -78,7 +87,8 @@
 }
 
 @media (forced-colors: active) {
-  .assistant .work > .work-toggle:focus-visible {
+  .assistant .work > .work-toggle:focus-visible,
+  .assistant .step > .step-row:focus-visible {
     color: CanvasText;
     forced-color-adjust: auto;
   }

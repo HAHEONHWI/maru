@@ -1234,7 +1234,9 @@ describe('A terminal Worker in the Workers pane', () => {
     expect(await within(log).findByText('Found the race; all 12 tests pass now.')).toBeTruthy()
     expect(within(log).queryByText('Thinking…')).toBeNull()
     fireEvent.click(within(log).getByRole('button', { name: 'Worked' }))
-    expect(within(log).getByRole('button', { name: 'Bash Run tests failed' })).toBeTruthy()
+    expect(
+      within(log).getByRole('button', { name: 'Bash Run tests' }).getAttribute('aria-description'),
+    ).toBe('Failed')
 
     fireEvent.click(await terminalTab(opened))
     expect(within(opened).getByRole('region', { name: 'Terminal for Fix login test' })).toBeTruthy()
