@@ -86,11 +86,11 @@ describe('NewPanePicker', () => {
     const options = screen
       .getAllByRole('button')
       .filter((el) => el.classList.contains('pane-new-option'))
-    expect(options).toHaveLength(3)
+    expect(options).toHaveLength(4)
     expect(screen.queryByRole('button', { name: /^Chat/ })).toBeNull()
     const first = options[0]
     const second = options[1]
-    const last = options[2]
+    const last = options[3]
     expect(first && second && last).toBeTruthy()
     if (!first || !second || !last) return
     first.focus()
@@ -102,7 +102,7 @@ describe('NewPanePicker', () => {
     expect(document.activeElement).toBe(first)
   })
 
-  it('offers a terminal, a page, and a document, and no Desktop or second chat', () => {
+  it('offers a terminal, a page, a document, and notes, and no Desktop or second chat', () => {
     hydrateWorkspace(createDefaultWorkspaceLayout(createPane('chat', null, 'chat-1')), null)
     const newId = splitFocusedPane('row')
     expect(newId).toBeTruthy()
@@ -111,8 +111,18 @@ describe('NewPanePicker', () => {
     expect(screen.getByRole('button', { name: /New terminal/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Open URL/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /New document/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Notes/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Desktop/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Chat/ })).toBeNull()
+  })
+
+  it('opens the notes vault in the picker pane', () => {
+    const pickerId = chatAndPicker()
+    renderPicker(pickerId)
+    fireEvent.click(screen.getByRole('button', { name: /^Notes/ }))
+    const pane = findPane(getWorkspaceState().tree, pickerId)
+    expect(pane?.kind).toBe('artifact')
+    expect(pane?.ref).toBe('notes')
   })
 
   it('opens an empty document in the picker pane and syncs an edit', async () => {

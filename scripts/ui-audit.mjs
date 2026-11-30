@@ -32,6 +32,7 @@ const SETTINGS_TABS = [
   "Connection",
   "Models",
   "Memory",
+  "Notes",
   "Workspaces",
   "Setup check",
   "Cleanup",
@@ -195,6 +196,10 @@ export const STATES = [
     scenario: "default",
     enter: ["artifacts", "search-offline"],
   },
+  { id: "notes-note", scenario: "default", enter: ["notes", "note"] },
+  { id: "notes-edit", scenario: "default", enter: ["notes", "edit"] },
+  { id: "notes-stale", scenario: "default", enter: ["notes", "stale"] },
+  { id: "notes-git-confirm", scenario: "default", enter: ["notes", "git-confirm"] },
   {
     id: "new-bot",
     scenario: "default",
@@ -3176,6 +3181,61 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".usage-panel[data-view='detailed']"),
         "detailed usage",
       );
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "notes") {
+    const hook = window.__maruNotes;
+    if (!hook) throw new Error("notes audit hook is missing");
+    hook.reset();
+    const type = (field, value) => {
+      const proto =
+        field instanceof HTMLTextAreaElement
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const button = (root, label) =>
+      wait(
+        () =>
+          [...root.querySelectorAll("button")].find(
+            (el) => el.textContent.trim() === label && !el.disabled,
+          ),
+        `the ${label} button`,
+      );
+    if (arg === "git-confirm") {
+      await enterState("settings", "Notes", mac);
+      const field = await wait(
+        () =>
+          [...document.querySelectorAll(".modal label")]
+            .find((label) => label.textContent.trim() === "Folder on the server")
+            ?.control,
+        "the vault folder field",
+      );
+      type(field, "/vaults/Notes");
+      (await button(document, "Use folder")).click();
+      await wait(() => document.querySelector("[role='alertdialog']"), "the git confirm");
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
+    await hook.open("Plan.md");
+    const note = await wait(
+      () =>
+        document.querySelector(".notes-note-title")?.textContent === "Plan" &&
+        document.querySelector(".notes-note"),
+      "the Plan note",
+    );
+    if (arg === "edit" || arg === "stale") {
+      (await button(note, "Edit")).click();
+      const editor = await wait(() => note.querySelector(".notes-editor"), "the note editor");
+      if (arg === "stale") {
+        hook.touch("Plan.md");
+        type(editor, `${editor.value}\n- [ ] Draft the release notes`);
+        (await button(note, "Save")).click();
+        await wait(() => note.querySelector(".notes-stale"), "the stale write message");
+      }
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

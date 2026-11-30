@@ -25,6 +25,7 @@ import {
 import { findPane, findTabGroup, listTabGroups } from '../workspace/splitTree'
 import { documentShortcutLabel } from '../appShortcuts'
 import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
+import { openNotes } from '../notes/client'
 import { focusPaneContent } from '../workspace/focusPaneContent'
 import { hasClosedTab } from '../workspace/closedTabs'
 import { reopenClosedTab } from '../workspace/reopenClosedTab'
@@ -543,6 +544,18 @@ export function registerBuiltinPaletteActions(): void {
     keywords: ['document', 'find', 'filter'],
     shortcut: (platform) => documentShortcutLabel('search-documents', platform),
     run: () => searchDocuments(),
+  })
+  registerPaletteAction({
+    id: 'open:notes',
+    group: 'open',
+    get title() {
+      return t('notes.open')
+    },
+    icon: 'folder',
+    keywords: ['notes', 'vault', 'obsidian', 'markdown'],
+    run: () => {
+      openNotes()
+    },
   })
   registerPaletteAction({
     id: 'settings:clear-browsing-history',

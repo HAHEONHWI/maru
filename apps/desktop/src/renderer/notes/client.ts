@@ -1,0 +1,70 @@
+import { NOTES_REF, notePathFromRef, notesRef } from '../../shared/artifact-ref'
+import type { VaultApi } from '../../shared/vault'
+import { createPane, listPanes } from '../workspace/splitTree'
+import {
+  focusPane,
+  getWorkspaceState,
+  openPaneAsTab,
+  setArtifactPaneRef,
+  whenWorkspaceHydrated,
+} from '../workspace/workspaceStore'
+import { createMemoryVault, type MemoryVault } from './memory'
+
+type NotesAuditHook = {
+  reset(): void
+  touch(path: string): void
+  open(path: string | null): Promise<string>
+}
+
+declare global {
+  interface Window {
+    __maruNotes?: NotesAuditHook
+  }
+}
+
+let override: VaultApi | null = null
+let memory: MemoryVault | null = null
+
+function fake(): boolean {
+  return (
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fake') === '1'
+  )
+}
+
+function memoryVault(): MemoryVault {
+  return (memory ??= createMemoryVault())
+}
+
+export function setVaultApi(api: VaultApi | null): void {
+  override = api
+}
+
+export function getVaultApi(): VaultApi {
+  if (override) return override
+  if (typeof window === 'undefined' || fake() || !window.maru?.vault) return memoryVault()
+  return window.maru.vault
+}
+
+export function openNotes(path: string | null = null): string {
+  const existing = listPanes(getWorkspaceState().tree).find(
+    (pane) => pane.kind === 'artifact' && (pane.ref === NOTES_REF || notePathFromRef(pane.ref)),
+  )
+  if (existing) {
+    if (path) setArtifactPaneRef(existing.id, notesRef(path))
+    focusPane(existing.id)
+    return existing.id
+  }
+  return openPaneAsTab(createPane('artifact', notesRef(path)))
+}
+
+export function bootNotes(): void {
+  if (!fake() || typeof window === 'undefined') return
+  window.__maruNotes = {
+    reset: () => memoryVault().reset(),
+    touch: (path) => memoryVault().touch(path),
+    async open(path) {
+      await whenWorkspaceHydrated()
+      return openNotes(path)
+    },
+  }
+}

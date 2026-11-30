@@ -14,6 +14,7 @@ Every file or snippet adapted from another project is listed here.
 | `marks/vendor/provider/grok.svg`, `kiro.svg` | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons) | `src/Grok/components/Mono.tsx`, `src/Kiro/components/Mono.tsx` | `05260484d9f4de68f90cc87a634ae68fa4043efd` | MIT | Mono path only. Fill is `currentColor`. License text in `LICENSE-lobehub.txt`. |
 | `marks/vendor/provider/codex.svg` | [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons) | `src/Codex/components/Mono.tsx` | `76572852a461e40c162d44c0b7c501dcf2b08fdb` | MIT | Mono path only. Fill is `currentColor`. License text in `LICENSE-lobehub.txt`. |
 | `marks/vendor/provider/auggie.svg` | Augment Code published favicon | site favicon | fetched 2026-11-25 | nominative use | Paths unmodified. Fill is `currentColor` so the row can use `icon/secondary`. |
+| `skills/obsidian-markdown/`, `skills/obsidian-bases/`, `skills/json-canvas/`, `skills/defuddle/`, `skills/knap/`, `skills/obsidian-cli/` | [obsidianmd/obsidian-skills](https://github.com/obsidianmd/obsidian-skills) | `plugins/obsidian/skills/<name>/` (tag 1.2.3) | `a53f5910cd68e7bad88ea52f2f4eb95b9aa40800` | MIT | Copied unmodified with the upstream `LICENSE` in each folder. Shipped to every bot through `skills/`; `obsidian-cli` is listed only on a Mac where Obsidian is running (`apps/server/src/skills/obsidian.ts`). |
 
 Notes:
 

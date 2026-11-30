@@ -1,6 +1,7 @@
 import { isArtifactUrl } from '../../shared/artifacts'
 import { desktopPaneTitle, isDesktopRef } from '../../shared/linux-desktop'
-import { documentIdFromRef, fileUrlFromRef } from '../../shared/artifact-ref'
+import { artifactPaneBranch, documentIdFromRef, fileUrlFromRef } from '../../shared/artifact-ref'
+import { notesPaneTitle } from '../notes/title'
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
 import { artifactPaneTitle } from './artifactTabNames'
 import type { IconName } from '../assistant/icons'
@@ -50,6 +51,7 @@ export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null)
   if (pane.kind === 'new') return t('workspace.newTab')
   if (pane.kind === 'artifact' && pane.ref === 'list') return t('workspace.artifacts')
   if (pane.kind === 'artifact' && fileUrlFromRef(pane.ref)) return artifactPaneTitle(pane)
+  if (artifactPaneBranch(pane) === 'notes') return notesPaneTitle(pane.ref)
   if (pane.kind === 'artifact') return documentTabTitle(documentIdFromRef(pane.ref))
   if (pane.kind === 'terminal' || pane.kind === 'run') {
     const ref = parseSessionKey(pane.ref)

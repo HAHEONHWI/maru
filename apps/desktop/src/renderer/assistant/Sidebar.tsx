@@ -63,6 +63,7 @@ export type SettingsSection =
   | 'connection'
   | 'account'
   | 'memory'
+  | 'notes'
   | 'workspaces'
   | 'devices'
   | 'import'

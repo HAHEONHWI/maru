@@ -16,6 +16,7 @@ import type { GroupMemberName } from '../../shared/groupRouting'
 import { MarkdownLink } from '../links/MarkdownLink'
 import { retainCodeBlockSelectAll } from './codeBlockSelect'
 import { MentionText } from './MentionText'
+import { NOTE_LINK_PREFIX, NoteLinkContext } from './noteLink'
 import { remarkSoftBreaks } from './softBreaks'
 
 const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: false }]]
@@ -24,6 +25,19 @@ const highlight = rehypeHighlight()
 const rehypePlugins = [() => highlight]
 
 const BlockquoteContext = createContext(false)
+
+function MarkdownAnchor({ href, children }: { href?: string; children?: ReactNode }) {
+  const openNote = useContext(NoteLinkContext)
+  if (openNote && href?.startsWith(NOTE_LINK_PREFIX)) {
+    const target = decodeURIComponent(href.slice(NOTE_LINK_PREFIX.length))
+    return (
+      <button type="button" className="md-note-link" onClick={() => openNote(target)}>
+        {children}
+      </button>
+    )
+  }
+  return <MarkdownLink href={href}>{children}</MarkdownLink>
+}
 
 function MarkdownPre({
   node: _node,
@@ -47,7 +61,7 @@ function MarkdownTable({
 }
 
 const baseComponents: Components = {
-  a: ({ href, children }) => <MarkdownLink href={href}>{children}</MarkdownLink>,
+  a: ({ href, children }) => <MarkdownAnchor href={href}>{children}</MarkdownAnchor>,
   img: ({ alt }) => <span className="md-image-alt">{alt ? `[${alt}]` : '[image]'}</span>,
   pre: MarkdownPre,
   table: MarkdownTable,

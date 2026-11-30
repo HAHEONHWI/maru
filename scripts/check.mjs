@@ -73,6 +73,7 @@ step("markdownlint", process.execPath, [
   "#**/node_modules",
   "#CHANGELOG.md",
   "#.ui-audit",
+  "#skills/{obsidian-*,json-canvas,defuddle,knap}/**",
 ]);
 
 step("notices:check", "npm", ["run", "notices:check"]);

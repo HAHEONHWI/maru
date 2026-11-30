@@ -88,6 +88,7 @@ import {
   type TaskModelsApi,
   type TaskModelsSnapshot,
 } from '../shared/task-models'
+import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
 import {
   IMPORT_CHANNELS,
   type ImportApi,
@@ -295,6 +296,15 @@ const taskModels: TaskModelsApi = {
   update: (patch) => ipcRenderer.invoke(TASK_MODEL_CHANNELS.update, patch),
   updateImage: (image) => ipcRenderer.invoke(TASK_MODEL_CHANNELS.updateImage, image),
   onChange: (listener) => listen<TaskModelsSnapshot>(TASK_MODEL_CHANNELS.changed, listener),
+}
+
+const vault: VaultApi = {
+  status: () => ipcRenderer.invoke(VAULT_CHANNELS.status),
+  use: (input) => ipcRenderer.invoke(VAULT_CHANNELS.use, input),
+  list: (folder) => ipcRenderer.invoke(VAULT_CHANNELS.list, folder),
+  read: (path) => ipcRenderer.invoke(VAULT_CHANNELS.read, path),
+  write: (input) => ipcRenderer.invoke(VAULT_CHANNELS.write, input),
+  search: (query) => ipcRenderer.invoke(VAULT_CHANNELS.search, query),
 }
 
 const serverDevices: ServerDevicesApi = {
@@ -575,6 +585,7 @@ const bridge: MaruBridge = {
   clientPrefs,
   serverSettings,
   taskModels,
+  vault,
   serverDevices,
   linuxDesktop,
   macComputer,

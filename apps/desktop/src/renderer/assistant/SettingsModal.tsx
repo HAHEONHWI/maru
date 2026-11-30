@@ -24,6 +24,7 @@ import { ServerDefaults } from './ServerDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { MemorySettings } from './MemorySettings'
+import { NotesSettings } from '../notes/NotesSettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
 import { DevicesSettings } from './DevicesSettings'
@@ -83,6 +84,7 @@ const SECTIONS: {
   { id: 'connection', label: 'settings.section.connection', icon: 'globe' },
   { id: 'account', label: 'settings.section.models', icon: 'bolt' },
   { id: 'memory', label: 'settings.section.memory', icon: 'file' },
+  { id: 'notes', label: 'notes.settings.section', icon: 'folder' },
   { id: 'workspaces', label: 'settings.section.workspaces', icon: 'terminal' },
   { id: 'devices', label: 'settings.section.devices', icon: 'computer' },
   { id: 'import', label: 'settings.section.import', icon: 'download' },
@@ -395,6 +397,7 @@ export function SettingsModal({
                     <AccountSettings onOpenConnection={() => onSectionChange('connection')} />
                   )}
                   {candidate.id === 'memory' && <MemorySettings initialAgentId={memoryAgentId} />}
+                  {candidate.id === 'notes' && <NotesSettings />}
                   {candidate.id === 'workspaces' && <WorkspacesSettings />}
                   {candidate.id === 'devices' && (
                     <DevicesSettings connection={connection?.maruServer ?? null} />

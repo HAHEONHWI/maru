@@ -69,6 +69,8 @@ import { registerServerConnectorsIpc } from './server/connectors-ipc'
 import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createTaskModelsService } from './server/task-models'
 import { registerTaskModelsIpc } from './server/task-models-ipc'
+import { createVaultService } from './server/vault'
+import { registerVaultIpc } from './server/vault-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerLinuxDesktopIpc } from './server/linux-desktop-ipc'
 import { createLinuxDesktopService } from './server/linux-desktop'
@@ -547,7 +549,12 @@ async function runApp(): Promise<void> {
     service: taskModels,
     getWindow: () => mainWindow,
   })
+  const stopVaultIpc = registerVaultIpc({
+    ipc: ipcMain,
+    service: createVaultService(maruServerAccountSource(maruServer)),
+  })
   app.on('will-quit', () => {
+    stopVaultIpc()
     stopTaskModelsIpc()
     taskModels.stop()
     stopServerSettingsIpc()
