@@ -30,7 +30,7 @@ export const CAPACITY_SCRIPT = [
   "  awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{printf \"%.0f\\n%.0f\\n\", t*1024, a*1024}' /proc/meminfo",
   "else",
   "  sysctl -n hw.memsize",
-  "  vm_stat | awk '/page size of/{s=$8} /^Pages (free|inactive|speculative):/{p+=$NF} END{printf \"%.0f\\n\", p*s}'",
+  "  vm_stat | awk '/page size of/{s=$8} /^Pages (free|inactive|purgeable|speculative):/{p+=$NF} END{printf \"%.0f\\n\", p*s}'",
   "fi",
   "",
 ].join("\n");
