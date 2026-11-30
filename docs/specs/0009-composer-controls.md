@@ -75,7 +75,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 - The composer reads the three values from the `conversation` row that `bot.list` and `conversation.read` return, the bot's own mode from `bot.list`, and the choices from `model.list`.
 - `conversation.settings { conversation, model?, effort?, permission?, key }` writes the change, stores the `conversation` event, and returns the conversation. On failure the menu shows the old value again and the composer shows the error.
-- A model choice sets the head of that conversation's fallback chain; the rest of the chain still stands behind it (spec 0027 §2.2, spec 0026). The conversation marks a manual model change with a centered notice and uses the known models' names and provider marks.
+- A model choice sets the head of that conversation's fallback chain; the rest of the chain still stands behind it (spec 0027 §2.2, spec 0026). The conversation marks a manual model change with a centered notice and uses the known models' names and provider marks. Reasoning-only changes and resets are reflected in the composer control.
 - Settings → General reads `settings.get` and writes `settings.update { permission, effort, key }`. These are account defaults, so they hold on every device and for the `maru` CLI; a conversation that sets its own value ignores them.
 
 ### When the model list does not load
