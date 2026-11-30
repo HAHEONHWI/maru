@@ -91,7 +91,7 @@ export type TimelineItem =
   | ExchangeItem
   | BriefingFeedItem
 
-const STAMP_GAP_MS = 30 * 60 * 1000
+const STAMP_GAP_MS = 60 * 60 * 1000
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -137,10 +137,8 @@ export function formatStamp(timestamp: number, now: number): string {
   return plainSpaces(t('chat.stamp.date', { date, time }))
 }
 
-function needsStamp(previous: Message | undefined, message: Message): boolean {
-  if (!previous) return true
-  if (message.timestamp - previous.timestamp > STAMP_GAP_MS) return true
-  return startOfDay(previous.timestamp) !== startOfDay(message.timestamp)
+export function needsDayStamp(previousAt: number | undefined, at: number): boolean {
+  return previousAt === undefined || at - previousAt > STAMP_GAP_MS
 }
 
 export function firstUnreadId(messages: Message[], lastReadAt: number | null): string | null {
@@ -715,7 +713,7 @@ export function buildTimeline(input: {
     if (message.id === input.firstUnreadId) {
       items.push({ kind: 'new-divider', key: `new-${message.id}` })
     }
-    if (needsStamp(previous, message)) {
+    if (needsDayStamp(previous?.timestamp, message.timestamp)) {
       items.push({
         kind: 'day-stamp',
         key: `stamp-${message.id}`,
@@ -1079,7 +1077,7 @@ export function buildGroupTimeline(input: {
     if (message.id === input.firstUnreadId) {
       items.push({ kind: 'new-divider', key: `new-${key}` })
     }
-    if (needsStamp(previous, message)) {
+    if (needsDayStamp(previous?.timestamp, message.timestamp)) {
       items.push({
         kind: 'day-stamp',
         key: `stamp-${key}`,
