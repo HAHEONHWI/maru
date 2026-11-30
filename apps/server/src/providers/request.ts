@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { closeSync, openSync } from "node:fs";
 import { isPlainObject } from "@chaeyn/maru-protocol";
 import { imageNameLine } from "./agent/image-part.js";
 import type { Wire } from "./reduce.js";
@@ -258,7 +258,7 @@ function fileText(file: { readonly name: string; readonly type: string; readonly
 
 function assertReadable(wire: Wire, path: string): void {
   try {
-    readFileSync(path);
+    closeSync(openSync(path, "r"));
   } catch (error) {
     const failure = new ProviderError(wire, "the provider cannot read the file", 400, {}, {
       error: { type: "invalid_request_error", message: "the provider cannot read the file" },

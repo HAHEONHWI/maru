@@ -1,13 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
-import { chmod, mkdir, open, rename, rm, stat, type FileHandle } from "node:fs/promises";
+import { createHash, randomUUID, type Hash } from "node:crypto";
+import { chmod, mkdir, open, rename, rm, stat, statfs, type FileHandle } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { nfc, type Attachment } from "@chaeyn/maru-protocol";
+import { ATTACHMENT_MAX_BYTES, nfc, type Attachment } from "@chaeyn/maru-protocol";
 import { int, text, textOrNull } from "../db/rows.js";
 import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { MethodError } from "../protocol/errors.js";
-
-export const MEDIA_LIMIT_BYTES = 100 * 1024 * 1024;
 
 const SHA256_ID = /^[0-9a-f]{64}$/;
 
@@ -23,11 +21,33 @@ export interface StoredMedia extends MediaRow {
   readonly created: boolean;
 }
 
+export interface MediaTemp {
+  readonly path: string;
+  readonly handle: FileHandle;
+  readonly hash: Hash;
+  size: number;
+}
+
+export type FreeBytes = (dir: string) => Promise<number>;
+
 export class MediaLimitError extends Error {
-  constructor() {
-    super("upload is over the limit");
+  constructor(limit: number) {
+    super(overLimitText(limit));
     this.name = "MediaLimitError";
   }
+}
+
+export function overLimitText(limit: number): string {
+  return `the file is over the ${sizeText(limit)} limit`;
+}
+
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+
+export function sizeText(bytes: number): string {
+  if (bytes >= GB) return `${String(Math.round((bytes / GB) * 10) / 10)} GB`;
+  if (bytes >= MB) return `${String(Math.round((bytes / MB) * 10) / 10)} MB`;
+  return `${String(bytes)} bytes`;
 }
 
 export function isMediaId(id: string): boolean {
@@ -97,48 +117,81 @@ export async function storeStream(input: {
 }): Promise<StoredMedia> {
   const name = mediaLabel(input.name, "name");
   const type = mediaLabel(input.type, "type");
-  const limit = input.limit ?? MEDIA_LIMIT_BYTES;
-  const root = join(resolve(input.dataDir), "media");
-  const temp = join(root, "tmp", randomUUID());
-  await mkdir(dirname(temp), { recursive: true, mode: DIRECTORY_MODE });
-  await chmod(root, DIRECTORY_MODE);
-  await chmod(dirname(temp), DIRECTORY_MODE);
-
-  const hash = createHash("sha256");
-  let size = 0;
-  let over = false;
-  let handle: FileHandle | undefined;
+  const temp = await openMediaTemp(input.dataDir);
   try {
-    handle = await open(temp, "wx", FILE_MODE);
-    await chmod(temp, FILE_MODE);
-    for await (const chunk of input.body) {
-      const buffer = asBuffer(chunk);
-      size += buffer.length;
-      if (size > limit) {
-        over = true;
-        break;
-      }
-      hash.update(buffer);
-      await handle.write(buffer);
-    }
-    await handle.close();
-    handle = undefined;
-    if (over) {
-      await rm(temp, { force: true });
-      throw new MediaLimitError();
-    }
-    const id = hash.digest("hex");
-    const existing = readMedia(input.db, id);
-    if (existing !== null) {
-      await rm(temp, { force: true });
-      return { ...existing, created: false };
-    }
-    return await place(input.db, input.dataDir, temp, id, name, type, size, input.now);
+    await writeMediaTemp(temp, input.body, input.limit ?? ATTACHMENT_MAX_BYTES);
+    return await finishMediaTemp({ db: input.db, dataDir: input.dataDir, temp, name, type, now: input.now });
   } catch (error) {
-    if (handle !== undefined) await closeQuietly(handle);
-    if (!(error instanceof MediaLimitError)) await removeQuietly(temp);
+    await discardMediaTemp(temp);
     throw error;
   }
+}
+
+export async function mediaTempDir(dataDir: string): Promise<string> {
+  const root = join(resolve(dataDir), "media");
+  const dir = join(root, "tmp");
+  await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
+  await chmod(root, DIRECTORY_MODE);
+  await chmod(dir, DIRECTORY_MODE);
+  return dir;
+}
+
+export async function clearMediaTemp(dataDir: string): Promise<void> {
+  await rm(join(resolve(dataDir), "media", "tmp"), { recursive: true, force: true });
+}
+
+export async function mediaFreeBytes(dir: string): Promise<number> {
+  const info = await statfs(dir);
+  return info.bavail * info.bsize;
+}
+
+export async function openMediaTemp(dataDir: string): Promise<MediaTemp> {
+  const path = join(await mediaTempDir(dataDir), randomUUID());
+  const temp: MediaTemp = { path, handle: await open(path, "wx", FILE_MODE), hash: createHash("sha256"), size: 0 };
+  try {
+    await chmod(path, FILE_MODE);
+  } catch (error) {
+    await discardMediaTemp(temp);
+    throw error;
+  }
+  return temp;
+}
+
+export async function writeMediaTemp(
+  temp: MediaTemp,
+  body: AsyncIterable<Uint8Array | string>,
+  limit: number,
+): Promise<void> {
+  for await (const chunk of body) {
+    const buffer = asBuffer(chunk);
+    if (temp.size + buffer.length > limit) throw new MediaLimitError(limit);
+    temp.size += buffer.length;
+    temp.hash.update(buffer);
+    await temp.handle.write(buffer);
+  }
+}
+
+export async function finishMediaTemp(input: {
+  db: DatabaseSync;
+  dataDir: string;
+  temp: MediaTemp;
+  name: string;
+  type: string;
+  now: string;
+}): Promise<StoredMedia> {
+  await input.temp.handle.close();
+  const id = input.temp.hash.digest("hex");
+  const existing = readMedia(input.db, id);
+  if (existing !== null) {
+    await rm(input.temp.path, { force: true });
+    return { ...existing, created: false };
+  }
+  return place(input.db, input.dataDir, input.temp.path, id, input.name, input.type, input.temp.size, input.now);
+}
+
+export async function discardMediaTemp(temp: MediaTemp): Promise<void> {
+  await closeQuietly(temp.handle);
+  await removeQuietly(temp.path);
 }
 
 async function place(

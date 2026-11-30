@@ -91,6 +91,8 @@ import { newestSeq, withTransaction } from "../db/database.js";
 import { grokBotExportSkillText } from "../import/agents/grok-bot-bundle.js";
 import { runImportMethod } from "../import/agents/run.js";
 import type { UploadStore } from "../import/agents/upload.js";
+import type { FreeBytes } from "../media/store.js";
+import type { MediaUploads } from "../media/uploads.js";
 import { startMove } from "../primary/move.js";
 import { checkWithTarget } from "../primary/target-check.js";
 import type { BundleOffer, CarryTargets } from "../primary/carry.js";
@@ -128,6 +130,9 @@ export interface Services {
     readonly dial?: DialReach;
   };
   readonly mediaLimitBytes?: number;
+  readonly mediaPartBytes?: number;
+  readonly mediaFreeBytes?: FreeBytes;
+  readonly mediaUploads?: MediaUploads;
   readonly uploads?: UploadStore;
   readonly importUploadLimitBytes?: number;
   readonly loadPty?: () => Promise<SpawnPty>;

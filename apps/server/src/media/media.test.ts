@@ -29,7 +29,6 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
 import type { FetchLike } from "../providers/index.js";
-import { MEDIA_LIMIT_BYTES } from "./store.js";
 import { sendBotFile } from "./index.js";
 
 const PASSPHRASE = "passphrase-media-9c2e-bb17";
@@ -49,7 +48,6 @@ afterEach(async () => {
 
 describe("media on the server", () => {
   it("stores the same bytes once and refuses an unsigned or oversized upload", async () => {
-    expect(MEDIA_LIMIT_BYTES).toBe(100 * 1024 * 1024);
     expect(mediaSignedText({ method: "PUT", pathname: "/media", expires: 600, device: "dev" })).toBe(
       "maru-media-v1:PUT:/media:600:dev",
     );
@@ -88,7 +86,7 @@ describe("media on the server", () => {
 
     const oversized = await signedPut(port, device.id, device.key, Buffer.alloc(33, 0x61), "big.bin", "application/octet-stream");
     expect(oversized.status).toBe(413);
-    expect(await errorOf(oversized)).toMatchObject({ code: "bad_frame", message: "upload is over the limit" });
+    expect(await errorOf(oversized)).toMatchObject({ code: "bad_frame", message: "the file is over the 32 bytes limit" });
     expect(await storedFiles(fixture.dataDir)).toEqual([]);
     expect(mediaCount(fixture.dataDir)).toBe(0);
 

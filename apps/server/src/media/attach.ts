@@ -4,6 +4,8 @@ import { decorateModel } from "../models/catalog.js";
 import type { ModelContent } from "../providers/types.js";
 import { mediaPath } from "./store.js";
 
+export const INLINE_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
 export function modelAcceptsImages(modelId: string): boolean {
   if (modelId.length === 0) return false;
   return decorateModel({ id: modelId, label: null, efforts: [], contextWindow: null }).images;
@@ -70,7 +72,7 @@ async function blocksFor(
     const path = mediaPath(dataDir, attachment.media);
     const info = await stat(path);
     if (!info.isFile() || info.size !== attachment.size) throw new Error("stored media has the wrong size");
-    if (images && attachment.type.startsWith("image/")) {
+    if (images && attachment.type.startsWith("image/") && attachment.size <= INLINE_IMAGE_MAX_BYTES) {
       imageBlocks.push({
         mediaType: attachment.type,
         data: (await readFile(path)).toString("base64"),

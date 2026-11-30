@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { nfc } from "@chaeyn/maru-protocol";
+import { ATTACHMENT_MAX_BYTES, nfc } from "@chaeyn/maru-protocol";
 import { openDatabase } from "../../db/database.js";
 import { dataPaths } from "../../daemon/paths.js";
-import { MEDIA_LIMIT_BYTES, storeStream } from "../../media/store.js";
+import { overLimitText, storeStream } from "../../media/store.js";
 import { typeForName } from "../../media/send.js";
 import { parse } from "yaml";
 import { internalLinkCount, sourceLink } from "./links.js";
@@ -16,11 +16,13 @@ export const UNLINKED_TITLE = "Vault files not linked from any document";
 
 const ATTACHMENT_CAP = 100;
 const SOURCE_ID_CAP = 512;
+const PAGE_READ_LIMIT_BYTES = 100 * 1024 * 1024;
 
 export interface VaultMedia {
   readonly name: string;
   readonly type: string;
-  readonly bytes: Buffer;
+  readonly source: string;
+  readonly hash: string;
 }
 
 export interface ObsidianVault {
@@ -40,7 +42,7 @@ interface VaultAsset {
   readonly title: string;
   readonly kind: "markdown" | "image" | "file";
   readonly hash: string;
-  readonly bytes: Buffer;
+  readonly source: string;
   readonly mtime: string;
   readonly body: string;
   readonly props: Record<string, unknown>;
@@ -87,14 +89,15 @@ export async function storeVaultMedia(dataDir: string, media: readonly VaultMedi
   const db = openDatabase(database);
   try {
     for (const item of media) {
-      await storeStream({
+      const stored = await storeStream({
         db,
         dataDir,
-        body: bytesOf(item.bytes),
+        body: createReadStream(item.source),
         name: item.name,
         type: item.type,
         now,
       });
+      if (stored.id !== item.hash) throw new Error(`${item.name} changed during the import`);
     }
   } finally {
     db.close();
@@ -114,10 +117,6 @@ export function formatObsidianDryRun(reader: DocumentImportReader): string {
   }
   lines.push("dry run");
   return lines.join("\n");
-}
-
-async function* bytesOf(bytes: Buffer): AsyncGenerator<Uint8Array> {
-  yield await Promise.resolve(bytes);
 }
 
 function readerOf(label: string, built: BuiltVault): DocumentImportReader {
@@ -237,7 +236,7 @@ async function readAsset(full: string, path: string, state: WalkState): Promise<
   }
   const mtime = new Date(info.mtimeMs).toISOString();
   if (path.endsWith(".md")) {
-    if (info.size > MEDIA_LIMIT_BYTES) {
+    if (info.size > PAGE_READ_LIMIT_BYTES) {
       state.missing.push({ sourceId: path, reason: "failed to read", role: "page", title: stemOf(base) });
       return;
     }
@@ -250,7 +249,7 @@ async function readAsset(full: string, path: string, state: WalkState): Promise<
         title: stemOf(base),
         kind: "markdown",
         hash: "",
-        bytes: Buffer.alloc(0),
+        source: full,
         mtime,
         body: front.body,
         props: front.props,
@@ -262,20 +261,21 @@ async function readAsset(full: string, path: string, state: WalkState): Promise<
     }
     return;
   }
-  if (info.size > MEDIA_LIMIT_BYTES) {
-    state.failures.push({ page: path, name: base, reason: "upload is over the limit" });
+  if (info.size > ATTACHMENT_MAX_BYTES) {
+    state.failures.push({ page: path, name: base, reason: overLimitText(ATTACHMENT_MAX_BYTES) });
     return;
   }
   try {
-    const bytes = await readFile(full);
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(full)) hash.update(chunk as Buffer);
     const kind = typeForName(base).startsWith("image/") ? "image" : "file";
     state.assets.push({
       path,
       base,
       title: base,
       kind,
-      hash: createHash("sha256").update(bytes).digest("hex"),
-      bytes,
+      hash: hash.digest("hex"),
+      source: full,
       mtime,
       body: "",
       props: {},
@@ -376,7 +376,7 @@ function mediaLine(asset: VaultAsset): string {
 }
 
 function mediaOf(asset: VaultAsset): VaultMedia {
-  return { name: mediaName(asset.base), type: typeForName(asset.base), bytes: asset.bytes };
+  return { name: mediaName(asset.base), type: typeForName(asset.base), source: asset.source, hash: asset.hash };
 }
 
 function mediaName(base: string): string {
