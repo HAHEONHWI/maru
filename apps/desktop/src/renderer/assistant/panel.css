@@ -2290,7 +2290,7 @@ button.mention-chip:focus-visible {
 }
 
 .step-row[data-state='open'] > .icon:nth-child(3) {
-  rotate: 180deg;
+  rotate: 90deg;
 }
 
 .step-detail-content {
@@ -4421,7 +4421,7 @@ html:lang(ko) .composer-input {
 }
 
 .routine-row-open:focus-visible .routine-row-title {
-  text-decoration: underline;
+  color: inherit;
 }
 
 .routine-row-detail [data-status='error'] {
@@ -5243,8 +5243,15 @@ button.library-row:hover {
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
 }
 
-.schedule-day-chip:focus-visible {
-  text-decoration: underline;
+.schedule-day-chip[aria-pressed='true']:focus-visible {
+  background: color-mix(in srgb, var(--bg-secondary-active) 88%, var(--text-primary));
+}
+
+@media (forced-colors: active) {
+  .schedule-day-chip[aria-pressed='true']:focus-visible {
+    background: Highlight;
+    color: HighlightText;
+  }
 }
 
 .schedule-times {

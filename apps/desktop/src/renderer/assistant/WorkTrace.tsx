@@ -114,7 +114,7 @@ function StepRowView({
         >
           <Icon name={face.icon} size={14} />
           <span className="step-title">{face.label}</span>
-          {hasDetail && <Icon name="chevronDown" size={12} />}
+          {hasDetail && <Icon name="chevronRight" size={12} />}
         </Collapsible.Trigger>
         <Collapsible.Content className="step-detail" inert={!expanded}>
           <div className="step-detail-content">
