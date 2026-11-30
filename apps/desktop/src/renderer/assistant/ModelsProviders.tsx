@@ -22,6 +22,7 @@ import {
 import {
   actionErrorText,
   isAgentStorageEngine,
+  ACCOUNT_LABEL_MAX,
   noticeText,
   type SignInNotice,
   type SubscriptionAccountGroup,
@@ -137,6 +138,7 @@ function ProviderRow({
   onToggleUsage(): void
 }) {
   const t = useT()
+  const [renaming, setRenaming] = useState(false)
   const pending = group.devices.find((device) => device.signingIn)
   const meter: RowMeter = pending
     ? { kind: 'status', text: t('models.status.signingIn') }
@@ -159,7 +161,16 @@ function ProviderRow({
       <span className="models-status" title={label}>
         {label}
       </span>
-      <RowMenu group={group} title={title} api={api} onUsage={onToggleUsage} />
+      <RowMenu
+        group={group}
+        title={title}
+        api={api}
+        onUsage={onToggleUsage}
+        onRename={() => setRenaming(true)}
+      />
+      {renaming ? (
+        <RenameStrip group={group} title={title} api={api} onClose={() => setRenaming(false)} />
+      ) : null}
       {usageOpen ? <UsageList group={group} title={title} /> : null}
       {pending ? <SignInStrip device={pending} api={api} /> : null}
       {failure ? (
@@ -268,16 +279,96 @@ function UsageList({ group, title }: { group: SubscriptionAccountGroup; title: s
   )
 }
 
+function renameTargets(group: SubscriptionAccountGroup) {
+  return group.devices.filter((device) => !isAgentStorageEngine(device.engine))
+}
+
+function RenameStrip({
+  group,
+  title,
+  api,
+  onClose,
+}: {
+  group: SubscriptionAccountGroup
+  title: string
+  api: SubscriptionsApi
+  onClose(): void
+}) {
+  const t = useT()
+  const [draft, setDraft] = useState(group.label)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    inputRef.current?.select()
+  }, [])
+  const save = async () => {
+    const label = draft.trim()
+    if (label === '') return
+    setSaving(true)
+    setError(null)
+    for (const device of renameTargets(group)) {
+      const result = await api.rename({ ...deviceActionInput(device), label })
+      if (!result.ok) {
+        setSaving(false)
+        setError(result.error)
+        return
+      }
+    }
+    setSaving(false)
+    onClose()
+  }
+  return (
+    <div className="models-signin models-rename">
+      <form
+        className="models-signin-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <input
+          ref={inputRef}
+          aria-label={t('models.subs.renameNamed', { name: title })}
+          autoComplete="off"
+          spellCheck={false}
+          maxLength={ACCOUNT_LABEL_MAX}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button type="button" className="text-button" onClick={onClose}>
+          {t('common.cancel')}
+        </button>
+        <button
+          type="submit"
+          className="text-button"
+          data-variant="primary"
+          disabled={saving || draft.trim() === ''}
+        >
+          {saving ? t('common.saving') : t('common.save')}
+        </button>
+      </form>
+      {error ? (
+        <p className="models-notice" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 function RowMenu({
   group,
   title,
   api,
   onUsage,
+  onRename,
 }: {
   group: SubscriptionAccountGroup
   title: string
   api: SubscriptionsApi
   onUsage(): void
+  onRename(): void
 }) {
   const t = useT()
   const container = usePortalContainer()
@@ -311,6 +402,13 @@ function RowMenu({
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={onUsage}>
             {t('models.usage')}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            className="menu-item"
+            disabled={renameTargets(group).length === 0}
+            onSelect={onRename}
+          >
+            {t('common.rename')}
           </DropdownMenu.Item>
           <DropdownMenu.Item className="menu-item" onSelect={() => void removeGroup(api, group)}>
             {t('common.remove')}

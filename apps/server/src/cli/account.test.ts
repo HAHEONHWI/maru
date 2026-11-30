@@ -99,3 +99,15 @@ describe("maru account ls usage", () => {
     expect(formatAccounts([], NOW)).toBe("no accounts\n");
   });
 });
+
+describe("maru account rename", () => {
+  it("reads an id and a trimmed label", () => {
+    expect(parseAccountArgs(["rename", "acct-plan", "  Work plan "])).toEqual({ action: "rename", id: "acct-plan", label: "Work plan" });
+  });
+
+  it("refuses a missing or blank label", () => {
+    expect(() => parseAccountArgs(["rename", "acct-plan"])).toThrow(UsageError);
+    expect(() => parseAccountArgs(["rename", "acct-plan", "   "])).toThrow(UsageError);
+    expect(() => parseAccountArgs(["rename", "acct-plan", "a", "b"])).toThrow(UsageError);
+  });
+});

@@ -261,3 +261,24 @@ describe("maru account", () => {
     expect(client.events.filter((event) => event.event === "account")).toHaveLength(2);
   });
 });
+
+describe("account.rename", () => {
+  it("changes the label of an account and refuses an unknown one", async () => {
+    setSubscriptionSignInReader(() => Promise.resolve(false));
+    const { home, dataDir } = tempHome();
+    const env = { MARU_HOME: dataDir };
+    const daemon = await startDaemon({ dataDir, home, port: 0, env: {}, platform: "linux", stderr: () => undefined });
+    running.push(daemon);
+    const cli = (argv: string[]) => run(argv, { env, home });
+
+    expect((await cli(["account", "add", "plan", "--engine", "claude", "--label", "Claude"])).exitCode).toBe(0);
+    const renamed = await cli(["account", "rename", "plan", "  Work plan  "]);
+    expect(renamed).toMatchObject({ exitCode: 0, stdout: "renamed plan to Work plan\n" });
+    const listed = await callMethod(daemon.socketPath, "account.list", {});
+    expect(listed.accounts.find((account) => account.id === "plan")).toMatchObject({ label: "Work plan" });
+
+    await expect(
+      callMethod(daemon.socketPath, "account.rename", { id: "missing", key: "rename-missing", label: "Nope" }),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
+});

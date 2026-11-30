@@ -517,6 +517,12 @@ export type SubscriptionKeyInput = SubscriptionActionInput & {
   readonly apiKey: string
 }
 
+export type SubscriptionRenameInput = SubscriptionActionInput & {
+  readonly label: string
+}
+
+export const ACCOUNT_LABEL_MAX = 200
+
 export type AddSubscriptionInput =
   | {
       readonly serverId: string
@@ -562,6 +568,7 @@ export interface SubscriptionsApi {
   submitCode(input: SubscriptionCodeInput): Promise<SubscriptionActionResult>
   submitKey(input: SubscriptionKeyInput): Promise<SubscriptionActionResult>
   check(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
+  rename(input: SubscriptionRenameInput): Promise<SubscriptionActionResult>
 }
 
 export const SUBSCRIPTIONS_CHANNELS = {
@@ -575,6 +582,7 @@ export const SUBSCRIPTIONS_CHANNELS = {
   submitCode: 'subscriptions:submit-code',
   submitKey: 'subscriptions:submit-key',
   check: 'subscriptions:check',
+  rename: 'subscriptions:rename',
 } as const
 
 export const CLAUDE_SIGN_IN_CODE = /^[A-Za-z0-9_#.~-]{8,512}$/
