@@ -38,13 +38,16 @@ publish:
   provider: generic
   url: https://releases.maru.chaeyn.com/desktop/0/latest
 
+dmg:
+  writeUpdateInfo: false
+
 mac:
   category: public.app-category.productivity
   target:
-    - target: dmg
+    - target: zip
       arch:
         - arm64
-    - target: zip
+    - target: dmg
       arch:
         - arm64
   hardenedRuntime: true

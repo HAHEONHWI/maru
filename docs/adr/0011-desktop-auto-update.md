@@ -15,8 +15,10 @@ GitHub Releases API would need a runtime `GH_TOKEN` on every machine (or making
 the repo public). The project already has a public Cloudflare R2 bucket
 `maru-releases` at `https://releases.maru.chaeyn.com`.
 
-Targets that must update: macOS arm64 (zip required for Squirrel.Mac; DMG stays
-for first install) and Linux x64 AppImage. The updater needs `latest-mac.yml` /
+Targets that must update: macOS arm64 (zip required for Squirrel.Mac; since
+issue #1188 `install.sh` also installs from that zip; the DMG is a manual download
+and no feed names it) and
+Linux x64 AppImage. The updater needs `latest-mac.yml` /
 `latest-linux.yml` and blockmaps next to those binaries.
 
 People testing main day to day also need builds sooner than a full release.
@@ -42,9 +44,12 @@ prerelease tags.
    URL. Packaging writes `app-update.yml` and emits `latest-*.yml` + `.blockmap`
    under `apps/desktop/release/`. Dist scripts keep `--publish never`.
 3. **Release CI uploads to R2 and still attaches GitHub Release assets.** On a
-   release tag, `desktop-build` uploads mac zip/dmg (+ stable names + `.sha256`),
-   Linux AppImage (+ stable names + `.sha256`), blockmaps, and `latest-*.yml` to
-   `s3://maru-releases/desktop/<tag>/` and overwrites `desktop/0/latest/` via the
+   release tag, `desktop-build` uploads the mac zip, its blockmap, and
+   `latest-*.yml` once, to `s3://maru-releases/desktop/<tag>/`, and overwrites
+   `desktop/0/latest/` with only the small files: the ymls, whose `url` and `path`
+   point at `../../<tag>/`, `support.json`, and the server source archive. This
+   stores each binary once (issue #1188; layout in spec
+   [0014](../specs/0014-desktop-auto-update.md)). The upload uses the
    S3 API (`https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com`). Credentials are
    GitHub Actions secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
    `R2_SECRET_ACCESS_KEY` only (env, never committed). GitHub Release upload
@@ -63,8 +68,9 @@ prerelease tags.
 5. **`install.sh` reads the same public host.** Default channel
    `desktop/0/latest/`; `MARU_CHANNEL=beta` selects `desktop/0/beta/`;
    `MARU_VERSION` selects `desktop/<tag>/`.
-   No GitHub API calls, so a private repo does not block installs. Checksums
-   stay required when the `.sha256` object is published.
+   No GitHub API calls, so a private repo does not block installs. It installs
+   the zip that `latest-mac.yml` names and checks it against that yml's
+   `sha512`.
 6. **Skip updates in unpackaged and unsigned builds.** Packaged + mac
    code-signed, or Linux AppImage (`APPIMAGE`). Quiet "Restart to update" UX
    and Settings controls unchanged in shape from the first revision of this ADR.

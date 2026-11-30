@@ -106,7 +106,7 @@ prints `ok`.
 
 ## Step 5. Install the desktop app
 
-The installer downloads the Beta disk image, checks its SHA-256, and copies `Maru.app` into `/Applications` (or `~/Applications` when `/Applications` is not writable). It also installs tmux with Homebrew when it is missing.
+The installer downloads the Beta app zip that `latest-mac.yml` names, checks its SHA-512, and copies `Maru.app` into `/Applications` (or `~/Applications` when `/Applications` is not writable). It also installs tmux with Homebrew when it is missing.
 
 ```sh
 MARU_CHANNEL=beta sh "$HOME/maru-source/scripts/install.sh"
@@ -126,15 +126,14 @@ Both print the same version (use `~/Applications/Maru.app` if the installer said
 - `checksum mismatch` or `download failed`: run it again once. If it fails again, stop and report the line.
 - `is not writable and no TTY to ask for sudo`: run it again with `MARU_INSTALL_DIR="$HOME/Applications"` in front.
 
-**Manual fallback:** read the file name of the disk image from `latest-mac.yml` (the `url:` line that ends in `.dmg`), then download it with `curl` (not a browser, so macOS does not quarantine it), attach it, and copy the app:
+**Manual fallback:** read the zip path from the `path:` line of `latest-mac.yml` (it points into the version folder, such as `../../v0.3.0-beta.1/Maru-0.3.0-beta.1-arm64-mac.zip`), download it with `curl` (not a browser, so macOS does not quarantine it), extract it, and copy the app:
 
 ```sh
 base=https://releases.maru.chaeyn.com/desktop/0/beta
-dmg="$(curl -fsSL "$base/latest-mac.yml" | awk '/url: .*\.dmg$/ { print $3; exit }')"
-curl -fL -o "/tmp/$dmg" "$base/$dmg"
-hdiutil attach -nobrowse -readonly -mountpoint /tmp/maru-dmg "/tmp/$dmg"
-rm -rf /Applications/Maru.app && cp -R /tmp/maru-dmg/Maru.app /Applications/
-hdiutil detach /tmp/maru-dmg
+zip="$(curl -fsSL "$base/latest-mac.yml" | awk '/^path: / { print $2; exit }')"
+curl -fL -o /tmp/Maru.zip "$base/$zip"
+rm -rf /tmp/maru-zip && ditto -x -k /tmp/Maru.zip /tmp/maru-zip
+rm -rf /Applications/Maru.app && cp -R /tmp/maru-zip/Maru.app /Applications/
 ```
 
 ## Step 6. Choose where Maru Server lives

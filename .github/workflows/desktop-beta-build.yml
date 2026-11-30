@@ -124,10 +124,8 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           APP="$(find apps/desktop/release -name 'Maru.app' -type d | head -n 1)"
-          dmgs=(apps/desktop/release/*.dmg)
-          DMG="${dmgs[0]:-}"
-          if [ -z "$APP" ] || [ -z "$DMG" ]; then
-            echo "Expected Maru.app and .dmg under apps/desktop/release/" >&2
+          if [ -z "$APP" ]; then
+            echo "Expected Maru.app under apps/desktop/release/" >&2
             ls -laR apps/desktop/release || true
             exit 1
           fi
@@ -144,33 +142,22 @@ jobs:
         env:
           KEYCHAIN_SNAPSHOT: ${{ steps.signing_prep.outputs.keychain_snapshot }}
         run: bash scripts/ci-mac-signing-cleanup.sh
-      - name: Stable-named mac artifacts and checksums
+      - name: Check the mac zip, DMG, and updater metadata
         id: stable
         run: |
           set -euo pipefail
           shopt -s nullglob
-          STABLE_DIR="apps/desktop/release/stable"
-          mkdir -p "${STABLE_DIR}"
-          dmgs=(apps/desktop/release/*.dmg)
           zips=(apps/desktop/release/*.zip)
-          DMG="${dmgs[0]:-}"
-          ZIP="${zips[0]:-}"
           if [ -f apps/desktop/release/beta-mac.yml ] && [ ! -f apps/desktop/release/latest-mac.yml ]; then
             cp apps/desktop/release/beta-mac.yml apps/desktop/release/latest-mac.yml
           fi
           test -f apps/desktop/release/latest-mac.yml
-          test -n "${DMG}"
-          test -n "${ZIP}"
-          cp "${DMG}" "${STABLE_DIR}/Maru-mac-arm64.dmg"
-          (
-            cd "${STABLE_DIR}"
-            shasum -a 256 "Maru-mac-arm64.dmg" > "Maru-mac-arm64.dmg.sha256"
-          )
-          echo "Stable mac artifact:"
-          ls -la "${STABLE_DIR}/Maru-mac-arm64.dmg" "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
-          cat "${STABLE_DIR}/Maru-mac-arm64.dmg.sha256"
-          echo "Updater metadata:"
-          ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.blockmap
+          dmgs=(apps/desktop/release/*.dmg)
+          test "${#zips[@]}" -eq 1
+          test "${#dmgs[@]}" -eq 1
+          test -z "$(find apps/desktop/release -maxdepth 1 -name '*.dmg.blockmap' -print -quit)"
+          node scripts/release-feed-files.mjs apps/desktop/release/latest-mac.yml
+          ls -la apps/desktop/release/latest-mac.yml apps/desktop/release/*.zip apps/desktop/release/*.zip.blockmap apps/desktop/release/*.dmg
       - name: Pack the server source and write the update manifest
         env:
           TAG_NAME: ${{ needs.version.outputs.version }}
@@ -204,10 +191,9 @@ jobs:
           path: |
             apps/desktop/release/*.zip
             apps/desktop/release/*.zip.blockmap
+            apps/desktop/release/*.dmg
             apps/desktop/release/latest-mac.yml
             apps/desktop/release/beta-mac.yml
-            apps/desktop/release/stable/Maru-mac-arm64.dmg
-            apps/desktop/release/stable/Maru-mac-arm64.dmg.sha256
           if-no-files-found: error
       - name: Prune old Beta version folders on R2
         continue-on-error: true

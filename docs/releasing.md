@@ -77,11 +77,17 @@ in the repository is edited by hand. Do these in order, in one sitting.
      (`maru-server-0.1.0.tar.gz`),
    - writes `support.json` with `latest`, `minSupported`, `notes`, `commit`,
      `serverArchive`, and `serverSha256`,
-   - uploads the app, the archive, and `support.json` (in that order) to
-     `desktop/v0.1.0/` and `desktop/0/latest/`,
-   - copies the same build into the Beta feed (`desktop/0/beta/`) when it is empty
-     or holds an older version, so Beta apps and servers update to `0.1.0`. A Beta
-     feed already on the next minor keeps its build.
+   - uploads the app zip, its blockmap, the DMG, the archive, `support.json`, and
+     `latest-mac.yml` to `desktop/v0.1.0/`; that is the only copy of the zip and
+     of the DMG,
+   - then writes `desktop/0/latest/`: the archive, `support.json`, and last a
+     `latest-mac.yml` whose `url` and `path` are `../../v0.1.0/<zip>`,
+   - writes the same small files into the Beta feed (`desktop/0/beta/`) when it is
+     empty or holds an older version, so Beta apps and servers update to `0.1.0`. A
+     Beta feed already on the next minor keeps its build.
+
+   The job log ends with `uploaded N objects, B bytes`. B is about one zip plus
+   one DMG plus the server archive.
 
 4. Confirm the publish. Each of these answers HTTP 200, and `support.json` names
    `0.1.0` and the tagged commit.
@@ -90,13 +96,17 @@ in the repository is edited by hand. Do these in order, in one sitting.
    base=https://releases.maru.chaeyn.com/desktop/0
    curl -fsSL "$base/latest/support.json"
    curl -fsSI "$base/latest/maru-server-0.1.0.tar.gz"
-   curl -fsSI "$base/latest/Maru-mac-arm64.dmg"
+   curl -fsSL "$base/latest/latest-mac.yml"
+   curl -fsSI "$(dirname "$base")/v0.1.0/Maru-0.1.0-arm64-mac.zip"
+   curl -fsSI "$(dirname "$base")/v0.1.0/Maru-0.1.0-arm64.dmg"
    curl -fsSL "$base/beta/support.json"
    ```
 
 5. Smoke test, after the publish. Do not announce the release until these pass.
-   - Clean macOS user: install the DMG from `desktop/0/latest/`. Gatekeeper opens it
-     with no warning.
+   - Clean macOS user: `curl -fsSL https://maru.chaeyn.com/install.sh | sh` installs
+     the zip, and Gatekeeper opens Maru with no warning.
+   - An app on the previous stable and one on the previous Beta update to `0.1.0`;
+     the updater log shows the blockmaps of both versions (a differential download).
    - Clean Linux machine: `curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server`
      builds `0.1.0` from the releases host with no GitHub access, and `maru --version`
      prints `0.1.0`. Pair the desktop, send a message, open a terminal.
@@ -109,13 +119,13 @@ Accepted: desktops already on `0.7.0-beta.x` reinstall by hand. They were publis
 on the old `desktop/beta` prefix. New beta builds publish under `desktop/0/beta`,
 and `scripts/desktop-channel-version.mjs` numbers them from the `0.1.0` manifest
 (`0.2.0-beta.N`). That is older than `0.7.0-beta.x`, and the updater does not
-install an older version. Quit Maru, download the disk image from `desktop/0/latest/`
-or `desktop/0/beta/`, and replace `Maru.app`. The app id stays `com.chaeyn.maru`,
+install an older version. Quit Maru and run `install.sh` (add `MARU_CHANNEL=beta`
+for the Beta). It replaces `Maru.app`. The app id stays `com.chaeyn.maru`,
 so user data, device pairing, and saved secrets stay.
 
-The beta updater file `beta-mac.yml` names both the zip and
-`Maru-<version>-arm64.dmg`. `scripts/publish-desktop-r2.sh` uploads every file that
-yml names. A named file that was not built fails the job.
+The updater files `latest-mac.yml` and `beta-mac.yml` name the zip.
+`scripts/publish-desktop-r2.sh` uploads every file a yml names. A named file that
+was not built fails the job.
 
 ## Every later release
 
@@ -135,7 +145,8 @@ page shows this version.
    and `-c.publish.url` pointed at a scratch feed you control, never `desktop/0/*`,
    and raise `minSupported` there above the installed version.
 5. Publish is the R2 upload from the green `desktop-build` job. Confirm
-   `desktop/0/latest/support.json` and every file named by `latest-mac.yml`.
+   `desktop/0/latest/support.json` and the zip that `latest-mac.yml` names in
+   `desktop/vX.Y.Z/`.
 6. Check `install.sh` and `llms.txt` (next section).
 
 Installed apps and servers read the feed every 30 minutes. The update button in the
@@ -188,3 +199,19 @@ git show vX.Y.Z:llms.txt | shasum -a 256
 ```
 
 Each pair of sums must match. On Linux, `sha256sum` does the same as `shasum -a 256`.
+
+## Objects the zip-and-DMG layout no longer produces
+
+Releases before issue #1188 left DMG blockmaps, stable-named DMG checksums, and
+binary copies (DMGs included) in the feed folders. A DMG in a version folder is
+never listed. List them with R2 credentials in the environment:
+
+```sh
+node scripts/prune-desktop-r2.mjs --legacy
+```
+
+It is a dry run. Each line names an object, its size, and why it is no longer
+produced. Lines that start with `held` are kept because a live feed yml,
+`support.json`, or the published `install.sh` still needs them. They become
+deletable after the first stable release with this layout. Pass `--apply` to delete
+the listed objects. A workflow never runs it.
