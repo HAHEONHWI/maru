@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UpdaterSnapshot } from '../../shared/updater'
 import { AssistantContext } from './context'
@@ -57,11 +57,77 @@ function renderButton(running = false) {
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   delete (window as { maru?: unknown }).maru
   window.history.replaceState(null, '', '/')
 })
 
 describe('SidebarUpdateButton', () => {
+  it('counts up toward the reported download percentage and restores the update icon at ready', async () => {
+    let push: (next: UpdaterSnapshot) => void = () => undefined
+    let frame: FrameRequestCallback = () => undefined
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frame = callback
+      return 1
+    })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => snapshot({ kind: 'available', version: '0.2.0' }),
+        onChange: (listener: typeof push) => {
+          push = listener
+          return () => undefined
+        },
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: 'Update' })
+    act(() => push(snapshot({ kind: 'downloading', percent: 28.7 })))
+    expect(button.textContent).toBe('28%')
+    expect(button.querySelector('.spinner')).toBeNull()
+    expect(button.getAttribute('aria-busy')).toBe('true')
+
+    act(() => push(snapshot({ kind: 'downloading', percent: 99.9 })))
+    expect(button.textContent).toBe('28%')
+    act(() => frame(0))
+    act(() => frame(80))
+    expect(Number.parseInt(button.textContent ?? '', 10)).toBeGreaterThan(28)
+    expect(Number.parseInt(button.textContent ?? '', 10)).toBeLessThan(99)
+    act(() => frame(240))
+    expect(button.textContent).toBe('99%')
+
+    act(() => push(snapshot({ kind: 'ready', version: '0.2.0' })))
+    expect(button.querySelector('svg')).not.toBeNull()
+    expect(button.getAttribute('aria-busy')).toBe('false')
+  })
+
+  it('shows a running download without a known version and skips motion when requested', async () => {
+    let push: (next: UpdaterSnapshot) => void = () => undefined
+    let initial: (next: UpdaterSnapshot) => void = () => undefined
+    const frame = vi.fn()
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    vi.stubGlobal('requestAnimationFrame', frame)
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: () => new Promise<UpdaterSnapshot>((resolve) => (initial = resolve)),
+        onChange: (listener: typeof push) => {
+          push = listener
+          return () => undefined
+        },
+      },
+    }
+    renderButton()
+    act(() => push(snapshot({ kind: 'downloading', percent: 52 })))
+    const button = screen.getByRole('button', { name: 'Update' })
+    expect(button.textContent).toBe('52%')
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => initial(snapshot({ kind: 'available', version: '0.2.0' })))
+    expect(button.textContent).toBe('52%')
+    act(() => push(snapshot({ kind: 'downloading', percent: 85 })))
+    expect(button.textContent).toBe('85%')
+    expect(frame).not.toHaveBeenCalled()
+  })
+
   it('renders nothing without an update', async () => {
     ;(window as { maru?: unknown }).maru = {
       updater: {
