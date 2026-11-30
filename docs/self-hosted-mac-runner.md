@@ -202,7 +202,7 @@ runners:
 
 | Workflow | Runner | Fallback |
 | --- | --- | --- |
-| `ci.yml` (`check`: same-repo pull requests, `main` pushes, tags, manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
+| `ci.yml` (`check`: same-repo pull requests while private, `main` pushes, tags, manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
 | `release-please.yml` (`main` pushes and manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` | waits in the queue |
 | Version job of `desktop-beta-build.yml` | `[self-hosted, macOS, maru-ci]` | none |
 | `desktop-beta-build.yml` (mac, manual only) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
@@ -221,6 +221,8 @@ LaunchServices (`lsregister -u`) and deletes it. A built copy left in the
 runner's work folder would otherwise claim the `maru://` URL scheme from the
 installed app.
 
-No `pull_request` workflow runs on a self-hosted runner, Mac or Linux. Pull
-requests run `pr.yml` on a GitHub-hosted runner. `scripts/workflow-runners.test.mjs`
+No `pull_request` workflow runs on a self-hosted Mac runner. On the Linux
+runner, `ci.yml` takes pull requests only from branches of this repository and
+only while the repository is private; once public, pull requests run `pr.yml`
+on a GitHub-hosted runner. `scripts/workflow-runners.test.mjs`
 fails when a self-hosted workflow gains an untrusted trigger. Keep it that way.

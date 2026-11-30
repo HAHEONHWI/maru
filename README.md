@@ -2,8 +2,8 @@
 
 > 마루 — the central floor of a hanok that every room opens onto.
 
-**Your own AI workspace, on your home server.**  
-Terminal, chat, files, notes, and agents that keep working, with the subscriptions you already have.
+**Your own AI bots, on your machines.**  
+Chat, terminals, files, and notes, with the subscriptions you already have.
 
 It is an open-source (MIT) workspace with its own server, **Maru Server**: desktop, web, and iOS clients talk to **your** server and workers.
 

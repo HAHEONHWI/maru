@@ -26,7 +26,8 @@ const workflows = readdirSync(dir)
       }
     }
     const selfHosted = lines.some((line) => /^\s*runs-on:.*self-hosted/.test(line));
-    return { name, triggers, selfHosted };
+    const guards = lines.filter((line) => /^\s{4}if:/.test(line)).map((line) => line.trim());
+    return { name, triggers, selfHosted, guards };
   });
 
 test("every workflow file is read", () => {
@@ -36,12 +37,29 @@ test("every workflow file is read", () => {
   }
 });
 
+function privateSameRepoOnly(guards) {
+  return (
+    guards.length > 0 &&
+    guards.every(
+      (guard) =>
+        guard.includes("github.event.repository.private &&") &&
+        guard.includes("github.event.pull_request.head.repo.full_name == github.repository"),
+    )
+  );
+}
+
 test("self-hosted runners only take trusted events", () => {
-  for (const { name, triggers, selfHosted } of workflows) {
+  for (const { name, triggers, selfHosted, guards } of workflows) {
     if (!selfHosted) continue;
-    const untrusted = triggers.filter((t) => !trustedTriggers.has(t));
+    const untrusted = triggers.filter((t) => !trustedTriggers.has(t) && !(t === "pull_request" && privateSameRepoOnly(guards)));
     assert.deepEqual(untrusted, [], `${name} runs on a self-hosted runner and is triggered by ${untrusted.join(", ")}`);
   }
+});
+
+test("a self-hosted pull request run needs a private repository and a branch of this repository", () => {
+  assert.ok(privateSameRepoOnly(["if: github.event_name != 'pull_request' || (github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository)"]));
+  assert.ok(!privateSameRepoOnly(["if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository"]));
+  assert.ok(!privateSameRepoOnly([]));
 });
 
 test("no workflow uses pull_request_target", () => {
@@ -51,7 +69,6 @@ test("no workflow uses pull_request_target", () => {
 });
 
 test("pull requests get checks on a GitHub-hosted runner", () => {
-  const pr = workflows.filter((w) => w.triggers.includes("pull_request"));
-  assert.ok(pr.length > 0, "no workflow runs on pull_request");
-  for (const { name, selfHosted } of pr) assert.ok(!selfHosted, `${name} uses a self-hosted runner`);
+  const hosted = workflows.filter((w) => w.triggers.includes("pull_request") && !w.selfHosted);
+  assert.ok(hosted.length > 0, "no workflow runs pull requests on a GitHub-hosted runner");
 });

@@ -4,34 +4,50 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: check
+    if: github.event_name != 'pull_request' || (github.event.repository.private && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, maru-ci-linux]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+      - name: Skip a merge commit whose tree already passed in its pull request
+        id: tested
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bash scripts/ci-already-tested.sh
       - uses: ./.github/actions/setup-npm
+        if: steps.tested.outputs.skip != 'true'
         with:
           ignore-scripts: "true"
       - name: shellcheck and actionlint (pinned, cached in ~/.local/bin)
+        if: steps.tested.outputs.skip != 'true'
         run: |
           bash scripts/cloud-agent-setup.sh --tools-only
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
       - name: Required project files
+        if: steps.tested.outputs.skip != 'true'
         run: |
           for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
       - name: Restore Vitest file timings
+        if: steps.tested.outputs.skip != 'true'
         run: |
           if [ -d "${HOME}/.cache/maru-ci/vitest" ]; then
             mkdir -p node_modules/.vite
@@ -39,6 +55,7 @@ jobs:
             cp -R "${HOME}/.cache/maru-ci/vitest" node_modules/.vite/vitest
           fi
       - name: npm run check + full test suite
+        if: steps.tested.outputs.skip != 'true'
         env:
           MARU_CHECK_SKIP_TESTS: "1"
           MARU_TEST_MODE: full
@@ -46,7 +63,7 @@ jobs:
           npm run check
           node scripts/ci-test.mjs
       - name: Save Vitest file timings
-        if: always()
+        if: always() && steps.tested.outputs.skip != 'true'
         run: |
           if [ -d node_modules/.vite/vitest ]; then
             mkdir -p "${HOME}/.cache/maru-ci"
@@ -55,3 +72,6 @@ jobs:
             rm -rf "${HOME}/.cache/maru-ci/vitest"
             mv "${HOME}/.cache/maru-ci/vitest.next" "${HOME}/.cache/maru-ci/vitest"
           fi
+      - name: Record the tested tree
+        if: github.event_name == 'pull_request'
+        run: echo "ci-tested-tree $(git rev-parse 'HEAD^{tree}')"

@@ -9,13 +9,17 @@ self-hosted Linux x64 runner. Desktop builds stay on the Mac runners
 ## When `check` runs
 
 - Pushes to `main` and `v*` tags, and manual dispatch
-  (`gh workflow run ci.yml --ref <branch>`). No pull request reaches the
-  runner, from a fork or from this repository. Pull requests run `pr.yml`
-  (`PR checks`) on a GitHub-hosted runner instead: `npm run check`, which runs
-  the tests changed since the base branch. Every push to `main` runs the full
-  check, because a pull request run covers only the changed tests. While the
-  repository is private, `PR checks` is skipped: GitHub-hosted minutes are
-  billed for private repositories and free for public ones.
+  (`gh workflow run ci.yml --ref <branch>`).
+- Pull requests from branches of this repository, only while the repository
+  is private. The job `if` needs `github.event.repository.private` and a head
+  branch in this repository, so a fork pull request never reaches the runner.
+  A push to `main` whose merge tree already passed in its pull request run is
+  skipped (`scripts/ci-already-tested.sh`).
+- Once the repository is public, pull requests run `pr.yml` (`PR checks`) on a
+  GitHub-hosted runner instead: `npm run check` with the tests changed since
+  the base branch. `PR checks` is skipped while the repository is private,
+  because GitHub-hosted minutes are billed for private repositories and free
+  for public ones. After that, every push to `main` runs the full check.
 - `npm run check` runs with `MARU_CHECK_SKIP_TESTS=1` in CI, because the full
   suite runs right after it.
 - Vitest orders test files by the duration it saw last time (longest first).
@@ -144,10 +148,11 @@ label, in this repository, or in an issue or pull request.
 ## Security
 
 - Only trusted events (`push` to `main` and tags, `workflow_dispatch`) run on
-  this runner. Do **not** add `pull_request` or `pull_request_target`.
-  `scripts/workflow-runners.test.mjs` fails when a workflow with a self-hosted
-  `runs-on` has any trigger other than `push`, `workflow_dispatch`, `release`,
-  or `schedule`.
+  this runner, plus same-repository pull requests while the repository is
+  private. Do **not** add `pull_request_target`, and do not loosen the job `if`
+  in `ci.yml`. `scripts/workflow-runners.test.mjs` fails when a workflow with a
+  self-hosted `runs-on` has any other trigger, or takes `pull_request` without
+  both the private-repository and same-repository conditions.
 - A fork pull request runs the workflow files from its own branch, so it can
   edit a workflow to target this runner. Files in the repository cannot stop
   that. The repository settings must: **Settings → Actions → General → Fork
