@@ -36,7 +36,8 @@ command -v node >/dev/null 2>&1 || {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 UPLOADED_NAMES="$(mktemp)"
 UPLOADED_PATHS="$(mktemp)"
-trap 'rm -f "${UPLOADED_NAMES}" "${UPLOADED_PATHS}"' EXIT
+STORED="$(mktemp)"
+trap 'rm -f "${UPLOADED_NAMES}" "${UPLOADED_PATHS}" "${STORED}"' EXIT
 
 export AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}"
 export AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}"
@@ -50,11 +51,32 @@ FEED_PREFIX="desktop/0/${CHANNEL}"
 ROOT_FILES=(scripts/install.sh llms.txt)
 UPLOADED_OBJECTS=0
 UPLOADED_BYTES=0
+COPIED_OBJECTS=0
+STARTED_AT="$(date +%s)"
+
+stored_copy_of() {
+  local path key
+  while IFS=$'\t' read -r path key; do
+    if cmp -s -- "${path}" "$1"; then
+      printf '%s' "${key}"
+      return 0
+    fi
+  done <"${STORED}"
+}
 
 put() {
   local src="$1"
-  shift
-  aws s3 cp "${src}" "$@" --endpoint-url "${ENDPOINT}"
+  local dst="$2"
+  shift 2
+  local stored
+  stored="$(stored_copy_of "${src}")"
+  if [ -n "${stored}" ]; then
+    aws s3 cp "${stored}" "${dst}" "$@" --metadata-directive REPLACE --endpoint-url "${ENDPOINT}"
+    COPIED_OBJECTS=$((COPIED_OBJECTS + 1))
+    return 0
+  fi
+  aws s3 cp "${src}" "${dst}" "$@" --endpoint-url "${ENDPOINT}"
+  printf '%s\t%s\n' "${src}" "${dst}" >>"${STORED}"
   UPLOADED_OBJECTS=$((UPLOADED_OBJECTS + 1))
   UPLOADED_BYTES=$((UPLOADED_BYTES + $(wc -c <"${src}")))
 }
@@ -192,4 +214,9 @@ if [ "${CHANNEL}" = "latest" ]; then
   printf 'published %s to %s/\n' "${ROOT_FILES[*]}" "${BUCKET}"
 fi
 
-printf 'uploaded %s objects, %s bytes\n' "${UPLOADED_OBJECTS}" "${UPLOADED_BYTES}"
+SUMMARY="$(printf 'uploaded %s objects, %s bytes, copied %s objects in R2, %s s' \
+  "${UPLOADED_OBJECTS}" "${UPLOADED_BYTES}" "${COPIED_OBJECTS}" "$(($(date +%s) - STARTED_AT))")"
+printf '%s\n' "${SUMMARY}"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  printf '\n### R2 publish\n\n%s\n' "${SUMMARY}" >>"${GITHUB_STEP_SUMMARY}"
+fi

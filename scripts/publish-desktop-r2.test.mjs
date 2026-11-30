@@ -163,9 +163,37 @@ test('the publish logs the objects and bytes it uploaded', { skip }, () => {
   try {
     const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
     assert.equal(r.status, 0, r.stderr)
-    const expected = r.uploads.reduce((sum, line) => sum + statSync(join(box.repo, line.split(' ')[2])).size, 0)
+    const local = r.uploads.filter((line) => !line.split(' ')[2].startsWith('s3://'))
+    const expected = local.reduce((sum, line) => sum + statSync(join(box.repo, line.split(' ')[2])).size, 0)
     assert.ok(expected > 0)
-    assert.match(r.stdout, new RegExp(`uploaded ${r.uploads.length} objects, ${expected} bytes\\n$`))
+    const copied = r.uploads.length - local.length
+    assert.match(r.stdout, new RegExp(`uploaded ${local.length} objects, ${expected} bytes, copied ${copied} objects in R2, \\d+ s\\n$`))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('each distinct file is uploaded once and later copies are made in R2', { skip }, () => {
+  const box = makeBox()
+  const release = join(box.repo, 'apps/desktop/release')
+  writeFileSync(
+    join(release, 'latest-mac.yml'),
+    'version: 1.3.0-beta.1\nfiles:\n  - url: Maru-1.3.0-beta.1-arm64-mac.zip\n  - url: Maru-1.3.0-beta.1-arm64.dmg\npath: Maru-1.3.0-beta.1-arm64-mac.zip\n',
+  )
+  writeFileSync(join(release, 'Maru-1.3.0-beta.1-arm64-mac.zip'), 'zip')
+  writeFileSync(join(release, 'Maru-1.3.0-beta.1-arm64.dmg'), 'dmg')
+  try {
+    const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
+    assert.equal(r.status, 0, r.stderr)
+    const sources = r.uploads.map((line) => line.split(' ')[2]).filter((src) => !src.startsWith('s3://'))
+    assert.equal(new Set(sources).size, sources.length, sources.join('\n'))
+    assert.ok(!sources.includes('apps/desktop/release/Maru-1.3.0-beta.1-arm64.dmg'), sources.join('\n'))
+    const feedZip = r.uploads.find((line) => dest(line) === 's3://maru-releases/desktop/0/beta/Maru-1.3.0-beta.1-arm64-mac.zip')
+    assert.match(feedZip, /^s3 cp s3:\/\/maru-releases\/desktop\/v1\.3\.0-beta\.1\/Maru-1\.3\.0-beta\.1-arm64-mac\.zip /)
+    assert.ok(feedZip.includes('--cache-control no-cache'), feedZip)
+    assert.ok(feedZip.includes('--metadata-directive REPLACE'), feedZip)
+    const versionedDmg = r.uploads.find((line) => dest(line) === 's3://maru-releases/desktop/v1.3.0-beta.1/Maru-1.3.0-beta.1-arm64.dmg')
+    assert.match(versionedDmg, /^s3 cp s3:\/\/maru-releases\/desktop\/v1\.3\.0-beta\.1\/Maru-mac-arm64\.dmg /)
   } finally {
     rmSync(box.root, { recursive: true, force: true })
   }
