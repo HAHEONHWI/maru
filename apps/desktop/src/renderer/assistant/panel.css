@@ -1874,17 +1874,30 @@ button.mention-chip:focus-visible {
   min-height: var(--size-control-sm);
   padding: var(--space-0) var(--space-1) 0;
   opacity: 0;
+  pointer-events: none;
   transition: opacity var(--duration-fast) var(--easing);
 }
 
-.message:hover .message-actions,
-.message:focus-visible .message-actions,
-.message:has(.message-actions :focus-visible, .message-actions [aria-expanded='true'])
-  .message-actions,
-.message[data-delivery='sending'] .message-actions,
-.message[data-delivery='failed'] .message-actions,
-.message[data-delivery='unconfirmed'] .message-actions {
+.message-actions[data-persistent],
+.message:has(
+    > :is(
+        .bubble,
+        .message-images,
+        .message-speaker,
+        .message-routine,
+        .reply-quote,
+        .reactions,
+        .message-actions
+      ):hover
+  )
+  > .message-actions,
+.message[data-toolbar-keyboard] > .message-actions,
+.message:has(> .message-actions [aria-expanded='true']) > .message-actions,
+.message[data-delivery='sending'] > .message-actions,
+.message[data-delivery='failed'] > .message-actions,
+.message[data-delivery='unconfirmed'] > .message-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 .message-time,

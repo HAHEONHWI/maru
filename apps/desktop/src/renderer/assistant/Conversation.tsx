@@ -607,6 +607,7 @@ export function Conversation({
     body = (
       <Thread
         key={view.session.key}
+        pinLatestReplyActions
         items={items}
         label={t('chat.thread.label')}
         actions={actions}

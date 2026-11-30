@@ -240,11 +240,13 @@ function RunErrorRow({ failure, retry }: { failure: RunFailure; retry: boolean }
 
 const Item = memo(function Item({
   item,
+  persistentActions,
   active,
   onActivate,
   onExpandWork,
 }: {
   item: ThreadItem
+  persistentActions: boolean
   active: boolean
   onActivate(id: string): void
   onExpandWork(header: HTMLButtonElement): void
@@ -291,6 +293,7 @@ const Item = memo(function Item({
         <Bubble
           message={item.message}
           delivery={item.delivery}
+          persistentActions={persistentActions}
           active={active}
           onActivate={onActivate}
           speakerAgentId={'speakerAgentId' in item ? item.speakerAgentId : undefined}
@@ -588,6 +591,7 @@ function focusMessage(
 
 export function Thread({
   items: latestItems,
+  pinLatestReplyActions = false,
   label,
   actions = null,
   compactDirectActions = false,
@@ -600,6 +604,7 @@ export function Thread({
   visible = true,
 }: {
   items: ThreadItem[]
+  pinLatestReplyActions?: boolean
   label: string
   actions?: MessageActions | null
   compactDirectActions?: boolean
@@ -613,6 +618,22 @@ export function Thread({
 }) {
   useT()
   const items = useStable(latestItems, reuseItems)
+  const latestReply = useMemo(
+    () =>
+      pinLatestReplyActions
+        ? items.findLast(
+            (item) =>
+              item.kind === 'bubble' &&
+              item.delivery.state === 'delivered' &&
+              item.message.role === 'assistant' &&
+              !item.message.progressNote &&
+              !item.message.error &&
+              !item.message.failure &&
+              (item.message.text.trim() !== '' || item.message.attachments.length > 0),
+          )
+        : undefined,
+    [items, pinLatestReplyActions],
+  )
   const itemsRef = useRef<ThreadItem[]>(items)
   const scroller = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -1192,6 +1213,7 @@ export function Thread({
               <Item
                 key={item.key}
                 item={item}
+                persistentActions={item === latestReply}
                 active={focusableId(item) === tabStop}
                 onActivate={setActiveId}
                 onExpandWork={holdWorkExpansion}

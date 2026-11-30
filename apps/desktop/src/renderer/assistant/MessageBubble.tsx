@@ -183,12 +183,14 @@ export const Bubble = memo(function Bubble({
   message,
   delivery,
   active,
+  persistentActions,
   onActivate,
   speakerAgentId: speakerFromItem,
 }: {
   message: Message
   delivery: Delivery
   active: boolean
+  persistentActions?: boolean
   onActivate(id: string): void
   speakerAgentId?: string
 }) {
@@ -205,6 +207,7 @@ export const Bubble = memo(function Bubble({
   const { copied, copy } = useCopy(thread.announce)
   const [reactOpen, setReactOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [keyboardFocus, setKeyboardFocus] = useState(false)
   const delivered = delivery.state === 'delivered'
   const editable = delivered && actions?.targets.editable === message.id
   const regenerable = delivered && actions?.targets.regenerable === message.id
@@ -430,10 +433,23 @@ export const Bubble = memo(function Bubble({
       data-error={message.error || undefined}
       data-progress-note={message.progressNote}
       data-active={active || undefined}
+      data-toolbar-keyboard={keyboardFocus || undefined}
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={active ? 0 : -1}
       aria-label={`${sender}, ${time}`}
       aria-keyshortcuts={delivered ? MESSAGE_SHORTCUTS : undefined}
+      onPointerDownCapture={() => setKeyboardFocus(false)}
+      onFocusCapture={(event) => {
+        const { currentTarget, target } = event
+        setKeyboardFocus(
+          (target === currentTarget ||
+            (currentTarget.contains(target) && target.closest('.message-actions') !== null)) &&
+            target.matches(':focus-visible'),
+        )
+      }}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setKeyboardFocus(false)
+      }}
       onFocus={(event) => {
         if (event.target === event.currentTarget) onActivate(message.id)
       }}
@@ -492,7 +508,11 @@ export const Bubble = memo(function Bubble({
         </div>
       )}
       <ReactionBar message={message} views={views} />
-      <div className="message-actions" hidden={message.progressNote}>
+      <div
+        className="message-actions"
+        data-persistent={persistentActions || undefined}
+        hidden={message.progressNote}
+      >
         {delivery.state === 'failed' ? (
           <>
             <span className="message-note" role="status">
