@@ -28,19 +28,19 @@ export function answerFor(card: Choice, cardId: string, message: Answering): Cho
 }
 
 export function answerOpenChoices(db: DatabaseSync, conversationId: string, message: Answering, now: string): void {
-  const rows = db
+  const cards = db
     .prepare(
       `SELECT id, data FROM messages
        WHERE conversation_id = ? AND kind = 'assistant' AND replaced_by IS NULL
-         AND json_extract(data, '$.choice') IS NOT NULL
-         AND json_extract(data, '$.choice.answer') IS NULL`,
+         AND json_extract(data, '$.choice') IS NOT NULL`,
     )
     .all(conversationId);
-  for (const row of rows) {
+  const replied = cards.filter((row) => text(row, "id") === message.replyTo);
+  for (const row of replied.length > 0 ? replied : cards) {
     const id = text(row, "id");
     const data = JSON.parse(text(row, "data")) as Record<string, unknown>;
     const card = choiceOf(data["choice"]);
-    if (card === null) continue;
+    if (card === null || card.answer !== undefined) continue;
     const answered = { ...data, choice: { ...card, answer: answerFor(card, id, message) } };
     db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify(answered), id);
     appendEvent(db, { type: "message", ref: id, createdAt: now });
