@@ -144,8 +144,16 @@ Beta (`desktop-beta-build`):
 - Manual `workflow_dispatch` only (main or a release branch ref)
 
 `scripts/publish-desktop-r2.sh <tag> mac [latest|beta]`
-selects the feed prefix (`desktop/0/latest` by default). It ends with one line that
-counts the objects and bytes it uploaded.
+selects the feed prefix (`desktop/0/latest` by default). It uploads each distinct
+file once. When a later key gets the same bytes (the channel folder, an older channel
+fed by a stable release, or the stable-named DMG under its versioned name), it copies
+the stored object inside R2 with that key's own headers instead of uploading again.
+It ends with one line that counts the objects and bytes it uploaded, the objects it
+copied, and the seconds it took, and adds that line to the job summary.
+
+The Beta package step pipes its log through `scripts/phase-times.mjs`, which writes
+the time of each phase (compile, package, sign, notarize, zip and DMG) to the job
+summary.
 
 The GitHub Actions artifact of a build is a fallback only. It is uploaded when the
 R2 publish step failed (R2 secrets absent included) or was skipped after a good
