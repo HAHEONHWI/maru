@@ -306,7 +306,7 @@ describe('Maru Server chat: streaming', () => {
     expect(h.chat.runs()).toEqual([])
   })
 
-  it('draws steps in the trace and clears the narrated text from the draft', async () => {
+  it('moves streamed narration from the draft into live and saved tool steps', async () => {
     const h = await setup()
     h.server.userMessage(CONVERSATION, 'q', 'Check the disk')
     await until(() => h.lastRun('turn-q')?.state === 'running')
@@ -317,7 +317,15 @@ describe('Maru Server chat: streaming', () => {
     await until(() => h.lastRun('turn-q')?.steps.length === 1)
     expect(h.lastRun('turn-q')).toMatchObject({
       draft: '',
-      steps: [{ id: 'step-1', tool: 'shell', title: 'df -h', status: 'running' }],
+      steps: [
+        {
+          id: 'step-1',
+          tool: 'shell',
+          title: 'df -h',
+          status: 'running',
+          narration: 'Let me look.',
+        },
+      ],
     })
     h.server.updateRow('step-1', { status: 'done', summary: '42% used' })
     await until(() => h.lastRun('turn-q')?.steps[0]?.status === 'done')
@@ -328,6 +336,10 @@ describe('Maru Server chat: streaming', () => {
         .filter((row) => row.id === 'step-1')
         .map((row) => row.text),
     ).toEqual(['df -h', '42% used'])
+    h.server.reply('turn-q', 'Done')
+    await until(() => h.lastRun('turn-q')?.state === 'done')
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages.find((row) => row.id === 'step-1')?.tool?.narration).toBe('Let me look.')
   })
 
   it('keeps the sequence and turn needed to associate progress in both live and reloaded chat', async () => {
