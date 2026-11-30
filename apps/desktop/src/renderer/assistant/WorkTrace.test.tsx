@@ -437,7 +437,12 @@ describe('WorkTrace', () => {
     expect(screen.queryByRole('button', { name: /Exec ls notes/ })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Worked for 9s' }))
-    fireEvent.click(screen.getByRole('button', { name: /Exec ls notes/ }))
+    const detail = screen.getByRole('button', { name: /Exec ls notes/ })
+    expect(detail.getAttribute('aria-expanded')).toBe('false')
+    expect(detail.querySelector('svg.lucide-chevron-right')).toBeTruthy()
+
+    fireEvent.click(detail)
+    expect(detail.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('plan.md')).toBeTruthy()
     expect(document.querySelector('.status-mark')).toBeNull()
   })
