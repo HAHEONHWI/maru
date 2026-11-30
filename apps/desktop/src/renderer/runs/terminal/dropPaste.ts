@@ -1,5 +1,5 @@
-import { MAX_ATTACHMENT_BYTES } from '../../../shared/assistant'
 import { parseLocalFilePath } from '../../../shared/local-files'
+import { PASTE_MAX_BYTES } from '../../../shared/media-upload'
 import {
   overLimitReason,
   TERMINAL_DROP_MAX_FILES,
@@ -88,7 +88,7 @@ export async function filesToDropInput(
       continue
     }
     const name = file.name || (isImage(file) ? 'paste.png' : 'pasted-file')
-    if (file.size > MAX_ATTACHMENT_BYTES) {
+    if (file.size > PASTE_MAX_BYTES) {
       tooBig.push(name)
       continue
     }
@@ -99,7 +99,7 @@ export async function filesToDropInput(
     })
   }
   const reasons = [
-    tooBig.length > 0 ? overLimitReason(tooBig) : '',
+    tooBig.length > 0 ? overLimitReason(tooBig, PASTE_MAX_BYTES) : '',
     overflow.length > 0 ? t('runs.drop.tooMany', { count: TERMINAL_DROP_MAX_FILES }) : '',
   ].filter((reason) => reason !== '')
   return {

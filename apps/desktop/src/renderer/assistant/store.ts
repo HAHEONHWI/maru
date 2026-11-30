@@ -1,4 +1,3 @@
-import { nfc } from '../../shared/nfc'
 import {
   NO_NEW_BOT_MODELS,
   type ModelChainsView,
@@ -22,7 +21,6 @@ import {
   type DeleteAgentResult,
   type Message,
   type OpenRoutineResult,
-  type OutgoingFile,
   type ReplyRef,
   type Routine,
   type RoutineActionResult,
@@ -68,7 +66,8 @@ import type {
 } from '../../shared/session-settings'
 import { PERMISSION_COPY } from '../../shared/session-settings'
 import { t } from '../i18n'
-import { isImageFile, mimeTypeOfFile } from './attachmentModel'
+import type { MediaUploadApi } from '../../shared/media-upload'
+import { isImageFile, type UploadedFile } from './attachmentModel'
 import { lastPrompt, promptFor, quoteMarkdown, truncateAt } from './messages'
 import {
   createLocalReactionStore,
@@ -1229,7 +1228,14 @@ export type AssistantStore = {
   subscribe(listener: () => void): () => void
   dispatch(event: LocalEvent): void
   start(): () => void
-  send(text: string, files: File[], sessionKey?: string, options?: SendOptions): Promise<void>
+  send(
+    text: string,
+    files: UploadedFile[],
+    sessionKey?: string,
+    options?: SendOptions,
+  ): Promise<void>
+  upload: MediaUploadApi['upload']
+  cancelUpload(upload: string): void
   resend(sessionKey: string, messageId: string): Promise<void>
   regenerate(messageId: string): Promise<void>
   retryLastTurn(): Promise<void>
@@ -1278,14 +1284,6 @@ function browserStorage(): Storage | null {
 function errorText(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return message.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '')
-}
-
-async function toOutgoing(file: File): Promise<OutgoingFile> {
-  return {
-    name: nfc(file.name),
-    mimeType: mimeTypeOfFile(file),
-    data: new Uint8Array(await file.arrayBuffer()),
-  }
 }
 
 function lastChatOf(state: AssistantState): LastChat | null {
@@ -1734,10 +1732,10 @@ export function createAssistantStore(
         timestamp: Date.now(),
         attachments:
           options.attachments ??
-          files.map((file) => ({
-            name: nfc(file.name),
-            mimeType: mimeTypeOfFile(file),
-            size: file.size,
+          files.map(({ file, attachment }) => ({
+            name: attachment.name,
+            mimeType: attachment.type,
+            size: attachment.size,
             ...(isImageFile(file) ? { url: URL.createObjectURL(file) } : {}),
           })),
         error: false,
@@ -1753,13 +1751,22 @@ export function createAssistantStore(
       const delivery = await deliver(sessionKey, message.id, async () => ({
         sessionKey,
         text: outgoing,
-        files: await Promise.all(files.map(toOutgoing)),
+        attachments: files.map((file) => file.attachment),
         ...(linked ? { replyToId: linked } : {}),
         ...(replaceId ? { replaceId } : {}),
         ...(options.queueMode ? { queueMode: options.queueMode } : {}),
         ...(clientKey ? { clientKey } : {}),
       }))
       if (replaceId && delivery.state === 'failed') load(sessionKey)
+    },
+    async upload(request, onProgress) {
+      if (!api.upload) return { ok: false, error: t('composer.upload.unavailable') }
+      return api
+        .upload(request, onProgress)
+        .catch((error: unknown) => ({ ok: false as const, error: errorText(error) }))
+    },
+    cancelUpload(upload) {
+      api.cancelUpload?.(upload).catch(() => undefined)
     },
     async resend(sessionKey, messageId) {
       const entry = state.outbox[sessionKey]?.find((row) => row.message.id === messageId)

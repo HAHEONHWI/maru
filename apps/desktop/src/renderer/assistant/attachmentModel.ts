@@ -1,4 +1,6 @@
+import { ATTACHMENT_MAX_BYTES, type Attachment } from '@chaeyn/maru-protocol'
 import type { AttachmentInfo } from '../../shared/assistant'
+import { PASTE_MAX_BYTES, type UploadSource } from '../../shared/media-upload'
 import { nfc } from '../../shared/nfc'
 import { isHttpUrl } from '../../shared/browser'
 import {
@@ -202,9 +204,40 @@ export function fileToAttachment(
   }
 }
 
-export type PendingFile = { file: File; previewUrl: string | null; localPath: string | null }
+export type UploadState =
+  | { kind: 'uploading'; sent: number; total: number }
+  | { kind: 'ready'; attachment: Attachment }
+  | { kind: 'failed'; error: string }
 
-function electronFilePath(file: File): string | null {
+export type PendingFile = {
+  id: string
+  file: File
+  previewUrl: string | null
+  localPath: string | null
+  upload: UploadState
+}
+
+export type UploadedFile = { file: File; attachment: Attachment }
+
+export function uploadPercent(state: Extract<UploadState, { kind: 'uploading' }>): number {
+  if (state.total <= 0) return 0
+  return Math.min(100, Math.floor((state.sent / state.total) * 100))
+}
+
+export function attachLimitOf(localPath: string | null): number {
+  return localPath ? ATTACHMENT_MAX_BYTES : PASTE_MAX_BYTES
+}
+
+export async function uploadSourceOf(
+  pending: Pick<PendingFile, 'file' | 'localPath'>,
+): Promise<UploadSource> {
+  const mimeType = mimeTypeOfFile(pending.file)
+  if (pending.localPath) return { kind: 'path', path: pending.localPath, mimeType }
+  const data = new Uint8Array(await pending.file.arrayBuffer())
+  return { kind: 'bytes', name: nfc(pending.file.name), mimeType, data }
+}
+
+export function electronFilePath(file: File): string | null {
   const api =
     typeof window !== 'undefined' ? window.maru?.localFiles?.pathForFile?.(file) : undefined
   if (api) return parseLocalFilePath(api)
@@ -212,12 +245,17 @@ function electronFilePath(file: File): string | null {
   return typeof path === 'string' && path.length > 0 ? parseLocalFilePath(path) : null
 }
 
-export function toPendingFile(file: File): PendingFile {
-  const localPath = electronFilePath(file)
+export function toPendingFile(
+  file: File,
+  localPath: string | null = electronFilePath(file),
+  id: string = crypto.randomUUID(),
+): PendingFile {
   return {
+    id,
     file,
     previewUrl: isImageFile(file) ? URL.createObjectURL(file) : null,
     localPath,
+    upload: { kind: 'uploading', sent: 0, total: file.size },
   }
 }
 

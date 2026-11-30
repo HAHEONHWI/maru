@@ -23,15 +23,16 @@ describe('settings patch from the renderer', () => {
 })
 
 describe('send input', () => {
-  const base = { sessionKey: 'agent:chief:new', text: 'hi', files: [] }
+  const base = { sessionKey: 'agent:chief:new', text: 'hi', attachments: [] }
 
-  it('keeps the reply and edit targets and rejects a file without bytes', () => {
+  it('keeps the reply and edit targets and rejects file bytes in place of an attachment', () => {
     expect(parseSendInput({ ...base, replyToId: 'm1', replaceId: 'm2' })).toEqual({
       ...base,
       replyToId: 'm1',
       replaceId: 'm2',
     })
-    expect(parseSendInput({ ...base, files: [{ name: 'a', mimeType: 'text/plain' }] })).toBeNull()
+    const bytes = { name: 'a.txt', mimeType: 'text/plain', data: new Uint8Array([1]) }
+    expect(parseSendInput({ ...base, attachments: [bytes] })).toBeNull()
   })
 })
 

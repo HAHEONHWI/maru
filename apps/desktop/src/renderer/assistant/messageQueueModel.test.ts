@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { UploadedFile } from './attachmentModel'
 import {
   clearQueueStorage,
   createMessageQueueStore,
@@ -14,21 +15,33 @@ import {
   updateText,
 } from './messageQueueModel'
 
+function uploadedFile(name: string): UploadedFile {
+  return {
+    file: new File(['x'], name),
+    attachment: { media: 'f'.repeat(64), name, type: 'text/plain', size: 1 },
+  }
+}
+
 describe('messageQueue reducers', () => {
   it('enqueues trimmed text and skips empty drafts', () => {
     expect(enqueue([], '  hello  ')).toEqual([
       expect.objectContaining({ text: 'hello', files: [] }),
     ])
     expect(enqueue([], '   ')).toEqual([])
-    expect(enqueue([], '', [new File(['x'], 'a.txt')])).toEqual([
-      expect.objectContaining({ text: '', files: [expect.any(File)] }),
+    expect(enqueue([], '', [uploadedFile('a.txt')])).toEqual([
+      expect.objectContaining({
+        text: '',
+        files: [
+          expect.objectContaining({ attachment: expect.objectContaining({ name: 'a.txt' }) }),
+        ],
+      }),
     ])
   })
 
   it('edits, removes, and reorders by index or keyboard delta', () => {
-    const a = { id: 'a', text: 'one', files: [] as File[] }
-    const b = { id: 'b', text: 'two', files: [] as File[] }
-    const c = { id: 'c', text: 'three', files: [] as File[] }
+    const a = { id: 'a', text: 'one', files: [] as UploadedFile[] }
+    const b = { id: 'b', text: 'two', files: [] as UploadedFile[] }
+    const c = { id: 'c', text: 'three', files: [] as UploadedFile[] }
     const queue = [a, b, c]
 
     expect(updateText(queue, 'b', 'two!')).toEqual([a, { ...b, text: 'two!' }, c])
@@ -41,8 +54,8 @@ describe('messageQueue reducers', () => {
 
   it('takes the next item or a specific id', () => {
     const queue = [
-      { id: 'a', text: 'one', files: [] as File[] },
-      { id: 'b', text: 'two', files: [] as File[] },
+      { id: 'a', text: 'one', files: [] as UploadedFile[] },
+      { id: 'b', text: 'two', files: [] as UploadedFile[] },
     ]
     expect(takeNext(queue)).toEqual({
       next: queue[0],
@@ -70,7 +83,7 @@ describe('messageQueue persistence', () => {
   it('persists text per session and drops empty queues', () => {
     const store = createMessageQueueStore()
     store.enqueue('agent:test:main', ' later ')
-    store.enqueue('agent:test:main', 'then', [new File(['x'], 'note.txt')])
+    store.enqueue('agent:test:main', 'then', [uploadedFile('note.txt')])
 
     expect(loadQueue('agent:test:main')).toEqual([
       { id: expect.any(String), text: 'later', files: [] },
@@ -128,7 +141,7 @@ describe('messageQueue persistence', () => {
       JSON.stringify({ 'agent:test:main': [{ id: '1', text: 'stored' }] }),
     )
     const store = createMessageQueueStore()
-    store.enqueue('agent:other:main', '', [new File(['x'], 'a.txt')])
+    store.enqueue('agent:other:main', '', [uploadedFile('a.txt')])
     store.enqueue('agent:empty:main', 'gone')
     store.takeNext('agent:empty:main')
     expect(store.sessions().sort()).toEqual(['agent:other:main', 'agent:test:main'])
@@ -136,7 +149,7 @@ describe('messageQueue persistence', () => {
 
   it('reloads queues written by another window and keeps local files', () => {
     const store = createMessageQueueStore()
-    const file = new File(['x'], 'a.txt')
+    const file = uploadedFile('a.txt')
     const kept = store.enqueue('agent:test:main', 'mine', [file])
     store.enqueue('agent:test:main', '', [file])
     const stored = JSON.parse(window.localStorage.getItem('maru.messageQueue') ?? '{}') as Record<

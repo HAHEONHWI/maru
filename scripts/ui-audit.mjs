@@ -271,6 +271,18 @@ export const STATES = [
     reveal: ".composer .attachment-thumb",
   },
   {
+    id: "composer-upload-progress",
+    scenario: "default",
+    enter: ["composer-upload", "progress"],
+    reveal: ".composer .attachment-progress",
+  },
+  {
+    id: "composer-upload-failed",
+    scenario: "default",
+    enter: ["composer-upload", "failed"],
+    reveal: ".composer [data-upload='failed']",
+  },
+  {
     id: "group-thread",
     scenario: "group",
     enter: ["group", "button[aria-label='Design review, 3 bots']"],
@@ -1734,6 +1746,64 @@ export async function enterState(action, arg, mac) {
       if (arg === "unread") return badge && !ring && !mark ? button : null;
       return mark ? button : null;
     }, `${arg} avatar`).then(() => true);
+  }
+  if (action === "composer-upload") {
+    const composer = await wait(
+      () => document.querySelector("textarea.composer-input"),
+      "composer",
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = 900;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "hsl(210 30% 92%)";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = "#1d2433";
+    context.font = "bold 300px sans-serif";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText("B2", canvas.width / 2, canvas.height / 2);
+    const plan = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    const megabytes = (count) => new Uint8Array(count * 1024 * 1024);
+    const files =
+      arg === "failed"
+        ? [
+            new File([megabytes(6)], "failing-dataset-export-2026-11.zip", {
+              type: "application/zip",
+            }),
+            new File(["# Notes"], "meeting-notes.md", { type: "text/markdown" }),
+          ]
+        : [
+            new File([megabytes(8)], "uploading-site-walkthrough-final-cut.mov", {
+              type: "video/quicktime",
+            }),
+            new File([plan], "uploading-floor-plan.png", { type: "image/png" }),
+            new File(["# Notes"], "meeting-notes.md", { type: "text/markdown" }),
+          ];
+    const transfer = new DataTransfer();
+    for (const file of files) transfer.items.add(file);
+    composer.focus();
+    composer.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }),
+    );
+    if (arg === "failed") {
+      await wait(
+        () => document.querySelector(".composer [data-upload='failed']"),
+        "failed upload chip",
+      );
+      await wait(() => document.querySelector(".composer-error"), "upload error");
+    } else {
+      await wait(() => {
+        const bars = document.querySelectorAll(".composer .attachment-progress");
+        return bars.length === 2 ? bars : null;
+      }, "upload progress");
+      await wait(
+        () => document.querySelector(".composer .attachment-thumb-image"),
+        "uploading image preview",
+      );
+    }
+    composer.blur();
+    return true;
   }
   if (action === "composer-images") {
     const composer = await wait(

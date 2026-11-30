@@ -1,7 +1,9 @@
+import type { UploadedFile } from './attachmentModel'
+
 export type QueuedMessage = {
   id: string
   text: string
-  files: File[]
+  files: UploadedFile[]
 }
 
 export type SessionQueue = QueuedMessage[]
@@ -87,7 +89,7 @@ export function mintQueueId(): string {
 export function enqueue(
   queue: SessionQueue,
   text: string,
-  files: File[] = [],
+  files: UploadedFile[] = [],
   id = mintQueueId(),
 ): SessionQueue {
   const trimmed = text.trim()
@@ -178,7 +180,7 @@ export function createMessageQueueStore(options?: {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    enqueue(sessionKey: string, text: string, files: File[] = []): QueuedMessage | null {
+    enqueue(sessionKey: string, text: string, files: UploadedFile[] = []): QueuedMessage | null {
       const before = read(sessionKey)
       const after = enqueue(before, text, files)
       if (after === before) return null

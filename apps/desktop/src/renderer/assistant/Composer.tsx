@@ -9,13 +9,22 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
 import type { GroupMemberName } from '../../shared/groupRouting'
-import { fileToAttachment, revokePending, toPendingFile, type PendingFile } from './attachmentModel'
+import { limitLabel, type MediaUploadApi } from '../../shared/media-upload'
+import {
+  attachLimitOf,
+  electronFilePath,
+  fileToAttachment,
+  revokePending,
+  toPendingFile,
+  uploadSourceOf,
+  type PendingFile,
+  type UploadedFile,
+  type UploadState,
+} from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { composerDrafts } from './composerDrafts'
 import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
-import { formatBytes } from './format'
 import {
   filterMentionMembers,
   findMentionTrigger,
@@ -38,6 +47,11 @@ export type ComposerIntent =
   | { kind: 'reply'; id: string; sender: string; quote: string }
   | { kind: 'edit'; id: string; text: string }
 
+export type ComposerUploads = {
+  upload: MediaUploadApi['upload']
+  cancelUpload(upload: string): void
+}
+
 type Props = {
   ref?: Ref<ComposerHandle>
   placeholder: string
@@ -49,7 +63,8 @@ type Props = {
   leading?: ReactNode
   trailing?: ReactNode
   notice?: string | null
-  onSend(text: string, files: File[]): void
+  uploads?: ComposerUploads | null
+  onSend(text: string, files: UploadedFile[]): void
   onAbort(): void
   intent?: ComposerIntent | null
   onCancelIntent?(): void
@@ -57,8 +72,6 @@ type Props = {
   draftKey?: string | null
   mentionMembers?: readonly GroupMemberName[]
 }
-
-const MAX_LABEL = formatBytes(MAX_ATTACHMENT_BYTES)
 
 export function Composer({
   ref,
@@ -71,6 +84,7 @@ export function Composer({
   leading,
   trailing,
   notice,
+  uploads = null,
   onSend,
   onAbort,
   intent = null,
@@ -183,22 +197,71 @@ export function Composer({
     element.setSelectionRange(element.value.length, element.value.length)
   }
 
+  const setUpload = (id: string, upload: UploadState) =>
+    setPending((current) =>
+      current.map((item) =>
+        item.id === id && item.upload.kind === 'uploading' ? { ...item, upload } : item,
+      ),
+    )
+
+  const startUpload = async (item: PendingFile, via: ComposerUploads) => {
+    const result = await uploadSourceOf(item).then(
+      (source) =>
+        via.upload({ upload: item.id, source }, ({ sent, total }) =>
+          setUpload(item.id, { kind: 'uploading', sent, total }),
+        ),
+      (error: unknown) => ({ ok: false as const, error: String(error) }),
+    )
+    setUpload(
+      item.id,
+      result.ok
+        ? { kind: 'ready', attachment: result.attachment }
+        : { kind: 'failed', error: result.error },
+    )
+  }
+
   const addFiles = (incoming: File[]) => {
-    if (!incoming.length) return
-    const tooLarge = incoming.filter((file) => file.size > MAX_ATTACHMENT_BYTES)
-    const accepted = incoming.filter((file) => file.size <= MAX_ATTACHMENT_BYTES)
+    if (!incoming.length || !uploads) return
+    const tooLarge = new Map<number, string[]>()
+    const accepted: PendingFile[] = []
+    for (const file of incoming) {
+      const localPath = electronFilePath(file)
+      const limit = attachLimitOf(localPath)
+      if (file.size <= limit) accepted.push(toPendingFile(file, localPath))
+      else tooLarge.set(limit, [...(tooLarge.get(limit) ?? []), file.name])
+    }
     setError(
-      tooLarge.length
-        ? t('composer.tooLarge', {
-            count: tooLarge.length,
-            names: tooLarge.map((file) => file.name).join(', '),
-            limit: MAX_LABEL,
-          })
+      tooLarge.size
+        ? [...tooLarge]
+            .map(([limit, names]) =>
+              t('composer.tooLarge', {
+                count: names.length,
+                names: names.join(', '),
+                limit: limitLabel(limit),
+              }),
+            )
+            .join(' ')
         : null,
     )
-    if (accepted.length) setPending((current) => [...current, ...accepted.map(toPendingFile)])
+    if (accepted.length) {
+      setPending((current) => [...current, ...accepted])
+      for (const item of accepted) void startUpload(item, uploads)
+    }
     focusAtEnd()
   }
+
+  const pendingRef = useRef(pending)
+  useEffect(() => {
+    pendingRef.current = pending
+  }, [pending])
+  useEffect(
+    () => () => {
+      for (const item of pendingRef.current) {
+        if (item.upload.kind === 'uploading') uploads?.cancelUpload(item.id)
+      }
+    },
+    [uploads],
+  )
 
   useImperativeHandle(ref, () => ({
     addFiles,
@@ -246,7 +309,15 @@ export function Composer({
     element.setSelectionRange(element.value.length, element.value.length)
   }, [intentKey])
 
-  const canSend = !disabled && (text.trim().length > 0 || pending.length > 0)
+  const uploading = pending.some((item) => item.upload.kind === 'uploading')
+  const failed = pending.flatMap((item) =>
+    item.upload.kind === 'failed' ? [item.upload.error] : [],
+  )
+  const ready = pending.flatMap((item) =>
+    item.upload.kind === 'ready' ? [{ file: item.file, attachment: item.upload.attachment }] : [],
+  )
+  const canSend =
+    !disabled && ready.length === pending.length && (text.trim().length > 0 || pending.length > 0)
 
   const clearPending = () => {
     for (const item of pending) revokePending(item)
@@ -255,10 +326,7 @@ export function Composer({
 
   const send = () => {
     if (!canSend) return
-    onSend(
-      text.trim(),
-      pending.map((item) => item.file),
-    )
+    onSend(text.trim(), ready)
     if (editing) setLocalText(storedDraft())
     else setText('')
     setSelection(null)
@@ -331,7 +399,7 @@ export function Composer({
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = Array.from(event.clipboardData.files)
-    if (!pasted.length) return
+    if (!pasted.length || !uploads) return
     event.preventDefault()
     addFiles(pasted)
   }
@@ -339,6 +407,21 @@ export function Composer({
   const attachments = pending.map((item) =>
     fileToAttachment(item.file, item.previewUrl, item.localPath),
   )
+  const alertLines = error
+    ? [error]
+    : failed.length
+      ? [...new Set(failed), t('composer.upload.removeFailed')]
+      : notice
+        ? [notice]
+        : []
+
+  const removePending = (index: number) => {
+    const victim = pending[index]
+    if (!victim) return
+    revokePending(victim)
+    if (victim.upload.kind === 'uploading') uploads?.cancelUpload(victim.id)
+    setPending((current) => current.filter((item) => item.id !== victim.id))
+  }
 
   return (
     <form
@@ -348,9 +431,18 @@ export function Composer({
         send()
       }}
     >
-      {(error ?? notice) && (
+      {alertLines.length > 0 && (
         <p className="composer-error" role="alert">
-          {error ?? notice}
+          {alertLines.map((line) => (
+            <span key={line} className="composer-error-line">
+              {line}
+            </span>
+          ))}
+        </p>
+      )}
+      {uploading && (
+        <p className="composer-hint" role="status">
+          {t('composer.upload.waiting')}
         </p>
       )}
       <div className="composer-bar">
@@ -399,16 +491,11 @@ export function Composer({
         {pending.length > 0 && (
           <AttachmentList
             attachments={attachments}
+            uploads={pending.map((item) => item.upload)}
             label={t('composer.filesToSend')}
             size="sm"
             removable
-            onRemove={(index) =>
-              setPending((current) => {
-                const victim = current[index]
-                if (victim) revokePending(victim)
-                return current.filter((_, i) => i !== index)
-              })
-            }
+            onRemove={removePending}
           />
         )}
         <div className="composer-field">
@@ -447,22 +534,26 @@ export function Composer({
           />
         </div>
         <div className="composer-row">
-          <IconButton
-            label={t('composer.attachFiles')}
-            icon="plus"
-            onClick={() => picker.current?.click()}
-          />
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            data-testid="composer-file-input"
-            onChange={(event) => {
-              addFiles(Array.from(event.currentTarget.files ?? []))
-              event.currentTarget.value = ''
-            }}
-          />
+          {uploads && (
+            <>
+              <IconButton
+                label={t('composer.attachFiles')}
+                icon="plus"
+                onClick={() => picker.current?.click()}
+              />
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                data-testid="composer-file-input"
+                onChange={(event) => {
+                  addFiles(Array.from(event.currentTarget.files ?? []))
+                  event.currentTarget.value = ''
+                }}
+              />
+            </>
+          )}
           {leading}
           <span className="composer-row-spacer" />
           {trailing}
@@ -493,11 +584,13 @@ export function Composer({
               type="submit"
               className="send-button"
               label={
-                running
-                  ? (runningSendLabel ?? t('composer.queueMessage'))
-                  : intent?.kind === 'edit'
-                    ? t('composer.sendEdited')
-                    : t('composer.send')
+                uploading
+                  ? t('composer.upload.waitingLabel')
+                  : running
+                    ? (runningSendLabel ?? t('composer.queueMessage'))
+                    : intent?.kind === 'edit'
+                      ? t('composer.sendEdited')
+                      : t('composer.send')
               }
               icon="arrowUp"
               iconSize={14}

@@ -68,7 +68,7 @@ import {
 } from '@chaeyn/maru-runner'
 import type { MainLog } from '../log'
 import type { RemoteShell } from '../../shared/remote-shell'
-import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import { PASTE_MAX_BYTES } from '../../shared/media-upload'
 import {
   overLimitReason,
   TERMINAL_DROP_MAX_FILES,
@@ -205,10 +205,10 @@ function parseDropFile(raw: unknown): TerminalDropFile | 'over' | null {
   const value = raw as { name?: unknown; bytes?: unknown; png?: unknown }
   if (typeof value.name !== 'string' || value.name.length > DROP_NAME_MAX) return null
   if (value.name.includes('\0') || typeof value.png !== 'boolean') return null
-  if (value.bytes instanceof Uint8Array && value.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+  if (value.bytes instanceof Uint8Array && value.bytes.byteLength > PASTE_MAX_BYTES) {
     return 'over'
   }
-  if (value.bytes instanceof ArrayBuffer && value.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
+  if (value.bytes instanceof ArrayBuffer && value.bytes.byteLength > PASTE_MAX_BYTES) {
     return 'over'
   }
   const bytes = copyBytes(value.bytes)
@@ -242,7 +242,7 @@ function parseDropInput(raw: unknown): TerminalDropInput | { readonly reason: st
     }
     files.push(file)
   }
-  if (tooBig.length > 0) return { reason: overLimitReason(tooBig) }
+  if (tooBig.length > 0) return { reason: overLimitReason(tooBig, PASTE_MAX_BYTES) }
   return { paths, files }
 }
 

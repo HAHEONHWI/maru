@@ -152,7 +152,7 @@ describe('subagents', () => {
         sessionKey: childKey('a'),
         clientKey: expect.any(String),
         text: 'Include shipping.',
-        files: [],
+        attachments: [],
       }),
     )
   })

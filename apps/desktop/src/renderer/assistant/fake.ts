@@ -15,6 +15,8 @@ import type {
   Subagent,
 } from '../../shared/assistant'
 import { SAMPLE_BOT_TEMPLATES } from '../../shared/bot-templates'
+import type { ServerMediaUpload } from '../../shared/media-upload'
+import { t } from '../i18n'
 import type { MaruServerStatus } from '../../shared/connection'
 import { groupSessionKey } from '../../shared/groups'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
@@ -41,6 +43,10 @@ import {
 import { saveBotGroups } from './groups'
 import { workStepsFixture } from './workStepsFixture'
 import { usageLimitFixture } from './usageLimitFixture'
+
+export const FAKE_UPLOAD_HOLD_PREFIX = 'uploading-'
+export const FAKE_UPLOAD_FAIL_PREFIX = 'failing-'
+const FAKE_UPLOAD_FAIL_REASON = 'the server needs 2.9 GB of free space and has 1.2 GB'
 
 const SECOND = 1000
 const MINUTE = 60 * SECOND
@@ -1814,7 +1820,35 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     }
   }
 
+  const heldUploads = new Map<string, (result: ServerMediaUpload) => void>()
+  let fakeMedia = 0
+
   return {
+    async upload({ upload, source }, onProgress) {
+      const name =
+        source.kind === 'bytes' ? source.name : (source.path.split(/[\\/]/).pop() ?? 'file')
+      const size = source.kind === 'bytes' ? source.data.byteLength : 0
+      if (name.startsWith(FAKE_UPLOAD_FAIL_PREFIX)) {
+        onProgress({ upload, sent: Math.floor(size / 3), total: size })
+        return {
+          ok: false,
+          error: t('composer.upload.refused', { name, reason: FAKE_UPLOAD_FAIL_REASON }),
+        }
+      }
+      if (name.startsWith(FAKE_UPLOAD_HOLD_PREFIX)) {
+        onProgress({ upload, sent: Math.floor(size * 0.42), total: size })
+        return new Promise((resolve) => heldUploads.set(upload, resolve))
+      }
+      onProgress({ upload, sent: size, total: size })
+      fakeMedia += 1
+      const media = fakeMedia.toString(16).padStart(64, '0')
+      return { ok: true, attachment: { media, name, type: source.mimeType, size } }
+    },
+    async cancelUpload(upload) {
+      const resolve = heldUploads.get(upload)
+      heldUploads.delete(upload)
+      resolve?.({ ok: false, error: 'cancelled' })
+    },
     async snapshot() {
       return { index: index(), runs, subagents }
     },
@@ -1839,7 +1873,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []
     },
-    async send({ sessionKey, text, files, replyToId, replaceId, queueMode }) {
+    async send({ sessionKey, text, attachments, replyToId, replaceId, queueMode }) {
       if (queueMode === 'interrupt') await abortRun(sessionKey)
       const runId = `fake-run-${Date.now()}`
       const agentId = sessionKey.split(':')[1] ?? 'chief'
@@ -1852,10 +1886,10 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       append(
         sessionKey,
         msg('user', text, Date.now(), {
-          attachments: files.map((file) => ({
+          attachments: attachments.map((file) => ({
             name: file.name,
-            mimeType: file.mimeType,
-            size: file.data.byteLength,
+            mimeType: file.type,
+            size: file.size,
           })),
           ...(replyToId
             ? {
@@ -1870,7 +1904,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       )
       const title = text.split(/\s+/).slice(0, 5).join(' ') || 'New chat'
       const child = isChild(sessionKey)
-      if (!child) touch(sessionKey, title, text || files[0]?.name || 'Attachment')
+      if (!child) touch(sessionKey, title, text || attachments[0]?.name || 'Attachment')
       const startedAt = Date.now()
       const base: Run = {
         runId,

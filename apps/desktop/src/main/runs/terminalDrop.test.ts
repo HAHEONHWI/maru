@@ -1,8 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import { ATTACHMENT_MAX_BYTES } from '@chaeyn/maru-protocol'
+import { PASTE_MAX_BYTES } from '../../shared/media-upload'
 import { placeTerminalDrop, remoteDropScript, type DropExecResult } from './terminalDrop'
 
 const PNG = new Uint8Array([137, 80, 78, 71])
@@ -56,29 +57,58 @@ describe('placeTerminalDrop', () => {
       { kind: 'local', home: root },
       { paths: [file, folder], files: [] },
       clock(['1111111111111111']),
-      100,
     )
     expect(result).toEqual({ ok: true, text: `${file} ${folder}` })
     await expect(stat(join(root, '.cache', 'maru', 'drops'))).rejects.toThrow()
   })
 
-  it('quotes a local path that has a space and refuses a file over the chat limit', async () => {
+  async function sparse(path: string, size: number): Promise<void> {
+    await writeFile(path, '')
+    await truncate(path, size)
+  }
+
+  it('quotes a local path that has a space and refuses a file over the 1 GB limit', async () => {
     const root = await home()
     const spaced = join(root, 'my file.txt')
     const huge = join(root, 'big.bin')
     await writeFile(spaced, 'ok')
-    await writeFile(huge, Buffer.alloc(11))
+    await sparse(huge, ATTACHMENT_MAX_BYTES + 1)
     const result = await placeTerminalDrop(
       { kind: 'local', home: root },
       { paths: [spaced, huge], files: [] },
       clock(['1111111111111111']),
-      10,
     )
     expect(result).toEqual({
       ok: true,
       text: `'${spaced}'`,
-      warning: 'big.bin is over the 20.0 MB limit.',
+      warning: 'big.bin is over the 1 GB limit.',
     })
+  })
+
+  it('types a local file larger than the paste limit, and refuses it over ssh', async () => {
+    const root = await home()
+    const video = join(root, 'clip.mov')
+    await sparse(video, PASTE_MAX_BYTES + 1)
+    const local = await placeTerminalDrop(
+      { kind: 'local', home: root },
+      { paths: [video], files: [] },
+      clock(['1111111111111111']),
+    )
+    expect(local).toEqual({ ok: true, text: video })
+    const scripts: string[] = []
+    const remote = await placeTerminalDrop(
+      {
+        kind: 'ssh',
+        exec: async (script) => {
+          scripts.push(script)
+          return { ok: true, stdout: '' }
+        },
+      },
+      { paths: [video], files: [] },
+      clock(['abcdabcdabcdabcd']),
+    )
+    expect(remote).toEqual({ ok: false, reason: 'clip.mov is over the 20 MB limit.' })
+    expect(scripts).toEqual([])
   })
 
   it('saves a pasted image as a PNG and deletes a drop older than 24 hours', async () => {
@@ -109,7 +139,6 @@ describe('placeTerminalDrop', () => {
       { kind: 'local', home: root },
       { paths: [huge], files: [] },
       clock(['1111111111111111']),
-      MAX_ATTACHMENT_BYTES,
     )
     expect(result.ok).toBe(true)
     if (result.ok) expect(result.text).toBe(huge)

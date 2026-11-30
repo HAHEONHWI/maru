@@ -63,6 +63,7 @@ function ChildView({ subagent }: { subagent: Subagent }) {
           compact
           running={running}
           disabled={state.index.server?.kind !== 'connected'}
+          uploads={store}
           onSend={(text, files) => void store.send(text, files, key)}
           onAbort={() => void store.abort(key)}
         />

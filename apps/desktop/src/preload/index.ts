@@ -5,6 +5,11 @@ import {
   type AgentAppearanceMap,
 } from '../shared/agent-appearance'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
+import {
+  MEDIA_UPLOAD_CHANNELS,
+  type ServerMediaUpload,
+  type UploadProgress,
+} from '../shared/media-upload'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
 import { APP_MENU_CHANNELS, parseAppMenuAction, type AppMenuApi } from '../shared/app-menu'
 import {
@@ -157,7 +162,21 @@ const runs: RunsApi = {
   },
 }
 
+const uploadListeners = new Map<string, (progress: UploadProgress) => void>()
+ipcRenderer.on(MEDIA_UPLOAD_CHANNELS.progress, (_event, progress: UploadProgress) => {
+  uploadListeners.get(progress.upload)?.(progress)
+})
+
 const assistant: AssistantApi = {
+  upload: async (request, onProgress) => {
+    uploadListeners.set(request.upload, onProgress)
+    try {
+      return (await ipcRenderer.invoke(MEDIA_UPLOAD_CHANNELS.start, request)) as ServerMediaUpload
+    } finally {
+      uploadListeners.delete(request.upload)
+    }
+  },
+  cancelUpload: (upload) => ipcRenderer.invoke(MEDIA_UPLOAD_CHANNELS.cancel, upload),
   snapshot: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.snapshot),
   openSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.openSession, sessionKey),
   readSession: (sessionKey) => ipcRenderer.invoke(ASSISTANT_CHANNELS.readSession, sessionKey),

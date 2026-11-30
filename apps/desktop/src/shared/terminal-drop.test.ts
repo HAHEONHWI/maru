@@ -1,9 +1,13 @@
+import { ATTACHMENT_MAX_BYTES } from '@chaeyn/maru-protocol'
 import { describe, expect, it } from 'vitest'
+import { PASTE_MAX_BYTES } from './media-upload'
 import { overLimitReason } from './terminal-drop'
 
 describe('overLimitReason', () => {
-  it('names one file and several files the way chat attachments do', () => {
-    expect(overLimitReason(['scan.pdf'])).toBe('scan.pdf is over the 20.0 MB limit.')
-    expect(overLimitReason(['a.pdf', 'b.pdf'])).toBe('a.pdf, b.pdf are over the 20.0 MB limit.')
+  it('names one file and several files with the limit that refused them', () => {
+    expect(overLimitReason(['scan.pdf'], PASTE_MAX_BYTES)).toBe('scan.pdf is over the 20 MB limit.')
+    expect(overLimitReason(['a.mov', 'b.mov'], ATTACHMENT_MAX_BYTES)).toBe(
+      'a.mov, b.mov are over the 1 GB limit.',
+    )
   })
 })

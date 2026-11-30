@@ -234,7 +234,7 @@ describe('Maru Server chat: streaming', () => {
   it('streams deltas into the draft and completes it with the reply under the same id', async () => {
     const h = await setup()
     await h.chat.openSession(KEY)
-    const sent = await h.chat.send({ sessionKey: KEY, text: 'Plan my day', files: [] })
+    const sent = await h.chat.send({ sessionKey: KEY, text: 'Plan my day', attachments: [] })
     expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
 
@@ -362,10 +362,10 @@ describe('Maru Server chat: streaming', () => {
 describe('Maru Server chat: send, queue, interrupt, stop', () => {
   it('queues a second message behind the running turn and runs it after', async () => {
     const h = await setup()
-    await h.chat.send({ sessionKey: KEY, text: 'First', files: [] })
+    await h.chat.send({ sessionKey: KEY, text: 'First', attachments: [] })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
 
-    await h.chat.send({ sessionKey: KEY, text: 'Second', files: [] })
+    await h.chat.send({ sessionKey: KEY, text: 'Second', attachments: [] })
     await until(() => h.messages().some((row) => row.id === 'id-2'))
     expect(h.lastRun('turn-id-2')).toBeUndefined()
     expect(h.chat.runs().map((run) => run.runId)).toEqual(['turn-id-1'])
@@ -377,14 +377,14 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
 
   it('Send now interrupts only the running turn, keeps the queue, and runs next', async () => {
     const h = await setup()
-    await h.chat.send({ sessionKey: KEY, text: 'Long job', files: [] })
+    await h.chat.send({ sessionKey: KEY, text: 'Long job', attachments: [] })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
-    await h.chat.send({ sessionKey: KEY, text: 'Later', files: [] })
+    await h.chat.send({ sessionKey: KEY, text: 'Later', attachments: [] })
 
     const sent = await h.chat.send({
       sessionKey: KEY,
       text: 'Do this instead',
-      files: [],
+      attachments: [],
       queueMode: 'interrupt',
     })
     expect(sent).toEqual({ ok: true, runId: 'turn-id-3' })
@@ -417,7 +417,7 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     const sent = await h.chat.send({
       sessionKey: KEY,
       text: 'Yes',
-      files: [],
+      attachments: [],
       replyToId: 'reply-turn-q',
     })
     expect(sent.ok).toBe(true)
@@ -439,7 +439,7 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
 
   it('Stop ends the turn and draws the server’s end row', async () => {
     const h = await setup()
-    await h.chat.send({ sessionKey: KEY, text: 'Go', files: [] })
+    await h.chat.send({ sessionKey: KEY, text: 'Go', attachments: [] })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
     h.server.delta('turn-id-1', 'partial', 'Half')
 
@@ -459,7 +459,7 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     ['interrupted', 'aborted'],
   ] as const)('a turn that ends %s ends its run %s', async (end, state) => {
     const h = await setup()
-    await h.chat.send({ sessionKey: KEY, text: 'Hi', files: [] })
+    await h.chat.send({ sessionKey: KEY, text: 'Hi', attachments: [] })
     await until(() => h.lastRun('turn-id-1')?.state === 'running')
     h.server.endTurn('turn-id-1', end)
     await until(() => h.lastRun('turn-id-1')?.state === state)
@@ -467,17 +467,23 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     expect(h.chat.runs()).toEqual([])
   })
 
-  it('refuses files and edits it cannot send yet, and reports a failed send', async () => {
+  it('refuses media the server lacks and edits it cannot send yet, and reports a failed send', async () => {
     const h = await setup()
-    const file = { name: 'a.txt', mimeType: 'text/plain', data: new Uint8Array([1]) }
-    expect(await h.chat.send({ sessionKey: KEY, text: 'x', files: [file] })).toMatchObject({
+    const file = { media: '0'.repeat(64), name: 'a.txt', type: 'text/plain', size: 1 }
+    expect(await h.chat.send({ sessionKey: KEY, text: 'x', attachments: [file] })).toMatchObject({
       ok: false,
     })
     expect(
-      await h.chat.send({ sessionKey: KEY, text: 'x', files: [], replaceId: 'q' }),
+      await h.chat.send({ sessionKey: KEY, text: 'x', attachments: [file], replaceId: 'q' }),
+    ).toEqual({
+      ok: false,
+      error: 'Editing a message to a Maru Server bot cannot change its files.',
+    })
+    expect(
+      await h.chat.send({ sessionKey: KEY, text: 'x', attachments: [], replaceId: 'q' }),
     ).toMatchObject({ ok: false })
     h.server.failNext = 'conversation.send'
-    expect(await h.chat.send({ sessionKey: KEY, text: 'x', files: [] })).toEqual({
+    expect(await h.chat.send({ sessionKey: KEY, text: 'x', attachments: [] })).toEqual({
       ok: false,
       error: 'conversation.send failed',
     })
@@ -499,7 +505,7 @@ describe('Maru Server chat: a send whose answer is lost', () => {
     const sent = await h.chat.send({
       sessionKey: KEY,
       text: 'Hello',
-      files: [],
+      attachments: [],
       clientKey: 'key-1',
     })
     expect(sent).toMatchObject({ ok: false, unconfirmed: true })
@@ -519,7 +525,7 @@ describe('Maru Server chat: a send whose answer is lost', () => {
       h.server.cut()
     }
 
-    const input = { sessionKey: KEY, text: 'Hello', files: [], clientKey: 'key-1' }
+    const input = { sessionKey: KEY, text: 'Hello', attachments: [], clientKey: 'key-1' }
     expect(await h.chat.send(input)).toMatchObject({ ok: false, unconfirmed: true })
     await until(() => checked(h).length === 1)
     expect(checked(h)[0]).toMatchObject({ clientKey: 'key-1', stored: false })
@@ -536,7 +542,7 @@ describe('Maru Server chat: a send whose answer is lost', () => {
     const sent = await h.chat.send({
       sessionKey: KEY,
       text: 'Hello',
-      files: [],
+      attachments: [],
       clientKey: 'key-1',
     })
     expect(sent).toMatchObject({ ok: false, unconfirmed: true })
@@ -548,7 +554,7 @@ describe('Maru Server chat: a send whose answer is lost', () => {
   it('keeps a plain failure when the send has no client key', async () => {
     const h = await setup()
     h.server.failNext = 'conversation.send'
-    expect(await h.chat.send({ sessionKey: KEY, text: 'x', files: [] })).toEqual({
+    expect(await h.chat.send({ sessionKey: KEY, text: 'x', attachments: [] })).toEqual({
       ok: false,
       error: 'conversation.send failed',
     })
@@ -640,7 +646,7 @@ describe('Maru Server chat: bots', () => {
     const sent = await h.chat.send({
       sessionKey: 'agent:instant-bot:main',
       text: 'Hi right away',
-      files: [],
+      attachments: [],
     })
     expect(sent.ok).toBe(true)
   })
@@ -676,7 +682,7 @@ describe('Maru Server chat: bots', () => {
       seen.push(`${turn.conversation} ${turn.state}`)
       h.server.delta(turn.id, 'bench-reply', 'streamed')
     }
-    const sent = await h.chat.send({ sessionKey: KEY, text: 'benchmark', files: [] })
+    const sent = await h.chat.send({ sessionKey: KEY, text: 'benchmark', attachments: [] })
     expect(sent).toEqual({ ok: true, runId: 'turn-id-1' })
     expect(seen).toEqual([`${CONVERSATION} running`])
     await until(() => h.lastRun('turn-id-1')?.draft === 'streamed')
@@ -695,7 +701,7 @@ describe('Maru Server chat: edit and resend', () => {
     const sent = await h.chat.send({
       sessionKey: KEY,
       text: 'First, edited',
-      files: [],
+      attachments: [],
       replaceId: 'q-1',
     })
 
@@ -720,7 +726,7 @@ describe('Maru Server chat: edit and resend', () => {
     const refused = await h.chat.send({
       sessionKey: KEY,
       text: 'edit',
-      files: [],
+      attachments: [],
       replaceId: 'reply-turn-q-1',
     })
     expect(refused).toEqual({ ok: false, error: 'that message cannot be edited' })

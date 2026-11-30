@@ -2,7 +2,7 @@ import { access, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MAX_ATTACHMENT_BYTES } from '../../shared/assistant'
+import { PASTE_MAX_BYTES } from '../../shared/media-upload'
 import {
   LOCAL_LOCATION,
   RUNS_CHANNEL,
@@ -1042,7 +1042,7 @@ describe('runs IPC', () => {
     expect(scripts[0]).toContain(Buffer.from('hello').toString('base64'))
   })
 
-  it('saves a pasted image on this computer and refuses a file over the chat limit', async () => {
+  it('saves a pasted image on this computer and refuses a pasted file over the paste limit', async () => {
     const t = setup(root, auditFile, { toPng: () => new Uint8Array([1, 2, 3, 4]) })
     const saved = await t.invoke(
       RUNS_CHANNEL.placeFiles,
@@ -1061,10 +1061,10 @@ describe('runs IPC', () => {
       { kind: 'here' },
       {
         paths: [],
-        files: [{ name: 'big.png', bytes: new Uint8Array(MAX_ATTACHMENT_BYTES + 1), png: true }],
+        files: [{ name: 'big.png', bytes: new Uint8Array(PASTE_MAX_BYTES + 1), png: true }],
       },
     )
-    expect(refused).toEqual({ ok: false, reason: 'big.png is over the 20.0 MB limit.' })
+    expect(refused).toEqual({ ok: false, reason: 'big.png is over the 20 MB limit.' })
   })
 
   it('refuses a drop main cannot place', async () => {

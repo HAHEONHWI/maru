@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import {
+  copyFile,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises'
 import { extname, join } from 'node:path'
 
 export const MEDIA_CACHE_BYTES = 256 * 1024 * 1024
@@ -15,30 +25,6 @@ export async function findCached(dir: string, key: string): Promise<string | nul
 export async function touchCached(file: string): Promise<void> {
   const now = new Date()
   await utimes(file, now, now).catch(() => undefined)
-}
-
-export async function readCapped(response: Response, maxBytes: number): Promise<Uint8Array | null> {
-  const reader = response.body?.getReader()
-  if (!reader) return null
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    total += value.byteLength
-    if (total > maxBytes) {
-      await reader.cancel()
-      return null
-    }
-    chunks.push(value)
-  }
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return out
 }
 
 export function extensionOfName(name: string): string {
@@ -70,17 +56,78 @@ async function prune(dir: string, keep: string, limit: number): Promise<void> {
   }
 }
 
+async function placeCached(
+  dir: string,
+  name: string,
+  limit: number,
+  fill: (partial: string) => Promise<boolean>,
+): Promise<string | null> {
+  const file = join(dir, name)
+  await mkdir(dir, { recursive: true })
+  const partial = `${file}.${randomUUID()}.part`
+  try {
+    if (!(await fill(partial))) {
+      await rm(partial, { force: true })
+      return null
+    }
+  } catch (error) {
+    await rm(partial, { force: true })
+    throw error
+  }
+  await rename(partial, file)
+  await prune(dir, name, limit)
+  return file
+}
+
 export async function writeCached(
   dir: string,
   name: string,
   bytes: Uint8Array,
   limit: number,
 ): Promise<string> {
-  const file = join(dir, name)
-  await mkdir(dir, { recursive: true })
-  const partial = `${file}.${randomUUID()}.part`
-  await writeFile(partial, bytes)
-  await rename(partial, file)
-  await prune(dir, name, limit)
-  return file
+  const file = await placeCached(dir, name, limit, async (partial) => {
+    await writeFile(partial, bytes)
+    return true
+  })
+  return file ?? join(dir, name)
+}
+
+export async function copyCached(
+  dir: string,
+  name: string,
+  source: string,
+  limit: number,
+): Promise<string | null> {
+  return placeCached(dir, name, limit, async (partial) => {
+    await copyFile(source, partial)
+    return true
+  })
+}
+
+export async function streamCached(
+  dir: string,
+  name: string,
+  body: ReadableStream<Uint8Array>,
+  options: { limit: number; maxBytes: number; onChunk?: () => void },
+): Promise<string | null> {
+  return placeCached(dir, name, options.limit, async (partial) => {
+    const reader = body.getReader()
+    const handle = await open(partial, 'w')
+    let total = 0
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) return true
+        total += value.byteLength
+        options.onChunk?.()
+        if (total > options.maxBytes) {
+          await reader.cancel()
+          return false
+        }
+        await handle.write(value)
+      }
+    } finally {
+      await handle.close()
+    }
+  })
 }
