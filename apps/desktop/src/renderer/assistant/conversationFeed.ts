@@ -1,7 +1,7 @@
 import { isBriefingSession, type Message, type Routine, type Session } from '../../shared/assistant'
 import { routineRuns, type BriefingFeedItem, type BriefingRun } from './briefingFeed'
 import type { SystemEvent } from './sysEvents'
-import { formatStamp, type ModelChange, type TimelineItem } from './timeline'
+import { formatStamp, needsDayStamp, type ModelChange, type TimelineItem } from './timeline'
 import { t } from '../i18n'
 
 export type LocalSystemEvent = {
@@ -95,19 +95,18 @@ export function mergeConversationFeed(input: {
   ].sort((a, b) => a.at - b.at || a.item.key.localeCompare(b.item.key))
 
   const items: ConversationItem[] = []
-  let previousStampAt: number | undefined
+  let previousAt: number | undefined
   let extraIndex = 0
 
   const pushStamp = (at: number, key: string) => {
-    if (
-      previousStampAt !== undefined &&
-      Math.abs(at - previousStampAt) < 30 * 60 * 1000 &&
-      sameDay(previousStampAt, at)
-    ) {
-      return
+    if (needsDayStamp(previousAt, at)) {
+      items.push({
+        kind: 'day-stamp',
+        key: `stamp-merge-${key}`,
+        label: formatStamp(at, input.now),
+      })
     }
-    items.push({ kind: 'day-stamp', key: `stamp-merge-${key}`, label: formatStamp(at, input.now) })
-    previousStampAt = at
+    previousAt = Math.max(previousAt ?? at, at)
   }
 
   const flushExtrasThrough = (throughAt: number) => {
@@ -137,21 +136,11 @@ export function mergeConversationFeed(input: {
       continue
     }
     flushExtrasThrough(at)
-    pushStamp(at, item.key)
+    if (item.kind !== 'work') pushStamp(at, item.key)
     items.push(item)
   }
   flushExtrasThrough(Number.POSITIVE_INFINITY)
   return items
-}
-
-function sameDay(a: number, b: number): boolean {
-  const left = new Date(a)
-  const right = new Date(b)
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  )
 }
 
 export function diffRoutineEvents(

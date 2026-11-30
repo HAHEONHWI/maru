@@ -108,23 +108,25 @@ const works = (items: TimelineItem[]): Work[] =>
 const stepIds = (work: Work | undefined) => work?.steps.map((s) => s.id)
 
 describe('buildTimeline', () => {
-  it('stamps the first message, gaps over half an hour, and new days', () => {
-    const items = build([
-      message('a', 'user', at(14, 21, 5)),
-      message('b', 'assistant', at(15, 9, 0)),
-      message('c', 'user', at(15, 9, 20)),
-      message('d', 'assistant', at(15, 16, 33)),
-    ])
-    expect(items.map(describeItem)).toEqual([
-      'stamp Yesterday 9:05 PM',
-      'bubble a',
-      'stamp Today 9:00 AM',
-      'bubble b',
-      'bubble c',
-      'stamp Today 4:33 PM',
-      'bubble d',
-    ])
-  })
+  it.each(['direct', 'team'])(
+    'stamps the first message and gaps over an hour in %s chats',
+    (kind) => {
+      const messages = [
+        message('a', 'user', at(14, 23, 20)),
+        message('b', 'assistant', at(15, 0, 0)),
+        message('c', 'user', at(15, 1, 0)),
+        message('d', 'assistant', at(15, 2, 0) + 1),
+      ]
+      const group = kind === 'team' ? { coordinatorId: 'chief' } : null
+      const items = build(messages, null, { group })
+      expect(
+        items.flatMap((item) => (item.kind === 'day-stamp' ? [[item.key, item.label]] : [])),
+      ).toEqual([
+        ['stamp-a', 'Yesterday 11:20 PM'],
+        ['stamp-d', 'Today 2:00 AM'],
+      ])
+    },
+  )
 
   it('labels older days by weekday and then by date', () => {
     const items = build([message('a', 'user', at(1, 8, 0)), message('b', 'user', at(12, 8, 0))])
@@ -756,7 +758,6 @@ describe('buildTimeline work items', () => {
       'bubble u1',
       'work',
       'bubble a1',
-      'stamp Today 10:00 AM',
       'bubble u2',
       'bubble a2',
       'work',
@@ -1152,7 +1153,6 @@ describe('buildTimeline work items', () => {
       'bubble u1',
       'work',
       'bubble a1',
-      'stamp Today 10:00 AM',
       'bubble u2',
       'work',
     ])
