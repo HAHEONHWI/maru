@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +12,9 @@ import type { EventFrame } from "@chaeyn/maru-protocol";
 import { closeAgentProcesses, setAgentRuntime } from "../providers/agent/index.js";
 import { setAgentStatusTimeoutMs } from "../providers/agent/pool.js";
 import type { Subscriber } from "../protocol/hub.js";
-import { cancelAllClaudeLogins, loginUrlIn, setClaudeLoginCommand } from "./claude-login.js";
+import { KEY_BYTES } from "../secrets/format.js";
+import { CREDENTIAL_NAME } from "../secrets/names.js";
+import { cancelAllClaudeLogins, loginUrlIn, setClaudeLoginCommand, setClaudeLogoutCommand } from "./claude-login.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("../providers/agent/fake-agent.ts", import.meta.url));
 const FAKE_LOGIN = fileURLToPath(new URL("./fake-claude-login.ts", import.meta.url));
@@ -23,6 +26,7 @@ const dirs: string[] = [];
 afterEach(async () => {
   cancelAllClaudeLogins();
   setClaudeLoginCommand(null);
+  setClaudeLogoutCommand(null);
   setAgentRuntime(null);
   setAgentStatusTimeoutMs(null);
   await closeAgentProcesses();
@@ -31,12 +35,13 @@ afterEach(async () => {
   removeTempHomes();
 });
 
-async function boot() {
+async function boot(env: Record<string, string> = {}) {
   const fakeDir = mkdtempSync(join(tmpdir(), "maru-login-"));
   dirs.push(fakeDir);
   writeFileSync(join(fakeDir, "auth"), "unauthenticated\n");
   setAgentRuntime({ command: [process.execPath, FAKE_AGENT], env: { MARU_FAKE_DIR: fakeDir }, idleMs: 60_000 });
   setClaudeLoginCommand([process.execPath, FAKE_LOGIN], { MARU_FAKE_DIR: fakeDir });
+  setClaudeLogoutCommand([process.execPath, FAKE_LOGIN, "logout"]);
   const { home, dataDir } = tempHome();
   const frames: EventFrame[] = [];
   const logs: string[] = [];
@@ -44,7 +49,7 @@ async function boot() {
     dataDir,
     home,
     port: 0,
-    env: {},
+    env,
     platform: "linux",
     stderr: (line) => logs.push(line),
     ready: (services) => {
@@ -243,5 +248,55 @@ describe("Claude subscription sign-in driven by Maru Server", () => {
     expect(await status(daemon)).toBe("signed-in");
 
     expect((await run(["account", "signin", "claude", "--cancel"], options)).stdout).toBe("cancelled claude\n");
+  });
+});
+
+describe("several Claude subscriptions", () => {
+  it("signs in a second Claude account in its own folder, and removing it signs out but keeps the folder", async () => {
+    const credentials = mkdtempSync(join(tmpdir(), "maru-credentials-"));
+    dirs.push(credentials);
+    writeFileSync(join(credentials, CREDENTIAL_NAME), randomBytes(KEY_BYTES), { mode: 0o600 });
+    const { daemon, fakeDir, options } = await boot({ CREDENTIALS_DIRECTORY: credentials });
+    const dataDir = options.env.MARU_HOME;
+    expect(existsSync(join(dataDir, "claude-accounts", "claude"))).toBe(false);
+
+    const second = await callMethod(daemon.socketPath, "account.add", {
+      kind: "subscription",
+      id: "claude-second",
+      label: "Claude second",
+      engine: "claude",
+    });
+    const folder = join(dataDir, "claude-accounts", "claude-second");
+    expect(existsSync(folder)).toBe(true);
+    expect(second).toMatchObject({ status: "signed-out" });
+
+    const started = await callMethod(daemon.socketPath, "account.signIn", { id: "claude-second" });
+    expect(started).toMatchObject({ url: URL_SHOWN });
+    const finished = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude-second", code: "good-code#s1" }, 30_000);
+    expect(finished).toEqual({ outcome: "ok" });
+    expect(readFileSync(join(folder, "auth"), "utf8")).toBe("authenticated\n");
+    expect(readFileSync(join(fakeDir, "auth"), "utf8")).toBe("unauthenticated\n");
+
+    const listed = await callMethod(daemon.socketPath, "account.list", {});
+    const statuses = Object.fromEntries(listed.accounts.map((account) => [account.id, account.status]));
+    expect(statuses).toMatchObject({ claude: "signed-out", "claude-second": "signed-in" });
+
+    mkdirSync(join(folder, "projects"));
+    writeFileSync(join(folder, "projects", "history.jsonl"), "{}\n");
+    writeFileSync(join(folder, ".credentials.json"), "{}\n");
+    await callMethod(daemon.socketPath, "account.remove", { id: "claude-second", key: "remove-claude-second" });
+    expect(existsSync(join(folder, "auth"))).toBe(false);
+    expect(existsSync(join(folder, ".credentials.json"))).toBe(false);
+    expect(readFileSync(join(folder, "projects", "history.jsonl"), "utf8")).toBe("{}\n");
+    expect(readFileSync(join(fakeDir, "auth"), "utf8")).toBe("unauthenticated\n");
+
+    const again = await callMethod(daemon.socketPath, "account.add", {
+      kind: "subscription",
+      id: "claude-second",
+      label: "Claude second",
+      engine: "claude",
+    });
+    expect(again).toMatchObject({ status: "signed-out" });
+    expect(existsSync(join(folder, "projects", "history.jsonl"))).toBe(true);
   });
 });
