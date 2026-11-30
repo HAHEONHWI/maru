@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   cancelProgrammaticScroll,
   createProgrammaticScroll,
@@ -14,8 +14,11 @@ describe('cancelProgrammaticScroll', () => {
     const programmatic = createProgrammaticScroll()
     programmatic.ignore = true
     programmatic.generation = 4
+    const stopAnimation = vi.fn()
+    programmatic.cancelBottomAnimation = stopAnimation
     cancelProgrammaticScroll(programmatic)
-    expect(programmatic).toEqual({ ignore: false, generation: 5 })
+    expect(stopAnimation).toHaveBeenCalledOnce()
+    expect(programmatic).toEqual({ ignore: false, generation: 5, cancelBottomAnimation: null })
   })
 })
 
