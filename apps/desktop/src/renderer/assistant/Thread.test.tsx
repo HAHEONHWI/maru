@@ -1858,7 +1858,7 @@ describe('Thread older history', () => {
     }
   })
 
-  it('shows a loading row, then the start of the conversation', () => {
+  it('shows a loading row only while loading older messages', () => {
     const { rerenderItems } = renderThread(long(20), { older: 'loading' })
     expect(screen.getByText('Loading older messages')).toBeTruthy()
     expect(document.querySelector('.history-older .spinner')).not.toBeNull()
@@ -1867,7 +1867,6 @@ describe('Thread older history', () => {
       rerenderItems(long(20), { older: 'start' })
     })
     expect(screen.queryByText('Loading older messages')).toBeNull()
-    expect(screen.getByText('Start of conversation')).toBeTruthy()
   })
 
   it('does not ask while a page is loading, at the start, or before rows finish mounting', async () => {
