@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { Result } from "@chaeyn/maru-protocol";
 import { deliverBotMessage, onHandoffAnswer } from "../bots/message.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
@@ -41,7 +42,7 @@ interface Mentions {
   readonly mentioned: readonly MentionedBot[];
 }
 
-type HandoffResult = { readonly message: string; readonly turn: string | null; readonly reason?: string };
+type HandoffResult = Result<"bot.message">;
 
 let registered = false;
 
@@ -80,7 +81,7 @@ export function noteMentions(host: LoopHost, post: DirectPost): void {
   );
 }
 
-export function handOff(host: LoopHost, caller: Caller, ref: string, brief: string): HandoffResult {
+export function handOff(host: LoopHost, caller: Caller, ref: string, brief: string, urgent = false): HandoffResult {
   const { mentions, botId } = requireMentioned(host.db, caller, ref);
   if (brief.trim().length === 0) throw new MethodError("invalid_params", "a handoff needs a brief");
   const senderId = caller.kind === "bot" ? caller.botId : "";
@@ -90,6 +91,7 @@ export function handOff(host: LoopHost, caller: Caller, ref: string, brief: stri
     text: brief,
     key: handoffKey(mentions.messageId, botId),
     handoff: { source: mentions.conversationId },
+    urgent,
   });
   if (result.turn === null) return result;
   const target = conversationOfMessage(host.db, result.message);
@@ -113,7 +115,7 @@ export function declineHandoff(host: LoopHost, caller: Caller, ref: string, reas
     }
     return insertSkipped(host, mentions, senderId, botId, reason);
   });
-  return { message: id, turn: null, reason: `Not handed off to ${name}` };
+  return { message: id, turn: null, state: "refused", reason: `Not handed off to ${name}` };
 }
 
 export function findBot(db: DatabaseSync, ref: string): { id: string; name: string } | null {

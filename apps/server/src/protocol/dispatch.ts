@@ -193,13 +193,15 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return {};
   },
   "bot.message": (services, caller, params) => {
-    if (params.handoff === "send") return handOff(services, caller, params.bot, params.text);
+    const urgent = params.urgent === true;
+    if (params.handoff === "send") return handOff(services, caller, params.bot, params.text, urgent);
     if (params.handoff === "skip") return declineHandoff(services, caller, params.bot, params.text);
     return deliverBotMessage(services, {
       caller,
       bot: findBot(services.db, params.bot)?.id ?? params.bot,
       text: params.text,
       key: params.key,
+      urgent,
       ...(params.from === undefined ? {} : { from: params.from }),
     });
   },

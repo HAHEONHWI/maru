@@ -29,6 +29,7 @@ export type BotArgs =
       readonly bot: string;
       readonly text: string;
       readonly handoff?: "send" | "skip";
+      readonly urgent?: true;
     }
   | { readonly action: "file-ls"; readonly bot: string; readonly dir?: string }
   | { readonly action: "file-read"; readonly bot: string; readonly path: string }
@@ -44,8 +45,12 @@ export const BOT_USAGE = `  bot ls                               list bots
   bot set <id> [--name <name>] [same flags as add, except --template and --greet]
                [--check-in <minutes> | --no-check-in]
   bot rm <id>                          archive a bot
-  bot message <bot> <text>             message another bot
-  bot message --handoff <bot> <brief>  hand off to a bot the user mentioned
+  bot message [--urgent] <bot> <text>  message another bot; prints started, queued (position N)
+                                       or refused. It waits behind that bot's running turn;
+                                       --urgent stops that turn and starts now (only for an
+                                       outage, a security problem, or a broken release)
+  bot message --handoff [--urgent] <bot> <brief>
+                                       hand off to a bot the user mentioned
   bot message --no-handoff <bot> <reason>
                                        do not hand off to a mentioned bot, and say why
   bot file ls <bot> [--dir <path>]     list files in a bot folder
@@ -133,6 +138,7 @@ export async function runBot(args: BotArgs, socketPath: string, env?: NodeJS.Pro
           text: args.text,
           key: randomUUID(),
           ...(args.handoff === undefined ? {} : { handoff: args.handoff }),
+          ...(args.urgent === undefined ? {} : { urgent: true }),
         },
         undefined,
         env,
@@ -404,14 +410,17 @@ function checkInOf(value: string): number {
 }
 
 function parseMessage(argv: readonly string[]): BotArgs {
-  const usage = "usage: maru bot message [--handoff | --no-handoff] <bot> <text>";
+  const usage = "usage: maru bot message [--urgent] [--handoff | --no-handoff] <bot> <text>";
   let handoff: "send" | "skip" | undefined;
+  let urgent = false;
   let rest = argv;
-  const flag = rest[0];
-  if (flag === "--handoff" || flag === "--no-handoff") {
-    handoff = flag === "--handoff" ? "send" : "skip";
+  for (let flag = rest[0]; flag !== undefined && MESSAGE_FLAGS.has(flag); flag = rest[0]) {
+    if (flag === "--urgent") urgent = true;
+    else if (handoff !== undefined) throw new UsageError(usage);
+    else handoff = flag === "--handoff" ? "send" : "skip";
     rest = rest.slice(1);
   }
+  if (urgent && handoff === "skip") throw new UsageError("--urgent does not go with --no-handoff");
   const bot = rest[0];
   if (bot === undefined || bot.startsWith("-")) throw new UsageError(usage);
   const words: string[] = [];
@@ -420,8 +429,16 @@ function parseMessage(argv: readonly string[]): BotArgs {
     words.push(token);
   }
   if (words.length === 0) throw new UsageError(usage);
-  return { action: "message", bot, text: words.join(" "), ...(handoff === undefined ? {} : { handoff }) };
+  return {
+    action: "message",
+    bot,
+    text: words.join(" "),
+    ...(handoff === undefined ? {} : { handoff }),
+    ...(urgent ? { urgent: true as const } : {}),
+  };
 }
+
+const MESSAGE_FLAGS = new Set(["--urgent", "--handoff", "--no-handoff"]);
 
 function parseFile(argv: readonly string[]): BotArgs {
   const [action, ...rest] = argv;

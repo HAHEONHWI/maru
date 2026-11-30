@@ -647,11 +647,18 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [
       { bot: "bot-test", text: "Hello", key: "k-msg", from: "bot-other" },
       { bot: "bot-test", text: "Hello", key: "k-msg-2" },
+      { bot: "bot-test", text: "The release is broken", key: "k-msg-3", urgent: true },
     ],
     result: [
-      { message: "msg-bot", turn: "turn-bot" },
-      { message: "msg-bot", turn: null },
-      { message: "msg-bot", turn: null, reason: "Not answered: this exchange reached 5 messages" },
+      { message: "msg-bot", turn: "turn-bot", state: "started" },
+      { message: "msg-bot", turn: "turn-bot", state: "queued", position: 2, behind: "turn-other" },
+      { message: "msg-bot", turn: null, state: "refused" },
+      {
+        message: "msg-bot",
+        turn: null,
+        state: "refused",
+        reason: "Not answered: this exchange reached 5 messages",
+      },
     ],
   },
   "bot.files.list": {

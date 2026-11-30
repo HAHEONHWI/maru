@@ -1,15 +1,13 @@
+import type { Result } from "@chaeyn/maru-protocol";
+
 export const EXCHANGE_CAP = 5;
 
 export const EXCHANGE_CAP_REASON =
   "Not answered: this exchange reached 5 messages";
 
-type PrintedMessage = {
-  readonly message: string;
-  readonly turn: string | null;
-  readonly reason?: string;
-};
-
-export function formatBotMessageResult(result: PrintedMessage): string {
-  if (result.turn === null) return `${result.reason ?? EXCHANGE_CAP_REASON}\n`;
-  return `${result.message} ${result.turn}\n`;
+export function formatBotMessageResult(result: Result<"bot.message">): string {
+  if (result.state === "refused") return `refused: ${result.reason ?? EXCHANGE_CAP_REASON}\n`;
+  if (result.state === "started") return `started (turn ${result.turn ?? "none"})\n`;
+  const behind = result.behind === undefined ? "" : `, behind ${result.behind}`;
+  return `queued (position ${String(result.position ?? 1)}${behind})\n`;
 }

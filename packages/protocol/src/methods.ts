@@ -260,8 +260,14 @@ export const METHODS = {
     result: empty,
   },
   "bot.message": {
-    params: object({ bot: string({ min: 1, max: 200 }), text, key }, { from: id, handoff: oneOf(["send", "skip"] as const) }),
-    result: object({ message: id, turn: nullable(id) }, { reason: text }),
+    params: object(
+      { bot: string({ min: 1, max: 200 }), text, key },
+      { from: id, handoff: oneOf(["send", "skip"] as const), urgent: boolean },
+    ),
+    result: object(
+      { message: id, turn: nullable(id), state: oneOf(["started", "queued", "refused"] as const) },
+      { position: integer({ min: 1 }), behind: id, reason: text },
+    ),
   },
   "bot.files.list": {
     params: object({ bot: id }, { dir: filePath }),
