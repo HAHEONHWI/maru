@@ -3,15 +3,17 @@ import { touchScrollsAway, wheelScrollsAway } from './stickToBottom'
 export type ProgrammaticScroll = {
   ignore: boolean
   generation: number
+  movingToBottom: boolean
 }
 
 export function createProgrammaticScroll(): ProgrammaticScroll {
-  return { ignore: false, generation: 0 }
+  return { ignore: false, generation: 0, movingToBottom: false }
 }
 
 export function cancelProgrammaticScroll(programmatic: ProgrammaticScroll): void {
   programmatic.generation += 1
   programmatic.ignore = false
+  programmatic.movingToBottom = false
 }
 
 const AWAY_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])

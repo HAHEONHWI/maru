@@ -526,17 +526,11 @@ function scrollToBottom(
   programmatic: ProgrammaticScroll,
   behavior: ScrollBehavior = 'auto',
 ) {
+  if (programmatic.movingToBottom) return
   const generation = ++programmatic.generation
   programmatic.ignore = true
 
-  const finish = () => {
-    if (programmatic.generation !== generation) return
-    if (!isAtBottom(element)) element.scrollTop = maxScrollTop(element)
-    if (programmatic.generation !== generation || !isAtBottom(element)) return
-    programmatic.ignore = false
-  }
-
-  if (behavior !== 'smooth' || typeof element.scrollTo !== 'function') {
+  if (behavior !== 'smooth') {
     let lastMax = maxScrollTop(element)
     let retries = 4
     const settle = () => {
@@ -559,20 +553,28 @@ function scrollToBottom(
     return
   }
 
-  element.scrollTo({ top: maxScrollTop(element), behavior: 'smooth' })
-  let timer = 0
-  const onEnd = () => {
-    element.removeEventListener('scrollend', onEnd)
+  programmatic.movingToBottom = true
+  let position = element.scrollTop
+  let previousTime: number | null = null
+  const advance = (time: number) => {
     if (programmatic.generation !== generation) return
-    window.clearTimeout(timer)
-    finish()
+    if (!element.isConnected) {
+      cancelProgrammaticScroll(programmatic)
+      return
+    }
+    const target = maxScrollTop(element)
+    if (target - position <= 1) {
+      element.scrollTop = target
+      cancelProgrammaticScroll(programmatic)
+      return
+    }
+    const elapsed = Math.min(32, time - (previousTime ?? time - 16))
+    previousTime = time
+    position += (target - position) * (1 - Math.exp(-elapsed / 78))
+    element.scrollTop = position
+    requestAnimationFrame(advance)
   }
-  element.addEventListener('scrollend', onEnd)
-  timer = window.setTimeout(() => {
-    if (programmatic.generation !== generation) return
-    element.removeEventListener('scrollend', onEnd)
-    finish()
-  }, 1200)
+  requestAnimationFrame(advance)
 }
 
 function scrollAfterCommit(
@@ -748,6 +750,7 @@ export function Thread({
   const userMessageId = trailingUserMessageId(items)
   const placeOnShow = useCallback(
     (element: HTMLElement) => {
+      cancelProgrammaticScroll(programmaticScroll.current)
       const divider = element.querySelector<HTMLElement>('[data-divider="new"]')
       if (divider) {
         scrollToDivider(element, divider, programmaticScroll.current)
@@ -976,6 +979,7 @@ export function Thread({
   useLayoutEffect(() => {
     if (!placedRef.current) return
     if (userMessageId && userMessageId !== lastUserId.current) {
+      cancelProgrammaticScroll(programmaticScroll.current)
       lastUserId.current = userMessageId
       applyStick({ type: 'user-sent' })
       const element = scroller.current
