@@ -1619,7 +1619,10 @@ export async function enterState(action, arg, mac) {
           box.scrollHeight - box.scrollTop - box.clientHeight > 96;
         if (away) box.dispatchEvent(new Event("scroll", { bubbles: true }));
         return wait(
-          () => document.querySelector("button.scroll-to-bottom"),
+          () => {
+            const button = document.querySelector("button.scroll-to-bottom");
+            return button && !button.inert ? button : null;
+          },
           "scroll to bottom button",
         ).then((button) => {
           assertRoundScrollButton(button);

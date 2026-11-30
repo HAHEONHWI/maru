@@ -1033,10 +1033,19 @@ describe('Thread scroll-to-bottom distance', () => {
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
 
     scrollUp(box, threshold + 1)
-    expect(screen.getByRole('button', { name: 'Scroll to bottom' })).toBeTruthy()
+    const button = screen.getByRole('button', { name: 'Scroll to bottom' })
+    expect(button.hasAttribute('data-visible')).toBe(true)
+    expect(button.hasAttribute('inert')).toBe(false)
 
     scrollUp(box, 100)
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+    expect(button.isConnected).toBe(true)
+    expect(button.hasAttribute('data-visible')).toBe(false)
+    expect(button.hasAttribute('inert')).toBe(true)
+    expect(button.getAttribute('aria-hidden')).toBe('true')
+    const held = box.scrollTop
+    fireEvent.click(button)
+    expect(box.scrollTop).toBe(held)
   })
 
   it('shows the badge when a new message arrives a short way up', () => {
