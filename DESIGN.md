@@ -11,6 +11,7 @@ Change this file and `tokens.css` in the same commit.
 - **Dark first.** Dark is the default theme. Light is a full peer that follows the same tokens.
 - **One accent.** The accent marks the send button and progress, plus links and the NEW divider through `--accent-text`. Selection is neutral (`--selected`). Page surfaces are solid near-black steps in the dark theme and solid neutrals in the light theme. Hover, borders, and quiet fills are the ink colour at a fixed opacity. Status colors only mean status. The composer’s UltraMaru effort uses a semibold accent gradient in the menu and selected pill. The gradient adjusts lightness for the theme and keeps plain text in forced colors. The default accent is `#38bdf8`; a colour the user picked in Settings always wins. `--brand` and `--brand-accent` do not replace that choice.
 - **Own components on Radix Primitives.** Radix supplies behavior: focus management, keyboard support, and ARIA. Maru's own CSS supplies every pixel. No component library styles ship.
+- **Text selection.** Drag-selected text uses a translucent tint of the chosen accent (`--text-selection-fill`). Selected controls use the neutral `--selected` fill.
 - **Process is muted, content is clear.** Traces, timestamps, and meta lines use muted text. Replies and the user's words use full contrast.
 - **Labels are sentence case; no `text-transform: uppercase`.** Keep caps only for keyboard key names, shortcut glyphs, acronyms (CI, PR, SSH, API, URL), and code.
 - **Everything running is visible and steerable.** Chat runs, subagents, background runs, and **Workers** (local agents, cloud agents, CI/PR waits) show inline in the conversation and open a Worker pane with kind-aware controls ([PRODUCT.md](docs/PRODUCT.md) §4.9, [spec 0021](docs/specs/0021-orchestrated-jobs.md)). A Worker transcript that is still being written shows the same growing assistant bubble as a bot reply, then replaces it with the stored row.
@@ -692,6 +693,7 @@ Group titles use the colour solid, icons use it at `--group-icon-mix` (70%), and
 | `--on-accent` | `var(--ink-light)` |
 | `--accent-line` | `color-mix(in srgb, var(--accent) 55%, transparent)` |
 | `--accent-soft` | `color-mix(in srgb, var(--accent) 20%, transparent)` |
+| `--text-selection-fill` | `color-mix(in srgb, var(--accent) 30%, transparent)` |
 | `--group-icon-mix` | `70%` |
 | `--focus-ring-width` | `2px` |
 | `--focus-ring-offset` | `1px` |
