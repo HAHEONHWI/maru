@@ -481,7 +481,7 @@ A new device request `import.files { source, from }` (a row in `DEVICE_REQUESTS`
 
 ### 5.3 This computer (desktop upload)
 
-When the person picks **This computer** and the app's machine is not the primary, a joined device, or an ssh device, the desktop main process makes the tar itself with the system `tar` (`bsdtar` on macOS, `tar.exe` on Windows 10 and later) from the same allowlist, and uploads it with `PUT /import/<ticket>`.
+When the person picks **This computer** and the app's machine is not the primary, a joined device, or an ssh device, the desktop main process makes the tar itself with the system `tar` (`bsdtar` on macOS, `tar.exe` on Windows 10 and later) from the same allowlist, and uploads it with `PUT /import/<ticket>`. It streams the tar from disk with Node's `fetch` and a `content-length` header, as attachments do (spec 0051). Electron's `net.fetch` refuses a stream body with `content-length`.
 
 `import.upload.start { source }` answers `{ ticket, path, expiresAt }`. `path` is `/import/<ticket>`. The ticket is valid for 10 minutes. `PUT /import/<ticket>` is signed like a media upload (spec 0027 §2.8): the `x-maru-device`, `x-maru-expires`, and `x-maru-signature` headers cover `mediaSignedText` for `PUT` and that pathname. A query string is ignored. The body limit is 2 GB. An unsigned, expired, or reused ticket is `401` on that `PUT`. A body over the limit is `413`, and nothing is left on disk.
 
