@@ -147,7 +147,7 @@ describe('Maru Server chat controls', () => {
     expect(view.modelsNotice).toBeNull()
   })
 
-  it('groups the models of each account kind: ChatGPT plan, Claude subscription, then API keys', async () => {
+  it('reverses only the ChatGPT model group and preserves custom account names', async () => {
     const h = await setup()
     h.server.setAccount({
       kind: 'chatgpt',
@@ -171,7 +171,7 @@ describe('Maru Server chat controls', () => {
     h.server.setModelList({
       state: 'fresh',
       account: 'claude',
-      models: [model('claude-opus', 'Claude Opus')],
+      models: [model('claude-opus', 'Claude Opus'), model('claude-haiku', 'Claude Haiku')],
       builtIn: false,
       fetchedAt: null,
     })
@@ -184,11 +184,13 @@ describe('Maru Server chat controls', () => {
     })
     const view = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
     expect(view.models.map((option) => [option.group, option.short, option.unavailable])).toEqual([
-      ['ChatGPT plan · Personal', 'GPT-5', null],
       ['ChatGPT plan · Personal', 'GPT-5 mini', null],
+      ['ChatGPT plan · Personal', 'GPT-5', null],
       ['Claude subscription · Claude Pro', 'Claude Opus', 'Claude Pro: needs sign-in'],
+      ['Claude subscription · Claude Pro', 'Claude Haiku', 'Claude Pro: needs sign-in'],
       ['Anthropic API key · Work key', 'Claude Sonnet', null],
     ])
+    expect(view.models.find((option) => option.ref === 'plan/gpt-5')?.account).toBe('Personal')
   })
 
   it('says why the list is empty when every list failed, and Retry asks for a refresh', async () => {

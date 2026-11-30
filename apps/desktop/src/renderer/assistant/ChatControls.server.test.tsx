@@ -136,12 +136,12 @@ const settingsSent = (server: FakeMaruServer) =>
   )
 
 describe('composer controls for a Maru Server bot', () => {
-  it('lists the models of each account kind under its own heading', async () => {
+  it('shows a short ChatGPT heading alongside other accounts', async () => {
     const server = await startServer()
     server.setAccount({
       kind: 'chatgpt',
       id: 'plan',
-      label: 'Personal',
+      label: 'ChatGPT',
       status: 'signed-in',
       skipUntil: null,
       error: null,
@@ -179,7 +179,7 @@ describe('composer controls for a Maru Server bot', () => {
     )
     expect(order).toEqual([
       'Default',
-      'ChatGPT plan · Personal',
+      'ChatGPT',
       'GPT-5',
       'Claude subscription · Claude Pro',
       'Claude Opus',
@@ -197,10 +197,8 @@ describe('composer controls for a Maru Server bot', () => {
     const opus = within(menu).getByRole('menuitemradio', {
       name: 'Claude Opus, Claude subscription · Claude Pro',
     })
-    const gpt = within(menu).getByRole('menuitemradio', { name: 'GPT-5, ChatGPT plan · Personal' })
-    expect(
-      within(menu).getByText('ChatGPT plan · Personal').querySelector('.provider-mark'),
-    ).toBeTruthy()
+    const gpt = within(menu).getByRole('menuitemradio', { name: 'GPT-5, ChatGPT' })
+    expect(within(menu).getByText('ChatGPT').querySelector('.provider-mark')).toBeTruthy()
     expect(gpt.querySelector('.provider-mark[aria-hidden="true"]')).toBeTruthy()
     expect(
       within(menu).getByText('Claude subscription · Claude Pro').querySelector('.provider-mark'),
