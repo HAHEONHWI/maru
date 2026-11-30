@@ -52,6 +52,8 @@ The composer shows one control, for example `Opus 5.5 · Medium`. Its menu sets 
 
 Maru Server has one permission field, `permissionMode`; the retired Gateway session fields `execSecurity` and `execAsk` do not exist.
 
+The full chat composer shows a microphone button. It opens a dismissible coming-soon notice under the conversation title and does not start recording or request permission.
+
 ### Permission labels
 
 | Mode | Label | What it allows |

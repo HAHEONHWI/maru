@@ -270,6 +270,12 @@ export const STATES = [
     hover: ".composer-row button[aria-label='Attach files']",
   },
   {
+    id: "composer-voice-notice",
+    scenario: "default",
+    enter: ["composer-voice-notice"],
+    reveal: ".toast-host[data-placement='titlebar'] .toast",
+  },
+  {
     id: "composer-images",
     scenario: "default",
     enter: ["composer-images", 4],
@@ -2373,6 +2379,15 @@ export async function enterState(action, arg, mac) {
       throw new Error(`unknown work step ${arg}`);
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "composer-voice-notice") {
+    const voice = await wait(() => document.querySelector(".composer-voice-button"), "voice button");
+    voice.click();
+    await wait(
+      () => document.querySelector(".toast-host[data-placement='titlebar'] .toast[role='status']"),
+      "voice notice",
+    );
     return true;
   }
   if (action === "usage-limit") {

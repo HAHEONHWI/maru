@@ -3570,9 +3570,9 @@ html:lang(ko) .composer-input {
     opacity var(--duration-fast) var(--easing);
 }
 
-.composer-voice-button:disabled {
+.composer-voice-button[data-size='sm'] {
+  border-radius: var(--radius-full);
   color: var(--text-primary);
-  opacity: 1;
 }
 
 .send-button:disabled:not([data-variant='stop']) {

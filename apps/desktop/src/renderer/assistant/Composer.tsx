@@ -39,6 +39,7 @@ import {
 import { Icon } from './icons'
 import { MentionText } from './MentionText'
 import { MentionPicker } from './MentionPicker'
+import { showToast } from './toasts'
 import { useT } from '../i18n'
 import { IconButton } from './ui'
 
@@ -608,7 +609,12 @@ export function Composer({
               icon="mic"
               iconSize={14}
               size="sm"
-              disabled
+              onClick={() =>
+                showToast(t('composer.voiceComingSoon'), undefined, {
+                  placement: 'titlebar',
+                  icon: 'alert',
+                })
+              }
             />
           )}
           {running && (
