@@ -1,6 +1,6 @@
 # 0016. Documents live in Maru Server, as Yjs documents in SQLite
 
-- Status: proposed
+- Status: proposed. Narrowed by [0021](0021-notes-in-an-obsidian-vault.md): notes live in a vault of Markdown files, and Documents keep shared documents and bot artifacts.
 - Date: 2026-11-24
 
 ## Context

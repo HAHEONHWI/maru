@@ -39,7 +39,7 @@ In this document, "home server" means the always-on machine that runs Maru Serve
 ## v0.2 change summary
 
 - Storage decision: **the home server (Linux) is the source of truth; clients hold an offline cache.** Supabase is not part of the default design.
-- Notes and knowledge: **full replacement and full migration** of Notion and of an Obsidian-based knowledge vault with its MCP server. Maru provides an MCP endpoint so agents keep working.
+- Notes and knowledge: **full replacement and full migration** of Notion, and of the MCP server of an Obsidian-based knowledge vault. Notes stay in an Obsidian-compatible vault of Markdown files that every bot uses (ADR 0021). Maru provides an MCP endpoint so agents keep working.
 - Google: **Gmail, Calendar, and Drive**, across more than one Google account.
 - **Remote work (home server terminal / Claude Code) is required** on Web and iOS.
 - iOS: **native SwiftUI**, internal distribution (Xcode install or TestFlight internal testing, no App Store review).
@@ -147,7 +147,7 @@ Assumption: early open-source users are developers who can run Maru Server thems
 |---|---|---|
 | Previous hosted assistant bot | **Replace** | A Maru bot (AI assistant), shown in Maru's assistant panel (M1). The engine moved to Maru Server (v0.5) |
 | Notion | **Full replacement + full migration** | Notes, documents, and database features. After migration the Notion connection becomes read-only and is then removed (M3) |
-| Obsidian vault with an MCP server (knowledge base) | **Full replacement + full migration** | The Maru knowledge store. **Maru provides the MCP endpoint** for agents, so existing agents keep working (M3) |
+| Obsidian vault with an MCP server (knowledge base) | **Replace the MCP server, keep the vault** | The vault folder stays the notes store and Maru reads and writes it (ADR 0021). **Maru provides the MCP endpoint** for agents, so existing agents keep working (M3) |
 | Google (more than one account) | **Use fully** | Gmail, Calendar, and Drive on each connected account. In M1 the bot uses them through CLIs and skill scripts on the home server (v0.5). The Maru calendar UI comes in M4 |
 | Calendar | **Replace (view)** | Maru's own calendar view + two-way sync with Google Calendar (M4) |
 | Figma | **Integrate** | Link previews, embeds, Figma MCP |
