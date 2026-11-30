@@ -811,7 +811,7 @@ describe('createAssistantStore', () => {
         : [],
     )
     const store = createAssistantStore(api)
-    store.dispatch({ type: 'index', index })
+    store.dispatch({ type: 'snapshot', index, runs: [] })
     store.dispatch({ type: 'select-session', sessionKey: key })
     await vi.waitFor(() => expect(kinds(store.getState())).toContain('new-divider'))
 
