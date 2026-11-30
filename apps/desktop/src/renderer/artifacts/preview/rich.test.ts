@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
+import { syntaxTreeAvailable } from '@codemirror/language'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { documentEditorExtensions } from '../extensions'
 import { diagramFrameSize } from './diagram'
 import { readFrontMatter, frontMatterSpan } from './frontMatter'
@@ -162,6 +163,42 @@ describe('document math, diagrams, and front matter', () => {
     expect(heading).toContain('bank')
     expect(view.dom.querySelector('.cm-md-code')?.textContent).toBe('$not$')
     expect(view.dom.querySelectorAll('.katex')).toHaveLength(1)
+  })
+
+  it('draws math, quotes, and marks once a slow first parse catches up', async () => {
+    const body = [
+      'River notes.',
+      '',
+      '$$',
+      'E = mc^2',
+      '$$',
+      '',
+      '```mermaid',
+      'graph LR',
+      '  A-->B',
+      '```',
+      '',
+      '> quoted',
+      '',
+      'The *river* bends.',
+      '',
+      'Away.',
+    ].join('\n')
+    let now = Date.now()
+    const slowClock = vi.spyOn(Date, 'now').mockImplementation(() => (now += 1000))
+    const view = mount(body)
+    slowClock.mockRestore()
+    expect(syntaxTreeAvailable(view.state, body.length)).toBe(false)
+    const deadline = Date.now() + 15000
+    while (!syntaxTreeAvailable(view.state, body.length) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    expect(syntaxTreeAvailable(view.state, body.length)).toBe(true)
+    process.stderr.write(`DBG ${view.dom.querySelector('.cm-md-quote')?.outerHTML}\n`)
+    expect(view.dom.querySelector('.cm-md-quote')).not.toBeNull()
+    expect(view.dom.querySelector('.cm-md-em')?.textContent).toBe('river')
+    expect(view.dom.querySelector('.cm-md-math-block')?.textContent).toContain('E')
+    expect(view.dom.querySelector('.cm-md-diagram')).not.toBeNull()
   })
 
   it('keeps the document when a diagram cannot be drawn', async () => {

@@ -59,11 +59,15 @@ export interface NotionClientOptions {
 }
 
 const systemClock: Clock = {
-  now: () => Date.now(),
-  sleep: (ms) =>
-    new Promise((resolve) => {
-      setTimeout(resolve, ms);
-    }),
+  now: () => performance.now(),
+  sleep: async (ms) => {
+    const end = performance.now() + ms;
+    while (performance.now() < end) {
+      await new Promise((resolve) => {
+        setTimeout(resolve, end - performance.now());
+      });
+    }
+  },
 };
 
 export function notionId(value: string): string {

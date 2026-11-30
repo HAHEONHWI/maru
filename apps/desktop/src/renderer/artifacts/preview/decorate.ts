@@ -11,6 +11,7 @@ import {
 import { previewRefresh } from '../links/pendingPreview'
 import { documentMediaSignature, previewImageSource } from './mediaUrl'
 import { notePreviewWork } from './previewWork'
+import { reparsed } from './reparsed'
 import { richDecorations } from './rich'
 import { rangeIsSource } from './source'
 import {
@@ -183,17 +184,18 @@ function changeTouches(
 export const blockDecorations = StateField.define<DecorationSet>({
   create: buildBlockDecorations,
   update(decorations, transaction) {
-    const toggled = transaction.effects.some((effect) => effect.is(toggleDetails))
-    if (!toggled && !transaction.docChanged && decorations.size === 0) return decorations
+    const rebuild =
+      reparsed(transaction) || transaction.effects.some((effect) => effect.is(toggleDetails))
+    if (!rebuild && !transaction.docChanged && decorations.size === 0) return decorations
     if (
-      !toggled &&
+      !rebuild &&
       decorations.size === 0 &&
       transaction.docChanged &&
       !changeTouches(transaction.startState, transaction.changes, (text) => /[|<\n]/.test(text))
     ) {
       return decorations
     }
-    if (!toggled && !transaction.docChanged && !transaction.selection) {
+    if (!rebuild && !transaction.docChanged && !transaction.selection) {
       return decorations.map(transaction.changes)
     }
     return buildBlockDecorations(transaction.state)
@@ -539,9 +541,11 @@ export const inlineDecorations = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate): void {
-      const refresh = update.transactions.some((transaction) =>
-        transaction.effects.some((effect) => effect.is(previewRefresh)),
-      )
+      const refresh =
+        reparsed(update) ||
+        update.transactions.some((transaction) =>
+          transaction.effects.some((effect) => effect.is(previewRefresh)),
+        )
       if (refresh) {
         this.decorations = buildInline(update.view)
         return
@@ -606,6 +610,10 @@ export const lineDecorations = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate): void {
+      if (reparsed(update)) {
+        this.decorations = buildLines(update.state)
+        return
+      }
       if (!update.docChanged) return
       if (
         this.decorations.size === 0 &&

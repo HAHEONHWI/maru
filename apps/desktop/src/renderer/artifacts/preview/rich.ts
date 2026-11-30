@@ -4,6 +4,7 @@ import { Decoration, EditorView, type DecorationSet } from '@codemirror/view'
 import { pushFrontMatter, type RichRange } from './frontMatter'
 import { pushMath } from './math'
 import { pushDiagram } from './diagram'
+import { reparsed } from './reparsed'
 import './rich.css'
 
 function buildRich(state: import('@codemirror/state').EditorState): DecorationSet {
@@ -39,7 +40,9 @@ function buildRich(state: import('@codemirror/state').EditorState): DecorationSe
 export const richDecorations = StateField.define<DecorationSet>({
   create: buildRich,
   update(decorations, transaction) {
-    if (!transaction.docChanged && !transaction.selection) return decorations
+    if (!transaction.docChanged && !transaction.selection && !reparsed(transaction)) {
+      return decorations
+    }
     return buildRich(transaction.state)
   },
   provide: (field) => EditorView.decorations.from(field),

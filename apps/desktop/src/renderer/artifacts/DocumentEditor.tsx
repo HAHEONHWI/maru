@@ -32,8 +32,6 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
   const api = getDocumentsApi()
   const [handle, setHandle] = useState<DocumentHandle | null>(null)
 
-  const pageRef = useRef<HTMLDivElement>(null)
-
   useEffect(() => {
     let cancelled = false
     void retainDocument(documentId, api).then((next) => {
@@ -47,21 +45,16 @@ export function DocumentEditor({ documentId }: { documentId: string }) {
     }
   }, [api, documentId])
 
-  useEffect(() => {
-    const page = pageRef.current
-    if (!page) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isSaveChord(event)) return
-      event.preventDefault()
-      void exportOpenPage(documentId, 'save')
-    }
-    page.addEventListener('keydown', onKeyDown)
-    return () => page.removeEventListener('keydown', onKeyDown)
-  }, [documentId, handle])
-
   if (!handle) return <p className="documents-empty">{t('artifacts.editor.opening')}</p>
   return (
-    <div className="documents-editor documents-page" ref={pageRef}>
+    <div
+      className="documents-editor documents-page"
+      onKeyDown={(event) => {
+        if (!isSaveChord(event)) return
+        event.preventDefault()
+        void exportOpenPage(documentId, 'save')
+      }}
+    >
       <div className="documents-page-column">
         <DocumentStatus documentId={documentId} />
         <TitleField documentId={documentId} doc={handle.doc} />
