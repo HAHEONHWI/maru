@@ -75,6 +75,7 @@ function subscriptionsApi(service: ServerAccountsService): SubscriptionsApi {
     submitCode: (input) => service.submitCode(input),
     submitKey: (input) => service.submitKey(input),
     check: (input) => service.check(input),
+    rename: (input) => service.rename(input),
   }
 }
 

@@ -45,6 +45,7 @@ import {
   type SubscriptionEngine,
   type SubscriptionEngineSpec,
   type SubscriptionKeyInput,
+  type SubscriptionRenameInput,
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
 import type { MaruServerService } from './service'
@@ -74,6 +75,7 @@ export type ServerAccountsService = {
   submitCode(input: SubscriptionCodeInput): Promise<SubscriptionActionResult>
   submitKey(input: SubscriptionKeyInput): Promise<SubscriptionActionResult>
   check(input: SubscriptionActionInput): Promise<SubscriptionActionResult>
+  rename(input: SubscriptionRenameInput): Promise<SubscriptionActionResult>
   stop(): void
 }
 
@@ -962,6 +964,25 @@ export function createServerAccountsService(
         const apiKey = state.accounts.get(input.accountId)?.kind === 'api-key'
         await state.source.call('account.remove', { id: input.accountId, key: newId() })
         return { ok: true, message: apiKey ? 'Removed.' : 'Signed out.' }
+      } catch (error) {
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async rename(input) {
+      const state = requireConnected(input.serverId)
+      if ('ok' in state) return state
+      if (isAgentStorageEngine(input.engine) || !state.accounts.has(input.accountId)) {
+        return { ok: false, error: 'This account cannot be renamed.' }
+      }
+      try {
+        const renamed = await state.source.call('account.rename', {
+          id: input.accountId,
+          key: newId(),
+          label: input.label,
+        })
+        state.accounts.set(renamed.id, renamed)
+        emit()
+        return { ok: true, message: 'Renamed the account.' }
       } catch (error) {
         return { ok: false, error: errorText(error) }
       }

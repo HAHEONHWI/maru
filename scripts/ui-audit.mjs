@@ -399,6 +399,12 @@ export const STATES = [
     reveal: ".models-usage",
   },
   {
+    id: "models-rename",
+    scenario: "default",
+    enter: ["models-page", "rename"],
+    reveal: ".models-rename",
+  },
+  {
     id: "models-needs-sign-in",
     scenario: "default",
     enter: ["models-page", "status"],
@@ -2058,6 +2064,27 @@ export async function enterState(action, arg, mac) {
       );
       usage.click();
       await wait(() => document.querySelector(".models-usage"), "usage list");
+    } else if (arg === "rename") {
+      const menu = document.querySelector("button[aria-label='ChatGPT actions']");
+      if (!menu) throw new Error("no ChatGPT actions");
+      menu.focus();
+      menu.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+      const rename = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find(
+            (item) => item.textContent.trim() === "Rename",
+          ),
+        "Rename item",
+      );
+      rename.click();
+      await wait(() => document.querySelector(".models-rename"), "rename strip");
     } else if (arg === "status") {
       await wait(
         () => (document.body.textContent || "").includes("Signed out"),

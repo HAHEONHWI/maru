@@ -557,6 +557,15 @@ export function createFakeSubscriptions(
         message: `Signed in to ${subscriptionEngineSpec(input.engine).signedInLabel}.`,
       }
     },
+    async rename(input) {
+      const index = entries.findIndex((entry) => matchesEntry(entry, input))
+      const target = entries[index]
+      if (!target) return { ok: false, error: 'Account not found.' }
+      const account = { ...target.account, label: input.label }
+      entries = entries.map((entry, idx) => (idx === index ? { ...entry, account } : entry))
+      emit()
+      return { ok: true }
+    },
     async check(input) {
       const spec = subscriptionEngineSpec(input.engine ?? 'claude')
       if (!codes.has(keyOf(input))) {
