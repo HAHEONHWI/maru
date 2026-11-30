@@ -1,9 +1,9 @@
+import { request as httpRequest } from "node:http";
 import { createHash, randomUUID, sign } from "node:crypto";
 import { createReadStream, mkdirSync, writeFileSync } from "node:fs";
 import { mkdir, readdir, stat, truncate, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { dirname, join } from "node:path";
-import { Readable } from "node:stream";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -105,18 +105,12 @@ describe("large media uploads", () => {
       peak = Math.max(peak, process.memoryUsage().rss);
     }, 20);
     try {
-      const response = await fetch(url(fixture, "/media"), {
-        method: "PUT",
-        headers: {
-          ...signed(fixture, "PUT", "/media"),
-          "content-type": "application/octet-stream",
-          "content-length": String(ATTACHMENT_MAX_BYTES),
-          [MEDIA_NAME_HEADER]: "big.bin",
-        },
-        body: Readable.toWeb(createReadStream(source, { highWaterMark: 1024 * 1024 })) as ReadableStream<Uint8Array>,
-        duplex: "half",
+      const stored = await pipeFile(url(fixture, "/media"), source, {
+        ...signed(fixture, "PUT", "/media"),
+        "content-type": "application/octet-stream",
+        "content-length": String(ATTACHMENT_MAX_BYTES),
+        [MEDIA_NAME_HEADER]: "big.bin",
       });
-      const stored = await reply(response);
       expect(stored).toMatchObject({ status: 201, body: { size: ATTACHMENT_MAX_BYTES } });
     } finally {
       clearInterval(sampler);
@@ -469,4 +463,26 @@ async function waitFor(check: () => Promise<boolean>): Promise<void> {
     if (Date.now() > deadline) throw new Error("timed out waiting");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
+}
+
+function pipeFile(
+  target: string,
+  path: string,
+  headers: Record<string, string>,
+): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(target, { method: "PUT", headers }, (response) => {
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk: string) => {
+        text += chunk;
+      });
+      response.on("end", () => {
+        resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) as unknown });
+      });
+      response.on("error", reject);
+    });
+    request.on("error", reject);
+    createReadStream(path).pipe(request);
+  });
 }
