@@ -87,6 +87,10 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 - Opening the composer's model menu reads `model.list` again in the background, so a model account added in Settings shows without switching chats.
 - Settings → Account → Model accounts reloads when the connection changes and shows a failed read with **Retry** instead of staying on "Loading…".
 
+### Highest effort label
+
+When a model offers `max`, the composer displays it as **UltraMaru** in the effort menu and selected pill. The label uses a subtle gradient based on the accent chosen in Settings, with theme-specific lightness and plain text in forced colors. Selecting it sends the existing `max` value.
+
 ### Model names
 
 The composer model menu shows each model's manifest name. The model id is a tooltip on that name. Current models are listed first. Legacy models sit under a collapsed **Older models** row, and a selected legacy model stays visible while the row is collapsed. A model released within the last 7 days shows a New badge. Task-model menus and Settings → Models use the same names and the same fold (spec 0043, spec 0044).
