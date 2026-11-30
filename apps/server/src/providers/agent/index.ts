@@ -2,6 +2,7 @@ import { chmod, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import type { ModelInfo } from "@chaeyn/maru-protocol";
 import { CLAUDE_ADAPTER_PACKAGE, CLAUDE_ADAPTER_VERSION, CLAUDE_ENGINE, CLAUDE_IDLE_MS, readClaudeSignIn } from "../../engines/index.js";
+import { claudeAccountEnv } from "../../accounts/claude-homes.js";
 import { DIRECTORY_MODE } from "../../daemon/paths.js";
 import { decorateModel } from "../../models/catalog.js";
 import {
@@ -60,7 +61,7 @@ export function createAgentProvider(options: AgentProviderOptions = {}): Provide
     models(account: ProviderAccount): Promise<ModelCatalog> {
       const agent = requireAgent(account);
       const runtime = resolveRuntime(options);
-      return listAgentModels({ accountId: agent.id, command: runtime.command, env: runtime.env, cwd: tmpdir(), idleMs: runtime.idleMs }).then((names) => ({
+      return listAgentModels({ accountId: agent.id, command: runtime.command, env: accountEnv(runtime, agent.id), cwd: tmpdir(), idleMs: runtime.idleMs }).then((names) => ({
         models: names.map((id) => modelInfo(id)),
         builtIn: false,
       }));
@@ -76,7 +77,7 @@ export function subscriptionSignIn(accountId: string): Promise<boolean> {
   return readAgentSignIn({
     accountId,
     command: runtime.command,
-    env: runtime.env,
+    env: accountEnv(runtime, accountId),
     cwd: tmpdir(),
     idleMs: runtime.idleMs,
   }).then((raw) => readClaudeSignIn(raw).signedIn);
@@ -91,6 +92,10 @@ function resolveRuntime(options: AgentProviderOptions): AgentRuntime {
     liveIdleMs: picked.liveIdleMs ?? LIVE_IDLE_MS,
     maxLive: picked.maxLive ?? maxLiveFrom(process.env),
   };
+}
+
+function accountEnv(runtime: AgentRuntime, accountId: string): Readonly<Record<string, string>> {
+  return { ...runtime.env, ...claudeAccountEnv(accountId) };
 }
 
 export const agentProvider = createAgentProvider();
@@ -129,7 +134,7 @@ async function* streamAgent(
   const task = runAgentSession({
     accountId: account.id,
     command: provider.command,
-    env: provider.env,
+    env: accountEnv(provider, account.id),
     cwd,
     idleMs: provider.idleMs,
     liveIdleMs: provider.liveIdleMs,

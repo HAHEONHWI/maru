@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
@@ -165,10 +165,13 @@ function authStatus(): unknown {
 }
 
 function authState(): string {
-  if (fakeDir === undefined || fakeDir.length === 0) return "authenticated";
+  const configDir = process.env.CLAUDE_CONFIG_DIR;
+  const authDir = configDir !== undefined && configDir.length > 0 ? configDir : fakeDir;
+  if (authDir === undefined || authDir.length === 0) return "authenticated";
+  if (authDir === configDir && !existsSync(join(authDir, "auth"))) return "unauthenticated";
   try {
     const line =
-      readFileSync(join(fakeDir, "auth"), "utf8")
+      readFileSync(join(authDir, "auth"), "utf8")
         .split(/\r?\n/, 1)[0]
         ?.trim() ?? "";
     return line.length > 0 ? line : "authenticated";

@@ -663,6 +663,25 @@ export function createServerAccountsService(
           )
       : Promise.resolve()
 
+  const cancelQuietly = async (
+    state: TrackedServer,
+    accountId: string,
+    engine: SubscriptionEngine | undefined,
+    signInId: string | undefined,
+  ) => {
+    const key = pendingKey(state.source.serverId, accountId, engine)
+    cancelling.add(key)
+    if (signInId) {
+      if (cancelledSignIns.size >= 32) cancelledSignIns.clear()
+      cancelledSignIns.add(signInId)
+    }
+    try {
+      await cancelOnServer(state, accountId, engine)
+    } finally {
+      cancelling.delete(key)
+    }
+  }
+
   const testWithin = (
     state: TrackedServer,
     accountId: string,
@@ -785,7 +804,7 @@ export function createServerAccountsService(
       .then(
         (result) => {
           if (!live()) {
-            void cancelOnServer(state, accountId, engine)
+            void cancelQuietly(state, accountId, engine, result.signIn)
             return
           }
           if (result.signIn && entry.server) entry.server.signInId = result.signIn
@@ -827,8 +846,9 @@ export function createServerAccountsService(
       void testWithin(state, accountId).then(
         (result) => {
           if (result?.outcome !== 'ok' || !live()) return
+          const signInId = entry.server?.signInId
           advanceSignIn(state, entry, { phase: 'done' })
-          void cancelOnServer(state, accountId)
+          void cancelQuietly(state, accountId, undefined, signInId)
         },
         () => undefined,
       )
@@ -1009,18 +1029,8 @@ export function createServerAccountsService(
         const signInId = entry.server.signInId
         finishServerSignIn(entry, null)
         const state = tracked.get(input.serverId)
-        if (state && !wasOnDevice) {
-          cancelling.add(key)
-          if (signInId) {
-            if (cancelledSignIns.size >= 32) cancelledSignIns.clear()
-            cancelledSignIns.add(signInId)
-          }
-          try {
-            await cancelOnServer(state, entry.accountId, entry.engine)
-          } finally {
-            cancelling.delete(key)
-          }
-        }
+        if (state && !wasOnDevice)
+          await cancelQuietly(state, entry.accountId, entry.engine, signInId)
       }
       return { ok: true }
     },
@@ -1284,7 +1294,7 @@ export function createServerAccountsService(
           }
           const added = await state.source.call('account.add', {
             kind: 'subscription',
-            id: input.id,
+            id: freeAccountId(state.accounts, input.id),
             label,
             engine: input.engine,
           })
@@ -1330,5 +1340,13 @@ export function createServerAccountsService(
       cancelledSignIns.clear()
       listeners.clear()
     },
+  }
+}
+
+export function freeAccountId(taken: ReadonlyMap<string, unknown>, id: string): string {
+  if (!taken.has(id)) return id
+  for (let n = 2; ; n += 1) {
+    const next = `${id}-${n}`
+    if (!taken.has(next)) return next
   }
 }

@@ -16,7 +16,8 @@ import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
 import { agentProvider, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
 import { AgentError } from "../providers/agent/error.js";
-import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, startClaudeLogin } from "./claude-login.js";
+import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, logOutClaudeFolder, startClaudeLogin } from "./claude-login.js";
+import { claudeHomePath, createClaudeHome, hasClaudeHome, removeClaudeHome, signOutClaudeHome } from "./claude-homes.js";
 import { SILENT_PROGRESS, type SignInProgress } from "./sign-in.js";
 import { clearAccountUsage, readAccountUsage } from "./usage.js";
 import {
@@ -159,11 +160,17 @@ export async function removeAccount(
   }
   clearAccountUsage(db, id);
   if (existing === null) return {};
+  const claude = existing.kind === "subscription" && existing.engine === "claude";
+  if (claude) {
+    cancelClaudeLogin(id);
+    await closeAgentProcess(id);
+  }
   withTransaction(db, () => {
     db.prepare("DELETE FROM models WHERE account_id = ?").run(id);
     db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
     appendEvent(db, { type: "account", ref: id, createdAt: now });
   });
+  if (claude) await signOutClaudeHome(id, (folder) => logOutClaudeFolder(folder));
   syncTaskModels(db, now);
   return {};
 }
@@ -553,13 +560,20 @@ async function addSubscription(
     if (account === null) throw new MethodError("not_found", `no account ${params.id}`);
     return account;
   }
-  withTransaction(db, () => {
-    db.prepare(
-      `INSERT INTO accounts (
-        id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
-      ) VALUES (?, 'claude', 'agent', ?, NULL, 'signed-out', NULL, 'stale', NULL, NULL)`,
-    ).run(params.id, params.label);
-  });
+  const ownHome = claudeHomePath(params.id) !== null && defaultLoginTaken(db, params.id) && !hasClaudeHome(params.id);
+  if (ownHome) await createClaudeHome(params.id);
+  try {
+    withTransaction(db, () => {
+      db.prepare(
+        `INSERT INTO accounts (
+          id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+        ) VALUES (?, 'claude', 'agent', ?, NULL, 'signed-out', NULL, 'stale', NULL, NULL)`,
+      ).run(params.id, params.label);
+    });
+  } catch (error) {
+    if (ownHome) await removeClaudeHome(params.id);
+    throw error;
+  }
   const { signedIn } = await subscriptionCheck(params.id);
   const status = signedIn ? "signed-in" : "signed-out";
   withTransaction(db, () => {
@@ -569,6 +583,11 @@ async function addSubscription(
   const account = readAccount(db, params.id);
   if (account === null) throw new Error("account insert did not return a row");
   return account;
+}
+
+function defaultLoginTaken(db: DatabaseSync, id: string): boolean {
+  const rows = db.prepare("SELECT id FROM accounts WHERE kind = 'agent' AND provider = 'claude' AND id <> ?").all(id);
+  return rows.some((row) => !hasClaudeHome(text(row, "id")));
 }
 
 export type AccountLog = (level: "info" | "error", event: string, fields: Readonly<Record<string, string>>) => void;
