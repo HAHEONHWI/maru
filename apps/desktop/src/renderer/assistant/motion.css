@@ -49,6 +49,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .scroll-to-bottom {
+    transition:
+      opacity var(--duration-slow) var(--easing-standard),
+      translate var(--duration-slow) var(--easing-standard),
+      visibility var(--duration-slow) var(--easing-standard);
+  }
+
   .toast-host[data-placement='titlebar'] .toast {
     transition:
       opacity var(--duration-slow) var(--easing-standard),
