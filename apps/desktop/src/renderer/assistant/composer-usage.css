@@ -14,11 +14,11 @@
 }
 
 .composer-usage[data-tone='warning'] {
-  color: var(--warning);
+  color: var(--text-warn-primary);
 }
 
 .composer-usage[data-tone='danger'] {
-  color: var(--danger);
+  color: var(--text-danger-primary);
 }
 
 .composer-usage-track,
