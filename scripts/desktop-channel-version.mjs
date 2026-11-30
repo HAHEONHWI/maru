@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const CHANNELS = ["nightly", "beta"];
+export const CHANNELS = ["beta"];
 export const RELEASES_URL = "https://releases.maru.chaeyn.com/desktop";
-const FEED_DIRS = { nightly: "0/nightly", beta: "0/beta", stable: "0/latest" };
-export const MORE_STABLE = { nightly: ["beta", "stable"], beta: ["stable"] };
+const FEED_DIRS = { beta: "0/beta", stable: "0/latest" };
+export const MORE_STABLE = { beta: ["stable"] };
 const FEED_FILES = ["latest-mac.yml"];
 
 function parseBase(base) {
@@ -165,7 +165,7 @@ async function main() {
   }
   if (!CHANNELS.includes(channel)) {
     throw new Error(
-      "usage: desktop-channel-version.mjs <nightly|beta> | behind <stable-version>",
+      "usage: desktop-channel-version.mjs beta | behind <stable-version>",
     );
   }
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");

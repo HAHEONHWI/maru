@@ -16,7 +16,7 @@ In production the desktop app and the paired Maru Server stay on the same releas
 | A 30-minute check of `support.json` on the server, logged when a newer release exists | Updating the server by itself without a person |
 | `server.update` on the server, run by the person only | A `maru update` command |
 | One update action in the sidebar button | A new design token |
-| The sidebar button when the app and the server run different versions | Nightly builds of the server (their feed names no source archive) |
+| The sidebar button when the app and the server run different versions | |
 | Beta builds of the server (`install.sh --server` with `MARU_CHANNEL=beta`) | |
 
 ## Checks

@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-16
-- Updated: 2026-11-18 (Nightly + Beta channels; #247; Nightly base after a Beta); 2026-11-24 (Linux AppImage is no longer built or updated. Eligibility is the signed macOS app. `latest-linux.yml` is not part of the feed.); 2026-11-25 (Shared 0.1.0 line. Feeds move to `desktop/0/`. Old prefixes stay frozen. #842.)
+- Updated: 2026-11-18 (Nightly + Beta channels; #247; Nightly base after a Beta); 2026-11-24 (Linux AppImage is no longer built or updated. Eligibility is the signed macOS app. `latest-linux.yml` is not part of the feed.); 2026-11-25 (Shared 0.1.0 line. Feeds move to `desktop/0/`. Old prefixes stay frozen. #842.); 2026-11-30 (Nightly and Development channels removed. Only Stable and Beta remain. A saved Nightly or Development choice parses as Beta. #1121.)
 - Issue: #147, #169, #247, #842
 - Related: ADR [0003](0003-desktop-toolchain.md), spec [0007](../specs/0007-one-line-installer.md),
   spec [0014](../specs/0014-desktop-auto-update.md), spec [0045](../specs/0045-shared-release.md), PRODUCT.md §13.1
@@ -49,28 +49,19 @@ prerelease tags.
    GitHub Actions secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
    `R2_SECRET_ACCESS_KEY` only (env, never committed). GitHub Release upload
    remains for humans browsing the private repo.
-4. **Opt-in Nightly and Beta channels (issues #169, #247).**
-   - Nightly: workflow file `desktop-dev-build` (manual dispatch), versions
-     `<base>-nightly.<n>` (n restarts at 1 per base; see spec 0014),
-     publishes under
-     `desktop/0/nightly/`. It does not write `desktop/dev/`. Never writes
-     `desktop/0/latest/`.
+4. **Opt-in Beta channel (issues #169, #247).** The Nightly channel that
+   shipped next to it was removed on 2026-11-30.
    - Beta: workflow `desktop-beta-build` (manual dispatch on main or a release
      branch), versions `<base>-beta.<n>`, publishes only under
      `desktop/0/beta/`.
    - `<base>` is the next minor of the package, raised to the next patch of
-     any base already on a more stable feed (Nightly: Beta + Stable; Beta:
-     Stable). After `0.2.0-beta.1`, Nightly is `0.2.1-nightly.N`, so a Nightly
-     never sorts below a shipped Beta or Stable.
-   - Nightly builds macOS only by default; Linux is an opt-in dispatch input.
-   - Settings → Updates offers Stable / Beta / Nightly. `allowDowngrade` stays
-     false so prerelease → Stable waits for the next tagged release; Beta and
-     Nightly set `allowPrerelease`. SemVer at the same base:
-     `X.Y.Z-beta.N` < `X.Y.Z-nightly.M` < `X.Y.Z`.
+     any base already on the Stable feed.
+   - Settings → Updates offers Stable / Beta. `allowDowngrade` stays false so
+     Beta → Stable waits for the next tagged release; Beta sets
+     `allowPrerelease`. SemVer at the same base: `X.Y.Z-beta.N` < `X.Y.Z`.
    - release-please continues to produce only Stable `X.Y.Z`.
 5. **`install.sh` reads the same public host.** Default channel
-   `desktop/0/latest/`; `MARU_CHANNEL=beta|nightly` select `desktop/0/beta/` and
-   `desktop/0/nightly/`; legacy `dev` still selects the frozen `desktop/dev/`;
+   `desktop/0/latest/`; `MARU_CHANNEL=beta` selects `desktop/0/beta/`;
    `MARU_VERSION` selects `desktop/<tag>/`.
    No GitHub API calls, so a private repo does not block installs. Checksums
    stay required when the `.sha256` object is published.
@@ -95,8 +86,8 @@ prerelease tags.
   missing R2 secrets fail that step closed.
 - GitHub Release assets remain available inside the private repo but are not the
   installer or updater feed.
-- Nightly and Beta builds consume macOS runner minutes; concurrency groups and
+- Beta builds consume macOS runner minutes; concurrency groups and
   manual dispatch keep that bounded. Self-hosted labels stay `maru-mac` /
   `maru-ci`.
-- Users on Stable never see `desktop/0/beta` or `desktop/0/nightly` objects;
-  switching back from Beta or Nightly does not force a downgrade.
+- Users on Stable never see `desktop/0/beta` objects; switching back from Beta
+  does not force a downgrade.

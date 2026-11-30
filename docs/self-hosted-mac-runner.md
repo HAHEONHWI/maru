@@ -2,8 +2,7 @@
 
 > This is an operations note for the maintainer. Contributors do not need a runner or signing certificates.
 
-Maru’s desktop mac jobs (`desktop-build`, `desktop-beta-build`,
-`desktop-dev-build`) run only on a repo-registered self-hosted Apple Silicon
+Maru’s desktop mac jobs (`desktop-build`, `desktop-beta-build`) run only on a repo-registered self-hosted Apple Silicon
 runner. There is no GitHub-hosted macOS fallback. If the Mac is offline or busy,
 the job waits in the queue.
 
@@ -21,7 +20,7 @@ Register the runner with at least:
 | `macOS` | OS |
 | `ARM64` | Arch (Apple Silicon) |
 | `maru-mac` | Maru-specific selector for desktop builds |
-| `maru-ci` | Selector for the short version jobs of the Nightly and Beta builds |
+| `maru-ci` | Selector for the short version job of the Beta build |
 
 Every desktop mac job uses `runs-on: [self-hosted, macOS, ARM64, maru-mac]`.
 One runner with both `maru-mac` and `maru-ci` is enough; the version job and
@@ -205,8 +204,7 @@ runners:
 | --- | --- | --- |
 | `ci.yml` (`check`: same-repo pull requests, `main` pushes, tags, manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
 | `release-please.yml` (`main` pushes and manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` | waits in the queue |
-| Version jobs of `desktop-dev-build.yml` / `desktop-beta-build.yml` | `[self-hosted, macOS, maru-ci]` | none |
-| `desktop-dev-build.yml` (mac, manual only: `gh workflow run desktop-dev-build.yml`) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
+| Version job of `desktop-beta-build.yml` | `[self-hosted, macOS, maru-ci]` | none |
 | `desktop-beta-build.yml` (mac, manual only) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-build.yml` (mac, release published or manual) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 

@@ -102,7 +102,7 @@ test('R2_BUCKET also moves the root files', { skip }, () => {
   }
 })
 
-for (const channel of ['beta', 'nightly']) {
+for (const channel of ['beta']) {
   test(`a ${channel} build does not touch install.sh or llms.txt`, { skip }, () => {
     const box = makeBox()
     try {

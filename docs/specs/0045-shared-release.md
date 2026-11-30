@@ -18,7 +18,7 @@ Desktop and server ship as one version, `MAJOR.MINOR.PATCH`, from one tag. On th
 | `app.version` after hello | Adding fields to `hello` |
 | Forced screen and the sidebar update button | A new design token |
 
-`electron-updater` does not install a lower version, so a 0.6.x install that kept reading `desktop/latest` would move back up to 0.6.x. New builds publish under `desktop/0/latest`, `desktop/0/beta`, and `desktop/0/nightly`. The old prefixes are no longer written, so those installs stop receiving updates. Legacy `MARU_CHANNEL=dev` still reads the frozen `desktop/dev` prefix.
+`electron-updater` does not install a lower version, so a 0.6.x install that kept reading `desktop/latest` would move back up to 0.6.x. New builds publish under `desktop/0/latest` and `desktop/0/beta`. The old prefixes are no longer written, so those installs stop receiving updates.
 
 `appId` stays `com.chaeyn.maru` and `productName` stays `Maru`, so a hand reinstall keeps the user data, the device pairing, and the saved secrets.
 
@@ -37,7 +37,7 @@ release-please `extra-files` include `apps/server/package.json` `$.version`, the
 | params | `{ version, minServer }` |
 | result | `{ version, minDesktop }` |
 
-Both values match `X.Y.Z` with an optional `-beta.N`, `-dev.N`, or `-nightly.N`. The floors shipped in the protocol package are `MIN_DESKTOP_VERSION` and `MIN_SERVER_VERSION`, both `0.1.0`. They are independent of the feed floor.
+Both values match `X.Y.Z` with an optional `-beta.N`. The floors shipped in the protocol package are `MIN_DESKTOP_VERSION` and `MIN_SERVER_VERSION`, both `0.1.0`. They are independent of the feed floor.
 
 | Situation | What the desktop shows |
 |---|---|
@@ -61,7 +61,7 @@ When both sides are too old, the desktop sentence comes first. The status is the
 
 `release-floor.json` is `0.1.0-beta.1`, so a `0.1.0-beta.N` app is at or above the floor of `0.1.0` and sees it as an optional update, not a forced one.
 
-A stable publish also copies its build, `support.json`, and updater files into each Beta or Nightly feed that is empty or holds an older version (`scripts/desktop-channel-version.mjs behind <version>`, checked before any upload). A Beta or Nightly app, and a server on `MARU_CHANNEL=beta`, then sees the stable release as its update. A feed already on the next minor keeps its own build. The next Beta build numbers from the next minor (`0.2.0-beta.1`) because the stable feed is no longer empty.
+A stable publish also copies its build, `support.json`, and updater files into the Beta feed when it is empty or holds an older version (`scripts/desktop-channel-version.mjs behind <version>`, checked before any upload). A Beta app, and a server on `MARU_CHANNEL=beta`, then sees the stable release as its update. A Beta feed already on the next minor keeps its own build. The next Beta build numbers from the next minor (`0.2.0-beta.1`) because the stable feed is no longer empty.
 
 | Running version | Gate |
 |---|---|
@@ -74,7 +74,7 @@ The Update button checks and downloads, then restarts. If an agent run is still 
 
 ## Replacing an older build
 
-Quit Maru. Download the macOS arm64 disk image from `https://releases.maru.chaeyn.com/desktop/0/latest/` (or `0/beta` or `0/nightly`). Replace `Maru.app` in Applications. Automatic update will not move a 0.6.x install onto this line.
+Quit Maru. Download the macOS arm64 disk image from `https://releases.maru.chaeyn.com/desktop/0/latest/` (or `0/beta`). Replace `Maru.app` in Applications. Automatic update will not move a 0.6.x install onto this line.
 
 A desktop already on `0.7.0-beta.x` reinstalls by hand too. That build is newer than the beta versions this line publishes (`0.2.0-beta.N` from the `0.1.0` manifest), and the updater does not install an older version. Replacing `Maru.app` keeps user data, device pairing, and saved secrets. [docs/releasing.md](../releasing.md) records that this is accepted.
 

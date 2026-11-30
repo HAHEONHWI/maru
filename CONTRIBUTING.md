@@ -82,14 +82,11 @@ produces Stable `X.Y.Z` tags. Opt-in feeds use SemVer prerelease labels:
 |---|---|---|---|
 | Stable | `X.Y.Z` | `desktop/0/latest` | `desktop-build` on a release tag |
 | Beta | `<base>-beta.N` (base: next minor, or next patch once Stable shipped it) | `desktop/0/beta` | `desktop-beta-build` (manual dispatch) |
-| Nightly | `<base>-nightly.N` (base: next minor, or next patch once Beta or Stable shipped it; macOS only unless `linux=true`) | `desktop/0/nightly` | `desktop-dev-build` (manual dispatch) |
 
-At the same base version, SemVer orders `X.Y.Z-beta.N` < `X.Y.Z-nightly.M` <
-`X.Y.Z`. The in-app updater keeps `allowDowngrade=false`, so Beta/Nightly never
-install an older Stable, and Nightly never steps down to a lower SemVer Beta.
-Settings → Updates offers Stable / Beta / Nightly. `install.sh` accepts
-`MARU_CHANNEL=stable|beta|nightly` (legacy `dev` still reads the frozen
-`desktop/dev/`). Each publish writes `support.json` next to `latest-mac.yml`.
+At the same base version, SemVer orders `X.Y.Z-beta.N` < `X.Y.Z`. The in-app
+updater keeps `allowDowngrade=false`, so Beta never installs an older Stable.
+Settings → Updates offers Stable / Beta. `install.sh` accepts
+`MARU_CHANNEL=stable|beta`. Each publish writes `support.json` next to `latest-mac.yml`.
 `minSupported` comes from `release-floor.json` unless that release's body has a
 line `minSupported: X.Y.Z`, which applies to that publish only.
 Details: [docs/specs/0014-desktop-auto-update.md](docs/specs/0014-desktop-auto-update.md)
@@ -99,7 +96,7 @@ and [docs/specs/0045-shared-release.md](docs/specs/0045-shared-release.md).
 
 - **Dev / dogfood** (`npm run dist:mac:dev`, or the same script via `-w @chaeyn/maru-desktop`): always recompiles (deletes `apps/desktop/out/` first), Developer ID **sign only**, notarization off. Writes `apps/desktop/release/Maru-mac-arm64.dmg` and `Maru-mac-arm64.dmg.sha256`. Installs via `curl | sh` carry no quarantine flag, so Gatekeeper does not require notarization; signing keeps a stable Keychain identity for `safeStorage` and device pairing. Browser-downloaded non-notarized DMGs are blocked by Gatekeeper.
 - **Release / tagged** (`npm run dist:mac -w @chaeyn/maru-desktop` and CI `desktop-build`): always recompiles the same way, then **sign + notarize**. `desktop-build` fails if the Apple secrets are missing.
-- **CI Mac runners:** `desktop-dev-build`, `desktop-beta-build`, and `desktop-build` use the self-hosted Apple Silicon labels `maru-mac` / `maru-ci` as configured today. Setup and security notes: [docs/self-hosted-mac-runner.md](docs/self-hosted-mac-runner.md).
+- **CI Mac runners:** `desktop-beta-build` and `desktop-build` use the self-hosted Apple Silicon labels `maru-mac` / `maru-ci` as configured today. Setup and security notes: [docs/self-hosted-mac-runner.md](docs/self-hosted-mac-runner.md).
 - **CI Linux runner:** the `check` job in `ci.yml` runs on `[self-hosted, Linux, X64, maru-ci-linux]`: [docs/self-hosted-linux-runner.md](docs/self-hosted-linux-runner.md).
 
 ## Code of Conduct
