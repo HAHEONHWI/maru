@@ -123,4 +123,14 @@ describe('motion system', () => {
     expect(reduced).toContain('animation: none')
     expect(reduced).toContain('transition-property: none')
   })
+
+  it('shares the typing-dot wave and reduced-motion behavior with the jump button', () => {
+    for (const suffix of ['', ':nth-child(2)', ':nth-child(3)']) {
+      expect(motionCss).toContain(
+        `.scroll-to-bottom-activity > span${suffix},\n.typing-row-dot${suffix}`,
+      )
+    }
+    const reduced = motionCss.slice(motionCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+    expect(reduced).toContain('.scroll-to-bottom-activity > span,\n  .typing-row-dot')
+  })
 })

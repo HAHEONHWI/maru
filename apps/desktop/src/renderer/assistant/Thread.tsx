@@ -1096,12 +1096,20 @@ export function Thread({
     )
   }
 
-  const cue = scrollCue(
-    stick.unseen.length,
-    stick.hasNew,
-    rows.some((item) => item.kind === 'typing'),
-  )
+  const typing = rows.some((item) => item.kind === 'typing')
+  const cue = scrollCue(stick.unseen.length, stick.hasNew, typing)
   const showScrollButton = !stick.following && (pastJump || cue.count !== null || cue.dot)
+  const showActivity =
+    showScrollButton &&
+    (typing ||
+      items.some((item) => {
+        if (item.kind === 'streaming-run') return item.run.state === 'running'
+        return (
+          item.kind === 'work' &&
+          (item.work.state === 'running' ||
+            item.work.subagents.some((subagent) => subagent.state === 'running'))
+        )
+      }))
 
   return (
     <ThreadContext.Provider value={services}>
@@ -1148,7 +1156,15 @@ export function Thread({
               aria-label={cue.label}
               onClick={jumpToLatest}
             >
-              <Icon name="arrowDown" size={16} />
+              {showActivity ? (
+                <span className="scroll-to-bottom-activity" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              ) : (
+                <Icon name="arrowDown" size={16} />
+              )}
               {cue.count !== null && (
                 <span className="scroll-to-bottom-count" aria-hidden="true">
                   {cue.count}

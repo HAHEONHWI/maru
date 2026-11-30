@@ -933,6 +933,37 @@ describe('Thread scroll-to-bottom distance', () => {
     fireEvent.scroll(box)
   }
 
+  it.each<{ name: string; activity: ThreadItem }>([
+    {
+      name: 'before reply text arrives',
+      activity: {
+        kind: 'work',
+        key: 'work-1',
+        work: { state: 'running', startedAt: NOW, endedAt: null, steps: [], subagents: [] },
+      },
+    },
+    { name: 'while a reply streams', activity: streaming('Hi') },
+    {
+      name: 'during team activity',
+      activity: { kind: 'typing', key: 'typing-research', agentId: 'research' },
+    },
+  ])('shows three dots in the jump button $name', ({ activity }) => {
+    const messages = [bubble('u1', 'user', 'Hello'), bubble('a0', 'assistant', 'Earlier reply')]
+    const { box, rerenderItems } = renderThread([...messages, activity])
+    expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+
+    scrollUp(box, Math.max(320, box.clientHeight / 2) + 1)
+    const button = screen.getByRole('button', { name: SCROLL_BUTTON })
+    expect(button.querySelectorAll('.scroll-to-bottom-activity > span')).toHaveLength(3)
+    expect(button.querySelector('svg')).toBeNull()
+
+    act(() => rerenderItems(messages))
+    expect(button.querySelector('.scroll-to-bottom-activity')).toBeNull()
+    expect(button.querySelector('svg')).toBeTruthy()
+    fireEvent.click(button)
+    expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+  })
+
   it('hides Scroll to bottom on a short scroll and shows it past the jump distance', () => {
     const { box } = renderThread([bubble('u1', 'user', 'Hello'), streaming('Hi')])
     const threshold = Math.max(320, box.clientHeight / 2)
