@@ -40,6 +40,7 @@ import {
   documentRecord,
   yjsUpdate,
   backupRun,
+  usageList,
 } from "./model.js";
 import { array, boolean, integer, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
@@ -115,6 +116,7 @@ export const EVENTS = {
   }),
   "document.update": object({ id, update: yjsUpdate, origin: string({ min: 1, max: 256 }) }),
   backup: backupRun,
+  usage: usageList,
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;

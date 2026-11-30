@@ -102,8 +102,7 @@ import {
   collectionGroup,
   collectionRow,
   collectionSort,
-  usageAgent,
-  MAX_USAGE_ROWS,
+  usageList,
 } from "./model.js";
 import { DESKTOP_METHODS } from "./desktop-methods.js";
 import { DEVICE_WORK_METHODS } from "./device-work.js";
@@ -987,7 +986,7 @@ export const METHODS = {
   },
   "usage.list": {
     params: object({}, { refresh: onlyTrue }),
-    result: object({ agents: array(usageAgent, { max: MAX_USAGE_ROWS }), checkedAt: timestamp }),
+    result: usageList,
   },
   "document.move": {
     params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),

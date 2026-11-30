@@ -1346,6 +1346,10 @@ export const usageAgent = object(
     devices: array(label, { min: 1, max: 32 }),
     account: string({ min: 3, max: 200 }),
     offline: boolean,
+    refreshing: boolean,
   },
 );
 export type UsageAgent = Infer<typeof usageAgent>;
+
+export const usageList = object({ agents: array(usageAgent, { max: MAX_USAGE_ROWS }), checkedAt: timestamp });
+export type UsageList = Infer<typeof usageList>;

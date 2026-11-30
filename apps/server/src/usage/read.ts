@@ -8,6 +8,7 @@ import { resolveEngine, withBinDir } from "../engines/resolve.js";
 import {
   grokFailure,
   parseAntigravityQuota,
+  parseAntigravitySummary,
   parseClaudeControl,
   parseClaudeUsage,
   parseCodexRateLimits,
@@ -24,6 +25,7 @@ export type AgentReading = {
   readonly plan: string | null;
   readonly limits: readonly UsageLimit[];
   readonly unknown: string | null;
+  readonly spawned?: true;
 };
 
 export type UsageDeps = {
@@ -34,6 +36,7 @@ export type UsageDeps = {
   readonly claudeControl: (path: string) => Promise<unknown>;
   readonly cursorPeriod: () => Promise<unknown>;
   readonly grokBilling: () => Promise<unknown>;
+  readonly antigravityQuota: (path: string) => Promise<unknown>;
 };
 
 type Source = {
@@ -62,11 +65,7 @@ export const SOURCES: Readonly<Record<UsageAgentName, Source>> = {
     read: readCursor,
   },
   grok: { bin: "grok", installDirs: ["~/.grok/bin"], read: readGrok },
-  antigravity: {
-    bin: "agy",
-    installDirs: [],
-    read: async (path, deps) => figures(null, parseAntigravityQuota(await deps.exec(path, ["-p", "/quota"]))),
-  },
+  antigravity: { bin: "agy", installDirs: [], read: readAntigravity },
 };
 
 const AGENT_LABEL: Readonly<Record<UsageAgentName, string>> = {
@@ -146,6 +145,15 @@ async function readCursor(path: string, deps: UsageDeps): Promise<AgentReading> 
   }
 }
 
+async function readAntigravity(path: string, deps: UsageDeps): Promise<AgentReading> {
+  const limits = await deps
+    .antigravityQuota(path)
+    .then(parseAntigravitySummary)
+    .catch(() => []);
+  if (limits.length > 0) return figures(null, limits);
+  return { ...figures(null, parseAntigravityQuota(await deps.exec(path, ["-p", "/quota"]))), spawned: true };
+}
+
 const GROK_PRIVACY = "Switch your xAI account to Privacy Mode to show Grok usage limits.";
 
 async function readGrok(path: string, deps: UsageDeps): Promise<AgentReading> {
@@ -165,6 +173,7 @@ async function readGrok(path: string, deps: UsageDeps): Promise<AgentReading> {
 }
 
 export function systemUsageDeps(env: NodeJS.ProcessEnv, now: () => Date): UsageDeps {
+  const versions = new Map<string, string>();
   return {
     now,
     locate: async (bin, installDirs) => {
@@ -176,6 +185,7 @@ export function systemUsageDeps(env: NodeJS.ProcessEnv, now: () => Date): UsageD
     claudeControl: (path) => claudeControl(path, withBinDir(env, path)),
     cursorPeriod: () => cursorPeriod(env),
     grokBilling: () => grokBilling(env),
+    antigravityQuota: (path) => antigravityQuota(path, env, now, versions),
   };
 }
 
@@ -280,6 +290,8 @@ function claudeControl(path: string, env: NodeJS.ProcessEnv): Promise<unknown> {
 }
 
 const HTTP_MS = 15_000;
+export const ANTIGRAVITY_QUOTA_URL = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
+const TOKEN_MARGIN_MS = 60_000;
 const CURSOR_ENDPOINT = "https://api2.cursor.sh";
 const GROK_USAGE_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 const GROK_CLIENTS = ["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828", "https://accounts.x.ai/sign-in"] as const;
@@ -340,6 +352,47 @@ export function grokAuthKey(env: NodeJS.ProcessEnv, read: (path: string) => stri
   return typeof key === "string" && key.trim().length > 0 ? key.trim() : null;
 }
 
+export function antigravityTokenFile(home: string): string {
+  return join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+}
+
+export function antigravityAccessToken(parsed: unknown, now: Date): string | null {
+  const token = record(record(parsed)?.["token"]);
+  const access = token?.["access_token"];
+  if (typeof access !== "string" || access.trim().length === 0) return null;
+  const expiry = typeof token?.["expiry"] === "string" ? Date.parse(token["expiry"]) : Number.NaN;
+  if (!Number.isFinite(expiry) || expiry - TOKEN_MARGIN_MS <= now.getTime()) return null;
+  return access.trim();
+}
+
+export function antigravityVersion(output: string): string | null {
+  const match = /^\s*v?(\d{1,4}\.\d{1,4}\.\d{1,6})\s*$/m.exec(output);
+  return match?.[1] ?? null;
+}
+
+export function antigravityAgent(version: string): string {
+  return `antigravity/cli/${version}`;
+}
+
+async function antigravityQuota(path: string, env: NodeJS.ProcessEnv, now: () => Date, versions: Map<string, string>): Promise<unknown> {
+  const token = antigravityAccessToken(parseJson(readText(antigravityTokenFile(homeOf(env)))), now());
+  if (token === null) throw new Error("not signed in");
+  const version = versions.get(path) ?? antigravityVersion(await run(path, ["--version"], withBinDir(env, path)));
+  if (version === null) throw new Error("the usage request failed");
+  versions.set(path, version);
+  try {
+    return await requestJson(ANTIGRAVITY_QUOTA_URL, {
+      method: "POST",
+      token,
+      body: "{}",
+      headers: { "content-type": "application/json", "user-agent": antigravityAgent(version) },
+    });
+  } catch (error) {
+    versions.delete(path);
+    throw error;
+  }
+}
+
 function cursorPeriod(env: NodeJS.ProcessEnv): Promise<unknown> {
   const home = homeOf(env);
   const token = cursorAccessToken(parseJson(readText(cursorAuthFile(process.platform, env, home))));
@@ -376,6 +429,7 @@ async function requestJson(
   }
   const text = await response.text();
   if (response.status === 403 && text.includes("WKE=privacy-mode:")) throw new Error("privacy mode");
+  if (response.status === 429) throw new Error("rate limited");
   if (!response.ok) throw new Error("the usage request failed");
   const parsed = parseJson(text);
   if (parsed === null) throw new Error("the usage request failed");

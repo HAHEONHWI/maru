@@ -11,6 +11,7 @@ function deps(installed: boolean, exec: UsageDeps["exec"]): UsageDeps {
     claudeControl: () => Promise.resolve({ subscription_type: "pro", rate_limits_available: true, rate_limits: { five_hour: { utilization: 21 } } }),
     cursorPeriod: () => Promise.reject(new Error("unused")),
     grokBilling: () => Promise.reject(new Error("unused")),
+    antigravityQuota: () => Promise.reject(new Error("unused")),
   };
 }
 

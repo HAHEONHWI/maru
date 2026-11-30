@@ -12,7 +12,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const CLAUDE_LINE = /^Current (session|week)(?: \(([^)]{1,100})\))?: (\d{1,3}(?:\.\d+)?)% used(?: · resets (.{1,80}))?$/;
 const CLAUDE_RESET = /^(?:([A-Z][a-z]{2}) (\d{1,2}), )?(\d{1,2})(?::(\d{2}))?(am|pm) \(([A-Za-z0-9_+/-]{1,64})\)$/;
 
-const AGY_WINDOWS: Readonly<Record<string, number>> = { "five hour": FIVE_HOURS, daily: DAY, weekly: WEEK };
+const AGY_WINDOWS: Readonly<Record<string, number>> = { "five hour": FIVE_HOURS, "5h": FIVE_HOURS, daily: DAY, weekly: WEEK };
 
 export function parseClaudeUsage(output: string, now: Date): UsageLimit[] {
   const limits: UsageLimit[] = [];
@@ -56,15 +56,43 @@ export function parseAntigravityQuota(output: string): UsageLimit[] {
     const percent = /^(\d{1,3}(?:\.\d+)?)%$/.exec(remaining);
     const span = /^(.+?) limit remaining$/i.exec(window);
     if (percent === null || span === null || family.length === 0) continue;
-    const resetsAt = reset !== undefined && Number.isFinite(Date.parse(reset)) ? new Date(reset).toISOString() : null;
     limits.push({
       name: family.replace(/ models$/i, ""),
       usedPercent: clampPercent(100 - Number(percent[1])),
-      resetsAt,
+      resetsAt: agyReset(reset),
       window: AGY_WINDOWS[(span[1] ?? "").toLowerCase()] ?? null,
     });
   }
   return limits;
+}
+
+export function parseAntigravitySummary(result: unknown): UsageLimit[] {
+  const groups = record(result)?.["groups"];
+  if (!Array.isArray(groups)) return [];
+  const limits: UsageLimit[] = [];
+  for (const entry of groups) {
+    const group = record(entry);
+    const family = text(group?.["displayName"]);
+    const buckets = group?.["buckets"];
+    if (family === null || !Array.isArray(buckets)) continue;
+    for (const item of buckets) {
+      const bucket = record(item);
+      const remaining = bucket?.["remainingFraction"];
+      if (bucket === null || bucket["disabled"] === true || typeof remaining !== "number" || !Number.isFinite(remaining)) continue;
+      limits.push({
+        name: family.replace(/ models$/i, ""),
+        usedPercent: clampPercent(100 - Math.round(remaining * 100)),
+        resetsAt: agyReset(text(bucket["resetTime"]) ?? undefined),
+        window: AGY_WINDOWS[(text(bucket["window"]) ?? "").toLowerCase()] ?? null,
+      });
+    }
+  }
+  return limits;
+}
+
+function agyReset(reset: string | undefined): string | null {
+  const at = reset === undefined ? Number.NaN : Date.parse(reset);
+  return Number.isFinite(at) && at > 0 ? new Date(at).toISOString() : null;
 }
 
 export type CodexUsage = { readonly plan: string | null; readonly limits: UsageLimit[] };

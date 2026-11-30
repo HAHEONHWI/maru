@@ -13,6 +13,7 @@ export type UsageInstall = {
   readonly deviceId: string;
   readonly name: string;
   readonly signedIn: boolean | null;
+  readonly connected: boolean;
   readonly identity: string | null;
 };
 
@@ -27,6 +28,7 @@ export type UsageSeat = {
 export type UsageTarget =
   | { readonly kind: "local" }
   | { readonly kind: "missing" }
+  | { readonly kind: "hidden" }
   | { readonly kind: "unsigned"; readonly device: string }
   | { readonly kind: "seats"; readonly seats: readonly UsageSeat[] };
 
@@ -37,9 +39,10 @@ export function usageTarget(
   installs: readonly UsageInstall[],
 ): UsageTarget {
   if (installs.length === 0) return { kind: "local" };
+  const named = installs.filter((install) => install.name === agent);
   const live = new Map(devices.map((device) => [device.id, device]));
   const rows = installs.flatMap((install) => {
-    if (install.name !== agent) return [];
+    if (install.name !== agent || !install.connected) return [];
     const device = live.get(install.deviceId);
     return device === undefined ? [] : [{ install, device }];
   });
@@ -56,7 +59,7 @@ export function usageTarget(
   if (seats.length > 0) return { kind: "seats", seats };
   const firstOut = rows.sort(compare)[0];
   if (firstOut !== undefined) return { kind: "unsigned", device: firstOut.device.name };
-  return { kind: "missing" };
+  return named.some((install) => live.has(install.deviceId)) ? { kind: "hidden" } : { kind: "missing" };
 }
 
 function seatOf(device: UsageDevice, install: UsageInstall, primaryId: string | null): UsageSeat {

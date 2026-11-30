@@ -5,6 +5,8 @@
 - Issue: none yet
 - Related: spec [0029](0029-subscription-engines.md) (Maru does not read, extract, or reuse a CLI's OAuth tokens), spec [0027](0027-maru-server.md) (§2.2 accounts, the wires, the vendor sign-in rule; §8), spec [0019](0019-model-accounts.md), spec [0026](0026-model-fallback-and-failed-turns.md), spec [0032](0032-get-started-and-bot-templates.md) (the reference app that reads usage with the CLI's token), spec [0044](0044-models-page.md), DESIGN.md (Models page)
 
+Updated 2026-11-30: the Usage tab of spec 0027 §2.14 now reads in the background every minute and pushes `usage` events. It drops agents that are not connected, reads Antigravity over HTTP, and feeds a usage ring beside the composer's model picker. The account card and its ring below are unchanged.
+
 Updated 2026-11-24: the usage ring no longer sits in the sidebar. It is the small ring on a Models provider row. Window text is behind that row's Usage action. Both still read the usage already on `account.list`. The page does not call `usage.list` or a vendor usage URL, and it keeps the last fraction in memory so a refresh that drops the field does not flash an empty ring.
 
 ## Goal
@@ -29,7 +31,7 @@ Maru never does any of these, whatever the user asks:
 
 If the only way to get a figure for an account kind breaks the rule, that kind shows no usage.
 
-The Usage tab (spec [0027](0027-maru-server.md) §2.14) is a separate on-demand read, cached for five minutes, with an explicit refresh. It is not this account card. The card still has no refresh button and still changes only as a side effect of a turn. The card does not read a credential file. The Usage tab asks Claude and Codex through their own CLIs. For Cursor and Grok it uses the session those CLIs store and the endpoint those CLIs call, and it does not print, log, or keep that session. Neither path calls `api.anthropic.com/api/oauth/usage` or `chatgpt.com/backend-api/wham/usage`. Running an engine (spec [0029](0029-subscription-engines.md)) still does not read a CLI credential.
+The Usage tab (spec [0027](0027-maru-server.md) §2.14) is a separate read. The rule above governs this account card, not that tab. The tab reads each agent in the background every minute and after a turn ends, has an explicit refresh, and feeds the composer's usage ring. For Antigravity it sends `antigravity/cli/<version>` as the User-Agent, because the quota endpoint refuses any other. It is not this account card. The card still has no refresh button and still changes only as a side effect of a turn. The card does not read a credential file. The Usage tab asks Claude and Codex through their own CLIs. For Cursor, Grok, and Antigravity it uses the session those CLIs store and the endpoint those CLIs call, and it does not print, log, or keep that session. Neither path calls `api.anthropic.com/api/oauth/usage` or `chatgpt.com/backend-api/wham/usage`. Running an engine (spec [0029](0029-subscription-engines.md)) still does not read a CLI credential.
 
 ## User stories
 
@@ -73,7 +75,8 @@ Every row was read on 2026-11-23. "Built" means Maru captures it. Nothing here w
 | Worker engines over ACP in general | ACP's `usage_update` carries the context size (`used`, `size`) and an optional `cost`. No plan allowance, quota, or reset time | No | The protocol has no field for it; anything more is one vendor's `_meta` |
 | Cursor CLI: `GetCurrentPeriodUsage` on the dashboard host the CLI calls, with the bearer token in the CLI's `auth.json` | `planUsage.totalPercentUsed` (and the auto and API percents when present), plus `billingCycleStart` and `billingCycleEnd` as epoch milliseconds | Usage view only (spec 0027 §2.14). Not this card | The account card does not ask. The Usage tab makes the CLI's own call and does not log the token |
 | Grok CLI: `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits` with the key in the CLI's `auth.json` | `config.creditUsagePercent` and `config.currentPeriod` (`type`, `start`, `end`). A missing percent with a complete weekly or monthly period is 0 | Usage view only (spec 0027 §2.14). Not this card | The account card does not ask. The Usage tab makes the CLI's own call and does not log the key. A custom deployment is left to `grok usage` |
-| Other Worker engines (Kiro, Auggie, Antigravity) | Antigravity's Usage view reads `agy -p /quota` (spec 0027 §2.14). Kiro and Auggie are not researched for this card | No on this card | Out of scope for the account card |
+| Antigravity CLI: `POST v1internal:retrieveUserQuotaSummary` on the Cloud Code host the CLI calls, with the access token in the CLI's `antigravity-oauth-token` | Per model group, a five-hour and a weekly bucket with `remainingFraction` and `resetTime`: the same figures `agy -p /quota` prints | Usage view only (spec 0027 §2.14). Not this card | The account card does not ask. The Usage tab makes the CLI's own call, falls back to `agy -p /quota` at most every 5 minutes, and does not log or keep the token |
+| Other Worker engines (Kiro, Auggie) | Not researched for this card | No on this card | Out of scope for the account card |
 
 ### What was read
 

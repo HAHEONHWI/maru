@@ -1,15 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
-import { MAX_USAGE_ROWS, USAGE_AGENTS, type Device, type Result, type UsageAgent, type UsageAgentName } from "@chaeyn/maru-protocol";
+import { USAGE_AGENTS, type Device, type UsageAgentName } from "@chaeyn/maru-protocol";
 import { listAgents } from "../agents/agents.js";
 import type { SshScript } from "../agents/ssh.js";
 import { listDevices, readDevice, readPrimary } from "../devices/devices.js";
 import { runSshScript } from "../devices/ssh.js";
 import { deviceAsks, type DeviceAsks } from "../join/ask.js";
-import { READ_TIMEOUT_MS, readAgent, readFailure, systemUsageDeps, type AgentReading, type UsageDeps } from "./read.js";
+import type { Hub } from "../protocol/hub.js";
+import { READ_TIMEOUT_MS, readAgent, readFailure, type AgentReading, type UsageDeps } from "./read.js";
 import { sshUsageDeps } from "./remote.js";
-import { DEVICE_OFFLINE, usageTarget, type UsageDevice, type UsageInstall, type UsageSeat } from "./place.js";
-
-type UsageList = Result<"usage.list">;
+import { usageTarget, type UsageDevice, type UsageInstall, type UsageSeat } from "./place.js";
 
 export const JOINED_READ_MS = READ_TIMEOUT_MS + 10_000;
 const CANNOT_READ = "that device cannot run a usage read";
@@ -22,138 +21,92 @@ export type UsageServices = {
   readonly dataDir?: string;
   readonly ssh?: SshScript;
   readonly asks?: Pick<DeviceAsks, "ask" | "online">;
+  readonly hub?: Pick<Hub, "pass">;
 };
 
-type SeatRow = {
+export type Seat = {
+  readonly key: string;
+  readonly agent: UsageAgentName;
   readonly device: string;
   readonly identity: string | null;
-  readonly reading: AgentReading;
-  readonly checkedAt: string;
-  readonly offline: boolean;
+  readonly credential: string;
+  readonly place: UsageSeat | null;
 };
 
-type Remembered = { readonly reading: AgentReading; readonly checkedAt: string };
+export type FixedRow = { readonly device: string; readonly unknown: string };
 
-const lastReadings = new WeakMap<DatabaseSync, Map<string, Remembered>>();
-
-export async function collectUsage(services: UsageServices): Promise<UsageList> {
-  const checkedAt = services.now().toISOString();
-  const devices = listDevices(services.db).filter((device) => !device.revoked).map(toUsageDevice);
-  const installs = listAgents(services.db).map(toInstall);
-  const context: PlaceContext = {
-    primaryId: readPrimary(services.db),
-    devices,
-    installs,
-    localName: deviceName(services.db),
-    localDeps: services.usage ?? systemUsageDeps(services.runEnv, services.now),
-    checkedAt,
-  };
-  const perAgent = await Promise.all(
-    USAGE_AGENTS.map(async (agent) => merge(await readPlaced(agent, services, context)).map((row) => toAgent(agent, row))),
-  );
-  return { agents: perAgent.flat().slice(0, MAX_USAGE_ROWS), checkedAt };
-}
-
-type PlaceContext = {
-  readonly primaryId: string | null;
-  readonly devices: readonly UsageDevice[];
-  readonly installs: readonly UsageInstall[];
-  readonly localName: string;
-  readonly localDeps: UsageDeps;
-  readonly checkedAt: string;
+export type AgentPlan = {
+  readonly agent: UsageAgentName;
+  readonly fixed: FixedRow | null;
+  readonly seats: readonly Seat[];
 };
 
-async function readPlaced(agent: UsageAgentName, services: UsageServices, context: PlaceContext): Promise<SeatRow[]> {
-  const target = usageTarget(agent, context.primaryId, context.devices, context.installs);
-  const row = (device: string, reading: AgentReading): SeatRow => ({
-    device,
-    identity: null,
-    reading,
-    checkedAt: context.checkedAt,
-    offline: false,
-  });
-  if (target.kind === "local") return [row(context.localName, await readSafely(agent, context.localDeps))];
-  if (target.kind === "missing") return [row(context.localName, absent("Not installed"))];
-  if (target.kind === "unsigned") return [row(target.device, absent("Not signed in"))];
-  const rows = await Promise.all(target.seats.map((seat) => readSeat(agent, seat, services, context)));
-  const installed = rows.filter((entry) => entry.reading.unknown !== "Not installed");
-  if (installed.length > 0) return installed;
-  return [row(target.seats[0]?.name ?? context.localName, absent("Not installed"))];
-}
+export type SeatResult = { readonly reading: AgentReading | null; readonly offline: boolean };
 
-async function readSeat(agent: UsageAgentName, seat: UsageSeat, services: UsageServices, context: PlaceContext): Promise<SeatRow> {
-  const base = { device: seat.name, identity: seat.identity, checkedAt: context.checkedAt, offline: false };
-  if (seat.kind === "primary") return { ...base, reading: await readSafely(agent, context.localDeps) };
-  if (seat.kind === "ssh" && seat.sshAlias !== null && seat.sshAlias.length > 0) {
-    const deps = sshUsageDeps(seat.sshAlias, services.ssh ?? sshFrom(services), services.now);
-    return { ...base, reading: await readSafely(agent, deps) };
-  }
-  if (seat.kind === "joined") return readJoined(agent, seat, services, base);
-  return { ...base, reading: absent(readFailure(agent, new Error(CANNOT_READ))) };
-}
-
-async function readJoined(
-  agent: UsageAgentName,
-  seat: UsageSeat,
-  services: UsageServices,
-  base: Omit<SeatRow, "reading">,
-): Promise<SeatRow> {
-  const asks = services.asks ?? deviceAsks(services.db);
-  let memory = lastReadings.get(services.db);
-  if (memory === undefined) {
-    memory = new Map();
-    lastReadings.set(services.db, memory);
-  }
-  const key = `${seat.id}\n${agent}`;
-  const offline = (): SeatRow => {
-    const last = memory.get(key);
-    if (last === undefined) return { ...base, reading: absent(DEVICE_OFFLINE), offline: true };
-    return { ...base, reading: last.reading, checkedAt: last.checkedAt, offline: true };
-  };
-  if (!asks.online(seat.id)) return offline();
-  try {
-    const reading = await asks.ask(seat.id, "usage.read", { agent }, { timeoutMs: JOINED_READ_MS });
-    memory.set(key, { reading, checkedAt: base.checkedAt });
-    return { ...base, reading };
-  } catch (error) {
-    if (!asks.online(seat.id)) return offline();
-    return { ...base, reading: absent(readFailure(agent, error)) };
-  }
-}
-
-function merge(rows: readonly SeatRow[]): Array<SeatRow & { readonly devices: readonly string[] }> {
-  const groups = new Map<string, SeatRow[]>();
-  const out: SeatRow[][] = [];
-  for (const row of rows) {
-    const key = row.identity?.trim().toLowerCase() ?? "";
-    const group = key.length > 0 ? groups.get(key) : undefined;
-    if (group !== undefined) {
-      group.push(row);
-      continue;
+export function planUsage(db: DatabaseSync): AgentPlan[] {
+  const devices = listDevices(db).filter((device) => !device.revoked).map(toUsageDevice);
+  const agents = listAgents(db);
+  const installs = agents.map(toInstall);
+  const primaryId = readPrimary(db);
+  const localName = deviceName(db, primaryId);
+  return USAGE_AGENTS.map((agent) => {
+    const target = usageTarget(agent, primaryId, devices, installs);
+    if (target.kind === "local") {
+      return { agent, fixed: null, seats: [{ key: `local\n${agent}`, agent, device: localName, identity: null, credential: "", place: null }] };
     }
-    const next = [row];
-    if (key.length > 0) groups.set(key, next);
-    out.push(next);
-  }
-  return out.map((group) => {
-    const first = group[0] as SeatRow;
-    const best = group.find((row) => row.reading.unknown === null && !row.offline) ?? group.find((row) => !row.offline) ?? first;
-    return { ...best, devices: group.map((row) => row.device) };
+    if (target.kind === "missing") return { agent, fixed: { device: localName, unknown: "Not installed" }, seats: [] };
+    if (target.kind === "hidden") return { agent, fixed: null, seats: [] };
+    if (target.kind === "unsigned") return { agent, fixed: { device: target.device, unknown: "Not signed in" }, seats: [] };
+    return {
+      agent,
+      fixed: null,
+      seats: target.seats.map((seat) => {
+        const install = installs.find((entry) => entry.deviceId === seat.id && entry.name === agent);
+        return {
+          key: `${seat.id}\n${agent}`,
+          agent,
+          device: seat.name,
+          identity: seat.identity,
+          credential: `${String(install?.signedIn ?? null)}\n${seat.identity ?? ""}\n${seat.kind}\n${seat.sshAlias ?? ""}`,
+          place: seat,
+        };
+      }),
+    };
   });
 }
 
-function toAgent(agent: UsageAgentName, row: SeatRow & { readonly devices: readonly string[] }): UsageAgent {
-  return {
-    agent,
-    device: row.device,
-    plan: row.reading.plan,
-    limits: [...row.reading.limits],
-    unknown: row.reading.unknown,
-    checkedAt: row.checkedAt,
-    ...(row.devices.length > 1 ? { devices: [...row.devices] } : {}),
-    ...(row.identity === null ? {} : { account: row.identity }),
-    ...(row.offline ? { offline: true } : {}),
-  };
+export async function readSeat(seat: Seat, services: UsageServices, local: UsageDeps): Promise<SeatResult> {
+  const place = seat.place;
+  if (place === null || place.kind === "primary") return { reading: await readSafely(seat.agent, local), offline: false };
+  if (place.kind === "ssh" && place.sshAlias !== null && place.sshAlias.length > 0) {
+    const deps = sshUsageDeps(place.sshAlias, services.ssh ?? sshFrom(services), services.now);
+    return { reading: await readSafely(seat.agent, deps), offline: false };
+  }
+  if (place.kind === "joined") {
+    const asks = askerOf(services);
+    if (!asks.online(place.id)) return { reading: null, offline: true };
+    try {
+      const reading = await asks.ask(place.id, "usage.read", { agent: seat.agent }, { timeoutMs: JOINED_READ_MS });
+      return { reading, offline: false };
+    } catch (error) {
+      if (!asks.online(place.id)) return { reading: null, offline: true };
+      return { reading: absent(readFailure(seat.agent, error)), offline: false };
+    }
+  }
+  return { reading: absent(readFailure(seat.agent, new Error(CANNOT_READ))), offline: false };
+}
+
+export function seatOnline(seat: Seat, services: UsageServices): boolean | null {
+  if (seat.place?.kind !== "joined") return null;
+  return askerOf(services).online(seat.place.id);
+}
+
+export function absent(unknown: string | null): AgentReading {
+  return { plan: null, limits: [], unknown };
+}
+
+function askerOf(services: UsageServices): Pick<DeviceAsks, "ask" | "online"> {
+  return services.asks ?? deviceAsks(services.db);
 }
 
 function sshFrom(services: UsageServices): SshScript {
@@ -166,10 +119,6 @@ async function readSafely(agent: UsageAgentName, deps: UsageDeps): Promise<Agent
   } catch (error) {
     return absent(readFailure(agent, error));
   }
-}
-
-function absent(unknown: string): AgentReading {
-  return { plan: null, limits: [], unknown };
 }
 
 function toUsageDevice(device: Device): UsageDevice {
@@ -185,12 +134,12 @@ function toInstall(agent: {
   readonly device: string;
   readonly name: string;
   readonly signedIn: boolean | null;
+  readonly connected: boolean;
   readonly identity?: string;
 }): UsageInstall {
-  return { deviceId: agent.device, name: agent.name, signedIn: agent.signedIn, identity: agent.identity ?? null };
+  return { deviceId: agent.device, name: agent.name, signedIn: agent.signedIn, connected: agent.connected, identity: agent.identity ?? null };
 }
 
-function deviceName(db: DatabaseSync): string {
-  const primary = readPrimary(db);
+function deviceName(db: DatabaseSync, primary: string | null): string {
   return (primary === null ? null : readDevice(db, primary)?.name) ?? "This device";
 }
