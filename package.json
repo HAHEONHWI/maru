@@ -2,7 +2,7 @@
   "name": "maru",
   "private": true,
   "author": "Geunyoung Chae (chaeyn)",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "workspaces": [
     "apps/*",
     "packages/*",
