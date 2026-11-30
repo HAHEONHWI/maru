@@ -6,6 +6,10 @@ import type {
   WorkersSnapshot,
 } from '../../shared/jobs'
 
+const FAKE_EXEC_OUTPUT =
+  '! First copy your one-time code: 1A2B-3C4D\r\n' +
+  'Open this page to sign in: https://github.example.com/login/device?client_id=fake-client-0123456789&scope=repo%20read%3Aorg&state=fake-state-abcdef\r\n'
+
 const sampleWorker: WorkerView = {
   version: 1,
   id: '20261117-demo',
@@ -326,11 +330,12 @@ export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersAp
     terminalAttach: async (input) => {
       seq += 1
       const sessionId = `fake-term-${String(seq)}`
-      queueMicrotask(() => {
+      setTimeout(() => {
         for (const cb of terminalDataListeners.get(sessionId) ?? []) {
           cb(`Connected (${input.mode}) to ${input.workerId}\r\n`)
+          if (input.execId) cb(FAKE_EXEC_OUTPUT)
         }
-      })
+      }, 0)
       return { ok: true, sessionId, mode: input.mode }
     },
     terminalInput: (sessionId, data) => {

@@ -1132,6 +1132,7 @@ function runCard(
   outcome: RunCard['outcome'],
   reason: string,
   device: string | null = null,
+  exec: string | null = null,
 ): Message {
   const run: RunCard = {
     command,
@@ -1140,7 +1141,7 @@ function runCard(
     approval: `appr-${name}`,
     outcome,
     device,
-    exec: null,
+    exec,
   }
   return msg('assistant', `${reason}\n\n${command}`, timestamp, { id: `run:fake-${name}`, run })
 }
@@ -1166,6 +1167,15 @@ function seedRunCards(start: number): Message[] {
       null,
       'Store the release key',
       'dev-laptop',
+    ),
+    runCard(
+      'running',
+      start + 180 * SECOND,
+      'gh auth login --web',
+      null,
+      'Sign in to GitHub',
+      'dev-laptop',
+      'fake-exec-running',
     ),
   ]
 }
