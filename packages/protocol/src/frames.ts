@@ -11,6 +11,7 @@ import {
   oneOf,
   parse,
   string,
+  type Fields,
   type Infer,
   type Issue,
   type Parsed,
@@ -85,6 +86,7 @@ export type EventFrame = {
 
 export type ServerFrame =
   | { readonly kind: "event"; readonly frame: EventFrame }
+  | { readonly kind: "unknown event"; readonly event: string; readonly seq: number }
   | { readonly kind: "response"; readonly method: MethodName; readonly frame: ResponseFrame };
 
 export type RequestFailure = {
@@ -111,14 +113,14 @@ export function parseParams<M extends MethodName>(method: M, value: unknown): Pa
   return parse(schema, value) as Parsed<Params<M>>;
 }
 
-export function parseResult<M extends MethodName>(method: M, value: unknown): Parsed<Result<M>> {
+export function parseResult<M extends MethodName>(method: M, value: unknown, fields: Fields): Parsed<Result<M>> {
   const schema: Schema<unknown> = METHODS[method].result;
-  return parse(schema, value) as Parsed<Result<M>>;
+  return parse(schema, value, fields) as Parsed<Result<M>>;
 }
 
-export function parseEventData<E extends EventName>(event: E, value: unknown): Parsed<EventData<E>> {
+export function parseEventData<E extends EventName>(event: E, value: unknown, fields: Fields): Parsed<EventData<E>> {
   const schema: Schema<unknown> = EVENTS[event];
-  return parse(schema, value) as Parsed<EventData<E>>;
+  return parse(schema, value, fields) as Parsed<EventData<E>>;
 }
 
 export function parseRequestFrame(value: unknown): { readonly ok: true; readonly value: RequestFrame } | RequestFailure {
@@ -138,18 +140,25 @@ export function parseRequestFrame(value: unknown): { readonly ok: true; readonly
   return { ok: true, value: { id, method, params: checked.value } as RequestFrame };
 }
 
-export function parseServerFrame(value: unknown, methodOf: (id: number) => MethodName | undefined): Parsed<ServerFrame> {
+export function parseServerFrame(
+  value: unknown,
+  methodOf: (id: number) => MethodName | undefined,
+  fields: Fields,
+): Parsed<ServerFrame> {
   if (isPlainObject(value) && Object.hasOwn(value, "event")) {
-    const envelope = parse(eventEnvelope, value);
+    const envelope = parse(eventEnvelope, value, fields);
     if (!envelope.ok) return envelope;
     const { event, seq: eventSeq, data } = envelope.value;
-    if (!isEventName(event)) return { ok: false, issues: [{ path: "event", message: `unknown event ${event}` }] };
-    const checked = parseEventData(event, data);
+    if (!isEventName(event)) {
+      if (fields === "open") return { ok: true, value: { kind: "unknown event", event, seq: eventSeq } };
+      return { ok: false, issues: [{ path: "event", message: `unknown event ${event}` }] };
+    }
+    const checked = parseEventData(event, data, fields);
     if (!checked.ok) return { ok: false, issues: prefix("data", checked.issues) };
     return { ok: true, value: { kind: "event", frame: { event, seq: eventSeq, data: checked.value } as EventFrame } };
   }
 
-  const envelope = parse(responseEnvelope, value);
+  const envelope = parse(responseEnvelope, value, fields);
   if (!envelope.ok) return envelope;
   const { id, ok, result, error } = envelope.value;
   const method = methodOf(id);
@@ -163,7 +172,7 @@ export function parseServerFrame(value: unknown, methodOf: (id: number) => Metho
   if (error !== undefined || result === undefined) {
     return { ok: false, issues: [{ path: "result", message: "a successful response has a result and no error" }] };
   }
-  const checked = parseResult(method, result);
+  const checked = parseResult(method, result, fields);
   if (!checked.ok) return { ok: false, issues: prefix("result", checked.issues) };
   return { ok: true, value: { kind: "response", method, frame: { id, ok, result: checked.value } } };
 }

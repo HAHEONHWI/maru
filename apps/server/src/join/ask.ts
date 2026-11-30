@@ -150,7 +150,7 @@ export function createDeviceAsks(db: DatabaseSync): DeviceAsks {
       const parsed = parseDeviceFrame(value, (id) => {
         const ask = open.get(id);
         return ask?.connection === connection ? ask.name : undefined;
-      });
+      }, "open");
       if (!parsed.ok) {
         if (parsed.id === null || open.get(parsed.id)?.connection !== connection) return;
         abandon(parsed.id, new MethodError("internal", `device ${connection.device} sent an answer this build cannot read`));

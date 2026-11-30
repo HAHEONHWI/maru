@@ -17,7 +17,9 @@ export const RETRY_MS = 1_000;
 export const MAX_RETRY_MS = 30_000;
 export const IDLE_MS = 60_000;
 const CLOSE_GOING_AWAY = 1001;
+const CLOSE_UNSUPPORTED = 1003;
 const CLOSE_ABNORMAL = 1006;
+export const UNREADABLE_REASON = "this joined build cannot read the primary; update Maru Server on this device";
 const CLOSE_REFUSED = 4401;
 const CLOSE_REVOKED = 4403;
 const CLOSE_WAIT_MS = 1_000;
@@ -168,6 +170,15 @@ export class PrimaryLink {
     this.#closed(socket, CLOSE_ABNORMAL, reason);
   }
 
+  #unreadable(socket: WebSocket, issue: string): void {
+    this.#options.log("error", "join-unreadable", { issue: issue.slice(0, 200) });
+    this.#halt("version-mismatch");
+    this.#socket = null;
+    this.#failPending();
+    this.#options.onDropped?.();
+    socket.close(CLOSE_UNSUPPORTED, UNREADABLE_REASON);
+  }
+
   #receive(socket: WebSocket, data: RawData): void {
     if (socket !== this.#socket || !Buffer.isBuffer(data)) return;
     const json = parseJson(data.toString("utf8"));
@@ -175,11 +186,13 @@ export class PrimaryLink {
       this.#ask(socket, json.value);
       return;
     }
-    const parsed = json.ok ? parseServerFrame(json.value, (frameId) => this.#methodOf(frameId)) : null;
+    const parsed = json.ok ? parseServerFrame(json.value, (frameId) => this.#methodOf(frameId), "open") : null;
     if (parsed === null || !parsed.ok) {
-      this.#drop(socket, "the primary sent a frame this build cannot read");
+      const issue = parsed?.issues[0];
+      this.#unreadable(socket, issue === undefined ? "not JSON" : `${issue.path} ${issue.message}`);
       return;
     }
+    if (parsed.value.kind === "unknown event") return;
     if (parsed.value.kind === "response") {
       const frame = parsed.value.frame;
       if (frame.id === HELLO_ID) this.#helloAnswered(socket, frame);

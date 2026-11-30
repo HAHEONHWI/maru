@@ -211,7 +211,7 @@ export class SettingsCache {
         if (frame.error.code === "not_found") continue;
         throw new Error(frame.error.message);
       }
-      const parsed = parseResult("conversation.read", frame.result);
+      const parsed = parseResult("conversation.read", frame.result, "open");
       if (!parsed.ok) throw new Error("conversation.read did not match");
       pages.set(item.id, parsed.value);
     }
@@ -251,7 +251,7 @@ export class SettingsCache {
   async #read<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>> {
     const frame = await this.#link.call(method, params);
     if (!frame.ok) throw new Error(frame.error.message);
-    const parsed = parseResult(method, frame.result);
+    const parsed = parseResult(method, frame.result, "open");
     if (!parsed.ok) throw new Error(`${method} did not match`);
     return parsed.value;
   }

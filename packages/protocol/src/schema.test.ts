@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { METHODS, pairRequest, pairResponse } from "./methods.js";
 import { account, chain, connectionTool, conversation, id, MAX_CHAIN_ENTRIES, MAX_USAGE_WINDOWS, message, slug, timestamp } from "./model.js";
-import { jsonValue, jsonValueOf, object, parse, string } from "./schema.js";
+import { array, jsonValue, jsonValueOf, nullable, object, parse, string, tagged } from "./schema.js";
 
 describe("field rules", () => {
   it("accepts ids and refuses ids with spaces, slashes, or a leading dot", () => {
@@ -27,6 +27,16 @@ describe("field rules", () => {
     if (!result.ok) {
       expect(result.issues.map((issue) => issue.path).sort()).toEqual(["__proto__", "constructor"]);
     }
+  });
+
+  it("passes over unknown fields at any depth only when open", () => {
+    const schema = object({ items: array(nullable(object({ a: string() }))) }, { tag: tagged("kind", { one: object({ b: string() }, {}) }) });
+    const later = { items: [{ a: "x", z: 1 }, null], tag: { kind: "one", b: "y", z: 2 }, z: 3 };
+    expect(parse(schema, later, "open")).toEqual({ ok: true, value: later });
+    const closed = parse(schema, later);
+    expect(closed.ok).toBe(false);
+    if (!closed.ok) expect(closed.issues.map((issue) => issue.path).sort()).toEqual(["items[0].z", "tag.z", "z"]);
+    expect(parse(schema, { items: [{ a: 1, z: 1 }] }, "open")).toEqual({ ok: false, issues: [{ path: "items[0].a", message: "must be a string" }] });
   });
 
   it("reports a missing required field by path", () => {

@@ -551,14 +551,14 @@ describe("plugins", () => {
     const frame = renderEvent(db, stored);
     if (frame === null || frame.event !== "plugin") throw new Error("plugin event did not render");
     expect(frame.data).toMatchObject({ change: "upsert", plugin: { id: "notes", source: "folder" } });
-    expect(parseEventData("plugin", frame.data).ok).toBe(true);
+    expect(parseEventData("plugin", frame.data, "closed").ok).toBe(true);
     await removePlugin(db, memorySecrets(), data, "notes", NOW, ACTOR);
     const deleted = eventsAfter(db, stored.seq).find((event) => event.type === "plugin");
     if (deleted === undefined) throw new Error("missing plugin delete");
     const gone = renderEvent(db, deleted);
     if (gone === null || gone.event !== "plugin") throw new Error("plugin delete did not render");
     expect(gone.data).toEqual({ change: "delete", id: "notes" });
-    expect(parseEventData("plugin", gone.data).ok).toBe(true);
+    expect(parseEventData("plugin", gone.data, "closed").ok).toBe(true);
   });
 
   it("refuses a plugin tree that contains a symlink", () => {

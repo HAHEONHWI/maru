@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { PROTOCOL_VERSION, type EventFrame, type ResponseFrame } from "@chaeyn/maru-protocol";
+import { id, object, parse, PROTOCOL_VERSION, seq, type EventFrame, type ResponseFrame } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
@@ -78,6 +78,19 @@ function createBot(fixture: Fixture, id: string): Promise<unknown> {
 const STARTUP_EVENTS = 8;
 
 describe("pairing, hello, and resume", () => {
+  it("leaves dataId out of a joined device's hello, so a joined build from before dataId can read it", async () => {
+    const fixture = await serve();
+    const issued = await callMethod(fixture.daemon.socketPath, "device.add", { name: "test-box", kind: "joined", key: "joined-key" });
+    if (issued.kind === "ssh") throw new Error("expected a pairing code");
+    const key = newKey();
+    const response = await pairOver(fixture.daemon.port, issued.code, key);
+    expect(response.status).toBe(200);
+    const { device } = (await response.json()) as { device: string };
+    const client = await connect(fixture);
+    const hello = okResult(await client.hello(device, key, 0));
+    expect(parse(object({ device: id, eventSeq: seq }), hello).ok).toBe(true);
+  });
+
   it("pairs, connects, creates bots, and resumes after a cut with every event once", async () => {
     const fixture = await serve();
     const device = await pairedDevice(fixture);

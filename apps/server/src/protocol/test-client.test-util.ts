@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import {
   helloSignedText,
+  isPrimaryFrame,
   parseJson,
   parseServerFrame,
   PROTOCOL_VERSION,
@@ -120,7 +121,8 @@ export class TestClient {
     if (!Buffer.isBuffer(data)) throw new Error("server sent a binary frame");
     const json = parseJson(data.toString("utf8"));
     if (!json.ok) throw new Error("server sent non-JSON");
-    const parsed = parseServerFrame(json.value, (id) => this.#pending.get(id)?.method);
+    if (isPrimaryFrame(json.value)) return;
+    const parsed = parseServerFrame(json.value, (id) => this.#pending.get(id)?.method, "closed");
     if (!parsed.ok) throw new Error(`server sent an invalid frame: ${JSON.stringify(parsed.issues)}`);
     if (parsed.value.kind === "response") {
       const pending = this.#pending.get(parsed.value.frame.id);
@@ -128,6 +130,7 @@ export class TestClient {
       pending?.resolve(parsed.value.frame);
       return;
     }
+    if (parsed.value.kind === "unknown event") throw new Error(`server sent an unknown event ${parsed.value.event}`);
     this.events.push(parsed.value.frame);
     for (const wake of this.#waiters.splice(0)) wake();
   }

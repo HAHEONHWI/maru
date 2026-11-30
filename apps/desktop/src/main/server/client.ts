@@ -86,6 +86,9 @@ const REFUSALS: Record<MaruServerRefusal, string> = {
   version_mismatch: 'Maru and the server speak different protocol versions. Update the older one.',
 }
 
+export const UNREADABLE_TEXT =
+  'Maru Server sent data this version of Maru cannot read. Update Maru to reconnect.'
+
 function isRefusal(code: ErrorCode): code is MaruServerRefusal {
   return Object.hasOwn(REFUSALS, code)
 }
@@ -357,17 +360,18 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
     listen()
     const json = parseJson(textOf(data))
     const parsed = json.ok
-      ? parseServerFrame(json.value, (id) => pending.get(id)?.method)
+      ? parseServerFrame(json.value, (id) => pending.get(id)?.method, 'open')
       : { ok: false as const, issues: json.issues }
     if (!parsed.ok) {
       const issue = parsed.issues[0]
-      drop(
-        socket,
+      options.log?.(
         `the server sent a frame Maru cannot read (${issue ? `${issue.path} ${issue.message}` : 'unknown'})`,
       )
+      blockRelease(UNREADABLE_TEXT)
       return
     }
     const frame = parsed.value
+    if (frame.kind === 'unknown event') return
     if (frame.kind === 'response') {
       const call = pending.get(frame.frame.id)
       pending.delete(frame.frame.id)

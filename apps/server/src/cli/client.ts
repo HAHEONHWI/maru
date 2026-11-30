@@ -94,7 +94,7 @@ export async function callMethod<M extends MethodName>(
   const timeout = headed ? Math.max(timeoutMs ?? 0, APPROVAL_WAIT_MS) : timeoutMs ?? base;
   const headers = headed ? { [TURN_TOKEN_HEADER]: token } : undefined;
   const response = await requestDaemon(socketPath, "/rpc", { id: 1, method, params }, timeout, headers);
-  const parsed = parseServerFrame(response.body, () => method);
+  const parsed = parseServerFrame(response.body, () => method, "open");
   if (!parsed.ok || parsed.value.kind !== "response") {
     throw new DaemonError("bad-response", `the daemon answered ${method} with an unexpected frame`);
   }
