@@ -1,5 +1,6 @@
 import {
   checkPeers,
+  EVENT_NAMES,
   FeatureMissingError,
   helloSignedText,
   MIN_SERVER_VERSION,
@@ -124,7 +125,9 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       case 'hello':
         return { kind: 'connecting' }
       case 'live':
-        return { kind: 'connected' }
+        return serverFeatures === null
+          ? { kind: 'connected' }
+          : { kind: 'connected', features: serverFeatures }
       case 'waiting':
         return { kind: 'reconnecting', retryInMs: phase.retryInMs, reason: phase.reason }
       case 'refused':
@@ -332,6 +335,9 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       if (verdict.kind === 'update') {
         blockRelease(verdict.text)
         return
+      }
+      if (serverFeatures?.includes('features.report')) {
+        send(socket, 'features.report', { events: EVENT_NAMES }, () => undefined)
       }
       finishHello(socket)
     })

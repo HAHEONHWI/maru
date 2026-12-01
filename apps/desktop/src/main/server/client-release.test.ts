@@ -1,4 +1,4 @@
-import type { EventFrame } from '@chaeyn/maru-protocol'
+import { EVENT_NAMES, type EventFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { connectMaruServer, type MaruServerClient, type MaruServerClientOptions } from './client'
 import { FakeMaruServer } from './fake-server'
@@ -116,5 +116,28 @@ describe('feature negotiation', () => {
       name: 'FeatureMissingError',
       message: 'This needs a newer Maru Server. Update Maru Server.',
     })
+  })
+
+  it('reports the event kinds it reads to a server that lists features.report', async () => {
+    const server = await FakeMaruServer.start()
+    servers.push(server)
+    server.features = ['hello', 'app.version', 'features.report', 'bot.list']
+    const client = await connect(server)
+    await until(() => server.requests.some((request) => request.method === 'features.report'))
+    const report = server.requests.find((request) => request.method === 'features.report')
+    expect(report?.params).toEqual({ events: EVENT_NAMES })
+    await until(() => client.status().kind === 'connected')
+    expect(client.status()).toEqual({ kind: 'connected', features: server.features })
+  })
+
+  it('reports nothing to a server that does not list features.report', async () => {
+    for (const features of [null, ['hello', 'app.version', 'bot.list']]) {
+      const server = await FakeMaruServer.start()
+      servers.push(server)
+      server.features = features
+      const client = await connect(server)
+      await until(() => client.status().kind === 'connected')
+      expect(server.requests.some((request) => request.method === 'features.report')).toBe(false)
+    }
   })
 })

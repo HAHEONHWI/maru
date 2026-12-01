@@ -306,10 +306,16 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return { agents: applyAgentReport(db, caller.id, params.agents, now().toISOString()) };
   },
   "features.report": ({ db }, caller, params) => {
-    if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {
-      throw new MethodError("forbidden", "features.report runs for a joined device");
+    if (caller.kind !== "device") throw new MethodError("forbidden", "features.report runs for a connected device");
+    if (params.deviceRequests !== undefined) {
+      if (readDevice(db, caller.id)?.kind !== "joined") {
+        throw new MethodError("forbidden", "deviceRequests come from a joined device");
+      }
+      deviceAsks(db).advertise(caller.id, params.deviceRequests);
     }
-    deviceAsks(db).advertise(caller.id, params.deviceRequests);
+    if (params.events !== undefined && caller.connection !== undefined) {
+      caller.connection.events = new Set(params.events);
+    }
     return {};
   },
   "run.list": (services, _caller, params) => listRuns(services, params),

@@ -2957,6 +2957,8 @@ export class FakeMaruServer {
         }
         return { ok: true, result: { move: this.#move } }
       }
+      case 'features.report':
+        return { ok: true, result: {} }
       case 'app.version':
         if (this.peer === 'missing') return fail('unknown_method', 'app.version is not available')
         return {

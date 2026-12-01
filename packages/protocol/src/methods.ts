@@ -734,7 +734,7 @@ export const METHODS = {
     result: empty,
   },
   "features.report": {
-    params: object({ deviceRequests: featureList }),
+    params: object({}, { deviceRequests: featureList, events: featureList }),
     result: empty,
   },
   "device.exec": {
