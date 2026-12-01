@@ -51,6 +51,8 @@ import {
 } from './workerView'
 import { useRuns } from '../runs/useRuns'
 import { MessageQueue } from './MessageQueue'
+import { TerminalWaitNotice } from './TerminalWaitNotice'
+import { waitingOnTerminal } from './terminalWait'
 import { directMentionMembers } from './directMentions'
 import { EMPTY_MENTION_MEMBERS, type MentionTarget, type MessageActions } from './thread-context'
 import { messageTargets, replyQuote, replyRef } from './messages'
@@ -675,7 +677,8 @@ export function Conversation({
             {agent && runningSubagents > 0 && !dockListsSubagents && (
               <SubagentChip count={runningSubagents} agentId={agent.id} />
             )}
-            {openKey && (
+            {openKey && running && waitingOnTerminal(messages) && <TerminalWaitNotice />}
+            {openKey && !(running && waitingOnTerminal(messages)) && (
               <MessageQueue
                 items={queued}
                 onAction={(action) => void store.queue(openKey, action)}

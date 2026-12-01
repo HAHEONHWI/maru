@@ -1438,6 +1438,7 @@ export type FakeAssistantOptions = {
   lineBreaks?: boolean
   uuidBots?: boolean
   queued?: boolean
+  terminalWait?: boolean
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
@@ -1572,6 +1573,22 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         demo.run,
         ...demo.children.map((child) => child.run),
         ...(groupThread ? [] : [researchBattery]),
+        ...(serverBot && options.terminalWait === true
+          ? [
+              {
+                runId: 'fake-run-terminal-wait',
+                sessionKey: SERVER_BOT_KEY,
+                agentId: SERVER_BOT.id,
+                state: 'running' as const,
+                startedAt: Date.now() - MINUTE,
+                endedAt: null,
+                progress: 'Waiting for a terminal answer',
+                draft: '',
+                error: null,
+                steps: [],
+              },
+            ]
+          : []),
         {
           runId: 'fake-run-trends',
           sessionKey: 'agent:trends:digest',

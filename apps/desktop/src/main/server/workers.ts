@@ -55,6 +55,7 @@ export type ServerWorkers = {
   stop(input: Target): Promise<WorkersControlResult>
   rerun(input: Target): Promise<WorkersControlResult>
   dismiss(input: Target): Promise<WorkersControlResult>
+  skipExec(execId: string): Promise<WorkersControlResult>
   takeControl(input: Target): Promise<WorkersTakeControlResult>
   release(input: Target): Promise<WorkersControlResult>
   terminalAttach(
@@ -428,6 +429,8 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
       act(input, async (worker) =>
         upsert(await deps.call('worker.dismiss', { id: worker.id, key: newId() })),
       ),
+    skipExec: (execId) =>
+      control(() => deps.call('device.exec.skip', { exec: execId, key: newId() })),
     async takeControl(input) {
       const worker = owned(input)
       if (!worker) return { ok: false, error: 'This Worker is not listed for this bot.' }

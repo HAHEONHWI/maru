@@ -146,14 +146,47 @@ describe('run card', () => {
     expect(screen.getByText(/stays out of the chat/)).toBeTruthy()
   })
 
-  it('shows the terminal of a running device command, with no buttons', () => {
+  it('shows the terminal of a running device command with a Skip button and the chat hint', () => {
     const live = { ...card(null), device: 'dev-1', exec: 'exec-1' }
     render(<RunCard message={message('run-3', 'assistant', '', 1)} card={live} />)
     const article = screen.getByRole('article', { name: REASON })
     expect(article.getAttribute('data-state')).toBe('running')
-    expect(screen.getByText('Waiting for your answer')).toBeTruthy()
+    expect(screen.getByText('Waiting for your answer in this terminal')).toBeTruthy()
+    expect(screen.getByText('Replying in chat also cancels it.')).toBeTruthy()
     expect(article.querySelector('[data-exec="exec-1"]')).toBeTruthy()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Skip'])
+  })
+
+  it('skips the running command once, even from a double click', async () => {
+    const skipExec = vi.fn(async () => ({ ok: true as const }))
+    Object.defineProperty(window, 'maru', { configurable: true, value: { workers: { skipExec } } })
+    const live = { ...card(null), device: 'dev-1', exec: 'exec-1' }
+    render(<RunCard message={message('run-3', 'assistant', '', 1)} card={live} />)
+    const skip = screen.getByRole('button', { name: 'Skip' })
+    await act(async () => {
+      fireEvent.click(skip)
+      fireEvent.click(skip)
+    })
+    expect(skipExec).toHaveBeenCalledTimes(1)
+    expect(skipExec).toHaveBeenCalledWith('exec-1')
+  })
+
+  it('shows why a skip failed and lets the person try again', async () => {
+    const skipExec = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false as const, error: 'no command is waiting' })
+      .mockResolvedValueOnce({ ok: true as const })
+    Object.defineProperty(window, 'maru', { configurable: true, value: { workers: { skipExec } } })
+    const live = { ...card(null), device: 'dev-1', exec: 'exec-1' }
+    render(<RunCard message={message('run-3', 'assistant', '', 1)} card={live} />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    })
+    expect(screen.getByRole('alert').textContent).toBe('no command is waiting')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
+    })
+    expect(skipExec).toHaveBeenCalledTimes(2)
   })
 
   it('is a timeline row in place of the bubble', () => {

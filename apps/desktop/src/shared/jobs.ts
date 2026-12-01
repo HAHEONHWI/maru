@@ -159,6 +159,7 @@ export interface WorkersApi {
   takeControl(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
   release(input: WorkersReleaseInput): Promise<WorkersControlResult>
   rerun(input: WorkersStopInput): Promise<WorkersControlResult>
+  skipExec?(execId: string): Promise<WorkersControlResult>
   start?(input: WorkersStartInput): Promise<WorkersStartResult>
   startOptions?(): Promise<WorkerStartOptions>
   terminalAttach?(input: WorkerTerminalAttachInput): Promise<WorkerTerminalAttachResult>
@@ -181,6 +182,7 @@ export const WORKERS_CHANNELS = {
   takeControl: 'workers:take-control',
   release: 'workers:release',
   rerun: 'workers:rerun',
+  skipExec: 'workers:skip-exec',
   start: 'workers:start',
   startOptions: 'workers:start-options',
   terminalAttach: 'workers:terminal-attach',

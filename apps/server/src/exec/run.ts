@@ -8,6 +8,7 @@ import { NO_FOLDER_EXIT, NO_FOLDER_MARK, NOT_FOUND_EXIT, NOT_FOUND_MARK, STDIN_F
 export const EXEC_SESSION = "maru-exec";
 export const PANE_TAIL_LINES = 200;
 
+const PANE_TIMEOUT_HINT = ". The person did not answer in the terminal. Ask them in chat instead of opening the terminal again.";
 const POLL_MS = 500;
 const CHECK_TIMEOUT_MS = 15_000;
 
@@ -94,7 +95,7 @@ async function waitForExit(tmux: Tmux, target: string, request: ExecRequest, opt
     if (!state.ok) throw new MethodError("unavailable", "the terminal closed before the command ended");
     const [dead, status] = state.stdout.trim().split(" ");
     if (dead === "1") return exitCodeOf(status);
-    if (clock() >= deadline) throw timedOut(request.timeoutMs);
+    if (clock() >= deadline) throw timedOut(request.timeoutMs, PANE_TIMEOUT_HINT);
     await wait(options.pollMs ?? POLL_MS);
   }
 }
@@ -113,6 +114,6 @@ function refuseSetup(ran: ShellRun, request: ExecRequest): void {
   }
 }
 
-function timedOut(timeoutMs: number): MethodError {
-  return new MethodError("unavailable", `the command timed out after ${String(Math.round(timeoutMs / 1000))} s and was stopped`);
+function timedOut(timeoutMs: number, hint = ""): MethodError {
+  return new MethodError("unavailable", `the command timed out after ${String(Math.round(timeoutMs / 1000))} s and was stopped${hint}`);
 }

@@ -1158,6 +1158,7 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "device.rename": { params: [{ id: "dev-1", name: "Home", key: "k-30" }], result: [sampleDevice] },
   "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+  "device.exec.skip": { params: [{ exec: "exec-1", key: "k-31" }], result: [{}] },
   "device.exec": {
     params: [
       { device: "dev-1", command: ["echo", "ok"] },

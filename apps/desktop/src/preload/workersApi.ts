@@ -76,6 +76,7 @@ export function createWorkersApi(
       ipcRenderer.invoke(WORKERS_CHANNELS.takeControl, input),
     release: (input: WorkersReleaseInput) => ipcRenderer.invoke(WORKERS_CHANNELS.release, input),
     rerun: (input: WorkersStopInput) => ipcRenderer.invoke(WORKERS_CHANNELS.rerun, input),
+    skipExec: (execId: string) => ipcRenderer.invoke(WORKERS_CHANNELS.skipExec, execId),
     start: (input: WorkersStartInput) => ipcRenderer.invoke(WORKERS_CHANNELS.start, input),
     startOptions: () => ipcRenderer.invoke(WORKERS_CHANNELS.startOptions),
     terminalAttach: (input: WorkerTerminalAttachInput) =>

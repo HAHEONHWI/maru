@@ -13,6 +13,7 @@ export type DeviceArgs =
   | { readonly action: "ls" }
   | { readonly action: "rename"; readonly id: string; readonly name: string }
   | { readonly action: "revoke"; readonly id: string }
+  | { readonly action: "skip"; readonly exec: string }
   | { readonly action: "report" }
   | { readonly action: "pin-ls" }
   | { readonly action: "pin-set"; readonly scope: Pin["scope"]; readonly target: string; readonly device: string }
@@ -28,6 +29,7 @@ export const DEVICE_USAGE = `  device pair <name> [--joined]        print a one-
   device ls                            list paired devices
   device rename <id> <name>            rename a device
   device revoke <id>                   revoke a device and disconnect it
+  device skip <exec>                   cancel a command that waits for the person in a terminal
   device report                        on a joined device: send its cores, load and memory now
   device pin ls                        list the standing pins
   device pin set (--bot <id> | --workspace <folder>) <device>
@@ -51,6 +53,11 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
     const [id, ...extra] = rest;
     if (id === undefined || extra.length > 0) throw new UsageError("usage: maru device revoke <id>");
     return { action, id };
+  }
+  if (action === "skip") {
+    const [exec, ...extra] = rest;
+    if (exec === undefined || extra.length > 0) throw new UsageError("usage: maru device skip <exec>");
+    return { action, exec };
   }
   if (action === "add") {
     const [name, host, ...extra] = rest;
@@ -77,7 +84,7 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
   }
   if (action === "pin") return parsePinArgs(rest);
   if (action === "exec") return parseDeviceExecArgs(rest);
-  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | report | pin | exec | find | read");
+  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | skip | report | pin | exec | find | read");
 }
 
 function parsePinArgs(argv: readonly string[]): DeviceArgs {
@@ -154,6 +161,9 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
     case "revoke":
       await callMethod(socketPath, "device.revoke", { id: args.id, key: randomUUID() }, undefined, env);
       return `revoked ${args.id}\n`;
+    case "skip":
+      await callMethod(socketPath, "device.exec.skip", { exec: args.exec, key: randomUUID() }, undefined, env);
+      return `skipped ${args.exec}\n`;
     case "report": {
       const report = readLocalCapacity(0);
       await callMethod(socketPath, "device.report", report, undefined, env);

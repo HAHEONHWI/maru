@@ -57,6 +57,7 @@ import { agentsReady, refreshOwnAgents } from "../agents/detect.js";
 import { refreshSshAgents } from "../agents/ssh.js";
 import { listRuns, startRun, stopRun } from "../runs/runs.js";
 import type { TicketStore } from "../terminal/tickets.js";
+import { cancelExec } from "../exec/registry.js";
 import { openTerminal } from "../terminal/open.js";
 import { deviceExec } from "../exec/device-exec.js";
 import {
@@ -267,6 +268,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return {};
   },
   "device.exec": (services, caller, params) => deviceExec(services, caller, params),
+  "device.exec.skip": ({ db }, caller, params) => {
+    if (caller.kind === "bot") throw new MethodError("forbidden", "only the person can skip a terminal step");
+    if (!cancelExec(db, params.exec, { by: "skip" })) throw new MethodError("not_found", "no command is waiting in a terminal under that id");
+    return {};
+  },
   "device.find": (services, caller, params) => findOnAnyDevice(services, caller, params),
   "device.read": (services, caller, params) => readOnAnyDevice(services, caller, params),
   "device.pull": (services, caller, params) => pullFromAnyDevice(services, caller, params),

@@ -154,6 +154,11 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, workers:
     const target = parseWorkerTarget(raw)
     return target ? workers.release(target) : { ok: false as const, error: 'Invalid release' }
   })
+  ipc.handle(WORKERS_CHANNELS.skipExec, (_event, raw: unknown) =>
+    typeof raw === 'string' && raw !== ''
+      ? workers.skipExec(raw)
+      : { ok: false as const, error: 'Invalid skip' },
+  )
   ipc.handle(WORKERS_CHANNELS.start, (_event, raw: unknown) => {
     const input = parseWorkerStart(raw)
     return input ? workers.start(input) : { ok: false as const, error: 'Invalid worker start' }
