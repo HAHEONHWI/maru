@@ -206,8 +206,6 @@ async function renderRoster(current: AssistantIndex = index) {
       <UiProvider container={document.body}>
         <Sidebar
           collapsed={false}
-          onToggleCollapsed={() => {}}
-          onNewBot={() => {}}
           onOpenSettings={() => {}}
           width={272}
           widthMin={SIDEBAR_WIDTH.min}

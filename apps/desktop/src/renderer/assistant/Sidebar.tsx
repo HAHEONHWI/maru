@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from 'react'
+import { avatarColor } from '../../shared/agent-appearance'
 import { mainSessionKey, type Agent, type Session } from '../../shared/assistant'
 import type { BotGroup } from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
@@ -44,13 +45,7 @@ import {
 } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { useServerConnectorsApi } from './useServerConnectors'
-import {
-  pinnedColumns,
-  rosterLayout,
-  SIDEBAR_RAIL_WIDTH,
-  truncatePreview,
-  type RosterLayout,
-} from './rosterLayout'
+import { pinnedColumns, rosterLayout, truncatePreview, type RosterLayout } from './rosterLayout'
 import { selectAgentPending, selectAgents } from './store'
 import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
@@ -75,8 +70,6 @@ export type SettingsSection =
 
 type Props = {
   collapsed: boolean
-  onToggleCollapsed(): void
-  onNewBot?(): void
   onOpenSettings(section: SettingsSection): void
   onOpenBotInfo?(agentId: string): void
   width: number
@@ -482,6 +475,7 @@ function PinnedTile({
       ? railTooltip(appearance.displayName, agent, working, subtitle)
       : (action ?? appearance.displayName)
   const rail = layout === 'rail'
+  const selectedColor = rail && selected ? avatarColor(appearance.colorSlot).body : undefined
 
   return (
     <BotMenu
@@ -499,13 +493,16 @@ function PinnedTile({
       onInfo={onInfo}
       onDelete={onDelete}
     >
-      <Hint label={hover} side="right">
+      <Hint label={hover} side="right" railExtension={rail ? { selectedColor } : undefined}>
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'agent-tile'}
           draggable
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent, working)}
+          style={
+            selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined
+          }
           aria-keyshortcuts={
             rail
               ? 'Alt+ArrowUp Alt+ArrowDown'
@@ -569,6 +566,7 @@ function UnpinnedRow({
   const working = useBotWorking(agent.id)
   const action = botPresence(agent, working)
   const rail = layout === 'rail'
+  const selectedColor = rail && selected ? avatarColor(appearance.colorSlot).body : undefined
   const line = subtitle ?? truncatePreview(preview, layout)
   const hover = rail
     ? railTooltip(appearance.displayName, agent, working, subtitle)
@@ -589,13 +587,16 @@ function UnpinnedRow({
       onInfo={onInfo}
       onDelete={onDelete}
     >
-      <Hint label={hover} side="right">
+      <Hint label={hover} side="right" railExtension={rail ? { selectedColor } : undefined}>
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'bot-row'}
           draggable={reorder ? true : undefined}
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent, working)}
+          style={
+            selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined
+          }
           aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-pending={pending || undefined}
           data-dragging={reorder?.dragging || undefined}
@@ -752,8 +753,6 @@ function UserChip({
 
 export function Sidebar({
   collapsed,
-  onToggleCollapsed,
-  onNewBot,
   onOpenSettings,
   onOpenBotInfo,
   width,
@@ -765,7 +764,6 @@ export function Sidebar({
   onResizeDragChange,
 }: Props) {
   const t = useT()
-  const handleNewBot = onNewBot ?? (() => undefined)
   const { store } = useAssistant()
   const state = useAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])
@@ -936,11 +934,16 @@ export function Sidebar({
 
   return (
     <aside
+      id="assistant-sidebar"
       className="sidebar"
       data-roster-layout={layout}
       data-theme={resolvedTheme}
       data-material={appearance.material}
-      style={appearance.material === 'solid' ? { backgroundColor: sidebarBg } : undefined}
+      style={
+        appearance.material === 'solid' && layout !== 'rail'
+          ? { backgroundColor: sidebarBg }
+          : undefined
+      }
       aria-label={t('sidebar.botRoster')}
     >
       <nav className="sidebar-scroll" aria-label={t('sidebar.bots')}>
@@ -1143,18 +1146,6 @@ export function Sidebar({
         {layout === 'rail' ? (
           <div className="sidebar-rail-actions">
             <IconButton
-              label={t('sidebar.expandSidebar')}
-              icon="sidebar"
-              hintSide="right"
-              onClick={onToggleCollapsed}
-            />
-            <IconButton
-              label={t('sidebar.newBot')}
-              icon="plus"
-              hintSide="right"
-              onClick={handleNewBot}
-            />
-            <IconButton
               label={t('sidebar.newTeam')}
               icon="compose"
               hintSide="right"
@@ -1210,18 +1201,20 @@ export function Sidebar({
           }}
         />
       )}
-      <PanelResizeHandle
-        label={t('sidebar.resizeSidebar')}
-        edge="end"
-        value={layout === 'rail' ? SIDEBAR_RAIL_WIDTH : width}
-        min={widthMin}
-        max={widthMax}
-        direction={1}
-        onChange={onWidthChange}
-        onReset={onWidthReset}
-        onDragChange={onResizeDragChange}
-        onCollapse={onCollapseToRail}
-      />
+      {layout !== 'rail' && (
+        <PanelResizeHandle
+          label={t('sidebar.resizeSidebar')}
+          edge="end"
+          value={width}
+          min={widthMin}
+          max={widthMax}
+          direction={1}
+          onChange={onWidthChange}
+          onReset={onWidthReset}
+          onDragChange={onResizeDragChange}
+          onCollapse={onCollapseToRail}
+        />
+      )}
     </aside>
   )
 }

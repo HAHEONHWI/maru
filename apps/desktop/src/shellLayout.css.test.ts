@@ -51,6 +51,24 @@ describe('shell layout CSS contracts', () => {
     )
   })
 
+  it('clips the workspace frame below the title bar only when the sidebar is collapsed', () => {
+    const frame = blockBody(panelCss, '.assistant:not([data-popout])::before')
+    const collapsedFrame = blockBody(
+      panelCss,
+      ".assistant[data-sidebar='collapsed']:not([data-popout])::before",
+    )
+
+    expect(
+      hasDecl(
+        frame,
+        'border',
+        'calc(var(--hairline) / 2) solid var(--border-tertiary-translucent)',
+      ),
+    ).toBe(true)
+    expect(hasDecl(frame, 'clip-path', 'inset(0)')).toBe(true)
+    expect(hasDecl(collapsedFrame, 'clip-path', 'inset(var(--size-topbar) 0 0)')).toBe(true)
+  })
+
   it('keeps message focus rings keyboard-only and subtle, never a full-block accent box', () => {
     const squashed = squash(panelCss)
 
@@ -141,7 +159,7 @@ describe('shell layout CSS contracts', () => {
     const clearance = 'var(--focus-ring-clearance)'
     expect(blockBody(panelCss, '.sidebar-scroll')).toContain('padding: var(--space-3) ')
     expect(blockBody(panelCss, ".assistant[data-sidebar='collapsed'] .sidebar-scroll")).toContain(
-      `padding: ${clearance} `,
+      `padding: max(var(--space-2), ${clearance}) `,
     )
   })
 

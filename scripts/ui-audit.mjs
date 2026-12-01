@@ -77,6 +77,11 @@ export const STATES = [
   { id: "chat-line-breaks", scenario: "line-breaks", enter: null, reveal: ".markdown br" },
   { id: "title-pill", scenario: "default", enter: null },
   {
+    id: "sidebar-collapsed",
+    scenario: "default",
+    enter: ["collapse-sidebar"],
+  },
+  {
     id: "title-pill-hover",
     scenario: "default",
     enter: null,
@@ -1457,6 +1462,18 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".sidebar-footer-update .spinner"),
         "update spinner",
       ).then(() => true);
+    });
+  }
+  if (action === "collapse-sidebar") {
+    return wait(
+      () => document.querySelector(".titlebar-start > button:first-child"),
+      "sidebar toggle",
+    ).then((button) => {
+      button.click();
+      return wait(
+        () => Boolean(document.querySelector('.sidebar[data-roster-layout="rail"]')),
+        "collapsed sidebar",
+      );
     });
   }
   if (action === "click") {

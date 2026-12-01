@@ -1,5 +1,12 @@
+@property --sidebar-surface {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
 .assistant {
   --sidebar-track-width: var(--sidebar-width);
+  --sidebar-surface: var(--chrome-sidebar);
 
   position: relative;
   display: flex;
@@ -16,13 +23,18 @@
 .assistant:not([data-popout])::before {
   position: absolute;
   z-index: 3;
-  inset: 0 0 0 var(--sidebar-track-width);
-  border: var(--hairline) solid var(--border-secondary-translucent);
+  inset: 0;
+  inset-inline-start: var(--sidebar-track-width);
+  border: calc(var(--hairline) / 2) solid var(--border-tertiary-translucent);
   border-radius: var(--radius-3xl);
-  box-shadow: 0 0 0 var(--radius-3xl) var(--chrome-sidebar);
+  box-shadow: 0 0 0 var(--radius-3xl) var(--sidebar-surface);
   clip-path: inset(0);
   content: '';
   pointer-events: none;
+}
+
+.assistant[data-sidebar='collapsed']:not([data-popout])::before {
+  clip-path: inset(var(--size-topbar) 0 0);
 }
 
 :where(
@@ -70,8 +82,8 @@ html:lang(ko)
   flex-shrink: 0;
   height: var(--size-topbar);
   background:
-    linear-gradient(var(--chrome-sidebar), var(--chrome-sidebar)) left / var(--sidebar-track-width)
-      100% no-repeat,
+    linear-gradient(var(--sidebar-surface), var(--sidebar-surface)) left /
+      var(--sidebar-track-width) 100% no-repeat,
     linear-gradient(
         var(--chrome-bar),
         color-mix(in srgb, var(--chrome-bar) 88%, var(--chrome-bg)) 25%,
@@ -89,6 +101,21 @@ html:lang(ko)
   padding-inline-start: var(--titlebar-traffic-inset);
 }
 
+.assistant[data-platform='darwin'][data-sidebar='collapsed'] .titlebar {
+  -webkit-app-region: no-drag;
+}
+
+.assistant[data-platform='darwin'][data-sidebar='collapsed'] .titlebar-workspace::before {
+  grid-area: 1 / 1;
+  align-self: stretch;
+  margin-inline-start: calc(
+    var(--titlebar-traffic-inset) + var(--size-control) * 3 + var(--space-4) -
+      var(--sidebar-rail-width)
+  );
+  content: '';
+  -webkit-app-region: drag;
+}
+
 .titlebar-section {
   display: flex;
   align-items: center;
@@ -99,12 +126,13 @@ html:lang(ko)
 .titlebar-start {
   z-index: 1;
   justify-content: flex-start;
+  min-width: max-content;
   gap: var(--space-1-5);
   padding-inline: var(--space-3);
 }
 
 .titlebar-workspace {
-  --titlebar-side-space: calc(var(--size-control) * 2 + var(--space-0));
+  --titlebar-side-space: calc(var(--size-control) * 3 + var(--space-0) * 2);
 
   display: grid;
   grid-template-columns:
@@ -769,14 +797,11 @@ html:lang(ko)
 .group-rail-avatar {
   position: relative;
   display: inline-flex;
-  width: var(--size-avatar-rail);
-  height: var(--size-avatar-rail);
 }
 
 .group-rail-avatar .avatar {
-  width: var(--size-avatar-rail);
-  height: var(--size-avatar-rail);
-  font-size: var(--text-lg);
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
 }
 
 .group-rail-badge {
@@ -1127,15 +1152,23 @@ html:lang(ko)
   height: var(--size-avatar-rail);
   padding: 0;
   border-radius: var(--radius-lg);
-  transition: background var(--duration-fast) var(--easing);
+  transition:
+    background var(--duration-fast) var(--easing),
+    border-start-end-radius var(--duration-fast) var(--easing),
+    border-end-end-radius var(--duration-fast) var(--easing);
 }
 
 .bot-rail-item:hover {
   background: var(--bg-hover);
 }
 
-.bot-rail-item[aria-pressed='true'] {
-  background: var(--bg-secondary-active);
+.bot-rail-item:is([data-state='delayed-open'], [data-state='instant-open']) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.group-row-rail[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
 }
 
 .bot-rail-avatar {
@@ -1144,9 +1177,8 @@ html:lang(ko)
 }
 
 .bot-rail-avatar .avatar {
-  width: var(--size-avatar-rail);
-  height: var(--size-avatar-rail);
-  font-size: var(--text-lg);
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
 }
 
 .bot-rail-avatar .count-badge {
@@ -1162,6 +1194,13 @@ html:lang(ko)
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
+}
+
+.sidebar-rail-actions::before {
+  content: '';
+  width: var(--size-avatar-md);
+  height: var(--hairline);
+  background: var(--border-primary-translucent);
 }
 
 .sidebar-bottom {
@@ -1194,12 +1233,26 @@ html:lang(ko)
 
 .assistant[data-sidebar='collapsed'] {
   --sidebar-track-width: var(--sidebar-rail-width);
+  --sidebar-surface: var(--chrome-bg);
+}
+
+.assistant[data-sidebar='collapsed'] .sidebar {
+  background-color: var(--chrome-bg);
 }
 
 .assistant[data-sidebar='collapsed'] .sidebar-scroll {
   align-items: center;
   gap: var(--space-2);
-  padding: var(--focus-ring-clearance) var(--space-2) var(--space-4);
+  padding: max(var(--space-2), var(--focus-ring-clearance)) var(--space-2) var(--space-4);
+}
+
+.assistant[data-sidebar='collapsed'] .sidebar .sidebar-scroll {
+  padding-inline: var(--space-1);
+}
+
+.assistant[data-sidebar='collapsed'] .sidebar-rail-actions > .icon-button > .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .assistant[data-sidebar='collapsed'] .group-row {
@@ -4650,6 +4703,36 @@ button.library-row:hover {
   box-shadow:
     inset 0 0 0 var(--hairline) var(--border-primary-translucent),
     var(--shadow-sm);
+}
+
+.tooltip[data-rail-extension] {
+  display: flex;
+  align-items: center;
+  height: var(--size-avatar-rail);
+  max-width: min(240px, var(--radix-tooltip-content-available-width, 240px));
+  padding: 0 var(--space-3) 0 var(--space-1-5);
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  box-shadow: none;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.bot-rail-hint-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bot-rail-item[aria-pressed='true'],
+.tooltip[data-rail-extension][data-selected] {
+  --rail-extension-fill: color-mix(in srgb, var(--bg-pane), var(--rail-bot-color) 20%);
+}
+
+.bot-rail-item[aria-pressed='true'],
+.bot-rail-item:is([data-state='delayed-open'], [data-state='instant-open']),
+.tooltip[data-rail-extension] {
+  background: var(--rail-extension-fill, color-mix(in srgb, var(--bg-pane), var(--bg-primary) 6%));
 }
 
 .scrim {

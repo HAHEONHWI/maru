@@ -120,27 +120,31 @@ export async function restoreDocument(id: string): Promise<void> {
   setDocumentAlert(result.ok ? null : result.message)
 }
 
-const FILTER_FOCUS_FRAMES = 8
+const FILTER_FOCUS_TIMEOUT_MS = 3000
 
 function focusListFilter(paneId: string): void {
-  const attempt = (): boolean => {
-    if (typeof document === 'undefined') return false
-    const slot = document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(paneId)}"]`)
-    const field = slot?.querySelector<HTMLElement>('.documents-search')
-    if (!field) return false
-    field.focus()
-    return true
+  if (typeof document === 'undefined') return
+  const selector = `[data-pane-id="${CSS.escape(paneId)}"] .documents-search`
+  const focusFilter = () => {
+    const field = document.querySelector<HTMLElement>(selector)
+    field?.focus()
+    return field !== null && field === document.activeElement
   }
-  if (attempt()) return
-  if (typeof requestAnimationFrame !== 'function') return
-  let frames = 0
-  const retry = () => {
-    if (attempt()) return
-    frames += 1
-    if (frames >= FILTER_FOCUS_FRAMES) return
-    requestAnimationFrame(retry)
+  if (focusFilter()) return
+
+  const stop = () => {
+    observer.disconnect()
+    window.clearTimeout(timeout)
   }
-  requestAnimationFrame(retry)
+  const observer = new MutationObserver(() => {
+    if (getWorkspaceState().focusedPaneId !== paneId || focusFilter()) stop()
+  })
+  const timeout = window.setTimeout(stop, FILTER_FOCUS_TIMEOUT_MS)
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['data-tab-hidden', 'data-concealed'],
+  })
 }
 
 export function searchDocuments(): void {
