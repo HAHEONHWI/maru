@@ -4,12 +4,13 @@ import { isPlainObject, type Params, type Result, type SecretCard, type SecretOu
 import { writeAudit } from "../approvals/audit.js";
 import { APPROVAL_TTL_MS } from "../approvals/constants.js";
 import { appendEvent, withTransaction } from "../db/database.js";
-import { text } from "../db/rows.js";
+import { text, textOrNull } from "../db/rows.js";
 import { endTurnWithChoice, sendConversation } from "../loop/engine.js";
 import { writeTurnNotice } from "../loop/notice.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { insertMessage, secretOf } from "./messages.js";
+import { runSecretCheck } from "./secret-check.js";
 import { assertSecretTarget, parseSecretTarget, writeSecret } from "./secret-target.js";
 
 const saving = new Set<string>();
@@ -42,6 +43,7 @@ export function postSecret(
       reason: request.reason,
       target: request.target,
       expiresAt: new Date(Date.parse(now) + APPROVAL_TTL_MS).toISOString(),
+      ...(request.check === undefined ? {} : { check: request.check }),
     };
     insertMessage(services.db, {
       id: params.id,
@@ -67,15 +69,16 @@ interface StoredSecret {
   readonly conversationId: string;
   readonly data: Record<string, unknown>;
   readonly card: SecretCard;
+  readonly asker: string;
 }
 
 function readSecret(db: DatabaseSync, messageId: string): StoredSecret {
-  const row = db.prepare("SELECT conversation_id, data FROM messages WHERE id = ? AND kind = 'assistant'").get(messageId);
+  const row = db.prepare("SELECT conversation_id, author_bot_id, data FROM messages WHERE id = ? AND kind = 'assistant'").get(messageId);
   if (row === undefined) throw new MethodError("not_found", `no secret request ${messageId}`);
   const data: unknown = JSON.parse(text(row, "data"));
   const card = isPlainObject(data) ? secretOf(data["secret"]) : null;
   if (!isPlainObject(data) || card === null) throw new MethodError("not_found", `no secret request ${messageId}`);
-  return { conversationId: text(row, "conversation_id"), data, card };
+  return { conversationId: text(row, "conversation_id"), data, card, asker: textOrNull(row, "author_bot_id") ?? "" };
 }
 
 function storeOutcome(services: Services, messageId: string, outcome: SecretOutcome): SecretCard {
@@ -114,7 +117,8 @@ export async function answerSecret(
   if (saving.has(params.message)) throw new MethodError("conflict", "this secret is being saved");
   saving.add(params.message);
   try {
-    await writeSecret(services, parseSecretTarget(found.card.target), found.card.label, params.value);
+    if (found.card.check !== undefined) await runSecretCheck(found.card.check, params.value, services.fetch);
+    await writeSecret(services, parseSecretTarget(found.card.target), found.card.label, params.value, found.asker);
     const card = storeOutcome(services, params.message, { by: "saved", last4: lastFour(params.value) });
     writeAudit(services.db, services.now().toISOString(), actor, "secret.save", `${params.message} ${card.target}`);
     tellBot(services, found.conversationId, `Saved: ${card.label} is stored in ${card.target}.`);

@@ -19,6 +19,7 @@ export interface JoinedLaunch {
   readonly engine: LaunchEngine;
   readonly folder: string;
   readonly prompt: string;
+  readonly env: Readonly<Record<string, string>>;
 }
 
 const NO_ANSWER = "the device started no terminal";
@@ -36,13 +37,9 @@ export function joinedDeviceOf(db: DatabaseSync, worker: Pick<Worker, "device">)
   return device?.kind === "joined" ? device : null;
 }
 
-export function joinedWorkerEnv(): Readonly<Record<string, string>> {
-  return {};
-}
-
 export async function startOnJoined(db: DatabaseSync, device: JoinedDevice, request: JoinedLaunch): Promise<JoinedStart> {
   try {
-    const answer = await deviceAsks(db).ask(device.id, "worker.start", { ...request, env: { ...joinedWorkerEnv() } });
+    const answer = await deviceAsks(db).ask(device.id, "worker.start", { ...request, env: { ...request.env } });
     if (answer.tmux !== null) return { state: "running", tmux: answer.tmux };
     return { state: "failed", problem: answer.problem ?? NO_ANSWER };
   } catch (error) {

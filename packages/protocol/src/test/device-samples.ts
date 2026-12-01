@@ -147,6 +147,11 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{}],
   },
+  "device.secret": {
+    params: [{ path: "~/.config/test-tool/key", value: "sk-test-1234" }],
+    part: [{}],
+    result: [{}],
+  },
   "device.exec": {
     params: [
       { exec: "exec-1", command: ["echo", "ok"], cwd: null, timeoutMs: 60_000, interactive: false },

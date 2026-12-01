@@ -1,6 +1,6 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { execAskParams, execAskPart, execResult } from "./exec.js";
-import { USAGE_AGENTS, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
+import { SECRET_VALUE_MAX, USAGE_AGENTS, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
 import { DEVICE_WORK_REQUESTS } from "./device-work.js";
 import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Fields, type Infer, type Issue, type Schema } from "./schema.js";
 
@@ -122,6 +122,11 @@ export const DEVICE_REQUESTS = {
   },
   "primary.moved": {
     params: object({ name: string({ min: 1, max: 200 }), address: nullable(string({ min: 1, max: 2048, pattern: /^wss?:\/\/\S+$/, message: "must be a ws or wss URL" })) }),
+    part: object({}),
+    result: object({}),
+  },
+  "device.secret": {
+    params: object({ path: string({ min: 1, max: 4096 }), value: string({ min: 1, max: SECRET_VALUE_MAX }) }),
     part: object({}),
     result: object({}),
   },
