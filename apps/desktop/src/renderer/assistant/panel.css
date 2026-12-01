@@ -1197,7 +1197,7 @@ html:lang(ko)
 .assistant[data-sidebar='collapsed'] .sidebar-scroll {
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-4);
+  padding: max(var(--space-2), var(--focus-ring-clearance)) var(--space-2) var(--space-4);
 }
 
 .assistant[data-sidebar='collapsed'] .group-row {
