@@ -2,6 +2,7 @@ import type { Account } from '@chaeyn/maru-protocol'
 import { describe, expect, it } from 'vitest'
 import {
   SUBSCRIPTION_ENGINES,
+  engineCliState,
   accountKindLabel,
   deviceActionOf,
   formatElapsed,
@@ -702,5 +703,26 @@ describe('signInRowView', () => {
     expect(grouped[0]?.devices[0]?.action).toBe('sign-in')
     expect(grouped[0]?.devices[0]?.canUseApiKey).toBe(true)
     expect(needsBackupAccount(grouped)).toBe(false)
+  })
+})
+
+describe('engineCliState', () => {
+  it('reports an installed CLI with its version and sign-in and no install command', () => {
+    expect(engineCliState('codex', { version: '0.166.0', signedIn: false })).toEqual({
+      installed: true,
+      signedIn: false,
+      version: '0.166.0',
+      installCommand: null,
+    })
+  })
+
+  it('offers the install command for a missing CLI and none where there is no published installer', () => {
+    expect(engineCliState('claude', null)).toEqual({
+      installed: false,
+      signedIn: null,
+      version: null,
+      installCommand: 'curl -fsSL https://claude.ai/install.sh | bash',
+    })
+    expect(engineCliState('grok', null).installCommand).toBeNull()
   })
 })

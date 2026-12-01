@@ -108,6 +108,9 @@ test("every state has a unique id and a known scenario", () => {
         "devices-moved",
         "devices-moved-far",
         "import-conflict",
+        "media-size",
+        "media-size-empty",
+        "media-size-error",
         "usage-unknown",
         "usage-ring",
         "usage-error",
@@ -169,6 +172,15 @@ test("every state has a unique id and a known scenario", () => {
     SCENARIOS["update-downloading"]?.query?.fakeUpdate,
     "downloading",
   );
+  for (const [id, kind] of [
+    ["cleanup-media", "large"],
+    ["cleanup-media-empty", "empty"],
+    ["cleanup-media-error", "error"],
+  ]) {
+    const state = STATES.find((candidate) => candidate.id === id);
+    assert.deepEqual(state?.enter, ["settings", "Cleanup"]);
+    assert.equal(SCENARIOS[state?.scenario ?? ""]?.query?.fakeMediaSize, kind);
+  }
   const serverBehind = STATES.find(
     (state) => state.id === "sidebar-update-server-behind",
   );
@@ -279,6 +291,9 @@ test("every state has a unique id and a known scenario", () => {
     ["work-running-thinking", "thinking", ".work[data-run='running'] .work-live-thinking"],
     ["work-finished", "finished", ".work[data-run='done']"],
     ["work-finished-open", "open", ".step-list"],
+    ["work-summary-command", "summary-command", ".work-toggle[data-summary]"],
+    ["work-summary-search", "summary-search", ".work-toggle[data-summary]"],
+    ["work-progress-header", "progress-header", ".work[data-run='done'] .work-toggle"],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
     assert.equal(state?.scenario, "work-steps", id);

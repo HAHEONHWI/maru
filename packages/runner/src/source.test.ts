@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RemoteSettings } from './model.js'
 import type { RunRecord } from './discovery.js'
 import type { ShellExec, ShellResult } from './shell.js'
@@ -51,6 +51,51 @@ describe('ssh source', () => {
     expect(calls[0]?.command).toBe('sh -s')
     expect(calls[0]?.stdin).toContain(`cd "$HOME"/dev/maru-runs`)
     expect(source.location).toEqual({ id: 'ssh:test-box', kind: 'ssh', label: 'test-box' })
+  })
+
+  it('shares one discovery between concurrent lookups and reuses it for a moment', async () => {
+    vi.useFakeTimers()
+    try {
+      const { exec, calls } = fakeExec(() => ({ ok: true, stdout: listing }))
+      const source = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
+
+      const found = await Promise.all([
+        source.find('remote-runs' as never),
+        source.find('remote-runs' as never),
+        source.list(),
+      ])
+      expect(found[0]?.summary.id).toBe('remote-runs')
+      expect(calls).toHaveLength(1)
+
+      await source.find('remote-runs' as never)
+      expect(calls).toHaveLength(1)
+
+      expect(await source.find('other-run' as never)).toBeNull()
+      expect(calls).toHaveLength(2)
+
+      vi.advanceTimersByTime(1_000)
+      await source.find('remote-runs' as never)
+      expect(calls).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads again when a run is missing from a discovery that started before the lookup', async () => {
+    let started = false
+    const { exec, calls } = fakeExec(() => ({
+      ok: true,
+      stdout: started ? listing : 'maru-runs 1\n',
+    }))
+    const source = createSshSource(settings, { socketDir: '/tmp/ssh' }, exec)
+
+    const earlier = source.list()
+    started = true
+    const found = await source.find('remote-runs' as never)
+
+    expect((await earlier).records).toEqual([])
+    expect(found?.summary.id).toBe('remote-runs')
+    expect(calls).toHaveLength(2)
   })
 
   it('surfaces ssh failures as the problem, and as an error when looking up one run', async () => {

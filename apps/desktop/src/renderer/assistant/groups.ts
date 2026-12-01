@@ -1,47 +1,21 @@
-import {
-  groupSessionKey,
-  isBotGroup,
-  normalizeGroupMembers,
-  slugifyGroupName,
-  type BotGroup,
-} from '../../shared/groups'
-
-export const BOT_GROUPS_KEY = 'maru.bot-groups'
+import type { BotGroup } from '../../shared/groups'
 
 type Listener = () => void
 
 const listeners = new Set<Listener>()
-let cached: BotGroup[] | null = null
+let seeded: BotGroup[] = []
 let teams: BotGroup[] = []
 let listed: BotGroup[] | null = null
-let serverWrite: ((groups: BotGroup[]) => void) | null = null
 let pending: ReadonlySet<string> = new Set()
-
-function read(): BotGroup[] {
-  try {
-    const raw = window.localStorage.getItem(BOT_GROUPS_KEY)
-    if (raw == null || raw === '') return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter(isBotGroup)
-  } catch {
-    return []
-  }
-}
 
 function emit(): void {
   listed = null
   for (const listener of listeners) listener()
 }
 
-function storedGroups(): BotGroup[] {
-  if (cached === null) cached = read()
-  return cached
-}
-
 export function loadBotGroups(): BotGroup[] {
   if (listed === null) {
-    const own = storedGroups()
+    const own = seeded
     listed =
       teams.length === 0
         ? own
@@ -59,36 +33,8 @@ export function followServerTeams(next: readonly BotGroup[]): void {
   emit()
 }
 
-export function localBotGroups(): BotGroup[] {
-  return read()
-}
-
-export function followServerGroups(
-  groups: readonly BotGroup[],
-  write: (groups: BotGroup[]) => void,
-): void {
-  serverWrite = write
-  cached = [...groups]
-  emit()
-}
-
-export function followLocalGroups(): void {
-  if (serverWrite === null) return
-  serverWrite = null
-  cached = read()
-  emit()
-}
-
-export function saveBotGroups(groups: readonly BotGroup[]): void {
-  cached = groups.filter((group) => !group.backend)
-  if (serverWrite) {
-    serverWrite(cached)
-    emit()
-    return
-  }
-  try {
-    window.localStorage.setItem(BOT_GROUPS_KEY, JSON.stringify(cached))
-  } catch {} // oxlint-disable-line no-empty
+export function seedBotGroups(groups: readonly BotGroup[]): void {
+  seeded = groups.filter((group) => !group.backend)
   emit()
 }
 
@@ -98,76 +44,6 @@ export function getBotGroup(id: string): BotGroup | undefined {
 
 export function getBotGroupBySessionKey(sessionKey: string): BotGroup | undefined {
   return loadBotGroups().find((group) => group.sessionKey === sessionKey)
-}
-
-function uniqueSlug(base: string, existing: readonly BotGroup[]): string {
-  if (!existing.some((group) => group.id === base)) return base
-  for (let n = 2; n < 1000; n += 1) {
-    const candidate = `${base}-${String(n)}`
-    if (!existing.some((group) => group.id === candidate)) return candidate
-  }
-  return `${base}-${String(Date.now())}`
-}
-
-export type CreateBotGroupInput = {
-  name: string
-  coordinatorId: string
-  memberIds: readonly string[]
-  now?: number
-}
-
-export function createBotGroup(input: CreateBotGroupInput): BotGroup | null {
-  const members = normalizeGroupMembers(input.coordinatorId, input.memberIds)
-  if (!members) return null
-  const name = input.name.trim()
-  if (!name) return null
-  const existing = loadBotGroups()
-  const id = uniqueSlug(slugifyGroupName(name), existing)
-  const now = input.now ?? Date.now()
-  const group: BotGroup = {
-    id,
-    name,
-    coordinatorId: input.coordinatorId,
-    memberIds: members,
-    sessionKey: groupSessionKey(input.coordinatorId, id),
-    createdAt: now,
-    updatedAt: now,
-  }
-  saveBotGroups([...existing, group])
-  return group
-}
-
-export function updateBotGroup(
-  id: string,
-  patch: { name?: string; memberIds?: readonly string[] },
-  now = Date.now(),
-): BotGroup | null {
-  const groups = loadBotGroups()
-  const index = groups.findIndex((group) => group.id === id)
-  const current = groups[index]
-  if (!current) return null
-  const name = patch.name?.trim() ?? current.name
-  if (!name) return null
-  const memberIds = patch.memberIds
-    ? normalizeGroupMembers(current.coordinatorId, patch.memberIds)
-    : current.memberIds
-  if (!memberIds) return null
-  const next: BotGroup = { ...current, name, memberIds, updatedAt: now }
-  const copy = [...groups]
-  copy[index] = next
-  saveBotGroups(copy)
-  return next
-}
-
-export function deleteBotGroup(id: string): void {
-  setBotGroupPending(id, false)
-  saveBotGroups(loadBotGroups().filter((group) => group.id !== id))
-}
-
-export function restoreBotGroup(group: BotGroup): void {
-  const existing = loadBotGroups()
-  if (existing.some((row) => row.id === group.id)) return
-  saveBotGroups([...existing, group].sort((a, b) => a.createdAt - b.createdAt))
 }
 
 export function loadPendingBotGroups(): ReadonlySet<string> {
@@ -191,9 +67,8 @@ export function subscribeBotGroups(listener: Listener): () => void {
 }
 
 export function resetBotGroupsCache(): void {
-  cached = null
+  seeded = []
   teams = []
   listed = null
-  serverWrite = null
   pending = new Set()
 }

@@ -1,4 +1,4 @@
-export type ToolId = 'tmux' | 'claude-code' | 'cursor'
+export type ToolId = 'tmux'
 
 export type ToolLevel = 'required' | 'optional'
 
@@ -44,28 +44,6 @@ export const REQUIRED_TOOLS: readonly RequiredTool[] = [
       dnf: 'sudo dnf install -y tmux',
       pacman: 'sudo pacman -S --noconfirm tmux',
       zypper: 'sudo zypper install -y tmux',
-    },
-  },
-  {
-    id: 'claude-code',
-    label: 'Claude Code',
-    why: 'Optional run engine on that host.',
-    level: 'optional',
-    platforms: ['darwin', 'linux'],
-    detect: { kind: 'bin', name: 'claude' },
-    install: {
-      other: 'curl -fsSL https://claude.ai/install.sh | bash',
-    },
-  },
-  {
-    id: 'cursor',
-    label: 'Cursor CLI',
-    why: 'Optional run engine on that host.',
-    level: 'optional',
-    platforms: ['darwin', 'linux'],
-    detect: { kind: 'bin', name: 'cursor-agent' },
-    install: {
-      other: 'curl https://cursor.com/install -fsS | bash',
     },
   },
 ]
@@ -159,8 +137,6 @@ export interface SetupProbeResult {
 
 const EMPTY_TOOLS: Record<ToolId, boolean> = {
   tmux: false,
-  'claude-code': false,
-  cursor: false,
 }
 
 export function parseSetupProbe(stdout: string, problem: string | null = null): SetupProbeResult {
@@ -174,9 +150,7 @@ export function parseSetupProbe(stdout: string, problem: string | null = null): 
     if (tag === 'os') os = parseHostOs(a)
     else if (tag === 'pkg') packageManager = parsePackageManager(a)
     else if (tag === 'tool' && (b === 'present' || b === 'missing')) {
-      if (a === 'tmux' || a === 'claude-code' || a === 'cursor') {
-        tools[a] = b === 'present'
-      }
+      if (a === 'tmux') tools[a] = b === 'present'
     }
   }
   return { os, packageManager, tools, problem }
