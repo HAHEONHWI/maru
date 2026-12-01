@@ -1,4 +1,6 @@
+import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { PROTOCOL_VERSION, boolean, integer, object, parse, string } from "@chaeyn/maru-protocol";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import {
@@ -20,6 +22,7 @@ import { readConfig } from "../daemon/config.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { assertLoopbackHost, dataPaths, permissionBits, SOCKET_MODE } from "../daemon/paths.js";
 import type { DaemonStatus } from "../daemon/status.js";
+import { runSshScript, type SshScriptResult } from "../devices/ssh.js";
 import { fetchStatus } from "./client.js";
 
 export interface DoctorCheck {
@@ -37,7 +40,51 @@ export async function runDoctor(dataDir: string, env: NodeJS.ProcessEnv = proces
   const health = await checkHealth(daemon.status);
   const claude = await checkClaude(env);
   const engines = await checkEngines(WORKER_LAUNCHERS, engineRunner(env));
-  return [directory, config, socket, daemon.check, health, claude, ...engines];
+  const hosts = await checkSshHosts(sshHostsOf(paths.databasePath), (host, script) => runSshScript(host, paths.root, env, script));
+  return [directory, config, socket, daemon.check, health, claude, ...engines, ...hosts];
+}
+
+export const PROCESS_LIMIT = 100_000;
+export const PROCESS_SCRIPT = "cut -d' ' -f4 /proc/loadavg 2>/dev/null | cut -d/ -f2\n";
+
+export interface SshHost {
+  readonly name: string;
+  readonly alias: string;
+}
+
+export type SshScript = (host: string, script: string) => Promise<SshScriptResult>;
+
+export async function checkSshHosts(hosts: readonly SshHost[], script: SshScript): Promise<DoctorCheck[]> {
+  return Promise.all(
+    hosts.map(async (host) => {
+      const name = `ssh ${host.name}`;
+      const result = await script(host.alias, PROCESS_SCRIPT);
+      if (!result.ok) return fail(name, `could not check ${host.alias}: ${result.problem}`);
+      const count = Number(result.stdout.trim());
+      if (!Number.isInteger(count) || count <= 0) return ok(name, `${host.alias} is reachable`);
+      if (count <= PROCESS_LIMIT) return ok(name, `${host.alias} runs ${String(count)} processes`);
+      return fail(
+        name,
+        `${host.alias} runs ${String(count)} processes. Its container probably has no init process, so every finished process stays behind as a zombie. Restart the container with docker run --init, or run tini as its first process.`,
+      );
+    }),
+  );
+}
+
+function sshHostsOf(databasePath: string): SshHost[] {
+  if (!existsSync(databasePath)) return [];
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(databasePath, { readOnly: true });
+    return db
+      .prepare("SELECT name, ssh_alias FROM devices WHERE kind = 'ssh' AND revoked_at IS NULL AND ssh_alias IS NOT NULL ORDER BY name")
+      .all()
+      .map((row) => ({ name: String(row["name"]), alias: String(row["ssh_alias"]) }));
+  } catch {
+    return [];
+  } finally {
+    db?.close();
+  }
 }
 
 export interface EngineFacts {
