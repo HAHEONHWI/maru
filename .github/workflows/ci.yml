@@ -59,14 +59,14 @@ jobs:
         env:
           MARU_CHECK_SKIP_TESTS: "1"
           MARU_TEST_MODE: full
-          TMPDIR: ${{ runner.temp }}/maru-job-tmp
+          TMPDIR: ${{ runner.temp }}/mj
         run: |
           mkdir -p "$TMPDIR"
           npm run check
           node scripts/ci-test.mjs
       - name: Kill leftover test processes and report the count
         if: always() && steps.tested.outputs.skip != 'true'
-        run: node scripts/sweep-test-processes.mjs "${{ runner.temp }}/maru-job-tmp"
+        run: node scripts/sweep-test-processes.mjs "${{ runner.temp }}/mj"
       - name: Save Vitest file timings
         if: always() && steps.tested.outputs.skip != 'true'
         run: |
