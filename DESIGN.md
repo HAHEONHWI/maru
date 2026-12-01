@@ -101,7 +101,7 @@ Motion follows spec 0010. `--duration` is `--duration-normal` (.15s). `--duratio
 
 | Surface | Motion |
 | --- | --- |
-| Sidebar collapse / expand | Width and inset over `--duration-slow` with `--easing` |
+| Sidebar collapse / expand | Sidebar width, title-bar columns, and frame inset over `--duration-slow` with `--easing` |
 | Menus, dialogs, command palette | Scale and fade on Radix `data-state` |
 | New messages | Fade and a short rise over `--duration` |
 | Working for… | The header and running tool labels sweep left to right in 1.8 seconds, including under the pointer. The highlight is white in dark mode and uses the primary text color in light mode. The trace grows below its anchored header as it opens and the chevron rotates. Reduced motion switches the trace immediately and keeps labels static. |

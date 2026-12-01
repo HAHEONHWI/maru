@@ -8,7 +8,9 @@
   }
 
   .titlebar {
-    transition: background-size var(--duration-slow) var(--easing);
+    transition:
+      background-size var(--duration-slow) var(--easing),
+      grid-template-columns var(--duration-slow) var(--easing);
   }
 }
 
@@ -335,6 +337,7 @@
     transition-duration: 0.01ms !important;
   }
 
+  .titlebar,
   .sidebar,
   .sidebar-scroll,
   .sidebar-bottom {
