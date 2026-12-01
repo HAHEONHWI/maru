@@ -291,6 +291,9 @@ test("every state has a unique id and a known scenario", () => {
     ["work-running-thinking", "thinking", ".work[data-run='running'] .work-live-thinking"],
     ["work-finished", "finished", ".work[data-run='done']"],
     ["work-finished-open", "open", ".step-list"],
+    ["work-summary-command", "summary-command", ".work-toggle[data-summary]"],
+    ["work-summary-search", "summary-search", ".work-toggle[data-summary]"],
+    ["work-progress-header", "progress-header", ".work[data-run='done'] .work-toggle"],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
     assert.equal(state?.scenario, "work-steps", id);
