@@ -159,7 +159,7 @@ describe("conversation queue", () => {
     expect(await preview(world.a, world.conversation)).toBe("bravo");
 
     const page = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversation }));
-    expect(page.messages.filter((message) => !message.replaced).map((message) => message.id)).toEqual(["msg-1", "msg-2"]);
+    expect(page.messages.filter((message) => !message.replaced).map((message) => message.id)).toEqual(["msg-1"]);
     expect(page.messages.filter((message) => message.turn === third.turn)).toEqual([
       expect.objectContaining({ id: "msg-3", kind: "user", replaced: true }),
     ]);
@@ -195,6 +195,55 @@ describe("conversation queue", () => {
     const after = ok<"conversation.read">(await world.a.call("conversation.read", { conversation: world.conversation }));
     expect(after.messages.filter((message) => message.turn === third.turn)).toHaveLength(1);
     expect(after.messages.some((message) => message.kind === "event" && message.text === "Stopped.")).toBe(false);
+  });
+
+  it("places a queued message below the running turn's reply once its turn starts", async () => {
+    const world = await boot();
+    const hold = world.model.hold(0);
+    const first = await send(world.a, world.conversation, "msg-1", "alpha");
+    await world.model.called(1);
+    const second = await send(world.a, world.conversation, "msg-2", "bravo");
+    const third = await send(world.b, world.conversation, "msg-3", "charlie");
+
+    expect(transcript(await readPage(world.b, world.conversation))).toEqual(["msg-1"]);
+
+    hold.release();
+    await untilState(world.db, third.turn, "done");
+    const page = await readPage(world.b, world.conversation);
+    const rows = page.messages.filter((message) => !message.replaced);
+    expect(rows.map((message) => (message.kind === "user" ? message.id : `${message.kind}:${message.turn ?? ""}`))).toEqual([
+      "msg-1",
+      `assistant:${first.turn}`,
+      "msg-2",
+      `assistant:${second.turn}`,
+      "msg-3",
+      `assistant:${third.turn}`,
+    ]);
+    expect(rows.map((message) => message.seq)).toEqual([...rows.map((message) => message.seq)].sort((x, y) => x - y));
+    const sentAt = text(world.db.prepare("SELECT json_extract(data, '$.sentAt') AS sent FROM messages WHERE id = 'msg-2'").get() ?? {}, "sent");
+    expect(sentAt <= (rows[2]?.createdAt ?? "")).toBe(true);
+    expect(transcript(await readPage(world.a, world.conversation))).toEqual(transcript(page));
+  });
+
+  it("places a message sent now below the interrupted turn", async () => {
+    const world = await boot();
+    world.model.hold(0);
+    const first = await send(world.a, world.conversation, "msg-1", "alpha");
+    await world.model.called(1);
+    const second = await send(world.a, world.conversation, "msg-2", "bravo");
+    ok<"conversation.queue.sendNow">(
+      await world.a.call("conversation.queue.sendNow", { conversation: world.conversation, turn: second.turn, key: "now-1" }),
+    );
+    await untilState(world.db, second.turn, "done");
+    await pause(50);
+    const page = await readPage(world.b, world.conversation);
+    const ids = page.messages.filter((message) => !message.replaced).map((message) => message.id);
+    expect(ids[0]).toBe("msg-1");
+    const mine = page.messages.findIndex((message) => message.id === "msg-2");
+    for (const [index, message] of page.messages.entries()) {
+      if (message.turn === first.turn) expect(index).toBeLessThan(mine);
+    }
+    expect(page.messages.slice(mine + 1).every((message) => message.turn === second.turn)).toBe(true);
   });
 
   it("moves waiting turns and starts one now ahead of the others", async () => {
@@ -672,6 +721,14 @@ async function connect(port: number): Promise<TestClient> {
 
 async function send(client: TestClient, conversation: string, id: string, body: string): Promise<Result<"conversation.send">> {
   return ok<"conversation.send">(await client.call("conversation.send", { conversation, id, text: body }));
+}
+
+async function readPage(client: TestClient, conversation: string): Promise<Result<"conversation.read">> {
+  return ok<"conversation.read">(await client.call("conversation.read", { conversation }));
+}
+
+function transcript(page: Result<"conversation.read">): string[] {
+  return page.messages.filter((message) => !message.replaced).map((message) => message.id);
 }
 
 async function list(client: TestClient, conversation: string): Promise<readonly QueuedItem[]> {

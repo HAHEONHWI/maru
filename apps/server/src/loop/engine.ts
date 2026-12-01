@@ -15,6 +15,7 @@ import {
   clipText,
   insertMessage,
   listStoredMessages,
+  placeQueuedMessage,
   QUEUE_ORDER,
   updateStep,
   type StepData,
@@ -514,6 +515,7 @@ export function sendQueuedNow(
       requireQueued(host.db, params.conversation, params.turn);
       const ended = interruptActive(host, params.conversation);
       host.db.prepare("UPDATE turns SET queued = 0, started_at = ? WHERE id = ?").run(nowIso(host), params.turn);
+      placeQueuedMessage(host.db, params.turn, nowIso(host));
       appendEvent(host.db, { type: "turn", ref: params.turn, createdAt: nowIso(host) });
       appendEvent(host.db, { type: "queue", ref: params.conversation, createdAt: nowIso(host) });
       noteQueueMoved(host.db, params.conversation, nowIso(host));
@@ -1466,6 +1468,7 @@ function claimNext(host: LoopHost, conversationId: string): void {
       .prepare("UPDATE turns SET queued = 0, started_at = ? WHERE id = ? AND status = 'running' AND queued = 1")
       .run(nowIso(host), id);
     if (Number(updated.changes) === 0) return null;
+    placeQueuedMessage(host.db, id, nowIso(host));
     appendEvent(host.db, { type: "turn", ref: id, createdAt: nowIso(host) });
     noteQueueMoved(host.db, conversationId, nowIso(host));
     if (text(row, "trigger") === "user") {
