@@ -10,6 +10,7 @@ import {
   parseVersion,
   readSignIn,
 } from "./index.js";
+import { readSignInDetail } from "./worker.js";
 import { fullAccessArgs } from "./worker.js";
 import type { Runner } from "./index.js";
 
@@ -129,5 +130,12 @@ describe("worker engines", () => {
   it("reports unknown sign-in when the engine has no status command", async () => {
     const engine = { ...ENGINES.claude, signInArgs: null };
     expect(await readSignIn(engine, versionRunner("", 0))).toBe("unknown");
+  });
+
+  it("reads the Claude account email from the status JSON only while signed in", async () => {
+    const status = '{"loggedIn":true,"email":" person@example.com "}';
+    expect(await readSignInDetail(ENGINES.claude, versionRunner(status, 0))).toEqual({ state: "signed-in", identity: "person@example.com" });
+    expect(await readSignInDetail(ENGINES.claude, versionRunner(status, 1))).toEqual({ state: "signed-out", identity: null });
+    expect(await readSignInDetail(ENGINES.claude, versionRunner("not json", 0))).toEqual({ state: "signed-in", identity: null });
   });
 });

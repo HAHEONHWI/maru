@@ -1,5 +1,5 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import type {
   UsageAgentName,
   UsageAgentView,
@@ -22,6 +22,7 @@ import {
   resetsIn,
   roundPercent,
   seatDevices,
+  seatName,
   seatWhere,
   sortAgents,
   topLimit,
@@ -182,15 +183,21 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
                   data-seats={group.seats.length}
                 >
                   {group.seats.map((seat, index) => (
-                    <AgentRow
-                      key={`${seat.agent}-${index}`}
-                      agent={seat}
-                      clock={clock}
-                      view={view}
-                      shared={group.seats.length > 1}
-                      continued={index > 0}
-                      onOpen={() => setOpenAgent(seat.agent)}
-                    />
+                    <Fragment key={`${seat.agent}-${index}`}>
+                      <AgentRow
+                        agent={seat}
+                        clock={clock}
+                        view={view}
+                        shared={group.seats.length > 1}
+                        continued={index > 0}
+                        onOpen={() => setOpenAgent(seat.agent)}
+                      />
+                      {seat.unlisted && (
+                        <button type="button" className="usage-add usage-add-row" onClick={manage}>
+                          Add to Models
+                        </button>
+                      )}
+                    </Fragment>
                   ))}
                 </div>
               ))}
@@ -217,7 +224,7 @@ function AgentRow({
   continued: boolean
   onOpen: () => void
 }) {
-  const name = AGENT_LABEL[agent.agent]
+  const name = seatName(agent)
   const blocked = agent.unknown !== null || agent.limits.length === 0
   const top = topLimit(agent)
   const topPercent = top ? roundPercent(top.usedPercent) : null
@@ -247,6 +254,7 @@ function AgentRow({
               <span className="usage-plan">{agent.plan}</span>
             </>
           )}
+          {agent.unlisted && <span className="usage-badge">Not in Models</span>}
         </span>
         <span className="usage-device">{seatWhere(agent)}</span>
         {away && <span className="usage-reset">{away}</span>}
@@ -332,9 +340,10 @@ function AgentDetail({
 
 function SeatCard({ seat, clock }: { seat: UsageAgentView; clock: number }) {
   const blocked = seat.unknown !== null || seat.limits.length === 0
-  const title = seat.account ?? seat.plan ?? seatDevices(seat)
+  const title = seat.name ?? seat.account ?? seat.plan ?? seatDevices(seat)
   const meta = [
-    seat.account ? seat.plan : null,
+    seat.account || seat.name ? seat.plan : null,
+    seat.name && seat.account && seat.name !== seat.account ? seat.account : null,
     title === seatDevices(seat) ? null : seatDevices(seat),
   ]
     .filter((part): part is string => part !== null)

@@ -91,6 +91,8 @@ export function seatsPreview(now: number): UsageListView {
     {
       agent: 'claude',
       device: 'Home server',
+      devices: ['Home server', 'GPU box', 'Mac'],
+      name: 'home@example.com',
       account: 'home@example.com',
       plan: 'Max',
       unknown: null,
@@ -102,7 +104,8 @@ export function seatsPreview(now: number): UsageListView {
     },
     {
       agent: 'claude',
-      device: 'GPU box',
+      device: 'Home server',
+      name: 'Claude 2',
       account: 'lab@example.com',
       plan: 'Team',
       refreshing: true,
@@ -115,16 +118,27 @@ export function seatsPreview(now: number): UsageListView {
     },
     {
       agent: 'claude',
-      device: 'Mac',
+      device: 'Home server',
+      name: 'me@example.com',
       account: 'me@example.com',
       plan: 'Pro',
-      offline: true,
       unknown: null,
-      checkedAt: iso(now, -2 * HOUR),
+      checkedAt,
       limits: [
         { name: 'All models', usedPercent: 7, resetsAt: soon, window: 300 },
         { name: 'All models', usedPercent: 30, resetsAt: week, window: 10_080 },
       ],
+    },
+    {
+      agent: 'claude',
+      device: 'Mac',
+      account: 'guest@example.com',
+      unlisted: true,
+      plan: 'Pro',
+      offline: true,
+      unknown: null,
+      checkedAt: iso(now, -2 * HOUR),
+      limits: [{ name: 'All models', usedPercent: 12, resetsAt: soon, window: 300 }],
     },
   ]
   const codex: UsageListView['agents'][number] = {

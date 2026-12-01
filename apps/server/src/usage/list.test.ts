@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { EventFrame, UsageLimit, UsageList, UsageReading } from "@chaeyn/maru-protocol";
 import { applyAgentReport, disconnectAgent, listAgents } from "../agents/agents.js";
 import type { SshScript } from "../agents/ssh.js";
+import { mkdtempSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setClaudeHomesRoot } from "../accounts/claude-homes.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
 import { CLI_FALLBACK_MS, listUsage, READ_EVERY_MS, tickUsage, usageChanged, type UsageServices } from "./list.js";
@@ -430,6 +434,67 @@ describe("listUsage", () => {
     const claude = agents.filter((agent) => agent.agent === "claude");
     expect(claude).toHaveLength(1);
     expect(claude[0]).toMatchObject({ device: "primary", devices: ["primary", "mac"], account: "Person@Example.com" });
+  });
+
+  describe("one row per Models account", () => {
+    function accountSetup(emails: Readonly<Record<string, string>>, used: Readonly<Record<string, number>>) {
+      const dir = mkdtempSync(join(tmpdir(), "maru-usage-"));
+      setClaudeHomesRoot(dir);
+      const base = setup(["claude"], {}, {}, { claudeControl: () => Promise.resolve(claudeControl(5)) });
+      for (const [id, email] of Object.entries(emails)) {
+        mkdirSync(join(dir, "claude-accounts", id), { recursive: true });
+        base.services.db
+          .prepare("INSERT INTO accounts (id, provider, kind, label, status, model_list_state) VALUES (?, 'claude', 'agent', ?, 'signed-in', 'fresh')")
+          .run(id, email);
+      }
+      const accountUsage = (env: NodeJS.ProcessEnv): UsageDeps => {
+        const id = String(env["CLAUDE_CONFIG_DIR"]).split("/").pop() ?? "";
+        return {
+          ...base.services.usage,
+          exec: (_path, args) => Promise.resolve(args[0] === "auth" ? JSON.stringify({ loggedIn: true, email: emails[id] }) : ""),
+          claudeControl: () => Promise.resolve(claudeControl(used[id] ?? 0)),
+        };
+      };
+      return { ...base, services: { ...base.services, accountUsage } };
+    }
+
+    it("shows all three Claude accounts, each once, named by its Models name", async () => {
+      const { services } = accountSetup(
+        { a: "one@example.com", b: "two@example.com", c: "three@example.com" },
+        { a: 10, b: 20, c: 30 },
+      );
+      const { agents } = await settled(services);
+      const claude = agents.filter((agent) => agent.agent === "claude");
+      expect(claude.map((agent) => agent.name)).toEqual(["one@example.com", "three@example.com", "two@example.com"]);
+      expect(claude.map((agent) => agent.limits[0]?.usedPercent)).toEqual([10, 30, 20]);
+      expect(claude.some((agent) => agent.unlisted === true)).toBe(false);
+    });
+
+    it("lists one account signed in on two devices once, with both devices", async () => {
+      const { services } = accountSetup({ a: "one@example.com" }, { a: 40 });
+      addDevice(services.db, "dev-mac", "mac", "joined");
+      report(services.db, "dev-mac", "claude", true, "One@Example.com");
+      const asks = fakeAsks({ "dev-mac": { plan: "Max", limits: [limit(99)], unknown: null } });
+      const { agents } = await settled({ ...services, asks });
+      const claude = agents.filter((agent) => agent.agent === "claude");
+      expect(claude).toHaveLength(1);
+      expect(claude[0]).toMatchObject({ name: "one@example.com" });
+      expect([...(claude[0]?.devices ?? [])].sort()).toEqual(["mac", "primary"]);
+      expect(claude[0]?.limits[0]?.usedPercent).toBe(40);
+    });
+
+    it("shows a device login that matches no Models account as its own row marked not in Models", async () => {
+      const { services } = accountSetup({ a: "one@example.com" }, { a: 40 });
+      addDevice(services.db, "dev-mac", "mac", "joined");
+      report(services.db, "dev-mac", "claude", true, "other@example.com");
+      const asks = fakeAsks({ "dev-mac": { plan: "Pro", limits: [limit(7)], unknown: null } });
+      const { agents } = await settled({ ...services, asks });
+      const claude = agents.filter((agent) => agent.agent === "claude");
+      expect(claude).toHaveLength(2);
+      expect(claude[0]).toMatchObject({ name: "one@example.com" });
+      expect(claude[0]?.unlisted).toBeUndefined();
+      expect(claude[1]).toMatchObject({ account: "other@example.com", device: "mac", unlisted: true });
+    });
   });
 
   it("shows an offline joined device's last reading with its time, or says the device is offline", async () => {
