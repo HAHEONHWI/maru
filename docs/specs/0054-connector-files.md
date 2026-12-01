@@ -24,11 +24,12 @@ passes a reference and Maru Server puts the file content in before it calls the 
   the tool's input schema.
 - At most 20 MiB of files per call (`CONNECTOR_FILE_LIMIT`).
 
-Non-goals in this change:
+- A file over that limit goes by the streamed upload below when the tool declares an upload route.
 
-- Streaming upload of larger files through a presigned URL. MCP has no standard way for a connector to
-  declare an upload route, so this needs a per-connector declaration and its own spec.
+Non-goals:
+
 - A per-connector size limit. One limit applies to every connector.
+- Uploads that are not one HTTPS `PUT` of the whole body (multipart and resumable uploads).
 
 ## Design
 
@@ -50,11 +51,53 @@ Just before `callConnection`, `resolveFileArguments` replaces each reference:
 
 A refusal fails the step before the connector is called.
 
+## Streamed upload
+
+MCP has no standard way to say that a service takes a large file at an address of its own, so the
+connector declares it. A plugin's `maru.json` adds `upload` to the rule of the tool that takes the content:
+
+```json
+"put_object": {
+  "effect": "write",
+  "upload": {
+    "argument": "body",
+    "prepare": "prepare_upload",
+    "url": "upload.url",
+    "hosts": ["r2.cloudflarestorage.com"]
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `argument` | The top-level argument of this tool that holds the file. |
+| `prepare` | A tool of the same connection that returns an upload address. It gets this call's arguments without `argument`. |
+| `url` | Dotted path to the address in the structured result of `prepare`, or in its first text block when that is JSON. |
+| `hosts` | One to eight host names. The address must be on one of them or a subdomain of one. |
+
+When `argument` is a `$file` reference to a file over the 20 MiB limit, and only then:
+
+1. Maru checks the file the same way as for base64 (inside the bot folder or the conversation's media, a
+   regular file) before it calls anything.
+2. Maru calls `prepare`, reads the address, and refuses it unless it is `https`, has no user, password, or
+   port, and its host matches `hosts`.
+3. Maru sends the file with one `PUT` straight from disk (`content-length` set, no redirects followed, at most
+   5 GiB, 30 minutes). The file is never held in memory and never reaches the model.
+4. The result is `{ uploaded, bytes, host }`. The address carries a signature, so it is not shown, stored, or
+   returned.
+
+A file within the limit still goes as base64. A tool without `upload`, or a connection that does not list
+`prepare`, refuses a large file with the message that the connector cannot take it. The stored call and the
+approval keep the `$file` form. Maru ships no declaration of its own yet, because no catalog connector exposes
+a tool that returns an upload address; a plugin that does adds the block above.
+
 ## Security and approvals
 
 - The effect and the approval of a call are those of the tool. A file argument adds no effect of its own.
 - Reading is limited to the bot's folder and its conversation's media, the same reach as the bot's own file
   tools, so a connector call cannot read more than the bot could already read.
+- `prepare` runs under the approval of the tool that declared it, so a declaration is as trusted as the
+  effect the same file sets. `hosts` is what keeps a connector's reply from sending a file anywhere else.
 - The secrets file is outside the bot folder and cannot be named.
 
 ## Bot guidance
@@ -70,3 +113,9 @@ missing tool.
 - A file over the limit is refused with a clear message and the tool is not called.
 - A path outside the folder, a `..` path, and a link out of the folder are refused.
 - A reference where the schema wants a number is still rejected by the schema check.
+- A file over the limit is sent by one `PUT` of its full length to the address `prepare` returns, and the
+  signed address is not in the result.
+- A file under the limit still goes as base64 and `prepare` is not called.
+- An address on another host, a look-alike suffix, `http`, or one with credentials is refused and nothing is sent.
+- A large file outside the folder is refused before `prepare` is called.
+- `maru.json` accepts an `upload` block and refuses a host that is a URL or an empty host list.
