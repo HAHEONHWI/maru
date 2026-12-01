@@ -185,6 +185,11 @@ export const connectors = defineMessages(
     'connectors.apps.macNote':
       'Uses iCloud on {name} through macOS, with no password. macOS asks once for Calendar, Reminders, Contacts, and Mail. Works while {name} is on and Maru is running there.',
     'connectors.apps.passwordNote': 'Works when the Mac is off.',
+    'connectors.apps.connectIphoneOn': 'Connect the iPhone on {name}',
+    'connectors.apps.iphoneNote':
+      'Plug the iPhone into {name} by USB once and tap Trust. After that it works over the same Wi-Fi.',
+    'connectors.apps.iphoneNeedsMac':
+      'Open Maru on the Mac the iPhone plugs into, and connect it there.',
     'connectors.apps.includes': 'Includes',
     'connectors.apps.nothingElse': 'Nothing else.',
     'connectors.apps.information': 'Information',
@@ -403,6 +408,10 @@ export const connectors = defineMessages(
     'connectors.apps.macNote':
       '암호 없이 macOS를 통해 {name}의 iCloud를 사용해요. macOS가 캘린더, 미리 알림, 연락처, 메일 접근을 한 번 물어봐요. {name}이(가) 켜져 있고 Maru가 실행 중일 때 동작해요.',
     'connectors.apps.passwordNote': 'Mac이 꺼져 있어도 동작해요.',
+    'connectors.apps.connectIphoneOn': '{name}에서 iPhone 연결',
+    'connectors.apps.iphoneNote':
+      '처음 한 번 iPhone을 USB로 {name}에 연결하고 신뢰를 누르세요. 그다음부터는 같은 Wi-Fi에서 동작해요.',
+    'connectors.apps.iphoneNeedsMac': 'iPhone을 연결할 Mac에서 Maru를 열고 그곳에서 연결하세요.',
     'connectors.apps.includes': '포함 항목',
     'connectors.apps.nothingElse': '다른 항목은 없어요.',
     'connectors.apps.information': '정보',

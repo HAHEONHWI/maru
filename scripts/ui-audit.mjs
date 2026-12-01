@@ -765,6 +765,18 @@ export const STATES = [
     reveal: ".connect-apps",
   },
   {
+    id: "connect-apps-iphone",
+    scenario: "server",
+    enter: ["connect-apps", "iphone"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-iphone-ready",
+    scenario: "server",
+    enter: ["connect-apps", "iphone-ready"],
+    reveal: ".connect-apps",
+  },
+  {
     id: "connect-apps-connecting",
     scenario: "server",
     enter: ["connect-apps", "connecting"],
@@ -2974,6 +2986,22 @@ export async function enterState(action, arg, mac) {
       );
       allow.click();
       await wait(() => document.querySelector(".connect-apps-access"), "Mac access report");
+    }
+    if (arg === "iphone" || arg === "iphone-ready") {
+      delete globalThis.__maruConnectPace;
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-app-open")].find(
+            (button) => button.getAttribute("aria-label") === "iPhone",
+          ),
+        "iPhone",
+      );
+      row.click();
+      await wait(() => document.querySelector("button[aria-label='Connect the iPhone on Test Mac']"), "Connect the iPhone");
+    }
+    if (arg === "iphone-ready") {
+      document.querySelector("button[aria-label='Connect the iPhone on Test Mac']").click();
+      await wait(() => document.querySelector(".connect-apps-access"), "iPhone access report");
     }
     if (arg === "connecting") globalThis.__maruConnectPace = "hang";
     if (arg === "error") globalThis.__maruConnectPace = "fail";

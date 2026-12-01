@@ -226,17 +226,31 @@ function byTitle(left: ServerCatalogPlugin, right: ServerCatalogPlugin): number 
 }
 
 export const MAC_CONNECTOR = 'icloud-mac'
+export const IPHONE_CONNECTOR = 'iphone'
+
+export const DEVICE_FIELDS: Readonly<Record<string, string>> = {
+  [MAC_CONNECTOR]: 'mac',
+  [IPHONE_CONNECTOR]: 'host',
+}
 
 export type ConnectWay = 'mac' | 'password'
 
 type CatalogConnector = ServerCatalogPlugin['connectors'][number]
+
+function deviceConnector(plugin: ServerCatalogPlugin): CatalogConnector | null {
+  return plugin.connectors.find((connector) => connector.id in DEVICE_FIELDS) ?? null
+}
+
+export function needsThisMac(plugin: ServerCatalogPlugin): boolean {
+  return deviceConnector(plugin) !== null && passwordConnector(plugin) === null
+}
 
 export function macConnector(
   plugin: ServerCatalogPlugin,
   thisMac: ServerThisMac | null,
 ): CatalogConnector | null {
   if (thisMac === null) return null
-  return plugin.connectors.find((connector) => connector.id === MAC_CONNECTOR) ?? null
+  return deviceConnector(plugin)
 }
 
 export function passwordConnector(plugin: ServerCatalogPlugin): CatalogConnector | null {
@@ -244,7 +258,7 @@ export function passwordConnector(plugin: ServerCatalogPlugin): CatalogConnector
     (googleMcpEnabled()
       ? plugin.connectors.find((connector) => GOOGLE_MCP_CONNECTORS.has(connector.id))
       : undefined) ??
-    plugin.connectors.find((connector) => connector.id !== MAC_CONNECTOR) ??
+    plugin.connectors.find((connector) => !(connector.id in DEVICE_FIELDS)) ??
     null
   )
 }
@@ -260,12 +274,14 @@ export function macLabel(name: string): string {
 }
 
 export function macConnection(
+  plugin: ServerCatalogPlugin,
   connectors: readonly ServerConnector[],
   thisMac: ServerThisMac | null,
 ): ServerConnection | null {
-  if (thisMac === null) return null
+  const id = macConnector(plugin, thisMac)?.id
+  if (thisMac === null || id === undefined) return null
   const label = macLabel(thisMac.name)
-  const connector = connectors.find((item) => item.id === MAC_CONNECTOR)
+  const connector = connectors.find((item) => item.id === id)
   return connector?.connections.find((item) => item.label === label) ?? null
 }
 
@@ -275,7 +291,7 @@ export function wayConnected(
   way: ConnectWay,
   thisMac: ServerThisMac | null,
 ): boolean {
-  if (way === 'mac') return macConnection(connectors, thisMac)?.state === 'connected'
+  if (way === 'mac') return macConnection(plugin, connectors, thisMac)?.state === 'connected'
   const id = passwordConnector(plugin)?.id
   return connectors.some(
     (connector) =>
