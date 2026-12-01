@@ -329,12 +329,29 @@ const CATALOG: ServerCatalogPlugin[] = [
       },
     ],
   }),
+  catalogPlugin('iphone', 'iPhone', 'Read and operate a real iPhone.', {
+    category: 'productivity',
+    description:
+      'Read the screen of a real iPhone, tap, type, scroll, and open apps, through the Mac the iPhone plugs into.',
+    website: 'https://example.com/iphone',
+    connectors: [
+      {
+        id: 'iphone',
+        title: 'iPhone',
+        auth: 'key',
+        keyFields: [{ id: 'host', label: 'Computer the iPhone plugs into', secret: false }],
+      },
+    ],
+  }),
   catalogPlugin('reminders', 'Reminders', 'Lists that stay on this computer.', {
     category: 'this-mac',
     installed: true,
     connectors: [{ id: 'reminders', title: 'Reminders', auth: 'local', keyFields: [] }],
   }),
 ]
+
+const FAKE_IPHONE_ACCESS =
+  'The iPhone on Test Mac is ready by USB. Wi-Fi is not set up yet, so it works only by cable. Keep it plugged into Test Mac and test the connection again.'
 
 const FAKE_MAC_ACCESS =
   'On Test Mac: Calendar allowed, Reminders allowed, Contacts denied, Mail allowed. To allow Contacts, open System Settings → Privacy & Security → Contacts, and turn on Maru.'
@@ -509,6 +526,7 @@ export function createFakeConnectors(): ServerConnectorsApi {
                     id,
                     isDefault: connector.connections.length === 0,
                     ...(connector.id === 'icloud-mac' ? { detail: FAKE_MAC_ACCESS } : {}),
+                    ...(connector.id === 'iphone' ? { detail: FAKE_IPHONE_ACCESS } : {}),
                   }),
                 ],
               },

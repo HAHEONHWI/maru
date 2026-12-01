@@ -21,6 +21,8 @@ import { decide, type DecideRequest, type Decision } from "../permissions/decide
 import { parseReview, reviewRequest, reviewRequired, type ReviewVerdict } from "../permissions/review.js";
 import { desktopCallEffect } from "../desktop/effects.js";
 import { NOTES_CONNECTOR, notesCallEffect } from "../vault/effects.js";
+import { iphoneCallEffect } from "../iphone/tools.js";
+import { IPHONE_CONNECTOR } from "../iphone/route.js";
 import { moveApprovalNote } from "../vault/tools.js";
 import type { Vault } from "../vault/vault.js";
 import { effectFor, isPublishShareInvite, ruleEffect } from "../permissions/effect.js";
@@ -171,7 +173,8 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
       readBot(env.db, call.botId)?.name,
       call.conversationId,
     );
-    return outcome(result.status, result.summary, result.text, result.connect);
+    const done = outcome(result.status, result.summary, result.text, result.connect);
+    return result.content === undefined ? done : { ...done, content: result.content };
   }
   const askWaived = call.granted === true && classified.decision === "ask";
   if (!askWaived) {
@@ -244,7 +247,9 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
       ? desktopCallEffect(inspected.tool.name, inspected.arguments)
       : inspected.connector.id === NOTES_CONNECTOR
         ? notesCallEffect(inspected.tool.name)
-        : null;
+        : inspected.connector.id === IPHONE_CONNECTOR
+          ? iphoneCallEffect(inspected.tool.name, inspected.arguments)
+          : null;
   const effect = outbound ?? storedEffect;
   const mode = readResolvedMode(env.db, call.conversationId);
   const reviewed = reviewRequired(effect, inspected.tool.name) ? await connectorReview(env, call, inspected) : null;

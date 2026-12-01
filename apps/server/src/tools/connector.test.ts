@@ -225,6 +225,25 @@ describe("connector tools", () => {
     expect(result.text).not.toContain("htmlBody");
   });
 
+  it("hands an image a connector returns to the model as an image, not as base64 text", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]).toString("base64");
+    const mcp = client(pageTool(), () => ({
+      ok: true,
+      result: { content: [{ type: "text", text: "Screenshot." }, { type: "image", mimeType: "image/png", data: png }] },
+    }));
+    addConnector(db, { id: "pages", title: "Pages", auth: "none", target: { transport: "http", url: "https://example.com/mcp" } }, NOW);
+    await addConnection(db, secrets, { id: "pages-work", connector: "pages", label: "work" }, NOW);
+    expect(await testConnection(db, secrets, mcp, "pages-work", NOW)).toMatchObject({ outcome: "ok" });
+    bindTools(db, secrets, mcp);
+    const { conversationId } = seed(db);
+    const result = await run(db, conversationId, "connector_call", { connection: "pages/work", tool: "search", arguments: { q: "ok" } });
+    expect(result.content).toEqual([{ type: "image", mimeType: "image/png", data: png }]);
+    expect(result.text).not.toContain(png);
+    expect(result.text).toContain('"attached":true');
+  });
+
   it("saves a Gmail attachment from the gateway in the bot's folder and hands the bot its path, not its bytes", async () => {
     const db = open();
     const secrets = memorySecrets();

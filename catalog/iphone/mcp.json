@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "iphone": {
+      "command": "node",
+      "args": ["server/iphone.mjs"]
+    }
+  }
+}

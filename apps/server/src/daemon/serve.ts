@@ -57,6 +57,8 @@ import { createWorkerWatcher } from "../workers/launch.js";
 import { pullWorkerEvents } from "../workers/joined-events.js";
 import { createMacICloud } from "../icloud-mac/device.js";
 import { withMacICloud } from "../icloud-mac/route.js";
+import { createIphoneDevice } from "../iphone/device.js";
+import { withIphoneDevice } from "../iphone/route.js";
 import { deviceAsks } from "../join/ask.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
@@ -128,6 +130,7 @@ export interface ServeOptions {
   readonly platform?: NodeJS.Platform;
   readonly desktopRun?: CommandRunner;
   readonly icloudRun?: CommandRunner;
+  readonly iphoneRun?: CommandRunner;
   readonly keychain?: Keychain;
   readonly fetch?: FetchLike;
   readonly mediaLimitBytes?: number;
@@ -271,7 +274,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       },
     });
   const icloudPlatform = options.platform ?? process.platform;
-  const mcp = withMacICloud(inner, {
+  const mcp = withIphoneDevice(withMacICloud(inner, {
     db: () => db,
     asks: () => deviceAsks(db),
     local:
@@ -282,6 +285,20 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
               logger.write(level, event, fields);
             },
             ...(options.icloudRun === undefined ? {} : { run: options.icloudRun }),
+          })
+        : null,
+  }), {
+    db: () => db,
+    asks: () => deviceAsks(db),
+    local:
+      icloudPlatform === "darwin" || icloudPlatform === "win32"
+        ? createIphoneDevice({
+            dataDir: paths.root,
+            platform: icloudPlatform,
+            log: (level, event, fields) => {
+              logger.write(level, event, fields);
+            },
+            ...(options.iphoneRun === undefined ? {} : { run: options.iphoneRun }),
           })
         : null,
   });

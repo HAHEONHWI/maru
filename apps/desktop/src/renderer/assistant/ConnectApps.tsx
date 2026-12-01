@@ -18,8 +18,11 @@ import {
   connectedApps,
   includedItems,
   isPluginConnected,
+  DEVICE_FIELDS,
+  IPHONE_CONNECTOR,
   macConnection,
   macConnector,
+  needsThisMac,
   macLabel,
   passwordConnector,
   visibleApps,
@@ -146,7 +149,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         connector: mac.id,
         label: macLabel(thisMac.name),
         plugin: plugin.id,
-        fields: [{ field: 'mac', value: thisMac.device }],
+        fields: [{ field: DEVICE_FIELDS[mac.id] ?? 'mac', value: thisMac.device }],
       })
       return
     }
@@ -258,7 +261,9 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         onConnect={(plugin) =>
           openDetail(
             plugin,
-            macConnector(plugin, thisMac) === null && passwordConnector(plugin)?.auth !== 'key',
+            macConnector(plugin, thisMac) === null &&
+              !needsThisMac(plugin) &&
+              passwordConnector(plugin)?.auth !== 'key',
           )
         }
         onConnected={() => setView('connected')}
@@ -439,30 +444,32 @@ function AppDetail({
   onConnect(): void
 }) {
   const t = useT()
-  const mac = macConnector(plugin, thisMac) === null ? null : thisMac
+  const device = macConnector(plugin, thisMac)
+  const mac = device === null ? null : thisMac
+  const iphone = device?.id === IPHONE_CONNECTOR
   const onMac = mac !== null && way === 'mac'
+  const unreachable = mac === null && needsThisMac(plugin)
   const connected =
     phase === 'connected' ||
     (mac === null
       ? isPluginConnected(plugin, connectors)
       : wayConnected(plugin, connectors, way, thisMac))
   const connector = onMac ? null : passwordConnector(plugin)
-  const label =
-    onMac && phase === 'idle' && !connected
-      ? t('connectors.apps.allowOnMac')
-      : actionLabel(phase, connected)
-  const name =
-    onMac && phase === 'idle' && !connected
-      ? t('connectors.apps.allowIcloudOn', { name: mac.name })
-      : actionName(plugin.title, phase, connected)
-  const access = onMac ? (macConnection(connectors, thisMac)?.detail ?? null) : null
+  const fresh = onMac && phase === 'idle' && !connected
+  const label = fresh && !iphone ? t('connectors.apps.allowOnMac') : actionLabel(phase, connected)
+  const name = fresh
+    ? iphone
+      ? t('connectors.apps.connectIphoneOn', { name: mac.name })
+      : t('connectors.apps.allowIcloudOn', { name: mac.name })
+    : actionName(plugin.title, phase, connected)
+  const access = onMac ? (macConnection(plugin, connectors, thisMac)?.detail ?? null) : null
   const includes = includedItems(plugin)
   return (
     <div className="connect-apps-hero">
       <AppMark id={plugin.icon} />
       <h3 className="connect-apps-name">{plugin.title}</h3>
       <p className="connect-apps-description">{plugin.description}</p>
-      {mac === null ? null : (
+      {mac === null || iphone ? null : (
         <RadioGroup.Root
           className="segmented connect-apps-ways"
           aria-label={t('connectors.apps.howToConnect')}
@@ -481,7 +488,13 @@ function AppDetail({
       )}
       {onMac ? (
         <p className="connect-apps-description connect-apps-way-note">
-          {t('connectors.apps.macNote', { name: mac.name })}
+          {iphone
+            ? t('connectors.apps.iphoneNote', { name: mac.name })
+            : t('connectors.apps.macNote', { name: mac.name })}
+        </p>
+      ) : unreachable ? (
+        <p className="connect-apps-description connect-apps-way-note">
+          {t('connectors.apps.iphoneNeedsMac')}
         </p>
       ) : mac !== null ? (
         <p className="connect-apps-description connect-apps-way-note">
@@ -556,7 +569,7 @@ function AppDetail({
         data-variant="primary"
         data-connect={phase === 'idle' && connected ? 'connected' : phase}
         aria-label={name}
-        disabled={phase === 'connecting' || (connected && phase !== 'error')}
+        disabled={unreachable || phase === 'connecting' || (connected && phase !== 'error')}
         onClick={onConnect}
       >
         {label}
