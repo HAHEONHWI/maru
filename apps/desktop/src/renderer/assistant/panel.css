@@ -283,14 +283,10 @@ html:lang(ko)
   outline: none;
 }
 
-.message:focus-visible {
+.message:focus-visible > .bubble,
+.message:focus-visible > .message-images > .attachment-thumb {
   outline: var(--hairline) solid var(--border-primary-translucent);
   outline-offset: var(--focus-ring-offset);
-}
-
-.assistant .message[data-progress-note]:focus-visible {
-  outline: none;
-  background: var(--bg-hover);
 }
 
 .icon {
@@ -1996,8 +1992,8 @@ button.mention-chip:focus-visible {
   color: var(--text-danger-primary);
 }
 
-.message[data-flash] {
-  background: var(--bg-secondary-active);
+.message[data-flash] > .bubble,
+.message[data-flash] > .message-images > .attachment-thumb {
   box-shadow: 0 0 0 var(--space-1) var(--bg-secondary-active);
 }
 
@@ -2586,6 +2582,20 @@ button.mention-chip:focus-visible {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
   text-underline-offset: 2px;
+}
+
+.conversation-main .markdown a {
+  color: var(--chat-link-text);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+}
+
+.conversation-main .markdown strong a {
+  font-weight: inherit;
+}
+
+.conversation-main .markdown a:focus-visible {
+  text-decoration: underline;
 }
 
 .conversation-main :is(.bubble, .work-report) .markdown .md-link {
