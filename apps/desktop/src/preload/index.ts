@@ -28,6 +28,7 @@ import {
   type ArtifactListQuery,
   type ArtifactListResult,
 } from '../shared/artifactList'
+import { MEDIA_SIZE_CHANNEL, type MediaApi, type MediaSizeResult } from '../shared/media-size'
 import {
   USAGE_CHANNEL,
   USAGE_EVENT_CHANNEL,
@@ -569,6 +570,10 @@ const usage: UsageApi = {
   },
 }
 
+const media: MediaApi = {
+  size: () => ipcRenderer.invoke(MEDIA_SIZE_CHANNEL) as Promise<MediaSizeResult>,
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   versions: {
@@ -606,6 +611,7 @@ const bridge: MaruBridge = {
   artifacts,
   artifactList,
   usage,
+  media,
   updater,
   notifications,
   discord,

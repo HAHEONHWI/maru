@@ -5176,7 +5176,8 @@ button.library-row:hover {
   font-size: var(--text-xs);
 }
 
-.settings-group + .settings-group {
+.settings-group + .settings-group,
+.settings-group + .cleanup-settings {
   margin-top: var(--space-6);
 }
 
