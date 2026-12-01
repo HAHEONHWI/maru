@@ -203,7 +203,7 @@ runners:
 | Workflow | Runner | Fallback |
 | --- | --- | --- |
 | `ci.yml` (`check`: same-repo pull requests while private, `main` pushes, tags, manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` ([Linux runner](self-hosted-linux-runner.md)) | waits in the queue |
-| `release-please.yml` (`main` pushes and manual) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` | waits in the queue |
+| `release-please.yml` (manual, and `main` pushes that change `.release-please-manifest.json`) | Linux: `[self-hosted, Linux, X64, maru-ci-linux]` | waits in the queue |
 | Version job of `desktop-beta-build.yml` | `[self-hosted, macOS, maru-ci]` | none |
 | `desktop-beta-build.yml` (mac, manual only) | `[self-hosted, macOS, ARM64, maru-mac]` | none |
 | `desktop-build.yml` (mac, release published or manual) | `[self-hosted, macOS, ARM64, maru-mac]` | none |

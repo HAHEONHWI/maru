@@ -62,7 +62,6 @@ function useDestination(initial?: LocationId): [Destination, (location: Location
         setCapabilities({
           location,
           tmux: false,
-          engines: { 'claude-code': false, cursor: false },
           problem: t('runs.capabilityCheckFailed'),
         }),
     )

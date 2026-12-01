@@ -8,7 +8,7 @@ export default defineConfig({
     name: "maru-server",
     include: ["src/**/*.test.ts", "proofs/**/*.test.ts"],
     environment: "node",
-    globalSetup: ["./src/test/global-setup.ts", "./src/test/keychain-guard.global.ts"],
+    globalSetup: ["./src/test/global-setup.ts", "./src/test/keychain-guard.global.ts", "./src/test/run-folder.global.ts"],
     setupFiles: ["./src/test/platform.setup.ts", "./src/test/tmux-isolation.setup.ts"],
     env: {
       MARU_KEYCHAIN_GUARD: "1",

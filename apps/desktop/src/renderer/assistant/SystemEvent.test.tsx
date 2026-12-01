@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { Agent, Message } from '../../shared/assistant'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
 import { AssistantContext, type AssistantEnvironment } from './context'
-import { resetBotGroupsCache, saveBotGroups } from './groups'
+import { resetBotGroupsCache, seedBotGroups } from './groups'
 import { SystemEvent } from './SystemEvent'
 import { readSystemEvent, type SystemEvent as SystemEventModel } from './sysEvents'
 import type { AssistantState, AssistantStore } from './store'
@@ -208,7 +208,7 @@ describe('SystemEvent', () => {
   })
 
   it('renders a 1:1 direct team opener as a small "from team <name>" label instead of raw preamble', () => {
-    saveBotGroups([
+    seedBotGroups([
       {
         id: 'design-review',
         name: 'Design review',

@@ -26,8 +26,6 @@ export const ENGINES: Record<
   cursor: { bins: ['cursor-agent'], label: 'Cursor CLI' },
 }
 
-const ENGINE_IDS = Object.keys(ENGINES) as RunEngine[]
-
 export const LAUNCH_ENGINES: Record<
   LaunchEngine,
   { readonly bins: readonly string[]; readonly label: string }
@@ -50,11 +48,7 @@ function findBin(variable: string, bins: readonly string[]): string {
 }
 
 export function probeScript(): string {
-  const engines = ENGINE_IDS.map(
-    (id) => `${findBin('bin', ENGINES[id].bins)}; [ -n "$bin" ] && echo 'engine ${id}'`,
-  )
   return `${PATH_PRELUDE}command -v tmux >/dev/null 2>&1 && echo tmux
-${engines.join('\n')}
 exit 0
 `
 }
@@ -64,21 +58,14 @@ export function parseProbe(
   location: LocationCapabilities['location'],
 ): LocationCapabilities {
   const lines = new Set(stdout.split('\n').map((line) => line.trim()))
-  const engines = Object.fromEntries(
-    ENGINE_IDS.map((id) => [id, lines.has(`engine ${id}`)]),
-  ) as Record<RunEngine, boolean>
-  return { location, tmux: lines.has('tmux'), engines, problem: null }
+  return { location, tmux: lines.has('tmux'), problem: null }
 }
 
 export async function probe(source: RunsSource): Promise<LocationCapabilities> {
   const result = await source.exec('sh -s', probeScript())
   const location = source.location.id
   if (result.ok) return parseProbe(result.stdout, location)
-  const engines = Object.fromEntries(ENGINE_IDS.map((id) => [id, false])) as Record<
-    RunEngine,
-    boolean
-  >
-  return { location, tmux: false, engines, problem: result.problem }
+  return { location, tmux: false, problem: result.problem }
 }
 
 

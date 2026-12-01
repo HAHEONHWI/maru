@@ -335,6 +335,8 @@ describe("automatic placement from real data", () => {
       online: true,
       engineProblem: null,
       loadPerCore: 0.125,
+      activeWorkers: 0,
+      workerLimit: 4,
     });
     expect(online.devices.find((device) => device.id === world.primary)).toMatchObject({
       primary: true,
@@ -560,6 +562,44 @@ describe("controls and the watcher", () => {
     );
     expect(tracked.code).toBe("invalid_params");
   });
+
+  it("reads an ssh device's runs once per tick and checks a finished Worker less often", async () => {
+    const world = await bootTmuxWorld(["claude"], 100);
+    const bin = (world.runEnv["PATH"] ?? "").split(delimiter)[0] ?? "";
+    const log = join(world.work, "ssh.log");
+    const live = "20260101-0000-live";
+    const ended = "20260101-0001-ended";
+    const listing = ["maru-runs 1", `W\tmaru-runs\t${live}\t0`, `W\tmaru-runs\t${ended}\t0`]
+      .concat([live, ended].flatMap((id) => [`R\t${id}`, `F\tstarted_at\t${Buffer.from("2026-01-01T00:00:00Z").toString("base64")}`]))
+      .concat(["T\tresult.md\t1767225600", `F\tresult.md\t${Buffer.from("summary").toString("base64")}`])
+      .join("\n");
+    writeFileSync(join(bin, "ssh"), `#!/bin/sh
+for last in "$@"; do :; done
+input=$(cat)
+case "$input" in
+  "set -u"*) echo list >> ${log}; printf '%s\\n' '${listing}' ;;
+  *${live}*exit_code*) echo probe-live >> ${log} ;;
+  *${ended}*exit_code*) echo probe-ended >> ${log} ;;
+  *) echo "other $last" >> ${log} ;;
+esac
+exit 0
+`, { mode: 0o755 });
+    const db = world.services.db;
+    db.prepare("INSERT INTO devices (id, name, kind, ssh_alias, paired_at) VALUES ('dev-ssh', 'Box', 'ssh', 'test-box', ?)").run(PAIRED_AT);
+    for (const [id, run, status] of [["wrk-live", live, "running"], ["wrk-ended", ended, "done"]] as const) {
+      await record(world, id, "codex");
+      db.prepare(
+        "UPDATE workers SET status = ?, device_id = 'dev-ssh', folder = '/srv/work', tmux_target = ?, capabilities = ? WHERE id = ?",
+      ).run(status, `maru-runs:${run}`, JSON.stringify(LIVE), id);
+    }
+    const calls = (): string[] => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "") : []);
+
+    await until(calls, (lines) => lines.filter((line) => line === "probe-live").length >= 10, "ten checks of the running Worker");
+
+    const seen = calls();
+    expect(seen.filter((line) => line === "probe-ended")).toHaveLength(1);
+    expect(seen.filter((line) => line === "list").length).toBeLessThanOrEqual(seen.filter((line) => line === "probe-live").length + 1);
+  }, 60_000);
 
   it("steers at once, reopens on a follow-up, stops, and reruns under the same owner", async () => {
     const world = await bootTmuxWorld();

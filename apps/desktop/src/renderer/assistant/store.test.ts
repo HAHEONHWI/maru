@@ -14,7 +14,7 @@ import type {
 } from '../../shared/assistant'
 import { withDirectGroupPreamble } from '../../shared/groupRouting'
 import { NO_OVERRIDES } from '../../shared/session-settings'
-import { saveBotGroups } from './groups'
+import { seedBotGroups } from './groups'
 import {
   applyPush,
   createAssistantStore,
@@ -589,7 +589,7 @@ describe('applyPush', () => {
         { type: 'run', run: coordinatorRun },
         ...events,
       )
-    saveBotGroups([])
+    seedBotGroups([])
     const missing = open([])
     expect(selectTimeline(missing, 0).filter((item) => item.kind === 'typing')).toEqual([
       {
@@ -603,7 +603,7 @@ describe('applyPush', () => {
     expect(kinds(missing)).not.toContain('streaming-run')
     expect(kinds(missing)).not.toContain('work')
 
-    saveBotGroups([
+    seedBotGroups([
       {
         id: 'desk',
         name: 'Desk',
@@ -630,7 +630,7 @@ describe('applyPush', () => {
         work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
       },
     ])
-    saveBotGroups([])
+    seedBotGroups([])
   })
 })
 
@@ -1598,7 +1598,7 @@ describe('group thread merge and direct replies', () => {
   }
 
   it('loads member main transcripts, shows direct replies under each bot in time order, and shows a multi-bot post once', async () => {
-    saveBotGroups([deskGroup])
+    seedBotGroups([deskGroup])
     try {
       const { api, push } = groupApi({
         [groupKey]: [
@@ -1648,12 +1648,12 @@ describe('group thread merge and direct replies', () => {
         'One more citation found.',
       ])
     } finally {
-      saveBotGroups([])
+      seedBotGroups([])
     }
   })
 
   it('dedupes a preamble post and a direct post against their optimistic copies, leaving only user words', () => {
-    saveBotGroups([deskGroup])
+    seedBotGroups([deskGroup])
     try {
       const preamble = withGroupPreamble(deskGroup, index.agents, 'Please review the layout.')
       const withOutbox = reduce(
@@ -1696,12 +1696,12 @@ describe('group thread merge and direct replies', () => {
       ])
       expect(afterDirect.outbox[groupKey]).toBeUndefined()
     } finally {
-      saveBotGroups([])
+      seedBotGroups([])
     }
   })
 
   it('loads older member pages until the mid-turn group marker appears and stops once found', async () => {
-    saveBotGroups([deskGroup])
+    seedBotGroups([deskGroup])
     try {
       const { api } = groupApi(
         {
@@ -1742,12 +1742,12 @@ describe('group thread merge and direct replies', () => {
       expect(api.loadOlder).toHaveBeenCalledTimes(2)
       expect(api.loadOlder).toHaveBeenCalledWith('agent:research:main')
     } finally {
-      saveBotGroups([])
+      seedBotGroups([])
     }
   })
 
   it('caps older-page lookups at 3 pages and falls back to rendering orphan replies at their timestamps', async () => {
-    saveBotGroups([deskGroup])
+    seedBotGroups([deskGroup])
     try {
       const { api } = groupApi(
         {
@@ -1785,12 +1785,12 @@ describe('group thread merge and direct replies', () => {
       )
       expect(api.loadOlder).toHaveBeenCalledTimes(3)
     } finally {
-      saveBotGroups([])
+      seedBotGroups([])
     }
   })
 
   it('drops a mid-turn leading reply once older-page lookup finds a 1:1 user opener', async () => {
-    saveBotGroups([deskGroup])
+    seedBotGroups([deskGroup])
     try {
       const { api } = groupApi(
         {
@@ -1823,12 +1823,12 @@ describe('group thread merge and direct replies', () => {
       )
       expect(bubblesOf(store.getState())).toEqual([['g1', null, 'Group hello']])
     } finally {
-      saveBotGroups([])
+      seedBotGroups([])
     }
   })
 
   it('shows a member typing row during an active direct run on agent:<id>:main and refreshes when it ends', async () => {
-    saveBotGroups([deskGroup])
+    seedBotGroups([deskGroup])
     try {
       let researchMessages: Message[] = []
       let push: (event: AssistantPush) => void = () => undefined
@@ -1900,7 +1900,7 @@ describe('group thread merge and direct replies', () => {
         selectTimeline(store.getState(), 1000).filter((item) => item.kind === 'typing'),
       ).toEqual([])
     } finally {
-      saveBotGroups([])
+      seedBotGroups([])
     }
   })
 })

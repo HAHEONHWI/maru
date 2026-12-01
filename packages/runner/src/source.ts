@@ -10,7 +10,13 @@ import {
   type RunId,
 } from './model.js'
 import { findRun, listRecords, type RunRecord } from './discovery.js'
-import { decodeTail, discoveryScript, parseDiscovery, remotePath } from './remote-discovery.js'
+import {
+  decodeTail,
+  discoveryScript,
+  parseDiscovery,
+  remotePath,
+  type Discovery,
+} from './remote-discovery.js'
 import type { ShellExec } from './shell.js'
 import { createSshExec, sshPtyCommand, sshTmux, type SshConnection, type SshTarget } from './ssh.js'
 import { TMUX_UTF8, type Tmux } from './tmux.js'
@@ -102,6 +108,8 @@ export function createLocalSource(place: PlaceSettings, deps: LocalSourceDeps): 
   }
 }
 
+const LISTING_REUSE_MS = 1_000
+
 export class RunsSourceError extends Error {}
 
 export function createSshSource(
@@ -112,12 +120,28 @@ export function createSshSource(
   const target: SshTarget = { ...ssh, host: remote.host }
   const config = { root: remote.root, defaultSession: remote.session }
   const script = discoveryScript(config)
+  let pending: Promise<Discovery> | null = null
+  let last: { readonly at: number; readonly listed: Discovery } | null = null
 
-  async function list() {
+  async function discover(): Promise<Discovery> {
     const result = await exec('sh -s', script)
-    return result.ok
+    const listed = result.ok
       ? parseDiscovery(result.stdout, config)
       : { records: [], problem: result.problem }
+    last = { at: Date.now(), listed }
+    return listed
+  }
+
+  function list(): Promise<Discovery> {
+    pending ??= discover().finally(() => {
+      pending = null
+    })
+    return pending
+  }
+
+  function recent(id: RunId): RunRecord | undefined {
+    if (last === null || Date.now() - last.at >= LISTING_REUSE_MS) return undefined
+    return last.listed.records.find((record) => record.summary.id === id)
   }
 
   return {
@@ -126,7 +150,11 @@ export function createSshSource(
     exec,
     list,
     async find(id) {
-      const { records, problem } = await list()
+      const known = recent(id)
+      if (known) return known
+      const joined = pending !== null
+      let { records, problem } = await list()
+      if (joined && !records.some((record) => record.summary.id === id)) ({ records, problem } = await list())
       const run = records.find((record) => record.summary.id === id)
       if (!run && problem) throw new RunsSourceError(problem)
       return run ?? null

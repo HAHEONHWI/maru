@@ -560,8 +560,7 @@ html:lang(ko)
 }
 
 .assistant[data-resizing='true'] .sidebar,
-.assistant[data-resizing='true'] .sidebar *,
-.assistant[data-resizing='true'] .right-rail {
+.assistant[data-resizing='true'] .sidebar * {
   transition: none;
   animation: none;
 }
@@ -4197,34 +4196,6 @@ html:lang(ko) .composer-input {
   margin: var(--space-3) 0 0;
 }
 
-.right-rail {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  width: var(--right-rail-width);
-  min-height: 0;
-  border-left: var(--hairline) solid var(--border-secondary-translucent);
-  background: var(--chrome-sidebar);
-  transition: width var(--duration) var(--easing);
-}
-
-.rail-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-5) var(--space-4) var(--space-4);
-}
-
-.rail-header > .icon-button {
-  align-self: flex-start;
-}
-
-.rail-header-text {
-  flex: 1;
-  min-width: 0;
-}
-
 .rail-title {
   font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
@@ -7083,6 +7054,24 @@ p.subscription-add-note {
 .subscription-device-hint {
   color: var(--text-secondary);
   font-size: var(--text-sm);
+}
+
+.subscription-device-cli {
+  align-items: baseline;
+  color: var(--text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  gap: var(--space-2);
+}
+
+.subscription-device-cli[data-installed='false'] {
+  color: var(--text-primary);
+}
+
+.subscription-device-command {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
 }
 
 .subscription-signin-panel {
