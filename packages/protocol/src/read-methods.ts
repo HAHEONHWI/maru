@@ -41,6 +41,7 @@ export const READ_METHODS = [
   "collection.query",
   "backup.status",
   "usage.list",
+  "media.size",
   "desktop.list",
   "primary.check",
   "primary.status",

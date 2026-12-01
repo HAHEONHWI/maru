@@ -456,6 +456,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Defaults | `settings.get / update` (permission mode and effort for bots that set none, default device and folder) | `settings` |
 | Client prefs | `prefs.get`, `prefs.pins.set`, `prefs.groups.set`, `prefs.appearance.set` (the desktop's pinned bots, bot groups, and per-bot appearance overrides, keyed by any agent id; the server stores what it is given, the client merges; separate from `team.*` and `bot.appearance`) | `prefs` (`change`: `pins`, `groups`, or `appearance`) |
 | Notices | — | `notice` (reply finished, turn failed, Worker finished or failed, needs input, approval needed) |
+| Media | `media.size` (the number of stored media files and their total bytes, summed from the `media` table; `maru media size`; spec [0051](0051-large-attachments.md)) | — |
 | Usage | `usage.list` (each agent CLI's plan limits on every device where it is connected and signed in, one row per device or account, primary first, answered from the readings the server keeps in the background; `maru usage`; §2.14) | `usage` |
 
 #### Chat with a server bot: the client contract (task 1.7)
