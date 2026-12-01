@@ -493,7 +493,7 @@ function PinnedTile({
       onInfo={onInfo}
       onDelete={onDelete}
     >
-      <Hint label={hover} side="right">
+      <Hint label={hover} side="right" railExtension={rail ? { selected } : undefined}>
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'agent-tile'}
@@ -583,7 +583,7 @@ function UnpinnedRow({
       onInfo={onInfo}
       onDelete={onDelete}
     >
-      <Hint label={hover} side="right">
+      <Hint label={hover} side="right" railExtension={rail ? { selected } : undefined}>
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'bot-row'}

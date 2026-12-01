@@ -24,19 +24,31 @@ type Side = 'top' | 'right' | 'bottom' | 'left'
 export function Hint({
   label,
   side = 'bottom',
+  railExtension,
   children,
 }: {
   label: string
   side?: Side
+  railExtension?: { selected: boolean }
   children: ReactElement
 }) {
   const container = usePortalContainer()
   return (
-    <Tooltip.Root>
+    <Tooltip.Root
+      delayDuration={railExtension ? 0 : undefined}
+      disableHoverableContent={railExtension ? true : undefined}
+    >
       <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
       <Tooltip.Portal container={container}>
-        <Tooltip.Content className="tooltip" side={side} sideOffset={6} collisionPadding={8}>
-          {label}
+        <Tooltip.Content
+          className="tooltip"
+          data-rail-extension={railExtension ? '' : undefined}
+          data-selected={railExtension?.selected || undefined}
+          side={side}
+          sideOffset={railExtension ? -1 : 6}
+          collisionPadding={8}
+        >
+          {railExtension ? <span className="bot-rail-hint-label">{label}</span> : label}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>

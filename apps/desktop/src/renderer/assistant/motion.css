@@ -54,6 +54,29 @@
   animation: motion-scale-fade-in var(--duration) var(--easing-emphasized);
 }
 
+.tooltip[data-rail-extension]:is([data-state='delayed-open'], [data-state='instant-open']) {
+  animation: motion-rail-extension-in var(--duration) var(--easing-emphasized) both;
+}
+
+.tooltip[data-rail-extension][data-state='closed'] {
+  animation: motion-rail-extension-out var(--duration-fast) var(--easing) both;
+}
+
+@keyframes motion-rail-extension-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes motion-rail-extension-out {
+  to {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
 .menu[data-state='closed'],
 .palette[data-state='closed'],
 .modal[data-state='closed'],
