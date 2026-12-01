@@ -1395,6 +1395,8 @@ export const usageAgent = object(
   {
     devices: array(label, { min: 1, max: 32 }),
     account: string({ min: 3, max: 200 }),
+    name: label,
+    unlisted: boolean,
     offline: boolean,
     refreshing: boolean,
   },

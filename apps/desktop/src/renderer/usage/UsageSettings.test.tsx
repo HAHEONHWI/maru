@@ -165,34 +165,45 @@ describe('UsageSettings', () => {
     expect(anti.textContent ?? '').not.toMatch(/resets now/i)
   })
 
-  it('groups seats by agent, one row per device or account, and names an offline device', async () => {
+  it('shows one row per Models account with its devices, and marks a login that is not in Models', async () => {
     renderUsage({ list: async () => ({ ok: true, list: seatsPreview(NOW) }) })
     const group = await screen.findByRole('group', { name: 'Claude' })
-    const rows = within(group).getAllByRole('button')
+    const rows = within(group)
+      .getAllByRole('button')
+      .filter((row) => row.classList.contains('usage-row'))
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
-      'Claude usage on GPU box',
-      'Claude usage on Home server',
+      'Claude 2 usage on Home server',
+      'home@example.com usage on Home server, GPU box, Mac',
+      'me@example.com usage on Home server',
       'Claude usage on Mac',
     ])
-    expect(rows[0]?.textContent).toContain('lab@example.com · GPU box')
+    expect(rows[0]?.textContent).toContain('lab@example.com · Home server')
+    expect(rows[1]?.textContent).toContain('Home server, GPU box, Mac')
+    expect(rows[1]?.textContent).not.toContain('home@example.com ·')
     expect(rows[1]?.querySelector('.usage-mark svg')).toBeNull()
-    const mac = screen.getByRole('button', { name: 'Claude usage on Mac' })
-    expect(mac.textContent).toContain('Device offline · read 2h ago')
-    expect(mac.textContent).not.toContain('Resets in')
+    const guest = rows[3] as HTMLElement
+    expect(guest.textContent).toContain('Not in Models')
+    expect(guest.textContent).toContain('Device offline · read 2h ago')
+    expect(guest.textContent).not.toContain('Resets in')
+    expect(within(group).getAllByRole('button', { name: 'Add to Models' })).toHaveLength(1)
     const codex = screen.getByRole('button', { name: 'Codex usage' })
     expect(codex.textContent).toContain('home@example.com · Home server, Mac')
-    fireEvent.click(screen.getByRole('radio', { name: 'Compact' }))
-    expect(
-      within(screen.getByRole('group', { name: 'Claude' })).getAllByRole('button'),
-    ).toHaveLength(3)
+  })
+
+  it('sends Add to Models to account settings', async () => {
+    const onManageAccounts = vi.fn()
+    renderUsage({ list: async () => ({ ok: true, list: seatsPreview(NOW) }) }, onManageAccounts)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Models' }))
+    expect(onManageAccounts).toHaveBeenCalledTimes(1)
   })
 
   it('opens an agent with one card per account', async () => {
     renderUsage({ list: async () => ({ ok: true, list: seatsPreview(NOW) }) })
     fireEvent.click(await screen.findByRole('button', { name: 'Claude usage on Mac' }))
-    expect(screen.getAllByRole('article')).toHaveLength(3)
+    expect(screen.getAllByRole('article')).toHaveLength(4)
     expect(screen.getByRole('heading', { name: 'home@example.com' })).toBeTruthy()
-    expect(screen.getByText('Max · Home server')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Claude 2' })).toBeTruthy()
+    expect(screen.getByText('Max · Home server, GPU box, Mac')).toBeTruthy()
     expect(screen.getByText('Device offline · read 2h ago')).toBeTruthy()
   })
 

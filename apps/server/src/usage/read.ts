@@ -105,6 +105,18 @@ function clip(text: string): string {
   return text.length <= UNKNOWN_MAX ? text : `${text.slice(0, UNKNOWN_MAX - 1)}…`;
 }
 
+export async function readClaudeIdentity(deps: UsageDeps): Promise<string | null> {
+  const path = await deps.locate(SOURCES.claude.bin, SOURCES.claude.installDirs);
+  if (path === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(await deps.exec(path, ["auth", "status"]));
+    const email = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["email"] : null;
+    return typeof email === "string" && email.trim().length >= 3 ? email.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readAgent(agent: UsageAgentName, deps: UsageDeps): Promise<AgentReading> {
   const source = SOURCES[agent];
   const path = await deps.locate(source.bin, source.installDirs);

@@ -1,12 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { USAGE_AGENTS, type Device, type UsageAgentName } from "@chaeyn/maru-protocol";
+import { claudeAccountEnv, hasClaudeHome } from "../accounts/claude-homes.js";
 import { listAgents } from "../agents/agents.js";
 import type { SshScript } from "../agents/ssh.js";
+import { listAccounts } from "../accounts/accounts.js";
 import { listDevices, readDevice, readPrimary } from "../devices/devices.js";
 import { runSshScript } from "../devices/ssh.js";
 import { deviceAsks, type DeviceAsks } from "../join/ask.js";
 import type { Hub } from "../protocol/hub.js";
-import { READ_TIMEOUT_MS, readAgent, readFailure, type AgentReading, type UsageDeps } from "./read.js";
+import { READ_TIMEOUT_MS, readAgent, readClaudeIdentity, readFailure, systemUsageDeps, type AgentReading, type UsageDeps } from "./read.js";
 import { sshUsageDeps } from "./remote.js";
 import { usageTarget, type UsageDevice, type UsageInstall, type UsageSeat } from "./place.js";
 
@@ -18,6 +20,7 @@ export type UsageServices = {
   readonly now: () => Date;
   readonly runEnv: NodeJS.ProcessEnv;
   readonly usage?: UsageDeps;
+  readonly accountUsage?: (env: NodeJS.ProcessEnv) => UsageDeps;
   readonly dataDir?: string;
   readonly ssh?: SshScript;
   readonly asks?: Pick<DeviceAsks, "ask" | "online">;
@@ -31,7 +34,10 @@ export type Seat = {
   readonly identity: string | null;
   readonly credential: string;
   readonly place: UsageSeat | null;
+  readonly account: SeatAccount | null;
 };
+
+export type SeatAccount = { readonly id: string; readonly label: string };
 
 export type FixedRow = { readonly device: string; readonly unknown: string };
 
@@ -41,7 +47,7 @@ export type AgentPlan = {
   readonly seats: readonly Seat[];
 };
 
-export type SeatResult = { readonly reading: AgentReading | null; readonly offline: boolean };
+export type SeatResult = { readonly reading: AgentReading | null; readonly offline: boolean; readonly identity?: string | null };
 
 export function planUsage(db: DatabaseSync): AgentPlan[] {
   const devices = listDevices(db).filter((device) => !device.revoked).map(toUsageDevice);
@@ -52,7 +58,7 @@ export function planUsage(db: DatabaseSync): AgentPlan[] {
   return USAGE_AGENTS.map((agent) => {
     const target = usageTarget(agent, primaryId, devices, installs);
     if (target.kind === "local") {
-      return { agent, fixed: null, seats: [{ key: `local\n${agent}`, agent, device: localName, identity: null, credential: "", place: null }] };
+      return { agent, fixed: null, seats: [{ key: `local\n${agent}`, agent, device: localName, identity: null, credential: "", place: null, account: null }] };
     }
     if (target.kind === "missing") return { agent, fixed: { device: localName, unknown: "Not installed" }, seats: [] };
     if (target.kind === "hidden") return { agent, fixed: null, seats: [] };
@@ -69,14 +75,45 @@ export function planUsage(db: DatabaseSync): AgentPlan[] {
           identity: seat.identity,
           credential: `${String(install?.signedIn ?? null)}\n${seat.identity ?? ""}\n${seat.kind}\n${seat.sshAlias ?? ""}`,
           place: seat,
+          account: null,
         };
       }),
     };
-  });
+  }).map((plan) => (plan.agent === "claude" ? withAccountSeats(db, plan, localName) : plan));
+}
+
+function withAccountSeats(db: DatabaseSync, plan: AgentPlan, localName: string): AgentPlan {
+  let listed: ReturnType<typeof listAccounts>["accounts"];
+  try {
+    listed = listAccounts(db).accounts;
+  } catch {
+    return plan;
+  }
+  const accounts = listed.filter(
+    (account) => account.kind === "subscription" && account.engine === "claude" && hasClaudeHome(account.id),
+  );
+  if (accounts.length === 0) return plan;
+  const seats = accounts.map(
+    (account): Seat => ({
+      key: `account\n${account.id}`,
+      agent: "claude",
+      device: localName,
+      identity: null,
+      credential: `account\n${account.id}`,
+      place: null,
+      account: { id: account.id, label: account.label },
+    }),
+  );
+  return { ...plan, fixed: null, seats: [...plan.seats, ...seats] };
 }
 
 export async function readSeat(seat: Seat, services: UsageServices, local: UsageDeps): Promise<SeatResult> {
   const place = seat.place;
+  if (seat.account !== null) {
+    const env = { ...services.runEnv, ...claudeAccountEnv(seat.account.id) };
+    const deps = services.accountUsage?.(env) ?? services.usage ?? systemUsageDeps(env, services.now);
+    return { reading: await readSafely(seat.agent, deps), offline: false, identity: await readClaudeIdentity(deps) };
+  }
   if (place === null || place.kind === "primary") return { reading: await readSafely(seat.agent, local), offline: false };
   if (place.kind === "ssh" && place.sshAlias !== null && place.sshAlias.length > 0) {
     const deps = sshUsageDeps(place.sshAlias, services.ssh ?? sshFrom(services), services.now);

@@ -199,9 +199,16 @@ export function seatDevices(seat: UsageAgentView): string {
   return names.join(', ')
 }
 
+export function seatName(seat: UsageAgentView): string {
+  return seat.name ?? AGENT_LABEL[seat.agent]
+}
+
 export function seatWhere(seat: UsageAgentView): string {
   const devices = seatDevices(seat)
-  return seat.account ? `${seat.account} · ${devices}` : devices
+  const named = seat.name !== undefined && seat.name !== seat.account
+  return seat.account && (named || seat.name === undefined)
+    ? `${seat.account} · ${devices}`
+    : devices
 }
 
 export function offlineLabel(seat: UsageAgentView, now: number): string | null {
