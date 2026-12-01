@@ -40,6 +40,11 @@ jobs:
             echo "Tag ${TAG_NAME} is not the app version ${version} at this commit. Refusing to publish it as ${TAG_NAME}." >&2
             exit 1
           fi
+      - name: Require the live site to show the version being released
+        if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
+        env:
+          TAG_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
+        run: node scripts/check-site-version.mjs "${TAG_NAME}"
       - name: Require Apple signing and notarization
         id: creds
         env:

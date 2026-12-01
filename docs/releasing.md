@@ -85,9 +85,12 @@ The landing page is `apps/web`, served at `https://maru.chaeyn.com`. It must sho
 the version being released before that stable is published, never after. Do this
 before the first step of "Promote a Beta to v0.1.0" or "Every later release".
 
-1. Set the version in `apps/web/index.html` to the release: the release notes link
-   and label in the hero, the roadmap heading, and the footer. Search the page for
-   the previous version to find every place.
+1. Set the version in `apps/web/version.txt` and in `apps/web/index.html`: the
+   release notes link and label in the hero, the roadmap heading, and the footer.
+   Search the page for the previous version to find every place. A script test
+   fails when `index.html` and `version.txt` disagree. The version text is not
+   generated at build time: the site is deployed before the release-please pull
+   request bumps the app version, so no build input names the new version yet.
 2. Write the "what's new" copy from the `## [X.Y.Z]` section of `CHANGELOG.md`.
    Check that the install command, the license text (Apache-2.0), and the
    download links still match the release, and that nothing names a removed
@@ -102,6 +105,13 @@ before the first step of "Promote a Beta to v0.1.0" or "Every later release".
    The Worker caches HTML for five minutes and other assets for an hour.
 4. Open `https://maru.chaeyn.com` and check that it shows `X.Y.Z`, the new notes,
    and working links. Do not publish the stable until it does.
+
+   `desktop-build` enforces this on a stable tag. Its first step after the tag
+   check runs `node scripts/check-site-version.mjs vX.Y.Z`, which reads
+   `https://maru.chaeyn.com/version.txt` and stops the job, before anything is
+   built or uploaded, when the live site shows another version. Deploy the site,
+   then re-run `desktop-build` on the tag. The GitHub release is already public at
+   that point; the update feeds are not written until the gate passes.
 
 Beta builds do not need a site update.
 
