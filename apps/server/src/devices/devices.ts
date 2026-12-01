@@ -198,9 +198,8 @@ function versionOf(kind: string, stored: string | null): { version?: string } {
   return version === null ? {} : { version };
 }
 
-export function recordDeviceVersion(db: DatabaseSync, id: string, version: string, now: string): void {
-  const result = db.prepare("UPDATE devices SET version = ? WHERE id = ? AND version IS NOT ?").run(version, id, version);
-  if (result.changes > 0) appendEvent(db, { type: "device", ref: id, createdAt: now });
+export function recordDeviceVersion(db: DatabaseSync, id: string, version: string): void {
+  db.prepare("UPDATE devices SET version = ? WHERE id = ? AND version IS NOT ?").run(version, id, version);
 }
 
 function toDevice(row: Row): Device {

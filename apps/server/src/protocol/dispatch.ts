@@ -305,12 +305,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     }
     return { agents: applyAgentReport(db, caller.id, params.agents, now().toISOString()) };
   },
-  "features.report": ({ db, now }, caller, params) => {
+  "features.report": ({ db }, caller, params) => {
     if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {
       throw new MethodError("forbidden", "features.report runs for a joined device");
     }
     deviceAsks(db).advertise(caller.id, params.deviceRequests);
-    if (params.version !== undefined) recordDeviceVersion(db, caller.id, params.version, now().toISOString());
+    if (params.version !== undefined) recordDeviceVersion(db, caller.id, params.version);
     return {};
   },
   "run.list": (services, _caller, params) => listRuns(services, params),
