@@ -16,6 +16,36 @@ export const SUBSCRIPTION_ENGINE_IDS = [
 
 export type SubscriptionEngine = (typeof SUBSCRIPTION_ENGINE_IDS)[number]
 
+export type EngineCliState = {
+  readonly installed: boolean
+  readonly signedIn: boolean | null
+  readonly version: string | null
+  readonly installCommand: string | null
+}
+
+export const ENGINE_CLI_INSTALL: Readonly<Record<SubscriptionEngine, string | null>> = {
+  claude: 'curl -fsSL https://claude.ai/install.sh | bash',
+  codex: 'npm install -g @openai/codex',
+  copilot: 'npm install -g @github/copilot',
+  kiro: 'curl -fsSL https://cli.kiro.dev/install | bash',
+  auggie: 'npm install -g @augmentcode/auggie',
+  grok: null,
+  antigravity: null,
+  cursor: 'curl https://cursor.com/install -fsS | bash',
+}
+
+export function engineCliState(
+  engine: SubscriptionEngine,
+  agent: { readonly version: string; readonly signedIn: boolean | null } | null,
+): EngineCliState {
+  return {
+    installed: agent !== null,
+    signedIn: agent?.signedIn ?? null,
+    version: agent?.version ?? null,
+    installCommand: agent === null ? ENGINE_CLI_INSTALL[engine] : null,
+  }
+}
+
 export type DeviceSignInEngine = Exclude<SubscriptionEngine, 'claude'>
 
 export type EngineSignInVariant =
@@ -322,6 +352,7 @@ export type ServerAccountEntry = {
   readonly account: SubscriptionAccount
   readonly identity?: string | null
   readonly usage?: number | null
+  readonly cli?: EngineCliState
 }
 
 export type SubscriptionUsageWindow = {
@@ -351,6 +382,7 @@ export type SubscriptionDeviceState = {
   readonly notice: SignInNoticeText | null
   readonly planShared: boolean | null
   readonly usageUrl: string | null
+  readonly cli: EngineCliState | null
 }
 
 export type SubscriptionAccountGroup = {
@@ -962,6 +994,7 @@ export function groupSubscriptions(
           : null,
       planShared: planSharedOf(account),
       usageUrl: account.kind === 'chatgpt' ? CHATGPT_USAGE_URL : null,
+      cli: entry.cli ?? null,
     }
     const existing = buckets.get(key)
     if (existing) {

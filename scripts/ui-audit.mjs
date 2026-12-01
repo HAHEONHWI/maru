@@ -367,6 +367,12 @@ export const STATES = [
     enter: ["models-page"],
   },
   {
+    id: "models-engine-clis",
+    scenario: "default",
+    enter: ["models-page"],
+    reveal: ".subscription-device-cli[data-installed='false']",
+  },
+  {
     id: "models-codex-only",
     scenario: "codex-only",
     enter: ["models-page"],

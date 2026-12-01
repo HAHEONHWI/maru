@@ -1,6 +1,7 @@
 import { derivedAccountLabel } from '../../shared/provider-rows'
 import {
   buildSubscriptionsSnapshot,
+  engineCliState,
   chatgptFailureText,
   isAgentStorageEngine,
   subscriptionEngineSpec,
@@ -282,11 +283,28 @@ export function fakeSubscriptionSetOf(value: string | null): FakeSubscriptionSet
     : 'default'
 }
 
+const FAKE_CLIS: Readonly<Record<string, { version: string; signedIn: boolean } | undefined>> = {
+  'home:claude': { version: '2.1.0', signedIn: true },
+  'local:claude': { version: '2.1.0', signedIn: true },
+  'home:codex': { version: '0.166.0', signedIn: true },
+}
+
+function withCli(entries: ServerAccountEntry[]): ServerAccountEntry[] {
+  return entries.map((entry) => {
+    const { account } = entry
+    const engine =
+      account.kind === 'subscription' ? account.engine : account.kind === 'chatgpt' ? 'codex' : null
+    if (engine === null) return entry
+    const found = FAKE_CLIS[`${entry.serverId}:${engine}`]
+    return { ...entry, cli: engineCliState(engine, found ?? null) }
+  })
+}
+
 function entriesOf(set: FakeSubscriptionSet): ServerAccountEntry[] {
   if (set === 'empty') return []
-  if (set === 'codex-only') return planEntries(false)
-  if (set === 'chatgpt-single') return planEntries(true)
-  return initialEntries()
+  if (set === 'codex-only') return withCli(planEntries(false))
+  if (set === 'chatgpt-single') return withCli(planEntries(true))
+  return withCli(initialEntries())
 }
 
 export type FakeSignIn =

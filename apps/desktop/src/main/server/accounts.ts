@@ -24,6 +24,7 @@ import {
   AGENT_ENGINE_SPECS,
   buildSubscriptionsSnapshot,
   chatgptFailureText,
+  engineCliState,
   isAgentStorageEngine,
   isSignInCodeFor,
   isSubscriptionEngine,
@@ -368,10 +369,19 @@ export function createServerAccountsService(
         connected: state.source.isConnected(),
       })
       for (const account of state.accounts.values()) {
+        const cliEngine =
+          account.kind === 'subscription'
+            ? account.engine
+            : account.kind === 'chatgpt'
+              ? 'codex'
+              : null
         entries.push({
           serverId: state.source.serverId,
           deviceName,
           account,
+          ...(cliEngine !== null && state.primaryId !== null
+            ? { cli: engineCliState(cliEngine, agentOf(state, cliEngine)) }
+            : {}),
         })
       }
       if (state.primaryId !== null) {
@@ -390,6 +400,7 @@ export function createServerAccountsService(
             serverId: state.source.serverId,
             deviceName,
             ...(agent?.identity ? { identity: agent.identity } : {}),
+            cli: engineCliState(spec.id, agent),
             account: {
               kind: 'subscription',
               id: state.primaryId,

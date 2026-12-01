@@ -7038,6 +7038,24 @@ p.subscription-add-note {
   font-size: var(--text-sm);
 }
 
+.subscription-device-cli {
+  align-items: baseline;
+  color: var(--text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  gap: var(--space-2);
+}
+
+.subscription-device-cli[data-installed='false'] {
+  color: var(--text-primary);
+}
+
+.subscription-device-command {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
 .subscription-signin-panel {
   display: flex;
   flex: 1 1 100%;
