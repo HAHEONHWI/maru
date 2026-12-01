@@ -13,6 +13,7 @@ import { NoteLinkContext } from '../assistant/noteLink'
 import { Icon } from '../assistant/icons'
 import { useT } from '../i18n'
 import { UpdateNeeded } from '../update/UpdateNeeded'
+import { useServerFeature } from '../update/useServerFeature'
 import type { PaneNode } from '../workspace/splitTree'
 import { setArtifactPaneRef } from '../workspace/workspaceStore'
 import { getVaultApi } from './client'
@@ -323,7 +324,22 @@ function SelectedNote({
   )
 }
 
+function NotesOutdated({ missing }: { missing: FeatureMissing }) {
+  return (
+    <div className="notes-pane notes-outdated">
+      <UpdateNeeded missing={missing} />
+    </div>
+  )
+}
+
 export function NotesPane({ pane }: { pane: PaneNode }) {
+  const feature = useServerFeature('vault.call')
+  if (feature.kind === 'checking') return <div className="notes-pane" />
+  if (feature.kind === 'missing') return <NotesOutdated missing={feature.missing} />
+  return <NotesBrowser pane={pane} />
+}
+
+function NotesBrowser({ pane }: { pane: PaneNode }) {
   const t = useT()
   const selected = notePathFromRef(pane.ref)
   const [query, setQuery] = useState('')
@@ -331,13 +347,7 @@ export function NotesPane({ pane }: { pane: PaneNode }) {
   const open = (path: string) => setArtifactPaneRef(pane.id, notesRef(path))
   const searching = query.trim()
   const root = useLoaded('', loadFolder, true)
-  if (root.state === 'outdated') {
-    return (
-      <div className="notes-pane notes-outdated">
-        <UpdateNeeded missing={root.missing} />
-      </div>
-    )
-  }
+  if (root.state === 'outdated') return <NotesOutdated missing={root.missing} />
   return (
     <div className="notes-pane">
       <div className="notes-layout">

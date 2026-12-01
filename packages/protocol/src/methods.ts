@@ -729,7 +729,7 @@ export const METHODS = {
     result: empty,
   },
   "features.report": {
-    params: object({ deviceRequests: featureList }, { version: releaseVersion }),
+    params: object({}, { deviceRequests: featureList, events: featureList, version: releaseVersion }),
     result: empty,
   },
   "device.exec": {

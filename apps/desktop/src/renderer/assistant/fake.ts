@@ -1466,6 +1466,7 @@ export type FakeAssistantOptions = {
   usageLimit?: boolean
   wideReply?: boolean
   lineBreaks?: boolean
+  newerKind?: boolean
   uuidBots?: boolean
   queued?: boolean
   terminalWait?: boolean
@@ -1541,6 +1542,13 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         'What: launch checklist is ready\nDue: Friday 5 pm\nLink: https://example.com/launch/checklist',
         at(0, 18, 3),
       ),
+    ]
+  }
+  if (!empty && options.newerKind === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Ask the team where to have lunch on Friday.', at(0, 18, 2)),
+      msg('system', 'This needs a newer Maru app. Update Maru.', at(0, 18, 3), { newer: true }),
+      msg('assistant', 'I started a poll for Friday lunch.', at(0, 18, 4)),
     ]
   }
   const timers = new Map<string, number[]>()

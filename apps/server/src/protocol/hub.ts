@@ -7,11 +7,16 @@ import { renderEvent } from "./events.js";
 export interface Subscriber {
   readonly device: string;
   sentSeq: number;
+  events?: ReadonlySet<string>;
   send(frame: EventFrame): void;
   close(code: number, reason: string): void;
 }
 
 export const CLOSE_REVOKED = 4403;
+
+function offer(subscriber: Subscriber, frame: EventFrame): void {
+  if (subscriber.events === undefined || subscriber.events.has(frame.event)) subscriber.send(frame);
+}
 
 export class Hub {
   readonly #db: DatabaseSync;
@@ -52,14 +57,14 @@ export class Hub {
     const batch = this.#batch();
     for (const subscriber of this.#subscribers) {
       this.#sendBatch(subscriber, batch);
-      subscriber.send(frame);
+      offer(subscriber, frame);
     }
   }
 
   deliver(subscriber: Subscriber, frame: EventFrame): void {
     if (!this.#subscribers.has(subscriber)) return;
     this.#pump(subscriber);
-    subscriber.send(frame);
+    offer(subscriber, frame);
   }
 
   disconnect(device: string): void {
@@ -87,7 +92,7 @@ export class Hub {
   #sendBatch(subscriber: Subscriber, batch: readonly { readonly seq: number; readonly frame: EventFrame | null }[]): void {
     for (const item of batch) {
       if (item.seq <= subscriber.sentSeq) continue;
-      if (item.frame !== null) subscriber.send(item.frame);
+      if (item.frame !== null) offer(subscriber, item.frame);
       subscriber.sentSeq = item.seq;
     }
   }
@@ -95,7 +100,7 @@ export class Hub {
   #pump(subscriber: Subscriber): void {
     for (const event of eventsAfter(this.#db, subscriber.sentSeq)) {
       const frame = renderEvent(this.#db, event, this.#runs);
-      if (frame !== null) subscriber.send(frame);
+      if (frame !== null) offer(subscriber, frame);
       subscriber.sentSeq = event.seq;
     }
   }

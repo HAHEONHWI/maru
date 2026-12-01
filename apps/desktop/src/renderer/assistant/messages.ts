@@ -23,6 +23,7 @@ export function reactionName(emoji: string): string {
 }
 
 export function systemLineText(message: Message): string {
+  if (message.newer) return t('system.updateNeeded.app')
   if (!message.modelFallback) return message.text
   const [, model, reason] = /^Switched to (.+?)(?: because ([\s\S]+))?$/.exec(message.text) ?? []
   if (!model) return message.text

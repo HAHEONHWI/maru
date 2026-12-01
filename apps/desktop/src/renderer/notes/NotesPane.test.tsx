@@ -6,6 +6,7 @@ import { findPane } from '../workspace/splitTree'
 import { resetWorkspaceState, useWorkspaceState } from '../workspace/workspaceStore'
 import { openNotes, setVaultApi } from './client'
 import { createMemoryVault, type MemoryVault } from './memory'
+import type { MaruServerApi, MaruServerView } from '../../shared/connection'
 
 let vault: MemoryVault
 
@@ -28,7 +29,24 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   setVaultApi(null)
+  delete (window as { maru?: unknown }).maru
 })
+
+function connectedTo(features: readonly string[]) {
+  const view: MaruServerView = {
+    reach: { kind: 'address', url: 'http://test-box.example.com:8787' },
+    status: { kind: 'connected', features },
+  }
+  const maruServer: Partial<MaruServerApi> = {
+    get: async () => view,
+    onChange: () => () => undefined,
+  }
+  Object.defineProperty(window, 'maru', {
+    value: { connection: { maruServer } },
+    configurable: true,
+    writable: true,
+  })
+}
 
 describe('Notes pane', () => {
   it('lists the vault and opens a note from the tree', async () => {
@@ -115,5 +133,28 @@ describe('Notes pane', () => {
     expect(screen.queryByRole('heading', { name: 'Plan' })).toBeNull()
     expect(screen.queryByText(/unknown method/)).toBeNull()
     expect(screen.queryByText(/Couldn’t read the vault/)).toBeNull()
+  })
+
+  it('shows the update notice without asking a server that does not list notes', async () => {
+    connectedTo(['hello', 'app.version', 'bot.list'])
+    const asked: string[] = []
+    setVaultApi({
+      ...vault,
+      list: async (folder) => {
+        asked.push(folder)
+        return vault.list(folder)
+      },
+    })
+    renderNotes()
+    expect(
+      await screen.findAllByText('This needs a newer Maru Server. Update Maru Server.'),
+    ).toHaveLength(1)
+    expect(asked).toEqual([])
+  })
+
+  it('opens the vault when the server lists notes', async () => {
+    connectedTo(['hello', 'app.version', 'vault.call'])
+    renderNotes()
+    expect(await screen.findByRole('button', { name: 'Plan' })).toBeTruthy()
   })
 })

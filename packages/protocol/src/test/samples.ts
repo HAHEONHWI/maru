@@ -1243,7 +1243,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ exitCode: 0, stdout: "ok\n", stderr: "" }],
   },
   "features.report": {
-    params: [{ deviceRequests: ["device.ping"] }],
+    params: [{ deviceRequests: ["device.ping"] }, { events: ["message"] }],
     result: [{}],
   },
   "device.report": {

@@ -75,6 +75,7 @@ export const STATES = [
   { id: "chat", scenario: "default", enter: null },
   { id: "chat-wide-reply", scenario: "wide", enter: null, reveal: ".markdown pre" },
   { id: "chat-line-breaks", scenario: "line-breaks", enter: null, reveal: ".markdown br" },
+  { id: "chat-newer-kind", scenario: "newer-kind", enter: null, reveal: ".system-line" },
   { id: "title-pill", scenario: "default", enter: null },
   {
     id: "sidebar-collapsed",
@@ -1006,6 +1007,7 @@ export const SCENARIOS = {
   "uuid-bots": { messages: 0, query: { fakeUuidBots: "1" } },
   wide: { messages: 0, query: { fakeWide: "1" } },
   "line-breaks": { messages: 0, query: { fakeLines: "1" } },
+  "newer-kind": { messages: 0, query: { fakeNewer: "1" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "update-downloading": { messages: 0, query: { fakeUpdate: "downloading" } },
   "update-server-behind": {

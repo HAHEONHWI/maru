@@ -9,7 +9,7 @@ export type MaruServerRefusal = 'unauthorized' | 'revoked' | 'version_mismatch'
 export type MaruServerStatus =
   | { kind: 'off' }
   | { kind: 'connecting' }
-  | { kind: 'connected' }
+  | { kind: 'connected'; features?: readonly string[] }
   | { kind: 'reconnecting'; retryInMs: number; reason: string }
   | { kind: 'refused'; code: MaruServerRefusal; reason: string }
   | { kind: 'moved'; moved: MaruServerMoved }

@@ -287,6 +287,7 @@ export type Message = {
   workTurn?: { id: string; state: RunState; startedAt: number; endedAt: number | null }
   progressNote?: true
   modelFallback?: true
+  newer?: true
   serverTurnId?: string
   replyTo?: ReplyRef
   provenance?: MessageProvenance

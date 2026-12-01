@@ -1,12 +1,16 @@
+import { randomUUID } from "node:crypto";
 import { EVENT_NAMES, METHOD_NAMES } from "@chaeyn/maru-protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { callMethod } from "../cli/client.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { newKey, pairOver, TestClient } from "./test-client.test-util.js";
 
 const running: RunningDaemon[] = [];
+const clients: TestClient[] = [];
 
 afterEach(async () => {
+  for (const client of clients.splice(0)) client.close();
   for (const daemon of running.splice(0)) await daemon.close();
   removeTempHomes();
 });
@@ -16,6 +20,18 @@ async function serve(): Promise<RunningDaemon> {
   const daemon = await startDaemon({ dataDir, home, port: 0, platform: "linux", env: {}, stderr: () => undefined });
   running.push(daemon);
   return daemon;
+}
+
+async function connectApp(daemon: RunningDaemon): Promise<TestClient> {
+  const issued = await callMethod(daemon.socketPath, "device.add", { name: "test-box", kind: "client", key: randomUUID() });
+  if (issued.kind === "ssh") throw new Error("expected a pairing code");
+  const key = newKey();
+  const paired = await pairOver(daemon.port, issued.code, key);
+  const { device } = (await paired.json()) as { device: string };
+  const client = await TestClient.connect(daemon.port);
+  clients.push(client);
+  expect((await client.hello(device, key, null)).ok).toBe(true);
+  return client;
 }
 
 describe("feature lists", () => {
@@ -32,7 +48,26 @@ describe("feature lists", () => {
   it("takes a request list only from a joined device", async () => {
     const daemon = await serve();
     await expect(callMethod(daemon.socketPath, "features.report", { deviceRequests: ["device.ping"] })).rejects.toThrow(
-      "features.report runs for a joined device",
+      "features.report runs for a connected device",
     );
+    const app = await connectApp(daemon);
+    const refused = await app.call("features.report", { deviceRequests: ["device.ping"] });
+    expect(refused).toMatchObject({ ok: false, error: { code: "forbidden", message: "deviceRequests come from a joined device" } });
+  });
+
+  it("sends an app only the event kinds it reported", async () => {
+    const daemon = await serve();
+    const reporting = await connectApp(daemon);
+    const silent = await connectApp(daemon);
+    expect(await reporting.call("features.report", { events: ["settings"] })).toMatchObject({ ok: true });
+    const seen = { reporting: reporting.events.length, silent: silent.events.length };
+
+    await callMethod(daemon.socketPath, "bot.create", { id: "bot-new", name: "New Bot" });
+    await callMethod(daemon.socketPath, "settings.update", { key: randomUUID(), effort: "high" });
+    await reporting.waitFor((event) => event.event === "settings");
+    await silent.waitFor((event) => event.event === "settings");
+
+    expect(reporting.events.slice(seen.reporting).map((event) => event.event)).toEqual(["settings"]);
+    expect(silent.events.slice(seen.silent).map((event) => event.event)).toContain("bot");
   });
 });

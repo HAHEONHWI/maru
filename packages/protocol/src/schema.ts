@@ -190,6 +190,7 @@ type TaggedType<K extends string, V extends Variants> = {
 export function tagged<const K extends string, V extends Variants>(
   key: K,
   variants: V,
+  newer?: Schema<unknown>,
 ): Schema<TaggedType<K, V>> & { readonly tag: K; readonly variants: V } {
   const tags = Object.keys(variants);
   return {
@@ -199,6 +200,7 @@ export function tagged<const K extends string, V extends Variants>(
       if (!isPlainObject(value)) return fail(issues, path, "must be an object");
       const tag = value[key];
       const variant = typeof tag === "string" && Object.hasOwn(variants, tag) ? variants[tag] : undefined;
+      if (!variant && newer && fields === "open" && typeof tag === "string") return newer.check(value, path, issues, fields);
       if (!variant) return fail(issues, at(path, key), `must be one of ${tags.join(", ")}`);
       const rest = Object.fromEntries(Object.entries(value).filter(([field]) => field !== key));
       return variant.check(rest, path, issues, fields);
