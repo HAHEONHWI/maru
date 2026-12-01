@@ -205,14 +205,9 @@ describe("placeWorker", () => {
         },
       },
       {
-        name: "a pin to a device at its Worker limit does not move",
+        name: "a pin to a device at its Worker limit still wins",
         input: { jobDevice: "big", devices: [{ ...big, activeWorkers: 3, workerLimit: 3 }, small] },
-        expected: {
-          placed: false,
-          device: "big",
-          reason: "pinned for this job, but the device big is already running 3 Workers",
-          choices: ["the device big is already running 3 Workers", "choose another device"],
-        },
+        expected: { placed: true, device: "big", reason: PLACEMENT_REASONS.job },
       },
       {
         name: "the workspace beats more free memory",
