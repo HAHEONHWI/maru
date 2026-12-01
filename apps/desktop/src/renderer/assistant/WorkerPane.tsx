@@ -1,7 +1,12 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { WorkerView, WorkersApi, WorkersControlResult } from '../../shared/jobs'
+import type {
+  WorkerAccountOption,
+  WorkerView,
+  WorkersApi,
+  WorkersControlResult,
+} from '../../shared/jobs'
 import { codexSignInDevice, deviceActionInput } from '../../shared/provider-rows'
 import { workerTranscriptKey } from '../../shared/worker-transcript'
 import type { RunControl, SessionKey } from '../../shared/runs'
@@ -22,6 +27,7 @@ import { Thread } from './Thread'
 import { IconButton } from './ui'
 import { useSubscriptions } from './useSubscriptions'
 import { t as translate, useT, type MessageKey } from '../i18n'
+import { useServerFeature } from '../update/useServerFeature'
 import { WorkerDeviceChip, WorkerDot, WorkerList } from './WorkerRows'
 import { workerRunKey } from './workerRun'
 import { workerStopButton, type WorkerStopButton } from './workerStop'
@@ -70,6 +76,86 @@ function CloseButton() {
 
 type Notice = { tone: 'info' | 'error'; text: string }
 
+const CLAUDE_ENGINES = new Set(['claude', 'claude-code'])
+
+function canSwitchAccount(worker: WorkerView): boolean {
+  return (
+    CLAUDE_ENGINES.has(worker.engine ?? '') &&
+    worker.capabilities.includes('rerun') &&
+    worker.where.kind !== 'node' &&
+    worker.where.kind !== 'cloud'
+  )
+}
+
+function SwitchAccountMenu({
+  worker,
+  agentId,
+  onNotice,
+}: {
+  worker: WorkerView
+  agentId: string
+  onNotice(notice: Notice | null): void
+}) {
+  const t = useT()
+  const { workers: api } = useAssistant()
+  const container = usePortalContainer()
+  const [accounts, setAccounts] = useState<readonly WorkerAccountOption[] | null>(null)
+  const load = (open: boolean) => {
+    if (!open || accounts !== null || !api?.startOptions) return
+    void api.startOptions().then(
+      (options) => setAccounts(options.accounts),
+      () => setAccounts([]),
+    )
+  }
+  const choices = (accounts ?? []).filter((account) => account.id !== worker.account)
+  const switchTo = async (account: WorkerAccountOption) => {
+    if (!api?.switchAccount) return
+    onNotice(null)
+    const result = await api.switchAccount({ agentId, workerId: worker.id, account: account.id })
+    onNotice(
+      result.ok
+        ? { tone: 'info', text: t('work.pane.switched', { account: account.label }) }
+        : { tone: 'error', text: result.error },
+    )
+  }
+  return (
+    <DropdownMenu.Sub onOpenChange={load}>
+      <DropdownMenu.SubTrigger className="menu-item">
+        <Icon name="usage" />
+        <span className="menu-item-title">{t('work.pane.switchAccount')}</span>
+        <Icon name="chevronRight" size={12} />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal container={container}>
+        <DropdownMenu.SubContent className="menu" sideOffset={6}>
+          {accounts === null ? (
+            <DropdownMenu.Item className="menu-item" disabled>
+              {t('work.pane.switchLoading')}
+            </DropdownMenu.Item>
+          ) : choices.length === 0 ? (
+            <DropdownMenu.Item className="menu-item" disabled>
+              {t('work.pane.switchNone')}
+            </DropdownMenu.Item>
+          ) : (
+            choices.map((account) => (
+              <DropdownMenu.Item
+                key={account.id}
+                className="menu-item"
+                disabled={!account.signedIn}
+                onSelect={() => void switchTo(account)}
+              >
+                <span className="menu-item-title">{account.label}</span>
+                {account.signedIn ? null : (
+                  <span className="menu-item-detail">{t('work.start.signedOut')}</span>
+                )}
+              </DropdownMenu.Item>
+            ))
+          )}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  )
+}
+
 function WorkerMenu({
   worker,
   agentId,
@@ -90,6 +176,7 @@ function WorkerMenu({
   const t = useT()
   const { workers: api } = useAssistant()
   const container = usePortalContainer()
+  const switchFeature = useServerFeature('worker.switch')
   const can = (cap: WorkerView['capabilities'][number]) => worker.capabilities.includes(cap)
   const target = { agentId, workerId: worker.id }
   const url = worker.links?.url ?? worker.links?.prUrl
@@ -164,6 +251,9 @@ function WorkerMenu({
               <Icon name="retry" />
               {t('work.pane.rerun')}
             </DropdownMenu.Item>
+          ) : null}
+          {api?.switchAccount && switchFeature.kind === 'ready' && canSwitchAccount(worker) ? (
+            <SwitchAccountMenu worker={worker} agentId={agentId} onNotice={onNotice} />
           ) : null}
           {can('open') && url ? (
             <DropdownMenu.Item className="menu-item" asChild>

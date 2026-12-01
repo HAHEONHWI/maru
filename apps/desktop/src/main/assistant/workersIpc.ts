@@ -47,6 +47,7 @@ function parseWorkerStart(raw: unknown): WorkersStartInput | null {
   if (value.title !== undefined && typeof value.title !== 'string') return null
   if (value.device !== undefined && typeof value.device !== 'string') return null
   if (value.folder !== undefined && typeof value.folder !== 'string') return null
+  if (value.account !== undefined && typeof value.account !== 'string') return null
   return {
     agentId: value.agentId,
     prompt: value.prompt,
@@ -54,6 +55,7 @@ function parseWorkerStart(raw: unknown): WorkersStartInput | null {
     ...(value.title !== undefined ? { title: value.title } : {}),
     ...(value.device !== undefined ? { device: value.device } : {}),
     ...(value.folder !== undefined ? { folder: value.folder } : {}),
+    ...(value.account !== undefined ? { account: value.account } : {}),
   }
 }
 
@@ -143,6 +145,14 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, workers:
   ipc.handle(WORKERS_CHANNELS.rerun, (_event, raw: unknown) => {
     const target = parseWorkerTarget(raw)
     return target ? workers.rerun(target) : { ok: false as const, error: 'Invalid rerun' }
+  })
+  ipc.handle(WORKERS_CHANNELS.switchAccount, (_event, raw: unknown) => {
+    const target = parseWorkerTarget(raw)
+    const account = (raw as { account?: unknown } | null)?.account
+    if (!target || typeof account !== 'string' || account === '') {
+      return { ok: false as const, error: 'Invalid account switch' }
+    }
+    return workers.switchAccount({ ...target, account })
   })
   ipc.handle(WORKERS_CHANNELS.takeControl, (_event, raw: unknown) => {
     const target = parseWorkerTarget(raw)

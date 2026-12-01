@@ -118,6 +118,7 @@ const serverWorkers: readonly WorkerView[] = [
     progress: 'No crash loops found in the last 24 hours.',
     instruction: 'Check container logs for crash loops.',
     engine: 'claude',
+    account: 'claude',
     deviceId: 'dev-primary',
     deviceName: 'Home server',
     placement: 'the primary device',
@@ -192,6 +193,10 @@ const defaultStartOptions: WorkerStartOptions = {
     { id: 'claude', label: 'Claude Code', status: 'ready' },
     { id: 'codex', label: 'Codex', status: 'signed-out', reason: 'Signed out on Maru Server' },
     { id: 'cursor', label: 'Cursor CLI', status: 'unavailable', reason: 'Not installed' },
+  ],
+  accounts: [
+    { id: 'claude', label: 'Claude', signedIn: true },
+    { id: 'claude-claude-2', label: 'Claude 2', signedIn: true },
   ],
   defaultDevice: 'dev-primary',
   defaultFolder: '~/work',
@@ -286,6 +291,20 @@ export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersAp
               progress: 'Reading the login test',
               codexSignIn: false,
               capabilities: ['steer', 'stop', 'rerun'],
+            }
+          : worker,
+      )
+      pushAll()
+      return { ok: true }
+    },
+    switchAccount: async (input) => {
+      rows = rows.map((worker) =>
+        worker.id === input.workerId
+          ? {
+              ...worker,
+              account: input.account,
+              status: 'running',
+              updatedAt: new Date().toISOString(),
             }
           : worker,
       )
