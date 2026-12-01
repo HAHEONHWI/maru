@@ -69,6 +69,7 @@ import {
   type ProviderSource,
 } from "../loop/engine.js";
 import { noteAccountAdded, refreshModels } from "../models/refresh.js";
+import { answerSecret } from "../conversations/secret-card.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { closeAgentConversations } from "../providers/agent/index.js";
@@ -347,6 +348,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return result;
   },
   "conversation.post": (services, caller, params) => postConversation(services, caller, params),
+  "secret.answer": (services, caller, params) => answerSecret(services, caller, params),
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),
   "conversation.retry": (services, _caller, params) => retryConversation(services, params),
   "conversation.edit": (services, _caller, params) => editConversation(services, params),

@@ -9,6 +9,7 @@ import type { ClipboardApi } from './clipboard'
 import type { RunsApi } from './runs'
 import type { AssistantApi } from './assistant'
 import type { ApprovalsApi } from './approvals'
+import type { SecretsApi } from './secrets'
 import type { ConnectionApi } from './connection'
 import type { LocalFilesApi } from './local-files'
 import type { WorkersApi } from './jobs'
@@ -45,6 +46,7 @@ export interface MaruBridge {
   readonly runs: RunsApi
   readonly assistant: AssistantApi
   readonly approvals: ApprovalsApi
+  readonly secrets: SecretsApi
   readonly connection: ConnectionApi
   readonly memory: MemoryApi
   readonly workers: WorkersApi

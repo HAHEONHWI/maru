@@ -820,6 +820,12 @@ export const STATES = [
     enter: ["draft-card"],
     reveal: `.run-card[data-message-id='run:fake-${name}']`,
   })),
+  ...["open", "error", "saved", "cancelled", "expired"].map((name) => ({
+    id: `secret-card-${name}`,
+    scenario: "server",
+    enter: name === "error" ? ["secret-card", "error"] : ["draft-card"],
+    reveal: `.secret-card[data-message-id='secret:fake-${name}']`,
+  })),
   {
     id: "worker-device-chip",
     scenario: "server",
@@ -2823,6 +2829,25 @@ export async function enterState(action, arg, mac) {
         "activity rail hidden",
       );
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "secret-card") {
+    await enterState("draft-card", null, mac);
+    const card = await wait(
+      () => document.querySelector(`.secret-card[data-message-id='secret:fake-${arg}']`),
+      `${arg} secret card`,
+    );
+    const input = card.querySelector("input");
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, "sk-test-not-a-real-key");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const save = await wait(() => {
+      const button = card.querySelector("button[type='submit']");
+      return button && !button.disabled ? button : null;
+    }, "Save enabled");
+    save.click();
+    await wait(() => card.querySelector(".secret-card-error"), "secret card error");
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

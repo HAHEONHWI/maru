@@ -57,6 +57,7 @@ import {
   type Routine,
   type RoutineRun,
   type Schedule,
+  type SecretCard,
   type Settings,
   type Turn,
   type Worker,
@@ -391,6 +392,7 @@ export class FakeMaruServer {
   readonly #reactKeys = new Set<string>()
   readonly #approvals = new Map<string, Approval>()
   readonly #approvalKeys = new Map<string, Approval>()
+  readonly #secretValues = new Map<string, string>()
   onModelRefresh: (() => void) | null = null
   readonly #workers = new Map<string, Worker>()
   readonly #routines = new Map<string, Routine>()
@@ -856,6 +858,36 @@ export class FakeMaruServer {
     this.#approvals.set(approval.id, approval)
     this.#store({ event: 'approval', seq: 0, data: approval })
     return approval
+  }
+
+  requestSecret(input: {
+    id: string
+    conversation: string
+    label: string
+    reason: string
+    target: string
+    expiresAt?: string
+  }): Message {
+    return this.addRow({
+      kind: 'assistant',
+      id: input.id,
+      conversation: input.conversation,
+      turn: null,
+      text: `${input.label}\n\n${input.reason}\n\nStored in ${input.target}`,
+      post: 'reply',
+      attachments: [],
+      model: null,
+      secret: {
+        label: input.label,
+        reason: input.reason,
+        target: input.target,
+        expiresAt: input.expiresAt ?? new Date(Date.now() + 10 * 60_000).toISOString(),
+      },
+    })
+  }
+
+  secretValue(target: string): string | undefined {
+    return this.#secretValues.get(target)
   }
 
   approval(id: string): Approval | undefined {
@@ -2663,6 +2695,27 @@ export class FakeMaruServer {
         const decided = this.decideApproval(id, allowed ? 'allowed' : 'denied', 'device')
         this.#approvalKeys.set(key, decided)
         return { ok: true, result: decided }
+      }
+      case 'secret.answer': {
+        const answer = request.params
+        const row = [...this.#messages.values()].flat().find((each) => each.id === answer.message)
+        if (row?.kind !== 'assistant' || !row.secret)
+          return fail('not_found', `no secret card ${answer.message}`)
+        if (row.secret.outcome) return { ok: true, result: row.secret }
+        if (Date.parse(row.secret.expiresAt) <= Date.now()) {
+          this.updateRow(row.id, { secret: { ...row.secret, outcome: { by: 'expired' } } })
+          return fail('conflict', 'that card has expired')
+        }
+        if (answer.by === 'save') this.#secretValues.set(row.secret.target, answer.value)
+        const card: SecretCard = {
+          ...row.secret,
+          outcome:
+            answer.by === 'save'
+              ? { by: 'saved', last4: answer.value.length >= 12 ? answer.value.slice(-4) : '' }
+              : { by: 'cancelled' },
+        }
+        this.updateRow(row.id, { secret: card })
+        return { ok: true, result: card }
       }
       case 'worker.list': {
         const { bot } = request.params

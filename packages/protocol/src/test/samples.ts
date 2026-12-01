@@ -183,6 +183,23 @@ export const sampleMessages: readonly Message[] = [
   },
   {
     ...messageBase,
+    kind: "assistant",
+    id: "msg-secret",
+    seq: 9,
+    text: "Anthropic API key\n\nTo answer with Claude\n\nSaved to account:anthropic/acct-1",
+    post: "reply",
+    attachments: [],
+    model: null,
+    secret: {
+      label: "Anthropic API key",
+      reason: "To answer with Claude",
+      target: "account:anthropic/acct-1",
+      expiresAt: at,
+      outcome: { by: "saved", last4: "1234" },
+    },
+  },
+  {
+    ...messageBase,
     kind: "step",
     id: "msg-step",
     seq: 3,
@@ -768,8 +785,36 @@ export const METHOD_SAMPLES: MethodSamples = {
         post: "run",
         run: { command: 'maru profile write --text "Likes tea"', reason: "Save a preference" },
       },
+      {
+        id: "msg-secret",
+        text: "",
+        key: "k-secret",
+        post: "secret",
+        secret: { label: "Anthropic API key", reason: "To answer with Claude", target: "account:anthropic/acct-1" },
+      },
     ],
     result: [{ message: "msg-post" }, { message: null }],
+  },
+  "secret.answer": {
+    params: [
+      { by: "save", message: "msg-secret", key: "k-secret-save", value: "sk-test-1234" },
+      { by: "cancel", message: "msg-secret", key: "k-secret-cancel" },
+    ],
+    result: [
+      {
+        label: "Anthropic API key",
+        reason: "To answer with Claude",
+        target: "account:anthropic/acct-1",
+        expiresAt: at,
+        outcome: { by: "saved", last4: "1234" },
+      },
+      {
+        label: "Anthropic API key",
+        reason: "To answer with Claude",
+        target: "account:anthropic/acct-1",
+        expiresAt: at,
+      },
+    ],
   },
   "conversation.stop": { params: [{ conversation: "conv-main", key: "k-5" }], result: [{}] },
   "conversation.retry": {

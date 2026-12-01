@@ -23,6 +23,7 @@ import { ChoiceCard } from './ChoiceCard'
 import { ConnectCard } from './ConnectCard'
 import { DraftCard } from './DraftCard'
 import { RunCard } from './RunCard'
+import { SecretCard } from './SecretCard'
 import { ExchangeRow } from './ExchangeRow'
 import { HandoffReplyCard } from './HandoffReplyCard'
 import { useAssistantSelector, useNow } from './context'
@@ -335,6 +336,8 @@ const Item = memo(function Item({
       return <ChoiceCard message={item.message} card={item.card} keys={item.keys} />
     case 'run-card':
       return <RunCard message={item.message} card={item.card} />
+    case 'secret-card':
+      return <SecretCard message={item.message} card={item.card} />
     case 'handoff-card':
       return <HandoffReplyCard message={item.message} />
     case 'exchange':
