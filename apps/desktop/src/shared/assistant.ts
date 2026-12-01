@@ -136,6 +136,16 @@ export type RunCard = {
   exec: string | null
 }
 
+export type SecretOutcome = { by: 'saved'; last4: string } | { by: 'cancelled' } | { by: 'expired' }
+
+export type SecretCard = {
+  label: string
+  reason: string
+  target: string
+  expiresAt: number
+  outcome: SecretOutcome | null
+}
+
 export type DraftState = 'pending' | 'allowed' | 'denied' | 'expired'
 
 export type DraftPreview =
@@ -296,6 +306,7 @@ export type Message = {
   draft?: DraftCard
   choice?: ChoiceCard
   run?: RunCard
+  secret?: SecretCard
   exchange?: BotExchange
   handoff?: { bot: string; name: string; brief: string; conversation: string }
   handoffReply?: { bot: string; name: string; conversation: string }

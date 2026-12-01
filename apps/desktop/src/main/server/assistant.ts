@@ -174,6 +174,17 @@ export function toMessage(
               },
             }
           : {}),
+        ...(row.secret
+          ? {
+              secret: {
+                label: row.secret.label,
+                reason: row.secret.reason,
+                target: row.secret.target,
+                expiresAt: time(row.secret.expiresAt),
+                outcome: row.secret.outcome ?? null,
+              },
+            }
+          : {}),
       }
     case 'step': {
       const bodies = stepBodies(row)
