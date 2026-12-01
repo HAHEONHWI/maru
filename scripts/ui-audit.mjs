@@ -920,6 +920,24 @@ export const STATES = [
     reveal: ".step-list",
   },
   {
+    id: "work-summary-command",
+    scenario: "work-steps",
+    enter: ["work-steps", "summary-command"],
+    reveal: ".work-toggle[data-summary]",
+  },
+  {
+    id: "work-summary-search",
+    scenario: "work-steps",
+    enter: ["work-steps", "summary-search"],
+    reveal: ".work-toggle[data-summary]",
+  },
+  {
+    id: "work-progress-header",
+    scenario: "work-steps",
+    enter: ["work-steps", "progress-header"],
+    reveal: ".work[data-run='done'] .work-toggle",
+  },
+  {
     id: "chat-usage-limit",
     scenario: "usage-limit",
     enter: ["usage-limit"],
@@ -2304,7 +2322,9 @@ export async function enterState(action, arg, mac) {
     return true;
   }
   if (action === "work-steps") {
-    const name = arg === "thinking" ? "Ponder" : "Steps";
+    const name =
+      { thinking: "Ponder", "summary-command": "Shell", "progress-header": "Notes" }[arg] ??
+      "Steps";
     const bot = await wait(
       () =>
         [...document.querySelectorAll(".sidebar button")].find((button) =>
@@ -2337,6 +2357,25 @@ export async function enterState(action, arg, mac) {
           "expanded live search step",
         );
       }
+    } else if (arg === "summary-command" || arg === "summary-search") {
+      const toggle = await wait(
+        () => document.querySelector(".work[data-run='running'] > .work-toggle[aria-expanded='true']"),
+        "open live work",
+      );
+      toggle.click();
+      await wait(
+        () => document.querySelector(".work[data-run='running'] > .work-toggle[data-summary]"),
+        "collapsed summary row",
+      );
+      await wait(
+        () => document.querySelector(".work-toggle[data-summary] .work-toggle-icon svg"),
+        "summary row icon",
+      );
+    } else if (arg === "progress-header") {
+      await wait(
+        () => document.querySelector(".work[data-run='done'] .work-toggle")?.textContent.includes("Thursday"),
+        "last progress note header",
+      );
     } else if (arg === "thinking") {
       await wait(
         () => document.querySelector(".work[data-run='running'] .work-live-thinking"),
