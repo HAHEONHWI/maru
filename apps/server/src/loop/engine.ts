@@ -29,7 +29,7 @@ import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { attachMedia } from "../media/attach.js";
 import { backgroundTarget, effortFor } from "../models/tasks.js";
 import { bindAttachments } from "../media/store.js";
-import type { TurnTrigger } from "../db/schema.js";
+import type { InterruptReason, TurnTrigger } from "../db/schema.js";
 import { botFolder } from "../permissions/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
@@ -354,7 +354,7 @@ function interruptActive(host: LoopHost, conversationId: string): string[] {
   const ended: string[] = [];
   for (const row of rows) {
     const id = text(row, "id");
-    if (endTurnRow(host.db, id, { state: "interrupted", byUser: true }, nowIso(host)) !== null) ended.push(id);
+    if (endTurnRow(host.db, id, { state: "interrupted", reason: "message" }, nowIso(host)) !== null) ended.push(id);
   }
   return ended;
 }
@@ -439,7 +439,7 @@ export function retryConversation(host: LoopHost, params: Params<"conversation.r
     requireConversation(host.db, params.conversation);
     const row = host.db
       .prepare(
-        `SELECT id, status, prompt, routine_id FROM turns
+        `SELECT id, trigger, status, prompt, routine_id FROM turns
          WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1`,
       )
       .get(params.conversation);
@@ -459,7 +459,7 @@ export function retryConversation(host: LoopHost, params: Params<"conversation.r
       "retry",
       queued,
       textOrNull(row, "routine_id"),
-      textOrNull(row, "prompt"),
+      text(row, "trigger") === "resume" ? null : textOrNull(row, "prompt"),
     );
     appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
     return { turnId, launch: !queued };
@@ -521,14 +521,117 @@ export function sendQueuedNow(
 export function interruptRunningTurns(db: DatabaseSync, now: string): number {
   return withTransaction(db, () => {
     denyAllPending(db, now);
-    const waiting = db
-      .prepare("SELECT DISTINCT conversation_id FROM turns WHERE status = 'running' AND queued = 1 AND trigger = 'user'")
-      .all();
-    const rows = db.prepare("SELECT id FROM turns WHERE status = 'running'").all();
-    for (const row of rows) endTurnRow(db, text(row, "id"), { state: "interrupted" }, now);
-    for (const row of waiting) appendEvent(db, { type: "queue", ref: text(row, "conversation_id"), createdAt: now });
+    const rows = db.prepare("SELECT id FROM turns WHERE status = 'running' AND queued = 0").all();
+    for (const row of rows) endTurnRow(db, text(row, "id"), { state: "interrupted", reason: "restart" }, now);
     return rows.length;
   });
+}
+
+const RESUME_WINDOW_MS = 30 * 60 * 1000;
+const RESUME_STEP_LIMIT = 40;
+const RESUME_RESULT_CHARS = 300;
+
+export function resumeAfterRestart(host: LoopHost, enabled: boolean): readonly string[] {
+  const now = nowIso(host);
+  const planned = withTransaction(host.db, () => {
+    const resumed: string[] = [];
+    const conversations = host.db
+      .prepare(
+        `SELECT DISTINCT conversation_id FROM turns
+         WHERE (status = 'interrupted' AND interrupt_reason = 'restart') OR (status = 'running' AND queued = 1)`,
+      )
+      .all()
+      .map((row) => text(row, "conversation_id"));
+    for (const conversationId of conversations) {
+      const source = enabled ? restartCutOff(host, conversationId) : null;
+      if (source === null) continue;
+      const turnId = randomUUID();
+      insertTurn(host, turnId, conversationId, "resume", true, null, resumePrompt(host.db, source, now));
+      insertMessage(host.db, {
+        id: randomUUID(),
+        conversationId,
+        kind: "event",
+        authorBotId: null,
+        turnId,
+        text: "Resumed after a server restart.",
+        data: { type: "turn-resumed" },
+        createdAt: now,
+        unread: false,
+      });
+      appendEvent(host.db, { type: "turn", ref: turnId, createdAt: now });
+      resumed.push(turnId);
+    }
+    return { resumed, conversations };
+  });
+  host.hub.flush();
+  for (const conversationId of planned.conversations) claimNext(host, conversationId);
+  return planned.resumed;
+}
+
+function restartCutOff(host: LoopHost, conversationId: string): string | null {
+  const row = host.db
+    .prepare(
+      `SELECT id, trigger, status, interrupt_reason, started_at FROM turns
+       WHERE conversation_id = ? AND trigger != 'routine' AND NOT (status = 'running' AND queued = 1)
+       ORDER BY rowid DESC LIMIT 1`,
+    )
+    .get(conversationId);
+  if (row === undefined) return null;
+  if (text(row, "status") !== "interrupted" || textOrNull(row, "interrupt_reason") !== "restart") return null;
+  if (text(row, "trigger") === "resume") return null;
+  const turnId = text(row, "id");
+  const step = host.db
+    .prepare("SELECT MAX(created_at) AS at FROM messages WHERE turn_id = ? AND kind = 'step'")
+    .get(turnId);
+  const stepAt = step === undefined ? null : textOrNull(step, "at");
+  const lastActive = stepAt === null ? text(row, "started_at") : stepAt;
+  if (host.now().getTime() - Date.parse(lastActive) > RESUME_WINDOW_MS) return null;
+  return canRun(host.db, conversationId) ? turnId : null;
+}
+
+function canRun(db: DatabaseSync, conversationId: string): boolean {
+  const bot = db
+    .prepare(
+      `SELECT 1 FROM conversations JOIN bots ON bots.id = conversations.bot_id
+       WHERE conversations.id = ? AND bots.archived_at IS NULL`,
+    )
+    .get(conversationId);
+  if (bot === undefined) return false;
+  const account = db.prepare("SELECT 1 FROM accounts WHERE id = ?");
+  return chainFor(db, conversationId).some((entry) => account.get(entry.account) !== undefined);
+}
+
+function resumePrompt(db: DatabaseSync, turnId: string, at: string): string {
+  const steps = db
+    .prepare("SELECT data FROM messages WHERE turn_id = ? AND kind = 'step' ORDER BY seq")
+    .all(turnId)
+    .map(readStep)
+    .filter((step): step is StepData => step !== null);
+  const shown = steps.slice(-RESUME_STEP_LIMIT).map((step) => {
+    const summary = oneLine(step.summary);
+    const result = oneLine(step.result ?? "");
+    const clipped = result.length > RESUME_RESULT_CHARS ? `${result.slice(0, RESUME_RESULT_CHARS)}...` : result;
+    return `- ${step.tool}${summary.length > 0 ? ` (${summary})` : ""}: ${step.status}${clipped.length > 0 ? `. ${clipped}` : ""}`;
+  });
+  const skipped = steps.length - shown.length;
+  const done =
+    steps.length === 0
+      ? "It had not run any tools yet."
+      : [
+          "These are the tool steps it had already taken, oldest first:",
+          ...(skipped > 0 ? [`- (${String(skipped)} earlier steps not shown)`] : []),
+          ...shown,
+        ].join("\n");
+  return [
+    `A server restart at ${at} cut off your previous turn in this conversation.`,
+    done,
+    "Check the current state before you act, then continue the work from where it stopped.",
+    "Do not repeat actions that already took effect, such as merges, pushes, sent messages, deletions, or worker starts.",
+  ].join("\n\n");
+}
+
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
 }
 
 function launch(host: LoopHost, turnId: string): void {
@@ -1059,7 +1162,7 @@ function finishAnswer(host: LoopHost, active: ActiveTurn, collected: Collected, 
 
 interface EndOptions {
   readonly state: "done" | "error" | "stopped" | "interrupted";
-  readonly byUser?: boolean;
+  readonly reason?: InterruptReason;
   readonly hush?: boolean;
   readonly asked?: string;
   readonly message?: string;
@@ -1133,9 +1236,16 @@ function endTurnRow(
   db.prepare(
     `UPDATE turns
      SET status = ?, queued = 0, ended_at = ?, attempts = ?, error = ?, status_text = NULL,
-         partial_message_id = NULL, partial_text = NULL
+         partial_message_id = NULL, partial_text = NULL, interrupt_reason = ?
      WHERE id = ? AND status = 'running'`,
-  ).run(options.state, now, JSON.stringify(attempts), error, turnId);
+  ).run(
+    options.state,
+    now,
+    JSON.stringify(attempts),
+    error,
+    options.state === "interrupted" ? (options.reason ?? null) : null,
+    turnId,
+  );
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
   if (int(row, "queued") === 0 && trigger !== "routine") clearTurnRead(db, conversationId);
@@ -1287,7 +1397,7 @@ function writeEndRow(
       ? clipText(options.message ?? "the turn failed")
       : options.state === "stopped"
         ? "Stopped."
-        : options.byUser === true
+        : options.reason === "message"
           ? "Interrupted by a new message."
           : "Interrupted. Retry to run this turn again.";
   const stored = insertMessage(db, {
@@ -1671,7 +1781,8 @@ function triggerFrom(value: string): TurnTrigger {
     value === "routine" ||
     value === "retry" ||
     value === "connect" ||
-    value === "wake"
+    value === "wake" ||
+    value === "resume"
   ) {
     return value;
   }

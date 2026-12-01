@@ -474,7 +474,7 @@ describe("conversation queue", () => {
     expect(edited.turn).not.toBe(first.turn);
   });
 
-  it("sends the queue event when a restart ends waiting turns", async () => {
+  it("keeps a waiting turn across a restart, runs it, then resumes the cut-off turn", async () => {
     const world = await boot();
     world.model.hold(0);
     const first = await send(world.a, world.conversation, "msg-1", "alpha");
@@ -495,16 +495,11 @@ describe("conversation queue", () => {
     });
     running.push(restarted);
     expect(stateOf(world.db, first.turn)).toBe("interrupted");
-    expect(stateOf(world.db, second.turn)).toBe("interrupted");
+    await untilState(world.db, second.turn, "done");
+    await untilState(world.db, onlyTurn(world.db, "resume"), "done");
 
     const resumed = await connect(restarted.port);
     expect((await resumed.hello(world.second.id, world.second.key, lastSeq)).ok).toBe(true);
-    const replayed = await queueFrames(resumed, world.conversation, 1);
-    expect(replayed).toEqual([{ seq: expect.any(Number) as number, items: [] }]);
-    expect(queueFramesOf(resumed.events, world.other)).toEqual([]);
-    const seqs = resumed.events.filter((event) => event.event !== "challenge").map((event) => event.seq);
-    expect(seqs.every((seq) => seq > lastSeq)).toBe(true);
-    expect(seqs).toEqual([...seqs].sort((left, right) => left - right));
     expect(await list(resumed, world.conversation)).toEqual([]);
   });
 

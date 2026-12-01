@@ -15,6 +15,7 @@ export type ServerDefaults = {
   permission: PermissionMode
   effort: string | null
   device: string | null
+  resume: boolean
 }
 
 export type ServerSettingsSnapshot =

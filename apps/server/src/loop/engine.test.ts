@@ -5,7 +5,7 @@ import type { EventFrame, Message } from "@chaeyn/maru-protocol";
 import { isPlainObject } from "@chaeyn/maru-protocol";
 import { createBot, listBots } from "../bots/bots.js";
 import { callMethod } from "../cli/client.js";
-import { readConversationPage } from "../conversations/messages.js";
+import { insertMessage, readConversationPage } from "../conversations/messages.js";
 import { listStoredMessages } from "../conversations/messages.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
@@ -29,6 +29,8 @@ import type { SecretStore } from "../secrets/store.js";
 import {
   executeTool,
   interruptRunningTurns,
+  resumeAfterRestart,
+  retryConversation,
   sendConversation,
   setToolRunner,
   startTurn,
@@ -810,6 +812,166 @@ describe("turn engine", () => {
     expect(read.messages.some((message) => message.kind === "event" && message.text.includes("Retry"))).toBe(true);
   });
 });
+
+describe("resume after a restart", () => {
+  it("starts one resume turn that carries the cut-off turn's steps", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    cutOffTurn(db, conversationId, "turn-cut", "user", NOW);
+    expect(interruptRunningTurns(db, NOW)).toBe(1);
+    const requests: ModelRequest[] = [];
+    const host = makeHost(db, providerOf({ wire: "messages", stream: (request) => {
+      requests.push(request);
+      return answer("picked up");
+    } }));
+    const resumed = resumeAfterRestart(host, true);
+    expect(resumed).toHaveLength(1);
+    const turnId = resumed[0] ?? "";
+    await settle(db, turnId);
+    expect(text(db.prepare("SELECT trigger FROM turns WHERE id = ?").get(turnId) ?? {}, "trigger")).toBe("resume");
+    const prompt = requests[0]?.messages.at(-1);
+    expect(prompt?.role).toBe("user");
+    const body = prompt?.role === "user" ? prompt.text : "";
+    expect(body).toContain(`A server restart at ${NOW}`);
+    expect(body).toContain("- git_push (pushed the branch): done. pushed to origin");
+    expect(body).toContain("Do not repeat actions that already took effect");
+    expect(texts(db, conversationId)).toEqual([
+      "ship it",
+      "Interrupted. Retry to run this turn again.",
+      "Resumed after a server restart.",
+      "picked up",
+    ]);
+    expect(resumeAfterRestart(host, true)).toEqual([]);
+  });
+
+  it("does not resume a stopped turn, a Send now interrupt, or a routine", () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const host = makeHost(db, null);
+    cutOffTurn(db, conversationId, "turn-stopped", "user", NOW);
+    db.prepare("UPDATE turns SET status = 'stopped', ended_at = ? WHERE id = 'turn-stopped'").run(NOW);
+    expect(resumeAfterRestart(host, true)).toEqual([]);
+    cutOffTurn(db, conversationId, "turn-sent-now", "user", NOW);
+    db.prepare(
+      "UPDATE turns SET status = 'interrupted', interrupt_reason = 'message', ended_at = ? WHERE id = 'turn-sent-now'",
+    ).run(NOW);
+    expect(resumeAfterRestart(host, true)).toEqual([]);
+    const routineDb = open();
+    const routine = seed(routineDb);
+    cutOffTurn(routineDb, routine.conversationId, "turn-routine", "routine", NOW);
+    expect(interruptRunningTurns(routineDb, NOW)).toBe(1);
+    expect(resumeAfterRestart(makeHost(routineDb, null), true)).toEqual([]);
+  });
+
+  it("does not resume a resume turn that a second restart cut off, and Retry runs it with the whole chat", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    cutOffTurn(db, conversationId, "turn-cut", "user", NOW);
+    interruptRunningTurns(db, NOW);
+    const requests: ModelRequest[] = [];
+    const host = makeHost(db, providerOf({ wire: "messages", stream: (request) => {
+      requests.push(request);
+      return answer("retried");
+    } }));
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued, prompt)
+       VALUES ('turn-again', ?, 'resume', 'running', ?, '[]', 0, 'A server restart cut off your previous turn.')`,
+    ).run(conversationId, NOW);
+    interruptRunningTurns(db, NOW);
+    expect(resumeAfterRestart(host, true)).toEqual([]);
+    const again = retryConversation(host, { conversation: conversationId, turn: "turn-again", key: "retry-again" });
+    await settle(db, again.turn);
+    expect(requests[0]?.messages[0]).toEqual({ role: "user", text: "ship it" });
+    expect(JSON.stringify(requests[0]?.messages)).not.toContain("A server restart");
+  });
+
+  it("does not resume after a long outage or when the setting is off", () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    cutOffTurn(db, conversationId, "turn-old", "user", "2026-01-02T02:00:00.000Z");
+    interruptRunningTurns(db, NOW);
+    expect(resumeAfterRestart(makeHost(db, null), true)).toEqual([]);
+    const other = open();
+    const seeded = seed(other);
+    cutOffTurn(other, seeded.conversationId, "turn-off", "user", NOW);
+    interruptRunningTurns(other, NOW);
+    expect(resumeAfterRestart(makeHost(other, null), false)).toEqual([]);
+  });
+
+  it("keeps a queued message across the restart and runs it before the resume", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    cutOffTurn(db, conversationId, "turn-cut", "user", NOW);
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued)
+       VALUES ('turn-queued', ?, 'user', 'running', ?, '[]', 1)`,
+    ).run(conversationId, NOW);
+    insertMessage(db, {
+      id: "msg-queued",
+      conversationId,
+      kind: "user",
+      authorBotId: null,
+      turnId: "turn-queued",
+      text: "also check CI",
+      data: { attachments: [] },
+      createdAt: NOW,
+      unread: false,
+    });
+    expect(interruptRunningTurns(db, NOW)).toBe(1);
+    const asked: string[] = [];
+    const host = makeHost(db, providerOf({ wire: "messages", stream: (request) => {
+      const last = request.messages.at(-1);
+      asked.push(last?.role === "user" ? last.text : "");
+      return answer(`reply ${String(asked.length)}`);
+    } }));
+    const resumed = resumeAfterRestart(host, true);
+    expect(resumed).toHaveLength(1);
+    await settle(db, "turn-queued");
+    await settle(db, resumed[0] ?? "");
+    expect(asked).toHaveLength(2);
+    expect(asked[0]).toBe("also check CI");
+    expect(asked[1]).toContain("A server restart at");
+  });
+});
+
+function cutOffTurn(db: DatabaseSync, conversationId: string, turnId: string, trigger: string, startedAt: string): void {
+  db.prepare(
+    `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued)
+     VALUES (?, ?, ?, 'running', ?, '[]', 0)`,
+  ).run(turnId, conversationId, trigger, startedAt);
+  if (trigger !== "user") return;
+  insertMessage(db, {
+    id: `${turnId}-ask`,
+    conversationId,
+    kind: "user",
+    authorBotId: null,
+    turnId,
+    text: "ship it",
+    data: { attachments: [] },
+    createdAt: startedAt,
+    unread: false,
+  });
+  insertMessage(db, {
+    id: `${turnId}-step`,
+    conversationId,
+    kind: "step",
+    authorBotId: "bot-1",
+    turnId,
+    text: "",
+    data: {
+      tool: "git_push",
+      status: "done",
+      summary: "pushed the branch",
+      narration: null,
+      callId: "call-1",
+      arguments: "{}",
+      batch: "batch-1",
+      result: "pushed\nto origin",
+    },
+    createdAt: startedAt,
+    unread: false,
+  });
+}
 
 const HELLO_SSE = [
   'event: message_start',

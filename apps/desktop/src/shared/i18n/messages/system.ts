@@ -249,6 +249,9 @@ export const system = defineMessages(
     'system.defaults.locationName': 'Server default location',
     'system.defaults.automaticDetail': 'Maru Server picks a device',
     'system.defaults.sshDevice': 'SSH device',
+    'system.defaults.resume': 'Resume after a restart',
+    'system.defaults.resumeDescription':
+      'When Maru Server restarts mid-task, the bot picks the work back up by itself.',
     'system.defaults.couldntSave': 'Couldn’t save: {error}',
     'system.setup.why.tmux': 'Runs and lasting terminals need a tmux session on the host.',
     'system.setup.copied': 'Copied.',
@@ -659,6 +662,9 @@ export const system = defineMessages(
     'system.defaults.locationName': '서버 기본 위치',
     'system.defaults.automaticDetail': 'Maru Server가 기기를 골라요',
     'system.defaults.sshDevice': 'SSH 기기',
+    'system.defaults.resume': '재시작 후 이어서 하기',
+    'system.defaults.resumeDescription':
+      'Maru Server가 작업 중에 다시 시작되면 봇이 하던 일을 스스로 이어서 해요.',
     'system.defaults.couldntSave': '저장하지 못했어요: {error}',
     'system.setup.why.tmux': '실행과 유지되는 터미널에는 호스트의 tmux 세션이 필요해요.',
     'system.setup.copied': '복사했어요.',

@@ -667,7 +667,7 @@ export const METHODS = {
         device: nullable(id),
         folder: nullable(filePath),
       },
-      { ...watermark, tasks: taskModels },
+      { ...watermark, tasks: taskModels, resume: boolean },
     ),
   },
   "settings.update": {
@@ -681,6 +681,7 @@ export const METHODS = {
         confirm: fullAccessConfirmation,
         task: taskPatch,
         image: nullable(chainEntry),
+        resume: boolean,
       },
     ),
     result: settings,

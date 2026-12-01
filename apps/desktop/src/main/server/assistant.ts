@@ -443,7 +443,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       ...(turn.trigger === 'routine' ? { routine: true as const } : {}),
       ...(turn.state === 'stopped' &&
       (previous?.turn.state === 'running' || previous?.run.stoppedWhileRunning) &&
-      (turn.trigger === 'user' || turn.trigger === 'retry')
+      (turn.trigger === 'user' || turn.trigger === 'retry' || turn.trigger === 'resume')
         ? { stoppedWhileRunning: true as const }
         : {}),
       statusLine: true,
@@ -567,6 +567,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           turn?.endedAt &&
           (turn.trigger === 'user' ||
             turn.trigger === 'retry' ||
+            turn.trigger === 'resume' ||
             (turn.trigger === 'wake' && row === firstMessage))
         if (turn && state && (message.role === 'tool' || timedReply)) {
           message.workTurn = {
@@ -583,7 +584,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         if (
           turn?.state === 'stopped' &&
           turn.endedAt &&
-          (turn.trigger === 'user' || turn.trigger === 'retry') &&
+          (turn.trigger === 'user' || turn.trigger === 'retry' || turn.trigger === 'resume') &&
           (row.text.trim() !== '' || row.attachments.length > 0)
         ) {
           message.workTurn = {

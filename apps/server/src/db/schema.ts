@@ -10,11 +10,15 @@ export type PermissionMode = (typeof PERMISSION_MODES)[number];
 
 const SHIPPED_TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry"] as const;
 const CONNECT_TURN_TRIGGERS = [...SHIPPED_TURN_TRIGGERS, "connect"] as const;
-export const TURN_TRIGGERS = [...CONNECT_TURN_TRIGGERS, "wake"] as const;
+const WAKE_TURN_TRIGGERS = [...CONNECT_TURN_TRIGGERS, "wake"] as const;
+export const TURN_TRIGGERS = [...WAKE_TURN_TRIGGERS, "resume"] as const;
 export type TurnTrigger = (typeof TURN_TRIGGERS)[number];
 
 export const TURN_STATUSES = ["running", "done", "error", "stopped", "interrupted"] as const;
 export type TurnStatus = (typeof TURN_STATUSES)[number];
+
+export const INTERRUPT_REASONS = ["restart", "message"] as const;
+export type InterruptReason = (typeof INTERRUPT_REASONS)[number];
 
 export const DEVICE_KINDS = ["primary", "joined", "ssh", "client"] as const;
 export type DeviceKind = (typeof DEVICE_KINDS)[number];
@@ -784,7 +788,7 @@ CREATE INDEX hook_runs_hook ON hook_runs (hook_id, received_at);
 CREATE INDEX hook_runs_turn ON hook_runs (turn_id);
 `;
 
-const wakeTurnTriggers = sqlTextList(TURN_TRIGGERS);
+const wakeTurnTriggers = sqlTextList(WAKE_TURN_TRIGGERS);
 
 const WAKES_SQL = `
 CREATE TABLE turns_wake (
@@ -837,6 +841,45 @@ ALTER TABLE bots ADD COLUMN check_in_minutes INTEGER CHECK (
   check_in_minutes IS NULL OR check_in_minutes BETWEEN 15 AND 1440
 );
 ALTER TABLE bots ADD COLUMN check_in_next_at TEXT;
+`;
+
+const resumeTurnTriggers = sqlTextList(TURN_TRIGGERS);
+const interruptReasons = sqlTextList(INTERRUPT_REASONS);
+
+const TURN_RESUME_SQL = `
+CREATE TABLE turns_resume (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL REFERENCES conversations (id),
+  trigger TEXT NOT NULL CHECK (trigger IN (${resumeTurnTriggers})),
+  status TEXT NOT NULL CHECK (status IN (${turnStatuses})),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  attempts TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attempts)),
+  error TEXT,
+  queued INTEGER NOT NULL DEFAULT 0 CHECK (queued IN (0, 1)),
+  status_text TEXT,
+  partial_message_id TEXT,
+  partial_text TEXT,
+  routine_id TEXT,
+  prompt TEXT,
+  queue_order INTEGER,
+  answer TEXT,
+  progress TEXT,
+  interrupt_reason TEXT CHECK (interrupt_reason IS NULL OR interrupt_reason IN (${interruptReasons}))
+);
+
+INSERT INTO turns_resume (
+  id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+  queued, status_text, partial_message_id, partial_text, routine_id, prompt, queue_order, answer, progress
+)
+SELECT
+  id, conversation_id, trigger, status, started_at, ended_at, attempts, error,
+  queued, status_text, partial_message_id, partial_text, routine_id, prompt, queue_order, answer, progress
+FROM turns;
+
+DROP TABLE turns;
+ALTER TABLE turns_resume RENAME TO turns;
+CREATE INDEX turns_conversation ON turns (conversation_id, started_at);
 `;
 
 const SKILL_LOOP_SQL = `
@@ -1314,6 +1357,12 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 44,
     name: "device_worker_screens",
     sql: DEVICE_WORKER_SCREENS_SQL,
+  },
+  {
+    version: 45,
+    name: "turn_resume",
+    sql: TURN_RESUME_SQL,
+    foreignKeys: "off",
   },
 ];
 
