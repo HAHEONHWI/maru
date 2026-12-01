@@ -248,8 +248,6 @@ describe('Subscriptions UI', () => {
       harness.api,
       <Sidebar
         collapsed={false}
-        onToggleCollapsed={() => undefined}
-        onNewBot={() => undefined}
         onOpenSettings={() => undefined}
         width={272}
         widthMin={SIDEBAR_WIDTH.min}
@@ -272,8 +270,6 @@ describe('Subscriptions UI', () => {
       harness.api,
       <Sidebar
         collapsed
-        onToggleCollapsed={() => undefined}
-        onNewBot={() => undefined}
         onOpenSettings={() => undefined}
         width={272}
         widthMin={SIDEBAR_WIDTH.min}
@@ -421,8 +417,6 @@ describe('Subscriptions UI', () => {
       harness.api,
       <Sidebar
         collapsed={false}
-        onToggleCollapsed={() => undefined}
-        onNewBot={() => undefined}
         onOpenSettings={() => undefined}
         width={272}
         widthMin={SIDEBAR_WIDTH.min}
