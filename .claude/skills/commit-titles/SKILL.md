@@ -75,8 +75,9 @@ Korean-only titles.
 - PRs are merged with a **merge commit** (squash and rebase are disabled). The
   repo sets the merge commit title to the **PR title** and appends `(#N)`, and
   the body to the PR body.
-- `release-please` (`.github/workflows/release-please.yml`) parses every commit
-  that lands on `main`: the merge commit and each commit from the branch.
+- `release-please` (`.github/workflows/release-please.yml`) runs only when the
+  maintainer starts it (Run workflow, optional `version`). It parses every commit
+  that landed on `main` since the last release: the merge commit and each commit from the branch.
   So the PR title becomes a changelog line, and so does each `feat`/`fix`
   commit on the branch. Keep branch commits honest: do not label a test-only
   commit `feat`.
