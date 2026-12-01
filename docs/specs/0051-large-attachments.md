@@ -74,6 +74,14 @@ arrive in order on the device that started the upload. A part that is not the la
   for a running upload, is `409`. Every refused or aborted part cancels the whole upload. `DELETE` answers
   `204` whether or not the upload still exists.
 
+### Stored size
+
+`media.size` (no params) answers `{ files, bytes }`: the number of rows in the `media` table and the sum of
+their `size`, which is zero for an empty table. `maru media size` prints it, as `3 files, 5 GB`. Settings →
+Cleanup starts with a "Stored media" group that shows it as "5.00 GiB in 3 files", "No stored media." for an
+empty table, or "Could not read the media size from Maru Server." when the call fails. The group is hidden
+when the app has no paired server bridge.
+
 ### What reaches the model
 
 Images go inline (base64) only when the model accepts images and the stored image is at most 5 MiB.
