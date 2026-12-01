@@ -97,6 +97,18 @@
       "recommended": false
     },
     {
+      "id": "iphone",
+      "title": "iPhone",
+      "summary": "Read and operate a real iPhone.",
+      "version": "1.0.0",
+      "icon": "iphone",
+      "category": "productivity",
+      "developer": "Maru",
+      "website": "https://github.com/HyunSeob/iphone-cli",
+      "description": "Read the screen of a real iPhone, tap, type, scroll, and open apps, through iph on the Mac the iPhone plugs into. Connect it by USB once and tap Trust; after that it works over the same Wi-Fi. Typing with submit and pressing Return always ask first.",
+      "recommended": false
+    },
+    {
       "id": "notion",
       "title": "Notion",
       "summary": "Notes and docs.",

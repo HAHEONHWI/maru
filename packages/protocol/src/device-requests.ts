@@ -24,6 +24,14 @@ const workerEventChange = object({
 export const ICLOUD_ACCESS_STATES = ["granted", "denied", "restricted", "not_determined", "no_account", "unknown"] as const;
 const icloudAccess = oneOf(ICLOUD_ACCESS_STATES);
 export const ICLOUD_SERVICES = ["calendar", "reminders", "contacts", "mail"] as const;
+export const IPHONE_CHECK_STATUSES = ["ok", "fail", "warn", "skipped", "info"] as const;
+const iphoneCheckName = string({ min: 1, max: 64, pattern: /^[a-z_]+$/ });
+const iphoneCheck = object({
+  check: iphoneCheckName,
+  status: oneOf(IPHONE_CHECK_STATUSES),
+  required: boolean,
+  action: nullable(string({ max: 2000 })),
+});
 
 export const DEVICE_REQUESTS = {
   "device.ping": {
@@ -170,6 +178,20 @@ export const DEVICE_REQUESTS = {
     params: object({ tool: string({ min: 1, max: 64, pattern: /^icloud_[a-z_]+$/ }) }, { arguments: jsonValue }),
     part: object({}),
     result: object({ ok: boolean, text: string({ max: 100_000 }) }),
+  },
+  "iphone.access": {
+    params: object({}),
+    part: object({ waiting: iphoneCheckName }),
+    result: object({
+      ready: boolean,
+      connection: nullable(oneOf(["usb", "wifi"])),
+      checks: array(iphoneCheck, { max: 32 }),
+    }),
+  },
+  "iphone.call": {
+    params: object({ tool: string({ min: 1, max: 64, pattern: /^iphone_[a-z]+$/ }) }, { arguments: jsonValue }),
+    part: object({ data: string({ min: 1, max: 699_052 }) }),
+    result: object({ ok: boolean, text: string({ max: 100_000 }), image: nullable(oneOf(["image/png"])) }),
   },
 };
 

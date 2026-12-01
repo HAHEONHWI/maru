@@ -20,6 +20,7 @@ import { readableGoogleResult } from "../connectors/google-mail.js";
 import { folderSaver, savedAttachmentResult } from "../connectors/mail-attachments.js";
 import { hasFileRefs, resolveFileArguments, withoutFileRefs } from "../connectors/file-args.js";
 import { redactStoredText } from "./redact.js";
+import { IMAGE_LIMIT_BYTES, base64Bytes, imageContent, tooLargeText } from "./image-file.js";
 import { AUTHOR_META } from "../vault/mcp/meta.js";
 
 const RESULT_LIMIT = 40_000;
@@ -42,6 +43,7 @@ interface ToolOutcome {
   readonly summary: string;
   readonly text: string;
   readonly connect?: ConnectIntent;
+  readonly content?: readonly ReturnType<typeof imageContent>[];
 }
 
 interface Resolved {
@@ -302,18 +304,16 @@ async function call(
           : undefined;
       return fail(outcome.message, connect);
     }
-    return wrapped(
+    const { result, images } = splitImages(outcome.result);
+    const done = wrapped(
       inspected.address,
       JSON.stringify({
         connection: inspected.address,
         tool: inspected.tool.name,
-        result: readableGoogleResult(
-          inspected.connector,
-          savedAttachmentResult(inspected.connector, outcome.result, saver),
-          saver,
-        ),
+        result: readableGoogleResult(inspected.connector, savedAttachmentResult(inspected.connector, result, saver), saver),
       }),
     );
+    return images.length === 0 ? done : { ...done, content: images };
   } catch (error) {
     if (error instanceof MethodError) return fail(error.message);
     return fail("The tool failed.");
@@ -337,6 +337,22 @@ function resolveAddress(db: DatabaseSync, raw: string): { ok: true } & Resolved 
   const connection = connector.connections.find((item) => item.label === label);
   if (connection === undefined) return { ok: false, message: "No connection has that address." };
   return { ok: true, connector, connection, address: `${connector.id}/${connection.label}` };
+}
+
+function splitImages(result: unknown): { readonly result: unknown; readonly images: ReturnType<typeof imageContent>[] } {
+  if (!isPlainObject(result) || !Array.isArray(result["content"])) return { result, images: [] };
+  const images: ReturnType<typeof imageContent>[] = [];
+  const content = result["content"].map((block: unknown) => {
+    if (!isPlainObject(block) || block["type"] !== "image") return block;
+    const mimeType = block["mimeType"];
+    const data = block["data"];
+    if (typeof mimeType !== "string" || !mimeType.startsWith("image/") || typeof data !== "string") return block;
+    const bytes = base64Bytes(data);
+    if (bytes > IMAGE_LIMIT_BYTES) return { type: "text", text: tooLargeText(bytes) };
+    images.push(imageContent({ mediaType: mimeType, data }));
+    return { type: "image", mimeType, bytes, attached: true };
+  });
+  return { result: { ...result, content }, images };
 }
 
 function wrapped(address: string, content: string): ToolOutcome {

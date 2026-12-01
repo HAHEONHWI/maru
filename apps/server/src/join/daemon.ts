@@ -66,6 +66,7 @@ import { acpRequestHandlers, closeJoinedAcp, settleRestartedAcpWorkers } from ".
 import { workerRequestHandlers } from "./worker-requests.js";
 import { deviceWorkHandlers } from "./work-requests.js";
 import { createMacICloud, icloudRequestHandlers } from "../icloud-mac/device.js";
+import { createIphoneDevice, iphoneRequestHandlers } from "../iphone/device.js";
 import { desktopRequestHandlers } from "./desktop-requests.js";
 import type { McpClient } from "../connectors/connectors.js";
 import type { CommandRunner } from "../desktop/runner.js";
@@ -102,6 +103,7 @@ export interface JoinOptions {
   readonly desktopMcp?: McpClient;
   readonly platform?: NodeJS.Platform;
   readonly icloudRun?: CommandRunner;
+  readonly iphoneRun?: CommandRunner;
 }
 
 export interface JoinedDaemon extends DaemonStatus {
@@ -162,6 +164,16 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
           logger.write(level, event, fields);
         },
         ...(options.icloudRun === undefined ? {} : { run: options.icloudRun }),
+        ...(options.platform === undefined ? {} : { platform: options.platform }),
+      }),
+    ),
+    ...iphoneRequestHandlers(
+      createIphoneDevice({
+        dataDir: paths.root,
+        log: (level, event, fields) => {
+          logger.write(level, event, fields);
+        },
+        ...(options.iphoneRun === undefined ? {} : { run: options.iphoneRun }),
         ...(options.platform === undefined ? {} : { platform: options.platform }),
       }),
     ),

@@ -221,4 +221,17 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{}],
     result: [{ ok: true, text: "{\"calendars\":[]}" }, { ok: false, text: "Contacts is not allowed for Maru on this Mac." }],
   },
+  "iphone.access": {
+    params: [{}],
+    part: [{ waiting: "pairing" }],
+    result: [
+      { ready: false, connection: null, checks: [{ check: "pairing", status: "fail", required: true, action: "Tap Trust on the iPhone." }] },
+      { ready: true, connection: "wifi", checks: [{ check: "wifi", status: "ok", required: false, action: null }] },
+    ],
+  },
+  "iphone.call": {
+    params: [{ tool: "iphone_read" }, { tool: "iphone_tap", arguments: { target: "Settings" } }],
+    part: [{ data: "iVBORw0KGgo=" }],
+    result: [{ ok: true, text: "{\"ok\":true}", image: null }, { ok: true, text: "{\"ok\":true}", image: "image/png" }],
+  },
 };
