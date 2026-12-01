@@ -1,15 +1,18 @@
 import {
   checkPeers,
+  FeatureMissingError,
   helloSignedText,
   MIN_SERVER_VERSION,
   missingServerText,
   parseJson,
   parseServerFrame,
   PROTOCOL_VERSION,
+  supports,
   type Bot,
   type Conversation,
   type ErrorCode,
   type EventFrame,
+  type Features,
   type MethodName,
   type Params,
   type ResponseFrame,
@@ -111,6 +114,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
   let lastSeq: number | null = null
   let lastError: string | null = null
   let greeted: Result<'hello'> | null = null
+  let serverFeatures: Features = null
   let held: EventFrame[] = []
   let silence: ReturnType<typeof setTimeout> | undefined
 
@@ -318,6 +322,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
         return
       }
       const result = frame.result as Result<'app.version'>
+      serverFeatures = result.features ?? null
       const verdict = checkPeers({
         desktop: version,
         minServer,
@@ -423,12 +428,17 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
     async call(method, params, answered) {
       const socket = phase.kind === 'live' ? phase.socket : null
       if (!socket) throw new MaruServerCallError('unavailable', 'Maru Server is not connected')
+      if (!supports(serverFeatures, method))
+        throw new FeatureMissingError({ side: 'server', feature: method })
       const frame = await new Promise<ResponseFrame>((resolve) => {
         send(socket, method, params, (response) => {
           if (response.ok) answered?.(response.result as Result<typeof method>)
           resolve(response)
         })
       })
+      if (!frame.ok && frame.error.code === 'unknown_method') {
+        throw new FeatureMissingError({ side: 'server', feature: method })
+      }
       if (!frame.ok) throw new MaruServerCallError(frame.error.code, frame.error.message)
       if (method === 'bot.create') {
         const bot = frame.result as Result<'bot.create'>

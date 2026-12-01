@@ -1,4 +1,5 @@
 import { NOTES_REF, notePathFromRef, notesRef } from '../../shared/artifact-ref'
+import { featureMissingText } from '@chaeyn/maru-protocol'
 import type { VaultApi } from '../../shared/vault'
 import { createPane, listPanes } from '../workspace/splitTree'
 import {
@@ -12,6 +13,7 @@ import { createMemoryVault, type MemoryVault } from './memory'
 
 type NotesAuditHook = {
   reset(): void
+  outdated(): void
   touch(path: string): void
   open(path: string | null): Promise<string>
 }
@@ -20,6 +22,24 @@ declare global {
   interface Window {
     __maruNotes?: NotesAuditHook
   }
+}
+
+const MISSING = { side: 'server', feature: 'vault.call' } as const
+
+const OUTDATED = {
+  ok: false,
+  code: 'outdated',
+  error: featureMissingText(MISSING),
+  missing: MISSING,
+} as const
+
+const outdatedVault: VaultApi = {
+  status: async () => OUTDATED,
+  use: async () => OUTDATED,
+  list: async () => OUTDATED,
+  read: async () => OUTDATED,
+  write: async () => OUTDATED,
+  search: async () => OUTDATED,
 }
 
 let override: VaultApi | null = null
@@ -60,7 +80,11 @@ export function openNotes(path: string | null = null): string {
 export function bootNotes(): void {
   if (!fake() || typeof window === 'undefined') return
   window.__maruNotes = {
-    reset: () => memoryVault().reset(),
+    reset: () => {
+      setVaultApi(null)
+      memoryVault().reset()
+    },
+    outdated: () => setVaultApi(outdatedVault),
     touch: (path) => memoryVault().touch(path),
     async open(path) {
       await whenWorkspaceHydrated()

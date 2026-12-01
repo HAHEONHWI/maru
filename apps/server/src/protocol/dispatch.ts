@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { MIN_DESKTOP_VERSION, type MethodName, type Params, type RequestFrame, type ResponseFrame, type Result } from "@chaeyn/maru-protocol";
+import { EVENT_NAMES, MIN_DESKTOP_VERSION, type MethodName, type Params, type RequestFrame, type ResponseFrame, type Result } from "@chaeyn/maru-protocol";
 import { serverVersion } from "../release/version.js";
 import type { SelfUpdate } from "../release/update.js";
 import { addAccount, listAccounts, removeAccount, renameAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
@@ -51,6 +51,7 @@ import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { applyReport, type CapacityProbe } from "../devices/capacity.js";
 import { addSshDevice, listDevices, readDevice, renameDevice, revokeDevice } from "../devices/devices.js";
+import { deviceAsks } from "../join/ask.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { applyAgentReport, connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
 import { agentsReady, refreshOwnAgents } from "../agents/detect.js";
@@ -304,6 +305,13 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     }
     return { agents: applyAgentReport(db, caller.id, params.agents, now().toISOString()) };
   },
+  "features.report": ({ db }, caller, params) => {
+    if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {
+      throw new MethodError("forbidden", "features.report runs for a joined device");
+    }
+    deviceAsks(db).advertise(caller.id, params.deviceRequests);
+    return {};
+  },
   "run.list": (services, _caller, params) => listRuns(services, params),
   "run.start": (services, caller, params) => startRun(services, actorOf(caller), params),
   "run.stop": (services, caller, params) => stopRun(services, actorOf(caller), params),
@@ -536,7 +544,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "vault.use": (services, _caller, params) => vaultHost(services).use(params.path, params.initGit === true),
   "vault.call": (services, _caller, params) => vaultCall(services, params),
   "document.import": ({ db, now, hub, dataDir }, _caller, params) => documentImport(db, dataDir, now, hub, params),
-  "app.version": () => ({ version: serverVersion(), minDesktop: MIN_DESKTOP_VERSION }),
+  "app.version": () => ({
+    version: serverVersion(),
+    minDesktop: MIN_DESKTOP_VERSION,
+    features: ["hello", ...Object.keys(HANDLERS)],
+    events: [...EVENT_NAMES],
+  }),
   "server.update": ({ db, selfUpdate }, caller, params) => {
     refuseUnlessPerson(db, caller);
     if (selfUpdate === undefined) throw new MethodError("unavailable", "this server cannot update itself");

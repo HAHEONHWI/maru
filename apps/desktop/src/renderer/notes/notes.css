@@ -246,3 +246,8 @@
   justify-content: flex-end;
   padding: 0 var(--space-4) var(--space-3);
 }
+
+.notes-outdated {
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+}

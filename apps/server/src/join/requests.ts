@@ -28,6 +28,7 @@ export interface DeviceRequestTable {
   readonly register: <N extends DeviceRequestName>(name: N, handler: DeviceRequestHandler<N>) => void;
   readonly receive: (value: unknown, send: SendToPrimary) => void;
   readonly dropped: () => void;
+  readonly names: () => string[];
 }
 
 type AnyHandler = (params: unknown, context: DeviceRequestContext<DeviceRequestName>) => unknown;
@@ -83,6 +84,7 @@ export function createDeviceRequests(initial: DeviceRequestHandlers = {}): Devic
       for (const controller of running.values()) controller.abort();
       running.clear();
     },
+    names: () => [...handlers.keys()],
   };
 }
 

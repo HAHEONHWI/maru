@@ -202,6 +202,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     onConnected: (resumed) => {
       cache?.onConnected(resumed);
+      void link.call("features.report", { deviceRequests: requests.names() }).catch(() => undefined);
       void reportOwnAgents(link, runEnvOf(options.runEnv ?? process.env)).catch(() => undefined);
       reporter.report();
     },

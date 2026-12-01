@@ -609,7 +609,10 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "app.version": {
     params: [{ version: "0.1.0", minServer: "0.1.0" }],
-    result: [{ version: "0.1.0", minDesktop: "0.1.0" }],
+    result: [
+      { version: "0.1.0", minDesktop: "0.1.0" },
+      { version: "0.1.0", minDesktop: "0.1.0", features: ["hello", "app.version"], events: ["message"] },
+    ],
   },
   "server.update": {
     params: [{ version: "0.2.0" }],
@@ -1218,6 +1221,10 @@ export const METHOD_SAMPLES: MethodSamples = {
       { device: "dev-1", command: ["gh", "auth", "login"], interactive: true },
     ],
     result: [{ exitCode: 0, stdout: "ok\n", stderr: "" }],
+  },
+  "features.report": {
+    params: [{ deviceRequests: ["device.ping"] }],
+    result: [{}],
   },
   "device.report": {
     params: [{ cores: 8, load: 0.42, totalMemory: 16_000_000_000, freeMemory: 9_000_000_000, workers: 0 }],

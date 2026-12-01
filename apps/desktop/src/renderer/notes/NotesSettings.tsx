@@ -1,16 +1,19 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useEffect, useId, useState, type FormEvent } from 'react'
+import type { FeatureMissing } from '@chaeyn/maru-protocol'
 import type { VaultStatus } from '../../shared/vault'
 import { usePortalContainer } from '../assistant/context'
 import { Icon } from '../assistant/icons'
 import { Group, Row } from '../assistant/ui'
 import { useT } from '../i18n'
+import { UpdateNeeded } from '../update/UpdateNeeded'
 import { getVaultApi } from './client'
 import './notes.css'
 
 type Loaded =
   | { state: 'loading' }
   | { state: 'ready'; status: VaultStatus }
+  | { state: 'outdated'; missing: FeatureMissing }
   | { state: 'failed'; error: string }
 
 type Notice = { tone: 'ok' | 'error'; text: string }
@@ -75,11 +78,10 @@ export function NotesSettings() {
       .status()
       .then((result) => {
         if (!live) return
-        setLoaded(
-          result.ok
-            ? { state: 'ready', status: result.value }
-            : { state: 'failed', error: result.error },
-        )
+        if (result.ok) setLoaded({ state: 'ready', status: result.value })
+        else if (result.code === 'outdated')
+          setLoaded({ state: 'outdated', missing: result.missing })
+        else setLoaded({ state: 'failed', error: result.error })
       })
     return () => {
       live = false
@@ -118,6 +120,7 @@ export function NotesSettings() {
         {loaded.state === 'loading' && (
           <p className="settings-row-description">{t('common.loading')}</p>
         )}
+        {loaded.state === 'outdated' && <UpdateNeeded missing={loaded.missing} />}
         {loaded.state === 'failed' && (
           <p className="documents-alert" role="alert">
             {t('notes.failed', { error: loaded.error })}

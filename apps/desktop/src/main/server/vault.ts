@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { VaultTool } from '@chaeyn/maru-protocol'
+import { FeatureMissingError, type VaultTool } from '@chaeyn/maru-protocol'
 import {
   parseVaultEntries,
   parseVaultHits,
@@ -15,6 +15,9 @@ export type VaultSource = Pick<ServerSettingsSource, 'isConnected' | 'call'>
 const OFFLINE = { ok: false, code: 'offline', error: 'Maru Server is not connected.' } as const
 
 function failure(error: unknown): VaultResult<never> {
+  if (error instanceof FeatureMissingError) {
+    return { ok: false, code: 'outdated', error: error.message, missing: error.missing }
+  }
   const message = error instanceof Error ? error.message : String(error)
   const code = (error as { code?: unknown } | null)?.code
   const known: VaultFailureCode = code === 'conflict' || code === 'not_found' ? code : 'failed'

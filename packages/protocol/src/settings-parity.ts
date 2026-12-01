@@ -154,6 +154,7 @@ export const SETTINGS_METHODS = [
 export const HANDSHAKE_METHODS = [
   "hello",
   "app.version",
+  "features.report",
   "server.update",
   "document.sync",
   "document.push",

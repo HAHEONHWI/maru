@@ -408,6 +408,11 @@ export const system = defineMessages(
     'system.workspaces.saved': 'Saved. Open terminals reconnect from the Workers tab.',
     'system.workspaces.fromEnv': 'Defaults from {names}. Saving here overrides them.',
     'system.desktop': 'Desktop',
+    'system.updateNeeded.server': 'This needs a newer Maru Server. Update Maru Server.',
+    'system.updateNeeded.app': 'This needs a newer Maru app. Update Maru.',
+    'system.updateNeeded.device': 'This needs a newer Maru on {device}. Update Maru there.',
+    'system.updateNeeded.updateServer': 'Update Maru Server',
+    'system.updateNeeded.updating': 'Updating Maru Server…',
   },
   {
     'system.connection.off': '꺼짐',
@@ -811,5 +816,11 @@ export const system = defineMessages(
     'system.workspaces.saved': '저장했어요. 열린 터미널은 Worker 탭에서 다시 연결돼요.',
     'system.workspaces.fromEnv': '{names}에서 가져온 기본값이에요. 여기서 저장하면 덮어써요.',
     'system.desktop': '데스크톱',
+    'system.updateNeeded.server': '더 새로운 Maru Server가 필요해요. Maru Server를 업데이트하세요.',
+    'system.updateNeeded.app': '더 새로운 Maru 앱이 필요해요. Maru를 업데이트하세요.',
+    'system.updateNeeded.device':
+      '{device}에 더 새로운 Maru가 필요해요. 그 기기에서 Maru를 업데이트하세요.',
+    'system.updateNeeded.updateServer': 'Maru Server 업데이트',
+    'system.updateNeeded.updating': 'Maru Server를 업데이트하는 중…',
   },
 )

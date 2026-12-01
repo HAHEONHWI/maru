@@ -1,0 +1,35 @@
+import { array, string } from "./schema.js";
+
+export const featureList = array(string({ min: 1, max: 100 }), { max: 2000 });
+
+export type Features = readonly string[] | null;
+
+export type FeatureMissing =
+  | { readonly side: "server"; readonly feature: string }
+  | { readonly side: "app"; readonly feature: string }
+  | { readonly side: "device"; readonly feature: string; readonly deviceName: string };
+
+export function supports(features: Features, feature: string): boolean {
+  return features === null || features.includes(feature);
+}
+
+export function featureMissingText(missing: FeatureMissing): string {
+  switch (missing.side) {
+    case "server":
+      return "This needs a newer Maru Server. Update Maru Server.";
+    case "app":
+      return "This needs a newer Maru app. Update Maru.";
+    case "device":
+      return `This needs a newer Maru on ${missing.deviceName}. Update Maru there.`;
+  }
+}
+
+export class FeatureMissingError extends Error {
+  readonly missing: FeatureMissing;
+
+  constructor(missing: FeatureMissing) {
+    super(featureMissingText(missing));
+    this.name = "FeatureMissingError";
+    this.missing = missing;
+  }
+}

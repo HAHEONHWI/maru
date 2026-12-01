@@ -1,3 +1,4 @@
+import { FeatureMissingError } from '@chaeyn/maru-protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { MaruServerCallError } from './client'
 import { createVaultService, type VaultSource } from './vault'
@@ -80,5 +81,17 @@ describe('vault service', () => {
     const { call, source: server } = source(() => null, false)
     expect(await createVaultService(server).status()).toMatchObject({ ok: false, code: 'offline' })
     expect(call).not.toHaveBeenCalled()
+  })
+
+  it('tells the person to update an older server instead of passing on its error', async () => {
+    const { source: server } = source((method) => {
+      throw new FeatureMissingError({ side: 'server', feature: method })
+    })
+    expect(await createVaultService(server).list('')).toEqual({
+      ok: false,
+      code: 'outdated',
+      error: 'This needs a newer Maru Server. Update Maru Server.',
+      missing: { side: 'server', feature: 'vault.call' },
+    })
   })
 })
