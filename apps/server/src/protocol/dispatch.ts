@@ -50,7 +50,7 @@ import { editQueued, moveQueued, readQueue, removeQueued } from "../conversation
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { applyReport, type CapacityProbe } from "../devices/capacity.js";
-import { addSshDevice, listDevices, readDevice, renameDevice, revokeDevice } from "../devices/devices.js";
+import { addSshDevice, listDevices, readDevice, recordDeviceVersion, renameDevice, revokeDevice } from "../devices/devices.js";
 import { deviceAsks } from "../join/ask.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { applyAgentReport, connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
@@ -305,11 +305,12 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     }
     return { agents: applyAgentReport(db, caller.id, params.agents, now().toISOString()) };
   },
-  "features.report": ({ db }, caller, params) => {
+  "features.report": ({ db, now }, caller, params) => {
     if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {
       throw new MethodError("forbidden", "features.report runs for a joined device");
     }
     deviceAsks(db).advertise(caller.id, params.deviceRequests);
+    if (params.version !== undefined) recordDeviceVersion(db, caller.id, params.version, now().toISOString());
     return {};
   },
   "run.list": (services, _caller, params) => listRuns(services, params),

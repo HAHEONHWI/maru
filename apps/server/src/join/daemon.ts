@@ -75,6 +75,7 @@ import { reportOwnAgents } from "./agents.js";
 import { importFilesHandler } from "../import/agents/remote.js";
 import { usageRequestHandlers } from "../usage/device.js";
 import { createJoinWriter, type JoinWriter } from "./join-write.js";
+import { serverVersion } from "../release/version.js";
 
 export const SEQ_WRITE_MS = 1_000;
 
@@ -202,7 +203,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     onConnected: (resumed) => {
       cache?.onConnected(resumed);
-      void link.call("features.report", { deviceRequests: requests.names() }).catch(() => undefined);
+      void link.call("features.report", { deviceRequests: requests.names(), version: serverVersion() }).catch(() => undefined);
       void reportOwnAgents(link, runEnvOf(options.runEnv ?? process.env)).catch(() => undefined);
       reporter.report();
     },

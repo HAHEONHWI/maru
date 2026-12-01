@@ -9,6 +9,9 @@ import {
   fakeSidebarUpdate,
   nextSidebarUpdate,
   sidebarUpdateLabel,
+  sidebarUpdateLines,
+  sidebarUpdateProgress,
+  sidebarUpdateTarget,
   type SidebarUpdate,
 } from './sidebar-update'
 import './sidebar-update.css'
@@ -21,8 +24,8 @@ function fakeUpdate(): ReturnType<typeof fakeSidebarUpdate> {
 }
 
 function useOfferedUpdate(fake: ReturnType<typeof fakeSidebarUpdate>) {
-  const [live, setLive] = useState<{ update: SidebarUpdate | null; percent: number | null }>({
-    update: null,
+  const [live, setLive] = useState<{ update: SidebarUpdate; percent: number | null }>({
+    update: [],
     percent: null,
   })
   useEffect(() => {
@@ -31,7 +34,7 @@ function useOfferedUpdate(fake: ReturnType<typeof fakeSidebarUpdate>) {
     if (!api) return
     let active = true
     let receivedChange = false
-    let previous: SidebarUpdate | null = null
+    let previous: SidebarUpdate = []
     const apply = (snapshot: UpdaterSnapshot) => {
       if (!active) return
       previous = nextSidebarUpdate(previous, snapshot)
@@ -55,7 +58,7 @@ function useOfferedUpdate(fake: ReturnType<typeof fakeSidebarUpdate>) {
       stop()
     }
   }, [fake])
-  return fake ? { update: fake, percent: fake.percent ?? null } : live
+  return fake ?? live
 }
 
 const DOWNLOAD_COUNT_MS = 220
@@ -120,11 +123,14 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
   const translate = useT()
   const progressId = useId()
   const fake = fakeUpdate()
-  const { update, percent } = useOfferedUpdate(fake)
+  const offered = useOfferedUpdate(fake)
+  const { percent } = offered
+  const target = sidebarUpdateTarget(offered.update)
   const state = useAssistantState()
   const [busy, setBusy] = useState(false)
   const [warning, setWarning] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
   const [dialog, setDialog] = useState(false)
 
   const go = useCallback(
@@ -132,15 +138,17 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
       setBusy(true)
       setDialog(false)
       setProblem(null)
+      setFailure(null)
       const api = window.maru?.updater
-      if (fake || !api || !update) return
+      if (fake || !api || !target) return
       try {
-        if (update.target === 'server') {
+        if (target === 'server') {
           const outcome = await api.updateServer()
           setBusy(false)
           if (!outcome.ok) {
             setWarning(false)
             setProblem(outcome.message)
+            setFailure(outcome.message)
             setDialog(true)
           }
           return
@@ -163,36 +171,57 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
         if (result.kind === 'failed') {
           setWarning(false)
           setProblem(result.message)
+          setFailure(result.message)
           setDialog(true)
           setBusy(false)
           return
         }
       } catch (error) {
         setWarning(false)
-        setProblem(error instanceof Error ? error.message : t('sidebar.update.didNotStart'))
+        const message = error instanceof Error ? error.message : t('sidebar.update.didNotStart')
+        setProblem(message)
+        setFailure(message)
         setDialog(true)
         setBusy(false)
       }
     },
-    [fake, state, update],
+    [fake, state, target],
   )
 
-  if (!update && percent === null) return null
+  if (offered.update.length === 0 && percent === null) return null
   const actionLabel = translate('sidebar.update.update')
   const progressLabel =
     percent === null ? undefined : translate('system.updates.status.downloading', { percent })
+  const rows = sidebarUpdateProgress(offered.update, { busy, failure })
+  const lines = sidebarUpdateLines(rows, translate)
+  const hintLabel = sidebarUpdateLabel(rows, translate)
+  const hint =
+    lines.length === 0 ? undefined : (
+      <ul className="sidebar-update-hint">
+        {lines.map((line) => (
+          <li key={line.key} className="sidebar-update-hint-row">
+            <span className="sidebar-update-hint-name">{line.name}</span>
+            <span className="sidebar-update-hint-versions">{line.versions}</span>
+            <span className="sidebar-update-hint-state">{line.state}</span>
+          </li>
+        ))}
+      </ul>
+    )
 
   return (
     <>
-      <Hint label={update ? sidebarUpdateLabel(update) : actionLabel} side={hintSide}>
+      <Hint label={hintLabel || actionLabel} content={hint} side={hintSide}>
         <button
           type="button"
           className="sidebar-footer-update"
-          aria-label={actionLabel}
+          aria-label={hintLabel ? `${actionLabel}. ${hintLabel}` : actionLabel}
           aria-describedby={progressLabel ? progressId : undefined}
           aria-busy={busy || percent !== null}
-          disabled={busy || !update}
-          onClick={() => void go(false)}
+          aria-disabled={!target || undefined}
+          disabled={busy || (!target && percent !== null)}
+          onClick={() => {
+            if (target) void go(false)
+          }}
         >
           {percent !== null ? (
             <DownloadPercentage percent={percent} />

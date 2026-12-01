@@ -1,4 +1,5 @@
 import type {
+  UpdateDevice,
   UpdateChannel,
   UpdateEligibility,
   UpdateGate,
@@ -72,6 +73,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   let status: UpdateStatus = initialStatus(deps.eligibility)
   let gate: UpdateGate = UPDATE_GATE_HIDDEN
   let server: string | null = null
+  let devices: readonly UpdateDevice[] = []
   const listeners = new Set<(snapshot: UpdaterSnapshot) => void>()
   let updater: AutoUpdaterLike | null = null
   let timer: ReturnType<typeof setInterval> | null = null
@@ -87,6 +89,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       allowed,
       gate,
       server,
+      devices,
     }
   }
 
@@ -180,10 +183,14 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   async function readServer(): Promise<boolean> {
     if (!deps.peer) return false
     const next = await deps.peer.version().catch(() => null)
-    if (next === server) return false
+    const nextDevices = next === null ? [] : await deps.peer.devices().catch(() => devices)
+    const devicesChanged = JSON.stringify(nextDevices) !== JSON.stringify(devices)
+    const serverChanged = next !== server
+    if (!serverChanged && !devicesChanged) return false
     server = next
+    devices = nextDevices
     notify()
-    return true
+    return serverChanged
   }
 
   async function refreshServer(): Promise<void> {

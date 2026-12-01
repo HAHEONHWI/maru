@@ -1364,6 +1364,11 @@ export const MIGRATIONS: readonly Migration[] = [
     sql: TURN_RESUME_SQL,
     foreignKeys: "off",
   },
+  {
+    version: 46,
+    name: "device_version",
+    sql: "ALTER TABLE devices ADD COLUMN version TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);
