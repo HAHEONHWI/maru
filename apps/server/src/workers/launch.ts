@@ -37,6 +37,7 @@ import { acceptKeys, ENGINES, fullAccessArgs, modelArgs, screenMatch, type Worke
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
+import { assertLendable, lentNamesOf, readLent } from "../envsettings/env-settings.js";
 import { closeAcpWorkers, isAcpSession, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
 import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerAcpOnJoined, steerOnJoined, stopAcpOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
@@ -180,6 +181,7 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
     throw new MethodError("not_found", `no device ${params.device}`);
   }
   if (fresh && params.model !== undefined) assertTakesModel(params.engine);
+  if (fresh && params.env !== undefined && params.env.length > 0) assertTakesEnv(host.db, caller, params);
   const start = launching && fresh ? await placeStart(host, caller, params) : null;
   const worker = startWorker(host, caller, params);
   if (start === null) return worker;
@@ -224,6 +226,14 @@ async function placeStart(
 function engineOf(engine: string | null | undefined): WorkerEngine | null {
   const name = workerEngineName(engine ?? null);
   return name === null ? null : ENGINES[name];
+}
+
+function assertTakesEnv(db: DatabaseSync, caller: Caller, params: Params<"worker.start">): void {
+  const launching = launchesOnStart(params);
+  if (!launching || isAcpWorker({ engine: params.engine ?? null })) {
+    throw new MethodError("invalid_params", "--env goes only to a terminal or local-agent Worker that Maru launches");
+  }
+  assertLendable(db, params.env ?? [], caller.kind === "bot" ? { botId: caller.botId } : null);
 }
 
 function assertTakesModel(engine: string | undefined): void {
@@ -354,6 +364,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   if (isAcpWorker(worker)) return launchAcpWorker(host, worker, place);
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
+  const env = await readLent(host.db, host.secrets, lentNamesOf(host.db, id));
   await agentsReady(host);
   const signIn = await codexSignInNeeded(host, device, worker.engine);
   if (signIn !== null) {
@@ -372,7 +383,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   }
   if (device.kind === "joined") {
     const problem = worker.model === undefined ? agentProblem(host.db, device, worker.engine) : NO_MODEL_ON_JOINED;
-    return launchOnJoined(host, worker, engine, device, place, problem);
+    return launchOnJoined(host, worker, engine, device, place, problem, env);
   }
   const local = device.kind === "primary" ? await locateLocalEngine(worker.engine, host.runEnv) : {};
   const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
@@ -385,6 +396,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
     folder: place.folder,
     prompt: worker.prompt,
     notify: false,
+    ...(Object.keys(env).length === 0 ? {} : { env }),
     ...(local.bin === undefined ? {} : { bin: local.bin }),
     ...(args.length === 0 ? {} : { args }),
   };
@@ -436,11 +448,12 @@ async function launchOnJoined(
   device: JoinedDevice,
   place: WorkerPlace,
   problem: string | null,
+  env: Readonly<Record<string, string>>,
 ): Promise<Worker> {
   const started =
     problem !== null
       ? ({ state: "failed", problem } as const)
-      : await startOnJoined(host.db, device, { worker: worker.id, engine, folder: place.folder, prompt: worker.prompt });
+      : await startOnJoined(host.db, device, { worker: worker.id, engine, folder: place.folder, prompt: worker.prompt, env });
   const settled = settleWorker(host, worker.id, {
     device: device.id,
     folder: place.folder,

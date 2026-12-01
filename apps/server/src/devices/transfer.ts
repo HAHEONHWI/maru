@@ -104,7 +104,7 @@ async function drop(transfer: string): Promise<void> {
   await rm(upload.temp, { force: true });
 }
 
-function insideHome(world: TransferWorld, path: string): string {
+export function insideHome(world: TransferWorld, path: string): string {
   const configured = world.home ?? world.env["HOME"];
   const home = resolve(configured !== undefined && configured !== "" ? configured : homedir());
   const full = path === "~" ? home : path.startsWith("~/") ? resolve(home, path.slice(2)) : isAbsolute(path) ? resolve(path) : resolve(home, path);

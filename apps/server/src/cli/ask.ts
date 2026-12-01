@@ -15,10 +15,13 @@ export const ASK_USAGE = `  ask --option <label>[=<description>] --option … <q
   ask --run "<command>" "<why>"        post that maru command; Run runs it once, then end the turn
   ask --run "<command>" --device <device> "<why>"
                                        post any command; Run opens it in a terminal on that device
-  ask --secret <label> --to <target> "<why>"
+  ask --secret <label> --to <target> [--check <kind>] "<why>"
                                        ask the person to paste a secret into the app; it is stored
                                        at the target (account:<id>, account:<provider>/<id>,
-                                       connector:<connector>/<label>:<field>) and never shown to you
+                                       connector:<connector>/<label>:<field>, device:<device>:<path>,
+                                       env:<NAME>) and never shown to you. --check validates the
+                                       value before saving: anthropic-key, openai-key, google-key,
+                                       xai-key, openrouter-key
 `;
 
 export type AskArgs = ChoiceRequest | RunRequest | SecretRequest;

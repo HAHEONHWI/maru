@@ -260,8 +260,8 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
     `INSERT INTO workers (
       id, bot_id, conversation_id, turn_id, kind, engine, prompt, status, title, progress, activity,
       stop_requested, seen, device_id, folder, placement_reason, tmux_target, transcript_conversation_id,
-      capabilities, links, inbox, started_at, updated_at, model
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', ?, ?, ?)`,
+      capabilities, links, inbox, started_at, updated_at, model, env
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', ?, ?, ?, ?)`,
   ).run(
     params.id,
     owner.botId,
@@ -278,6 +278,7 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
     now,
     now,
     params.model ?? null,
+    params.env === undefined || params.env.length === 0 ? null : JSON.stringify(params.env),
   );
   const worker = readRequired(db, params.id);
   writeStartedStep(db, worker, owner.turnId, now);

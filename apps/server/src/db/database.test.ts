@@ -153,8 +153,9 @@ describe("migrate from an empty file", () => {
         { version: 43, name: "turn_answer" },
         { version: 44, name: "device_worker_screens" },
         { version: 45, name: "turn_resume" },
+        { version: 46, name: "env_settings" },
       ]);
-      expect(SCHEMA_VERSION).toBe(45);
+      expect(SCHEMA_VERSION).toBe(46);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -373,6 +374,7 @@ describe("migrate from an empty file", () => {
         { version: 43, name: "turn_answer" },
         { version: 44, name: "device_worker_screens" },
         { version: 45, name: "turn_resume" },
+        { version: 46, name: "env_settings" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -523,6 +525,7 @@ describe("migrate from an empty file", () => {
         { version: 43, name: "turn_answer" },
         { version: 44, name: "device_worker_screens" },
         { version: 45, name: "turn_resume" },
+        { version: 46, name: "env_settings" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

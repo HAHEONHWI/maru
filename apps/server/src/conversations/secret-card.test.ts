@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,7 +16,7 @@ import { text } from "../db/rows.js";
 import { setToolRunner, unavailableTool } from "../loop/engine.js";
 import { unavailableMcpClient } from "../connectors/connectors.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
-import type { ModelEvent, Provider, ProviderAccount, Stop } from "../providers/index.js";
+import type { FetchLike, ModelEvent, Provider, ProviderAccount, Stop } from "../providers/index.js";
 
 const CANARY = "sk-canary-5f1d-0c3a-77e2-secret";
 const PASSPHRASE = "passphrase-canary-41aa-e0d2";
@@ -40,6 +40,16 @@ describe("maru ask --secret parsing", () => {
       target: "account:anthropic/acct-2",
       reason: "To answer with Claude",
     });
+  });
+
+  it("reads --check and refuses an unknown kind", () => {
+    expect(parseAskArgs(["--secret", "Key", "--to", "env:TEST_TOKEN", "--check", "anthropic-key", "Needed"])).toEqual({
+      label: "Key",
+      target: "env:TEST_TOKEN",
+      reason: "Needed",
+      check: "anthropic-key",
+    });
+    expect(() => parseAskArgs(["--secret", "Key", "--to", "env:TEST_TOKEN", "--check", "bogus", "Needed"])).toThrow(/unknown --check bogus/);
   });
 
   it("refuses a missing target, a missing reason, and --secret with --option", () => {
@@ -164,6 +174,108 @@ describe("secret card", () => {
     expect((await readMessages(world)).some((message) => message.kind === "assistant" && message.secret !== undefined)).toBe(false);
   });
 
+  it("writes the value to a file in the home folder on a device with mode 0600", async () => {
+    const world = await boot(["--secret", "Tool key", "--to", "device:primary:~/.config/test-tool/key", "The tool reads it from a file"]);
+    mkdirSync(join(world.home, ".config", "test-tool"), { recursive: true });
+    const card = await askedCard(world);
+    expect(card.secret?.target).toBe("device:primary:~/.config/test-tool/key");
+    const saved = ok<"secret.answer">(
+      await world.a.call("secret.answer", { by: "save", message: card.id, key: randomUUID(), value: CANARY }),
+    );
+    expect(saved.outcome).toEqual({ by: "saved", last4: "cret" });
+    const file = join(world.home, ".config", "test-tool", "key");
+    expect(readFileSync(file, "utf8")).toBe(CANARY);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readdirSync(join(world.home, ".config", "test-tool"))).toEqual(["key"]);
+    expect(JSON.stringify(await readMessages(world))).not.toContain(CANARY);
+    expect(dumpDatabase(world.db)).not.toContain(CANARY);
+    expect(world.stderr.join("\n")).not.toContain(CANARY);
+    expect(filesContaining(world.dataDir, CANARY)).toEqual([]);
+    await untilTurns(world.db, 2);
+    expect(world.prompts.join("\n")).not.toContain(CANARY);
+  });
+
+  it("keeps the card open with the error when the folder is missing or outside the home folder", async () => {
+    const missing = await boot(["--secret", "Tool key", "--to", "device:primary:~/no-such-folder/key", "Needed"]);
+    const card = await askedCard(missing);
+    const refused = await missing.a.call("secret.answer", { by: "save", message: card.id, key: randomUUID(), value: CANARY });
+    expect(refused.ok ? null : refused.error.code).toBe("not_found");
+    expect(JSON.stringify(refused)).not.toContain(CANARY);
+    const open = (await readMessages(missing)).find((message) => message.id === card.id);
+    expect(open?.kind === "assistant" ? open.secret?.outcome : "missing").toBeUndefined();
+  });
+
+  it("refuses a device target with no such device, a relative path, or a .. part before posting", async () => {
+    const unknown = await boot(["--secret", "Tool key", "--to", "device:no-such-box:~/key", "Needed"]);
+    await untilTurns(unknown.db, 1);
+    expect(unknown.outputs.join("\n")).toMatch(/no device no-such-box/);
+    const relative = await boot(["--secret", "Tool key", "--to", "device:primary:key", "Needed"]);
+    await untilTurns(relative.db, 1);
+    expect(relative.outputs.join("\n")).toMatch(/starts with ~\/ or \//);
+    const parent = await boot(["--secret", "Tool key", "--to", "device:primary:~/../key", "Needed"]);
+    await untilTurns(parent.db, 1);
+    expect(parent.outputs.join("\n")).toMatch(/no \.\. part/);
+  });
+
+  it("refuses a path outside the home folder when saving", async () => {
+    const world = await boot(["--secret", "Tool key", "--to", "device:primary:/tmp/maru-secret-card-test", "Needed"]);
+    const card = await askedCard(world);
+    const refused = await world.a.call("secret.answer", { by: "save", message: card.id, key: randomUUID(), value: CANARY });
+    expect(refused.ok ? null : refused.error.code).toBe("forbidden");
+  });
+
+  it("seals an env setting for the asking bot and records only its name", async () => {
+    const world = await boot(["--secret", "Registry token", "--to", "env:TEST_TOKEN", "A Worker publishes with it"]);
+    const card = await askedCard(world);
+    const saved = ok<"secret.answer">(
+      await world.a.call("secret.answer", { by: "save", message: card.id, key: randomUUID(), value: CANARY }),
+    );
+    expect(saved.outcome).toEqual({ by: "saved", last4: "cret" });
+    expect(await world.daemon.secrets.get("env:TEST_TOKEN")).toBe(CANARY);
+    expect(world.db.prepare("SELECT name, bot_id FROM env_settings").all()).toEqual([{ name: "TEST_TOKEN", bot_id: "bot-1" }]);
+    expect(dumpDatabase(world.db)).not.toContain(CANARY);
+    expect(filesContaining(world.dataDir, CANARY)).toEqual([]);
+  });
+
+  it("refuses a reserved env name before posting", async () => {
+    const world = await boot(["--secret", "Path", "--to", "env:PATH", "Needed"]);
+    await untilTurns(world.db, 1);
+    expect(world.outputs.join("\n")).toMatch(/PATH is reserved/);
+  });
+
+  it("checks the key before saving and shows the error on the card", async () => {
+    const world = await boot(
+      ["--secret", "Anthropic API key", "--to", "account:anthropic/acct-2", "--check", "anthropic-key", "To answer with Claude"],
+      undefined,
+      false,
+      refusingFetch(),
+    );
+    const card = await askedCard(world);
+    expect(card.secret?.check).toBe("anthropic-key");
+    const refused = await world.a.call("secret.answer", { by: "save", message: card.id, key: randomUUID(), value: CANARY });
+    expect(refused.ok ? null : refused.error.code).toBe("invalid_params");
+    expect(refused.ok ? "" : refused.error.message).toMatch(/anthropic-key check failed.*Nothing was saved/);
+    expect(JSON.stringify(refused)).not.toContain(CANARY);
+    expect(await world.daemon.secrets.get("acct-2")).toBeNull();
+    const still = (await readMessages(world)).find((message) => message.id === card.id);
+    expect(still?.kind === "assistant" ? still.secret?.outcome : "missing").toBeUndefined();
+  });
+
+  it("saves after the check passes", async () => {
+    const world = await boot(
+      ["--secret", "Anthropic API key", "--to", "account:anthropic/acct-2", "--check", "anthropic-key", "To answer with Claude"],
+      undefined,
+      false,
+      acceptingFetch(),
+    );
+    const card = await askedCard(world);
+    const saved = ok<"secret.answer">(
+      await world.a.call("secret.answer", { by: "save", message: card.id, key: randomUUID(), value: CANARY }),
+    );
+    expect(saved.outcome).toEqual({ by: "saved", last4: "cret" });
+    expect(await world.daemon.secrets.get("acct-2")).toBe(CANARY);
+  });
+
   it("does not let a bot answer its own request", async () => {
     const world = await boot(["--secret", "Anthropic API key", "--to", "account:anthropic/acct-2", "To answer with Claude"], undefined, true);
     await askedCard(world);
@@ -187,7 +299,12 @@ interface World {
   readonly prompts: string[];
 }
 
-async function boot(argv: readonly string[], setup?: (socket: string) => Promise<void>, botAnswers = false): Promise<World> {
+async function boot(
+  argv: readonly string[],
+  setup?: (socket: string) => Promise<void>,
+  botAnswers = false,
+  fetchImpl?: FetchLike,
+): Promise<World> {
   const { home, dataDir } = tempHome();
   const stderr: string[] = [];
   const outputs: string[] = [];
@@ -198,6 +315,8 @@ async function boot(argv: readonly string[], setup?: (socket: string) => Promise
     home,
     port: 0,
     env: {},
+    runEnv: { HOME: home, PATH: process.env["PATH"] ?? "" },
+    ...(fetchImpl === undefined ? {} : { fetch: fetchImpl }),
     platform: "linux",
     mcp: unavailableMcpClient,
     stderr: (line) => {
@@ -323,6 +442,14 @@ function provider(prompts: string[]): Provider {
     },
     classify: () => ({ failure: "invalid_request", action: "stop", retryAfterSeconds: null, message: "failed" }),
   };
+}
+
+function refusingFetch(): FetchLike {
+  return () => Promise.resolve(new Response(JSON.stringify({ error: { message: `invalid x-api-key ${CANARY}` } }), { status: 401 }));
+}
+
+function acceptingFetch(): FetchLike {
+  return () => Promise.resolve(new Response(JSON.stringify({ data: [], has_more: false }), { status: 200 }));
 }
 
 function account(): ProviderAccount {
