@@ -1,6 +1,6 @@
 ---
 name: maru-brief
-description: 아침·저녁 브리핑과 새 메일·flow 할 일 알림. Google Calendar·Gmail(Maru connections), iCloud Calendar(CalDAV), flow MCP를 읽기만 해서 한국어로 짧게 정리해요. "브리핑", "brief", "새 메일 알림" 루틴에서 써요.
+description: 아침·저녁 브리핑과 새 메일·flow 할 일 알림. Google Calendar·Gmail(Maru connections), iCloud Calendar(CalDAV), flow MCP를 읽기만 해서 한국어로 짧게 정리해요. "브리핑", "brief", "새 메일 알림" Routine에서 써요.
 ---
 
 # maru-brief

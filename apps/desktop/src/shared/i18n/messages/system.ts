@@ -464,13 +464,13 @@ export const system = defineMessages(
       '서버 호스트의 터미널에서 ssh {host}를 실행해 무엇이 필요한지 확인하세요.',
     'system.devices.describe.primary': '봇, 대화, 설정을 보관하고 Maru Server를 실행해요',
     'system.devices.describe.ssh': '{kind} · 서버 호스트에서 ssh {alias}',
-    'system.devices.describe.joined': '{kind} · 서버의 워커를 실행해요',
+    'system.devices.describe.joined': '{kind} · 서버의 Worker를 실행해요',
     'system.devices.describe.client': '{kind} · Maru를 쓰도록 페어링됨',
     'system.devices.revokeTitle': '{name}의 연결을 해지할까요?',
     'system.devices.revokeSelf':
       '이 앱이 Maru Server에서 바로 연결 해제돼요. 다시 연결하려면 새 코드로 다시 페어링하세요.',
     'system.devices.revokeSsh':
-      'Maru Server가 이 호스트에서 워커와 터미널 실행을 멈춰요. 다시 쓰려면 다시 추가하세요.',
+      'Maru Server가 이 호스트에서 Worker와 터미널 실행을 멈춰요. 다시 쓰려면 다시 추가하세요.',
     'system.devices.revokeOther':
       '기기가 바로 연결 해제되고 다시 연결할 수 없어요. 다시 쓰려면 새 코드로 다시 페어링하세요.',
     'system.devices.revoke': '해지',
@@ -543,7 +543,7 @@ export const system = defineMessages(
     'system.move.secretsLost':
       '{target}은(는) 아무도 로그인하지 않은 동안 비밀 정보를 봉인해 둘 수 없어요. 그래서 옮긴 뒤 다음 항목은 키를 다시 넣거나 다시 로그인해야 해요: {list}.',
     'system.move.confirm':
-      '주 기기를 {target}(으)로 옮길까요? 옮기는 동안 Maru Server는 변경을 받지 않고 루틴도 실행하지 않아요. 끝나면 이 앱이 다시 연결해요.',
+      '주 기기를 {target}(으)로 옮길까요? 옮기는 동안 Maru Server는 변경을 받지 않고 Routine도 실행하지 않아요. 끝나면 이 앱이 다시 연결해요.',
     'system.move.notCarried': '다음 항목은 옮겨지지 않아 다시 설정해야 해요:',
     'system.move.notCarriedAria': '옮겨지지 않는 항목',
     'system.move.signInAfterList': '옮긴 뒤 {target}에서 로그인하세요:',
@@ -555,7 +555,7 @@ export const system = defineMessages(
     'system.move.switches': '이 앱은 {reach}(으)로 전환하고 기기 키는 그대로 유지해요.',
     'system.move.tally.bots': '봇',
     'system.move.tally.conversations': '대화',
-    'system.move.tally.routines': '루틴',
+    'system.move.tally.routines': 'Routines',
     'system.move.tally.skills': '스킬',
     'system.move.whatMoved': '옮겨진 항목',
     'system.move.before': '이전',
@@ -587,7 +587,7 @@ export const system = defineMessages(
     'system.import.source': '출처',
     'system.import.sourceDescription': '파일을 만든 도구예요.',
     'system.import.bot': '봇',
-    'system.import.botDescription': '이 세션의 워커가 이 봇에 속해요.',
+    'system.import.botDescription': '이 세션의 Worker가 이 봇에 속해요.',
     'system.import.place': '위치',
     'system.import.placeDescription': 'Maru Server가 읽을 수 있는 기기나 이 컴퓨터예요.',
     'system.import.dataFolder': '데이터 폴더',
@@ -647,7 +647,7 @@ export const system = defineMessages(
     'system.defaults.defaultDetail': '모델마다 정해진 기본값',
     'system.defaults.location': '기본 위치',
     'system.defaults.locationDescription':
-      '서버 봇이 기기를 지정하지 않았을 때 새 워커와 터미널이 실행되는 곳이에요.',
+      '서버 봇이 기기를 지정하지 않았을 때 새 Worker와 터미널이 실행되는 곳이에요.',
     'system.defaults.locationName': '서버 기본 위치',
     'system.defaults.automaticDetail': 'Maru Server가 기기를 골라요',
     'system.defaults.sshDevice': 'SSH 기기',
@@ -785,11 +785,11 @@ export const system = defineMessages(
     'system.workspaces.needsDesktop': '작업 공간에는 데스크톱 앱이 필요해요.',
     'system.workspaces.remoteHosts': '원격 호스트',
     'system.workspaces.noRemotes':
-      '원격 호스트가 없어요. 추가하면 ssh로 그 호스트의 터미널, 실행, 워커 터미널을 열 수 있어요.',
+      '원격 호스트가 없어요. 추가하면 ssh로 그 호스트의 터미널, 실행, Worker 터미널을 열 수 있어요.',
     'system.workspaces.addHost': '호스트 추가',
     'system.workspaces.newTerminals': '새 터미널',
     'system.workspaces.defaultLocationDescription': '새 터미널에서 미리 선택돼요.',
-    'system.workspaces.saved': '저장했어요. 열린 터미널은 워커 탭에서 다시 연결돼요.',
+    'system.workspaces.saved': '저장했어요. 열린 터미널은 Worker 탭에서 다시 연결돼요.',
     'system.workspaces.fromEnv': '{names}에서 가져온 기본값이에요. 여기서 저장하면 덮어써요.',
     'system.desktop': '데스크톱',
   },

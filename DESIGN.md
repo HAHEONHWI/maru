@@ -77,6 +77,7 @@ The app speaks English and Korean (spec [0050](docs/specs/0050-korean-ui.md)). S
 
 - Every string a person reads, including `aria-label`, `title`, and `placeholder`, comes from the catalogs in `apps/desktop/src/shared/i18n/messages/`. Components call `useT()`; plain modules call `t()` when they run, never at import.
 - Korean sentences use 해요체 ("저장했어요", "다시 시도해 주세요"). Labels, buttons, titles, and menu items are short nouns ("저장", "새 봇", "연결 해제"). No period on labels.
+- Product terms (Worker, Routine, Connector, Hook, Models, Task models, Send now, Bot computer) are proper nouns and stay in English in Korean, with a Korean particle after them ("Worker를 시작했어요"). Ordinary words are translated (봇, 팀, 메모리, 노트, 설정, 기기, 대화, 첨부, 사용량, 업데이트). Spec 0050 § Glossary; `catalog.test.ts` enforces it.
 - Product and service names stay as they are: Maru, Maru Server, Claude, Codex, Gmail, Notion, GitHub, Discord, iCloud, Flow. Text that comes from the server (bot replies, server error messages, names) is shown as sent.
 - Build one message with placeholders instead of joining fragments, because Korean word order differs. Counts use plural messages in English ("1 file", "2 files") and a counter in Korean ("파일 2개").
 - Dates, times, and relative times format with the chosen language through the i18n helpers, never with a fixed locale.

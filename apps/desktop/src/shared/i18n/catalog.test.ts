@@ -61,4 +61,12 @@ describe('message catalogs', () => {
     )
     expect(bad).toEqual([])
   })
+
+  it('keeps Maru product terms in English in Korean messages', () => {
+    const translated = /워커|루틴|커넥터|후크|훅/
+    const bad = Object.entries(CATALOG.ko).flatMap(([key, message]) =>
+      texts(message as Message).some((text) => translated.test(text)) ? [key] : [],
+    )
+    expect(bad).toEqual([])
+  })
 })

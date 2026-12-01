@@ -369,7 +369,7 @@ export const models = defineMessages(
     'models.task.fast.title': '빠름',
     'models.task.fast.description': '요약, 제목, 메모리, 체크인 분류 같은 보조 작업에 써요.',
     'models.task.standard.title': '표준',
-    'models.task.standard.description': '모델을 지정하지 않은 워커와 하위 에이전트에 써요.',
+    'models.task.standard.description': '모델을 지정하지 않은 Worker와 하위 에이전트에 써요.',
     'models.task.deep.title': '심층',
     'models.task.deep.description': '어려운 추론, 계획, 판단, 종합에 써요.',
     'models.task.visual.title': '시각',
