@@ -2244,6 +2244,10 @@ button.mention-chip:focus-visible {
   color: var(--text-quaternary);
 }
 
+.work-step-group-toggle > .icon:first-child {
+  color: var(--text-tertiary);
+}
+
 .work-step-group-toggle:hover,
 .assistant .work-step-group-toggle:focus-visible {
   --work-shimmer-base: color-mix(in srgb, var(--text-secondary), var(--text-primary));
