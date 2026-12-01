@@ -6,6 +6,12 @@ const HOST = "iCloud Mail only connects to imap.mail.me.com.";
 const READ = "iCloud Mail could not read the mailbox.";
 const CONNECT = "iCloud Mail could not connect.";
 const LINE_BREAK = "iCloud Mail will not send a credential or a name that contains a line break.";
+const WRITE = "iCloud Mail could not change the message.";
+const NO_MOVE = "iCloud Mail cannot move messages on this account.";
+const NO_BOX = "iCloud Mail has no mailbox with that name.";
+const NO_TRASH = "iCloud Mail did not list a Trash mailbox.";
+const IN_TRASH = "That message is already in Trash. Maru does not delete mail for good.";
+const TO_TRASH = "Use icloud_mail_delete to move a message to Trash.";
 
 const LINE_CAP = 1_000_000;
 const BUFFER_CAP = 8_000_000;
@@ -54,6 +60,22 @@ export function endpoint(env) {
   }
   throw new Error(HOST);
 }
+
+export function trashOf(boxes) {
+  const special = boxes.find((box) => box.flags.some((flag) => flag.toLowerCase() === "\\trash"));
+  const named = boxes.find((box) => ["deleted messages", "trash"].includes(box.name.toLowerCase()));
+  const found = special ?? named;
+  if (found === undefined) throw new Error(NO_TRASH);
+  return found.name;
+}
+
+export function requireMailbox(boxes, name) {
+  const found = boxes.find((box) => box.name === name);
+  if (found === undefined) throw new Error(NO_BOX);
+  return found.name;
+}
+
+export const IMAP_SENTENCES = { IN_TRASH, TO_TRASH };
 
 export function encodeMailbox(name) {
   let out = "";
@@ -144,6 +166,7 @@ class ImapSession {
   constructor(socket, creds) {
     this.socket = socket;
     this.creds = creds;
+    this.caps = null;
     this.seq = 0;
     this.reader = createReader(socket);
   }
@@ -168,11 +191,20 @@ class ImapSession {
   async readGreeting() {
     const line = await this.reader.readLine();
     if (!line.startsWith("* OK")) throw new Error(CONNECT);
+    this.learn(line);
+  }
+
+  learn(text) {
+    const match = /\[CAPABILITY ([^\]]*)\]/i.exec(text) ?? /^\* CAPABILITY (.*)$/i.exec(text);
+    if (match === null) return;
+    this.caps = new Set((match[1] ?? "").toUpperCase().split(/\s+/).filter((item) => item.length > 0));
   }
 
   async login() {
     const result = await this.command(["LOGIN", { raw: this.creds.appleId }, { raw: this.creds.password }]);
     if (result.status !== "OK") throw new Error(REJECTED);
+    this.learn(result.text);
+    for (const line of result.untagged) this.learn(line);
   }
 
   async listMailboxes(pattern) {
@@ -189,6 +221,45 @@ class ImapSession {
   async examine(mailbox) {
     const result = await this.command(["EXAMINE", { raw: encodeMailbox(mailbox) }]);
     if (result.status !== "OK") throw new Error(READ);
+  }
+
+  async select(mailbox) {
+    const result = await this.command(["SELECT", { raw: encodeMailbox(mailbox) }]);
+    if (result.status !== "OK") throw new Error(READ);
+  }
+
+  async store(uid, change) {
+    const add = [];
+    const remove = [];
+    if (change.seen !== undefined) (change.seen ? add : remove).push("\\Seen");
+    if (change.flagged !== undefined) (change.flagged ? add : remove).push("\\Flagged");
+    for (const [sign, flags] of [["+", add], ["-", remove]]) {
+      if (flags.length === 0) continue;
+      const result = await this.command(["UID", "STORE", String(uid), `${sign}FLAGS.SILENT`, `(${flags.join(" ")})`]);
+      if (result.status !== "OK") throw new Error(WRITE);
+    }
+  }
+
+  async move(uid, destination) {
+    if (this.caps === null || this.caps.has("MOVE")) {
+      const result = await this.command(["UID", "MOVE", String(uid), { raw: encodeMailbox(destination) }]);
+      if (result.status === "OK") return;
+      if (result.status !== "BAD" || this.caps !== null) throw new Error(WRITE);
+    }
+    if (this.caps === null || !this.caps.has("UIDPLUS")) throw new Error(NO_MOVE);
+    const copied = await this.command(["UID", "COPY", String(uid), { raw: encodeMailbox(destination) }]);
+    if (copied.status !== "OK") throw new Error(WRITE);
+    const marked = await this.command(["UID", "STORE", String(uid), "+FLAGS.SILENT", "(\\Deleted)"]);
+    if (marked.status !== "OK") throw new Error(WRITE);
+    const gone = await this.command(["UID", "EXPUNGE", String(uid)]);
+    if (gone.status !== "OK") throw new Error(WRITE);
+  }
+
+  async append(mailbox, message) {
+    const result = await this.command(["APPEND", { raw: encodeMailbox(mailbox) }, "(\\Seen \\Draft)", { literal: Buffer.from(message, "latin1") }]);
+    if (result.status !== "OK") throw new Error(WRITE);
+    const uid = /\[APPENDUID \d+ (\d+)\]/i.exec(result.text);
+    return uid === null ? null : Number(uid[1]);
   }
 
   async search(mailbox, criteria) {
@@ -240,8 +311,9 @@ class ImapSession {
     while (true) {
       const line = await this.reader.readLine();
       if (line.startsWith(`${tag} `)) {
-        const status = line.slice(tag.length + 1).split(" ")[0] ?? "";
-        return { status, untagged };
+        const rest = line.slice(tag.length + 1);
+        const status = rest.split(" ")[0] ?? "";
+        return { status, untagged, text: rest };
       }
       if (line.startsWith("* ")) {
         untagged.push(line);
@@ -252,11 +324,36 @@ class ImapSession {
   }
 }
 
+export const IMAP_ALLOWLIST = [
+  "LOGIN",
+  "LIST",
+  "EXAMINE",
+  "SELECT",
+  "APPEND",
+  "LOGOUT",
+  "UID SEARCH",
+  "UID FETCH",
+  "UID STORE",
+  "UID MOVE",
+  "UID COPY",
+  "UID EXPUNGE",
+];
+
+const STORE_FLAGS = /^[+-]FLAGS\.SILENT$/;
+const STORE_LISTS = new Set(["(\\Seen)", "(\\Flagged)", "(\\Seen \\Flagged)", "(\\Deleted)"]);
+
 function assertAllowed(parts) {
   const verb = typeof parts[0] === "string" ? parts[0] : "";
-  if (verb === "LOGIN" || verb === "LIST" || verb === "EXAMINE" || verb === "LOGOUT") return;
-  if (verb === "UID" && parts[1] === "SEARCH") return;
-  if (verb === "UID" && parts[1] === "FETCH" && parts.join(" ").includes("BODY.PEEK")) return;
+  if (verb === "LOGIN" || verb === "LIST" || verb === "EXAMINE" || verb === "SELECT" || verb === "LOGOUT") return;
+  if (verb === "APPEND" && parts.length === 4 && parts[2] === "(\\Seen \\Draft)") return;
+  if (verb !== "UID") throw new Error(READ);
+  const sub = parts[1];
+  if (sub === "SEARCH") return;
+  if (sub === "FETCH" && parts.join(" ").includes("BODY.PEEK")) return;
+  const single = typeof parts[2] === "string" && /^\d+$/.test(parts[2]);
+  if (sub === "STORE" && single && parts.length === 5 && STORE_FLAGS.test(String(parts[3])) && STORE_LISTS.has(String(parts[4]))) return;
+  if ((sub === "MOVE" || sub === "COPY") && single && parts.length === 4) return;
+  if (sub === "EXPUNGE" && single && parts.length === 3) return;
   throw new Error(READ);
 }
 
@@ -267,6 +364,16 @@ async function writeCommand(socket, reader, tag, parts) {
     if (typeof part === "string") {
       if (!isSafeAtom(part)) throw new Error(READ);
       prefix += part;
+      continue;
+    }
+    if (part.literal !== undefined) {
+      if (part.literal.length > LITERAL_CAP) throw new Error(READ);
+      prefix += `{${String(part.literal.length)}}`;
+      await writeRaw(socket, Buffer.from(`${prefix}\r\n`, "utf8"));
+      const go = await reader.readLine();
+      if (!go.startsWith("+")) throw new Error(READ);
+      await writeRaw(socket, part.literal);
+      prefix = "";
       continue;
     }
     const quoted = quoteAscii(part.raw);
@@ -291,6 +398,7 @@ function isSafeAtom(part) {
   if (/^[A-Z]+$/.test(part)) return true;
   if (/^\d{2}-[A-Z][a-z]{2}-\d{4}$/.test(part)) return true;
   if (/^\d+(,\d+)*$/.test(part)) return true;
+  if (STORE_FLAGS.test(part) || STORE_LISTS.has(part) || part === "(\\Seen \\Draft)") return true;
   return false;
 }
 

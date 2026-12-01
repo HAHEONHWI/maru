@@ -45,6 +45,7 @@ function parseLine(line) {
   const fullName = (head[0] ?? "").toUpperCase();
   const dot = fullName.lastIndexOf(".");
   const name = dot < 0 ? fullName : fullName.slice(dot + 1);
+  const group = dot < 0 ? undefined : (head[0] ?? "").slice(0, dot);
   const params = {};
   for (const part of head.slice(1)) {
     const equals = part.indexOf("=");
@@ -52,7 +53,9 @@ function parseLine(line) {
     const value = (equals < 0 ? part : part.slice(equals + 1)).replace(/^"|"$/g, "");
     params[key] = params[key] === undefined ? value : `${params[key]},${value}`;
   }
-  return { name, params, value: line.slice(colon + 1) };
+  const prop = { name, params, value: line.slice(colon + 1) };
+  if (group !== undefined) prop.group = group;
+  return prop;
 }
 
 function splitOutsideQuotes(text, separator) {
@@ -85,9 +88,9 @@ export function serializeComponent(component) {
 
 function formatProp(prop) {
   const params = Object.entries(prop.params)
-    .map(([key, value]) => `;${key}=${/[;:,]/.test(value) ? `"${value.replace(/"/g, "")}"` : value}`)
+    .map(([key, value]) => `;${key}=${/[;:]/.test(value) || (key !== "TYPE" && value.includes(",")) ? `"${value.replace(/"/g, "")}"` : value}`)
     .join("");
-  return `${prop.name}${params}:${prop.value}`;
+  return `${prop.group === undefined ? "" : `${prop.group}.`}${prop.name}${params}:${prop.value}`;
 }
 
 function fold(line) {

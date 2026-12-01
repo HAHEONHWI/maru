@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
-import { Script } from "node:vm";
+import { Script, createContext } from "node:vm";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -75,6 +75,124 @@ describe("iCloud on a Mac: planning a call", () => {
   });
 });
 
+describe("iCloud on a Mac: planning Mail and Contacts writes", () => {
+  it("plans mark, move, and delete with the rules of the bridge", () => {
+    expect(planCall("icloud_mail_mark", { uid: 7, read: true }, NOW_MS)).toEqual({ op: "mail_mark", mailbox: "INBOX", uid: 7, read: true, flagged: null });
+    expect(planCall("icloud_mail_move", { uid: 7, mailbox: "Archive", to: "Done" }, NOW_MS)).toEqual({ op: "mail_move", mailbox: "Archive", uid: 7, to: "Done" });
+    expect(planCall("icloud_mail_delete", { uid: 7 }, NOW_MS)).toEqual({ op: "mail_delete", mailbox: "INBOX", uid: 7 });
+    expect(() => planCall("icloud_mail_mark", { uid: 7 }, NOW_MS)).toThrow(/read, flagged, or both/);
+    expect(() => planCall("icloud_mail_mark", { uid: 7, read: "yes" }, NOW_MS)).toThrow(/boolean/);
+    expect(() => planCall("icloud_mail_mark", { uid: 7, read: true, expunge: true }, NOW_MS)).toThrow(/unknown field expunge/);
+    expect(() => planCall("icloud_mail_move", { uid: 7 }, NOW_MS)).toThrow(/to is required/);
+    expect(() => planCall("icloud_mail_delete", { uid: 0 }, NOW_MS)).toThrow(/uid/);
+  });
+
+  it("plans a draft and a send with a recipient cap, one-line subjects, and reply or forward", () => {
+    expect(planCall("icloud_mail_send", { to: ["a@example.com", "a@example.com"], cc: ["b@example.com"], subject: "Hi", text: "Body" }, NOW_MS)).toEqual({
+      op: "mail_send",
+      to: ["a@example.com"],
+      cc: ["b@example.com"],
+      bcc: [],
+      subject: "Hi",
+      text: "Body",
+      reply_to_uid: null,
+      forward_uid: null,
+      original_mailbox: "INBOX",
+    });
+    expect(planCall("icloud_mail_create_draft", { to: ["a@example.com"], text: "Body", reply_to_uid: 9 }, NOW_MS)).toMatchObject({
+      op: "mail_draft",
+      subject: null,
+      reply_to_uid: 9,
+    });
+    const many = Array.from({ length: 21 }, (_, index) => `p${String(index)}@example.com`);
+    expect(() => planCall("icloud_mail_send", { to: many, subject: "Hi", text: "Body" }, NOW_MS)).toThrow(/at most 20/);
+    expect(() => planCall("icloud_mail_send", { to: ["a@example.com"], subject: "Hi\r\nBcc: x@example.com", text: "Body" }, NOW_MS)).toThrow(/one line/);
+    expect(() => planCall("icloud_mail_send", { to: ["not an address"], subject: "Hi", text: "Body" }, NOW_MS)).toThrow(/email address/);
+    expect(() => planCall("icloud_mail_send", { to: ["a@example.com"], text: "Body" }, NOW_MS)).toThrow(/subject is required/);
+    expect(() => planCall("icloud_mail_send", { to: ["a@example.com"], text: "Body", reply_to_uid: 1, forward_uid: 2 }, NOW_MS)).toThrow(/not both/);
+    expect(() => planCall("icloud_mail_send", { subject: "Hi", text: "Body" }, NOW_MS)).toThrow(/to is required/);
+  });
+
+  it("plans contact writes and refuses a note, which macOS needs an entitlement for", () => {
+    expect(
+      planCall("icloud_contacts_create", { first_name: "Test", last_name: "Person", emails: [{ value: "test@example.com", type: "work" }], birthday: "1990-02-03" }, NOW_MS),
+    ).toMatchObject({
+      op: "contact_create",
+      first_name: "Test",
+      last_name: "Person",
+      organization: null,
+      birthday: "1990-02-03",
+      emails: [{ value: "test@example.com", type: "work" }],
+      phones: null,
+    });
+    expect(planCall("icloud_contacts_update", { id: "c1", title: "" }, NOW_MS)).toMatchObject({ op: "contact_update", id: "c1", title: "" });
+    expect(planCall("icloud_contacts_delete", { id: "c1" }, NOW_MS)).toEqual({ op: "contact_delete", id: "c1" });
+    expect(() => planCall("icloud_contacts_create", { first_name: "Test", note: "x" }, NOW_MS)).toThrow(/note/);
+    expect(() => planCall("icloud_contacts_create", { emails: [{ value: "test@example.com" }] }, NOW_MS)).toThrow(/first name/);
+    expect(() => planCall("icloud_contacts_update", { id: "c1" }, NOW_MS)).toThrow(/at least one field/);
+    expect(() => planCall("icloud_contacts_create", { first_name: "T", phones: [{ value: "abc" }] }, NOW_MS)).toThrow(/phone number/);
+    expect(() => planCall("icloud_contacts_create", { first_name: "T", emails: [{ value: "t@example.com", type: "fax" }] }, NOW_MS)).toThrow(/type/);
+    expect(() => planCall("icloud_contacts_create", { first_name: "T", birthday: "1990-02-30" }, NOW_MS)).toThrow(/not a real date/);
+  });
+});
+
+describe("iCloud on a Mac: running the writes in a fake JXA bridge", () => {
+  it("marks, moves, and deletes mail on the iCloud account, and refuses Trash as a move target", () => {
+    const mail = fakeMail();
+    expect(runHelper(mail, { op: "mail_mark", mailbox: "INBOX", uid: 7, read: true, flagged: false })).toEqual({
+      ok: true,
+      result: { mailbox: "INBOX", uid: 7, subject: "Plan", read: true, flagged: false },
+    });
+    expect(mail.messages.get(7)).toMatchObject({ readStatus: true, flaggedStatus: false });
+    expect(runHelper(mail, { op: "mail_move", mailbox: "INBOX", uid: 7, to: "Archive" })).toEqual({
+      ok: true,
+      result: { moved: 7, subject: "Plan", from: "INBOX", to: "Archive" },
+    });
+    expect(mail.calls).toEqual(["move 7 Archive"]);
+    expect(runHelper(mail, { op: "mail_move", mailbox: "INBOX", uid: 7, to: "Deleted Messages" })).toEqual({
+      ok: false,
+      error: "Use icloud_mail_delete to move a message to Trash.",
+    });
+    expect(runHelper(mail, { op: "mail_move", mailbox: "INBOX", uid: 7, to: "INBOX" })).toMatchObject({ ok: false });
+    expect(runHelper(mail, { op: "mail_move", mailbox: "INBOX", uid: 7, to: "Nowhere" })).toMatchObject({ ok: false });
+    expect(runHelper(mail, { op: "mail_delete", mailbox: "INBOX", uid: 7 })).toEqual({ ok: true, result: { deleted: 7, subject: "Plan", from: "Test Sender" } });
+    expect(mail.calls).toEqual(["move 7 Archive", "delete 7"]);
+    const refused = runHelper(mail, { op: "mail_delete", mailbox: "Deleted Messages", uid: 7 }) as { ok: boolean; error: string };
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain("already in Trash");
+    expect(mail.calls).toEqual(["move 7 Archive", "delete 7"]);
+  });
+
+  it("saves a draft, and sends only through the send op, with the recipients of the call", () => {
+    const mail = fakeMail();
+    const base = { to: ["a@example.com"], cc: ["b@example.com"], bcc: ["c@example.com"], subject: "Hello", text: "Body", reply_to_uid: null, forward_uid: null, original_mailbox: "INBOX" };
+    expect(runHelper(mail, { op: "mail_draft", ...base })).toEqual({ ok: true, result: { drafted: true, to: ["a@example.com"], subject: "Hello" } });
+    expect(mail.calls).toEqual(["save"]);
+    expect(mail.outgoing[0]).toMatchObject({ sender: "test@example.com", to: ["a@example.com"], cc: ["b@example.com"], bcc: ["c@example.com"], subject: "Hello" });
+    expect(runHelper(mail, { op: "mail_send", ...base })).toEqual({
+      ok: true,
+      result: { sent: true, to: ["a@example.com"], cc: ["b@example.com"], bccCount: 1, subject: "Hello" },
+    });
+    expect(mail.calls).toEqual(["save", "send"]);
+    const reply = runHelper(mail, { op: "mail_draft", ...base, subject: null, reply_to_uid: 7 });
+    expect(reply).toEqual({ ok: true, result: { drafted: true, to: ["a@example.com"], subject: "Re: Plan" } });
+    expect(mail.outgoing[2]).toMatchObject({ content: "Body\n\nQuoted original", to: ["a@example.com"], cc: ["b@example.com"] });
+  });
+
+  it("creates, changes, and deletes a contact through a save request in the iCloud container", () => {
+    const people = fakeContacts();
+    const created = runHelper(people, { op: "contact_create", first_name: "Test", last_name: "Person", organization: null, title: null, nickname: null, birthday: null, emails: [{ value: "test@example.com", type: "work" }], phones: null });
+    expect(created).toMatchObject({ ok: true, result: { name: "Test Person", emails: [{ label: "work", value: "test@example.com" }] } });
+    expect(people.requests).toEqual([{ add: "container-icloud" }]);
+    const changed = runHelper(people, { op: "contact_update", id: "c1", first_name: null, last_name: null, organization: "Example Org", title: "", nickname: null, birthday: null, emails: null, phones: [{ value: "+1 555 0100", type: "mobile" }] });
+    expect(changed).toMatchObject({ ok: true, result: { id: "c1", organization: "Example Org", phones: [{ value: "+1 555 0100" }] } });
+    expect(people.requests.at(-1)).toEqual({ update: "c1" });
+    expect(runHelper(people, { op: "contact_delete", id: "c1" })).toEqual({ ok: true, result: { deleted: "c1", name: "Test Existing" } });
+    expect(people.requests.at(-1)).toEqual({ delete: "c1" });
+    expect(runHelper(people, { op: "contact_delete", id: "missing" })).toEqual({ ok: false, error: "No iCloud contact has that id." });
+  });
+});
+
 describe("iCloud on a Mac: the helper", () => {
   it("runs osascript with the request on stdin, never in the process arguments", async () => {
     const ran: Ran[] = [];
@@ -122,11 +240,11 @@ describe("iCloud on a Mac: the helper", () => {
     expect(ran).toEqual([]);
   });
 
-  it("is JavaScript for Automation that reads Mail without writing to it", () => {
+  it("is JavaScript for Automation that compiles and never uses make", () => {
     expect(HELPER_SOURCE).toContain('ObjC.import("EventKit")');
     expect(HELPER_SOURCE).toContain('ObjC.import("Contacts")');
     expect(HELPER_SOURCE).toContain("JSON.stringify(main(REQUEST))");
-    for (const write of ["delete(", ".move(", "readStatus =", "send(", "make("]) expect(HELPER_SOURCE).not.toContain(write);
+    expect(HELPER_SOURCE).not.toContain("make(");
     expect(() => new Script(HELPER_SOURCE)).not.toThrow();
   });
 });
@@ -372,4 +490,156 @@ function memorySecrets(): SecretStore {
       return Promise.resolve();
     },
   } as SecretStore;
+}
+
+interface Fake {
+  readonly globals: Record<string, unknown>;
+}
+
+function nsList(items: readonly unknown[]): { count: number; objectAtIndex: (index: number) => unknown } {
+  return { count: items.length, objectAtIndex: (index) => items[index] };
+}
+
+function runHelper(fake: Fake, request: Record<string, unknown>): unknown {
+  const context = createContext({ ObjC: { import: () => undefined, unwrap: (value: unknown) => value }, ...fake.globals });
+  const output = new Script(`var REQUEST = ${JSON.stringify(request)};\n${HELPER_SOURCE}`).runInContext(context) as string;
+  return JSON.parse(output) as unknown;
+}
+
+interface FakeMail extends Fake {
+  readonly calls: string[];
+  readonly messages: Map<number, Record<string, unknown>>;
+  readonly outgoing: Record<string, unknown>[];
+}
+
+function fakeMail(): FakeMail {
+  const calls: string[] = [];
+  const outgoing: Record<string, unknown>[] = [];
+  const messages = new Map<number, Record<string, unknown>>([[7, { uid: 7, readStatus: false, flaggedStatus: false }]]);
+  const recipients = (target: string[]): unknown =>
+    Object.assign(() => target.map((address) => ({ address, owner: target })), { push: (item: { address: string }) => target.push(item.address) });
+  const outgoingMessage = (subject: string, content: string, seed: { to: string[]; cc: string[] }): Record<string, unknown> => {
+    const sheet: Record<string, unknown> = { subject, content, to: [...seed.to], cc: [...seed.cc], bcc: [] as string[] };
+    const message: Record<string, unknown> = {
+      toRecipients: recipients(sheet.to as string[]),
+      ccRecipients: recipients(sheet.cc as string[]),
+      bccRecipients: recipients(sheet.bcc as string[]),
+      save: () => calls.push("save"),
+      send: () => calls.push("send"),
+    };
+    for (const key of ["subject", "content"]) {
+      Object.defineProperty(message, key, {
+        get: () => () => sheet[key],
+        set: (value: string) => {
+          sheet[key] = value;
+        },
+      });
+    }
+    Object.defineProperty(message, "sender", { get: () => sheet.sender, set: (value: string) => { sheet.sender = value; } });
+    outgoing.push(sheet);
+    return message;
+  };
+  const box = (name: string): unknown => ({
+    name: () => name,
+    messages: {
+      byId: (uid: number) => {
+        const state = messages.get(uid);
+        return {
+          ...state,
+          subject: () => "Plan",
+          sender: () => "Test Sender",
+          reply: () => outgoingMessage("Re: Plan", "Quoted original", { to: ["old@example.com"], cc: [] }),
+          forward: () => outgoingMessage("Fwd: Plan", "Quoted original", { to: [], cc: [] }),
+          set readStatus(value: boolean) { if (state !== undefined) state.readStatus = value; },
+          set flaggedStatus(value: boolean) { if (state !== undefined) state.flaggedStatus = value; },
+          uid,
+        };
+      },
+    },
+  });
+  const known = new Set(["INBOX", "Archive", "Deleted Messages"]);
+  const account = {
+    accountType: () => "iCloud",
+    emailAddresses: () => ["test@example.com"],
+    mailboxes: {
+      byName: (name: string) => (known.has(name) ? box(name) : { name: () => { throw new Error("no mailbox"); }, messages: {} }),
+    },
+  };
+  const mail = {
+    accounts: () => [account],
+    move: (message: { uid: number }, options: { to: { name: () => string } }) => calls.push(`move ${String(message.uid)} ${options.to.name()}`),
+    delete: (item: { uid?: number; address?: string; owner?: string[] }) => {
+      if (item.owner !== undefined) item.owner.splice(item.owner.indexOf(String(item.address)), 1);
+      else calls.push(`delete ${String(item.uid)}`);
+    },
+    OutgoingMessage: (props: { subject: string; content: string }) => outgoingMessage(props.subject, props.content, { to: [], cc: [] }),
+    ToRecipient: (props: { address: string }) => props,
+    CcRecipient: (props: { address: string }) => props,
+    BccRecipient: (props: { address: string }) => props,
+    outgoingMessages: { push: () => undefined },
+  };
+  return { calls, messages, outgoing, globals: { $: Object.assign(() => undefined, {}), Application: () => mail } };
+}
+
+interface FakeContacts extends Fake {
+  readonly requests: Record<string, string>[];
+}
+
+function fakeContacts(): FakeContacts {
+  const requests: Record<string, string>[] = [];
+  const existing = {
+    identifier: "c1",
+    givenName: "Test",
+    middleName: "",
+    familyName: "Existing",
+    nickname: "",
+    organizationName: "",
+    jobTitle: "Boss",
+    emailAddresses: nsList([]),
+    phoneNumbers: nsList([]),
+    postalAddresses: nsList([]),
+    birthday: null,
+  };
+  const copy = (source: Record<string, unknown>): Record<string, unknown> => ({ ...source, mutableCopy: undefined });
+  const labelled = (items: unknown): unknown => nsList(Array.isArray(items) ? items : []);
+  const wrap = (record: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = { ...record };
+    out.mutableCopy = copy(record);
+    return out;
+  };
+  const store = {
+    containersMatchingPredicateError: () => nsList([{ type: 3, name: "iCloud", identifier: "container-icloud" }]),
+    unifiedContactsMatchingPredicateKeysToFetchError: () => nsList([wrap(existing)]),
+    executeSaveRequestError: () => true,
+  };
+  const bridge = {
+    CNContactStore: { authorizationStatusForEntityType: () => 3, alloc: { init: store } },
+    CNContact: { predicateForContactsInContainerWithIdentifier: (id: string) => id },
+    CNMutableContact: { alloc: { get init() { return { identifier: "new-1", postalAddresses: nsList([]), phoneNumbers: nsList([]), emailAddresses: nsList([]) }; } } },
+    CNSaveRequest: {
+      alloc: {
+        get init() {
+          return {
+            addContactToContainerWithIdentifier: (_contact: unknown, container: string) => requests.push({ add: container }),
+            updateContact: (contact: { identifier: string }) => requests.push({ update: contact.identifier }),
+            deleteContact: (contact: { identifier: string }) => requests.push({ delete: contact.identifier }),
+          };
+        },
+      },
+    },
+    CNLabeledValue: {
+      labeledValueWithLabelValue: (label: string, value: unknown) => ({ label, value }),
+      localizedStringForLabel: (label: string) => label,
+    },
+    CNPhoneNumber: { phoneNumberWithStringValue: (value: string) => ({ stringValue: value }) },
+    CNLabelHome: "home",
+    CNLabelWork: "work",
+    CNLabelOther: "other",
+    CNLabelPhoneNumberMobile: "mobile",
+    CNLabelPhoneNumberMain: "main",
+    NSDateComponents: { alloc: { get init() { return {}; } } },
+  };
+  void labelled;
+  const dollar = Object.assign((value?: unknown) => (Array.isArray(value) ? nsList(value) : undefined), bridge);
+  return { requests, globals: { $: dollar } };
 }

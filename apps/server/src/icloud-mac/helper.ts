@@ -134,19 +134,51 @@ function cnAsk(seconds) {
   $.CNContactStore.alloc.init.requestAccessForEntityTypeCompletionHandler(0, function () { asked.done = true; });
   return settle(asked, cnState, seconds);
 }
-function cloudContacts() {
+function cloudContainers(s) {
   if (cnState() !== "granted") stop({ ok: false, denied: "contacts", state: cnState() });
-  var s = $.CNContactStore.alloc.init;
   var cardDav = list(s.containersMatchingPredicateError(null, null)).filter(function (c) { return Number(c.type) === 3; });
   var named = cardDav.filter(function (c) { return str(c.name) === "iCloud"; });
   var containers = named.length > 0 ? named : cardDav;
   if (containers.length === 0) stop({ ok: false, missing: "contacts" });
+  return containers;
+}
+function cloudContacts() {
+  var s = $.CNContactStore.alloc.init;
   var out = [];
-  containers.forEach(function (c) {
+  cloudContainers(s).forEach(function (c) {
     var predicate = $.CNContact.predicateForContactsInContainerWithIdentifier(c.identifier);
     out = out.concat(list(s.unifiedContactsMatchingPredicateKeysToFetchError(predicate, $(CONTACT_KEYS), null)));
   });
   return out;
+}
+function contactById(id) {
+  var c = cloudContacts().filter(function (x) { return str(x.identifier) === id; })[0];
+  if (!c) fail("No iCloud contact has that id.");
+  return c;
+}
+var EMAIL_LABELS = { home: "CNLabelHome", work: "CNLabelWork", other: "CNLabelOther" };
+var PHONE_LABELS = { home: "CNLabelHome", work: "CNLabelWork", mobile: "CNLabelPhoneNumberMobile", main: "CNLabelPhoneNumberMain", other: "CNLabelOther" };
+function labeledList(items, labels, build) {
+  return $(items.map(function (item) {
+    var label = item.type === null ? $.CNLabelOther : $[labels[item.type]];
+    return $.CNLabeledValue.labeledValueWithLabelValue(label, build(item.value));
+  }));
+}
+function applyContact(c, p) {
+  if (p.first_name !== null) c.givenName = p.first_name;
+  if (p.last_name !== null) c.familyName = p.last_name;
+  if (p.organization !== null) c.organizationName = p.organization;
+  if (p.title !== null) c.jobTitle = p.title;
+  if (p.nickname !== null) c.nickname = p.nickname;
+  if (p.birthday !== null) {
+    if (p.birthday === "") c.birthday = $();
+    else { var d = $.NSDateComponents.alloc.init; var b = p.birthday.split("-"); d.year = Number(b[0]); d.month = Number(b[1]); d.day = Number(b[2]); c.birthday = d; }
+  }
+  if (p.emails !== null) c.emailAddresses = labeledList(p.emails, EMAIL_LABELS, function (v) { return v; });
+  if (p.phones !== null) c.phoneNumbers = labeledList(p.phones, PHONE_LABELS, function (v) { return $.CNPhoneNumber.phoneNumberWithStringValue(v); });
+}
+function saveContacts(s, req) {
+  if (!s.executeSaveRequestError(req, null)) fail("Contacts did not save the change.");
 }
 function labeled(values, read) {
   return list(values).map(function (lv) {
@@ -181,6 +213,42 @@ function mailbox(name) {
   var box = mailAccount().mailboxes.byName(name);
   try { box.name(); } catch (e) { fail("Mail has no mailbox with that name in the iCloud account."); }
   return box;
+}
+
+function isTrash(name) { return ["trash", "deleted messages"].indexOf(String(name).toLowerCase()) >= 0; }
+function subjectOf(m) {
+  try { return m.subject(); } catch (e) { fail("Mail could not read that message."); }
+}
+function compose(p, send) {
+  var Mail = Application("Mail");
+  var account = mailAccount();
+  var msg;
+  var original = p.reply_to_uid !== null ? p.reply_to_uid : p.forward_uid;
+  var subject = p.subject;
+  if (original !== null) {
+    var source = mailbox(p.original_mailbox).messages.byId(original);
+    subjectOf(source);
+    msg = p.reply_to_uid !== null ? source.reply({ openingWindow: false }) : source.forward({ openingWindow: false });
+    if (subject === null) subject = msg.subject();
+    var quoted = msg.content();
+    msg.toRecipients().forEach(function (r) { Mail.delete(r); });
+    msg.ccRecipients().forEach(function (r) { Mail.delete(r); });
+    msg.content = p.text + "\n\n" + quoted;
+    msg.subject = subject;
+  } else {
+    msg = Mail.OutgoingMessage({ subject: subject, content: p.text, visible: false });
+    Mail.outgoingMessages.push(msg);
+  }
+  msg.sender = account.emailAddresses()[0];
+  p.to.forEach(function (a) { msg.toRecipients.push(Mail.ToRecipient({ address: a })); });
+  p.cc.forEach(function (a) { msg.ccRecipients.push(Mail.CcRecipient({ address: a })); });
+  p.bcc.forEach(function (a) { msg.bccRecipients.push(Mail.BccRecipient({ address: a })); });
+  if (!send) {
+    msg.save();
+    return { drafted: true, to: p.to, subject: subject };
+  }
+  msg.send();
+  return { sent: true, to: p.to, cc: p.cc, bccCount: p.bcc.length, subject: subject };
 }
 
 var OPS = {
@@ -219,6 +287,34 @@ var OPS = {
       from: m.sender(), subject: m.subject(), text: text.slice(0, 20000), attachments: m.mailAttachments.name()
     };
   },
+  mail_mark: function (p) {
+    var m = mailbox(p.mailbox).messages.byId(p.uid);
+    var subject = subjectOf(m);
+    if (p.read !== null) m.readStatus = p.read;
+    if (p.flagged !== null) m.flaggedStatus = p.flagged;
+    var out = { mailbox: p.mailbox, uid: p.uid, subject: subject };
+    if (p.read !== null) out.read = p.read;
+    if (p.flagged !== null) out.flagged = p.flagged;
+    return out;
+  },
+  mail_move: function (p) {
+    if (p.to === p.mailbox) fail("The message is already in that mailbox.");
+    if (isTrash(p.to)) fail("Use icloud_mail_delete to move a message to Trash.");
+    var target = mailbox(p.to);
+    var m = mailbox(p.mailbox).messages.byId(p.uid);
+    var subject = subjectOf(m);
+    Application("Mail").move(m, { to: target });
+    return { moved: p.uid, subject: subject, from: p.mailbox, to: p.to };
+  },
+  mail_delete: function (p) {
+    if (isTrash(p.mailbox)) fail("That message is already in Trash. Maru does not delete mail for good.");
+    var m = mailbox(p.mailbox).messages.byId(p.uid);
+    var subject = subjectOf(m), from = m.sender();
+    Application("Mail").delete(m);
+    return { deleted: p.uid, subject: subject, from: from };
+  },
+  mail_draft: function (p) { return compose(p, false); },
+  mail_send: function (p) { return compose(p, true); },
   calendars: function (p) {
     var type = p.kind === "event" ? EVENT : REMINDER;
     ekNeed(type);
@@ -320,10 +416,34 @@ var OPS = {
     });
     return { contacts: rows.slice(0, p.limit), more: rows.length > p.limit };
   },
-  contact: function (p) {
-    var c = cloudContacts().filter(function (x) { return str(x.identifier) === p.id; })[0];
-    if (!c) fail("No iCloud contact has that id.");
+  contact: function (p) { return contactOut(contactById(p.id), true); },
+  contact_create: function (p) {
+    var s = $.CNContactStore.alloc.init;
+    var container = cloudContainers(s)[0];
+    var c = $.CNMutableContact.alloc.init;
+    applyContact(c, p);
+    var req = $.CNSaveRequest.alloc.init;
+    req.addContactToContainerWithIdentifier(c, container.identifier);
+    saveContacts(s, req);
     return contactOut(c, true);
+  },
+  contact_update: function (p) {
+    var s = $.CNContactStore.alloc.init;
+    var c = contactById(p.id).mutableCopy;
+    applyContact(c, p);
+    var req = $.CNSaveRequest.alloc.init;
+    req.updateContact(c);
+    saveContacts(s, req);
+    return contactOut(c, true);
+  },
+  contact_delete: function (p) {
+    var s = $.CNContactStore.alloc.init;
+    var c = contactById(p.id);
+    var name = contactOut(c, false).name;
+    var req = $.CNSaveRequest.alloc.init;
+    req.deleteContact(c.mutableCopy);
+    saveContacts(s, req);
+    return { deleted: p.id, name: name };
   }
 };
 
