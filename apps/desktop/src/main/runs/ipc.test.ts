@@ -636,12 +636,11 @@ describe('runs IPC', () => {
     expect(t.remembered).toEqual([])
   })
 
-  it('reports which agent CLIs and tmux a location has', async () => {
-    const t = setup(root, auditFile, { shell: () => 'tmux\nengine claude-code\n' })
+  it('reports whether a location has tmux', async () => {
+    const t = setup(root, auditFile, { shell: () => 'tmux\n' })
     expect(await t.invoke(RUNS_CHANNEL.capabilities, 'local')).toEqual({
       location: 'local',
       tmux: true,
-      engines: { 'claude-code': true, cursor: false },
       problem: null,
     })
   })
