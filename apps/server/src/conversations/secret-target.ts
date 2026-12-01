@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { HTTP_PROVIDERS, parse, id as idSchema, slug as slugSchema } from "@chaeyn/maru-protocol";
+import { HTTP_PROVIDERS, parse, type Device, id as idSchema, slug as slugSchema } from "@chaeyn/maru-protocol";
 import { addAccount, lockedError, readAccount, rethrowSeal } from "../accounts/accounts.js";
 import { appendEvent } from "../db/database.js";
 import { addConnection, findConnection, readConnector, sealConnectionSecret } from "../connectors/connectors.js";
+import { deviceOffline } from "../devices/work-methods.js";
+import { listDevices, readDevice } from "../devices/devices.js";
+import { secretFilePathProblem, writeSecretFile, writeSecretFileOverSsh } from "../devices/secret-file.js";
+import { assertEnvSettingName, putEnvSetting } from "../envsettings/env-settings.js";
+import { sshHost } from "../exec/host.js";
+import { deviceAsks } from "../join/ask.js";
 import { noteAccountAdded } from "../models/refresh.js";
 import type { Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
@@ -12,9 +18,12 @@ type HttpProvider = (typeof HTTP_PROVIDERS)[number];
 
 export type SecretTarget =
   | { readonly kind: "account"; readonly id: string; readonly provider: HttpProvider | null }
-  | { readonly kind: "connector"; readonly connector: string; readonly label: string; readonly field: string };
+  | { readonly kind: "connector"; readonly connector: string; readonly label: string; readonly field: string }
+  | { readonly kind: "device"; readonly device: string; readonly path: string }
+  | { readonly kind: "env"; readonly name: string };
 
-const TARGET_FORMS = "a target is account:<id>, account:<provider>/<id>, or connector:<connector>/<label>:<field>";
+const TARGET_FORMS =
+  "a target is account:<id>, account:<provider>/<id>, connector:<connector>/<label>:<field>, device:<device>:<path>, or env:<NAME>";
 
 export function parseSecretTarget(target: string): SecretTarget {
   const split = target.indexOf(":");
@@ -22,6 +31,8 @@ export function parseSecretTarget(target: string): SecretTarget {
   const rest = target.slice(split + 1);
   if (kind === "account") return accountTarget(rest);
   if (kind === "connector") return connectorTarget(rest);
+  if (kind === "device") return deviceTarget(rest);
+  if (kind === "env") return envTarget(rest);
   throw new MethodError("invalid_params", TARGET_FORMS);
 }
 
@@ -49,11 +60,44 @@ function connectorTarget(rest: string): SecretTarget {
   return { kind: "connector", connector, label, field };
 }
 
+function deviceTarget(rest: string): SecretTarget {
+  const split = rest.indexOf(":");
+  const device = split === -1 ? "" : rest.slice(0, split);
+  const path = split === -1 ? "" : rest.slice(split + 1);
+  if (device.length === 0 || path.length === 0) throw new MethodError("invalid_params", TARGET_FORMS);
+  const problem = secretFilePathProblem(path);
+  if (problem !== null) throw new MethodError("invalid_params", problem);
+  return { kind: "device", device, path };
+}
+
+function envTarget(rest: string): SecretTarget {
+  assertEnvSettingName(rest);
+  return { kind: "env", name: rest };
+}
+
+function resolveDevice(db: DatabaseSync, ref: string): Device {
+  const direct = readDevice(db, ref);
+  const wanted = ref.toLowerCase();
+  const named = listDevices(db).filter((device) => !device.revoked && device.name.toLowerCase() === wanted);
+  const primary = wanted === "primary" ? listDevices(db).filter((device) => device.kind === "primary" && !device.revoked) : [];
+  const found = direct ?? (named.length === 1 ? named[0] : named.length === 0 ? primary[0] : undefined);
+  if (named.length > 1 && direct === null) throw new MethodError("invalid_params", `more than one device is named ${ref}; use its id`);
+  if (found === undefined) throw new MethodError("invalid_params", `no device ${ref}`);
+  if (found.revoked) throw new MethodError("invalid_params", `the device ${found.name} is revoked`);
+  if (found.kind === "client") throw new MethodError("invalid_params", `${found.name} only shows Maru; it has no files Maru can write`);
+  return found;
+}
+
 function isHttpProvider(value: string): value is HttpProvider {
   return (HTTP_PROVIDERS as readonly string[]).includes(value);
 }
 
 export function assertSecretTarget(db: DatabaseSync, target: SecretTarget): void {
+  if (target.kind === "device") {
+    resolveDevice(db, target.device);
+    return;
+  }
+  if (target.kind === "env") return;
   if (target.kind === "account") {
     const existing = readAccount(db, target.id);
     if (existing !== null) {
@@ -83,13 +127,17 @@ export function assertSecretTarget(db: DatabaseSync, target: SecretTarget): void
 }
 
 export async function writeSecret(
-  services: Pick<Services, "db" | "secrets" | "now" | "fetch" | "mcp" | "hub"> & Parameters<typeof noteAccountAdded>[0],
+  services: Pick<Services, "db" | "secrets" | "now" | "fetch" | "mcp" | "hub" | "dataDir" | "runEnv"> &
+    Parameters<typeof noteAccountAdded>[0],
   target: SecretTarget,
   label: string,
   value: string,
+  asker: string,
 ): Promise<void> {
   assertSecretTarget(services.db, target);
   const now = services.now().toISOString();
+  if (target.kind === "device") return writeDeviceFile(services, resolveDevice(services.db, target.device), target.path, value);
+  if (target.kind === "env") return putEnvSetting(services.db, services.secrets, target.name, asker, value, now);
   if (target.kind === "account") {
     const existing = readAccount(services.db, target.id);
     if (existing === null && target.provider !== null) {
@@ -124,4 +172,28 @@ export async function writeSecret(
     now,
     { fetch: services.fetch, mcp: services.mcp },
   );
+}
+
+async function writeDeviceFile(
+  services: Pick<Services, "db" | "dataDir" | "runEnv">,
+  device: Device,
+  path: string,
+  value: string,
+): Promise<void> {
+  if (device.kind === "primary") {
+    await writeSecretFile({ path, value }, { env: services.runEnv });
+    return;
+  }
+  if (device.kind === "ssh") {
+    await writeSecretFileOverSsh(sshHost(device.sshAlias, services.dataDir, services.runEnv), { path, value });
+    return;
+  }
+  const asks = deviceAsks(services.db);
+  if (!asks.online(device.id)) throw deviceOffline(device);
+  await asks.ask(device.id, "device.secret", { path, value }).catch((error: unknown) => {
+    if (error instanceof MethodError && error.code === "unavailable" && /( is offline| disconnected)$/.test(error.message)) {
+      throw deviceOffline(device);
+    }
+    throw error;
+  });
 }

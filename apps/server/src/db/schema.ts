@@ -702,6 +702,15 @@ const QUEUE_ORDER_SQL = `
 ALTER TABLE turns ADD COLUMN queue_order INTEGER;
 `;
 
+const ENV_SETTINGS_SQL = `
+CREATE TABLE env_settings (
+  name TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+ALTER TABLE workers ADD COLUMN env TEXT CHECK (env IS NULL OR json_valid(env));
+`;
+
 const PINS_SQL = `
 CREATE TABLE pins (
   scope TEXT NOT NULL CHECK (scope IN ('workspace', 'bot')),
@@ -1366,6 +1375,11 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 46,
+    name: "env_settings",
+    sql: ENV_SETTINGS_SQL,
+  },
+  {
+    version: 47,
     name: "device_version",
     sql: "ALTER TABLE devices ADD COLUMN version TEXT;",
   },

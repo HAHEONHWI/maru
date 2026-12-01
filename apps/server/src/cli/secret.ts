@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SECRET_VALUE_MAX, type SecretRequest } from "@chaeyn/maru-protocol";
+import { SECRET_CHECKS, SECRET_VALUE_MAX, type SecretCheck, type SecretRequest } from "@chaeyn/maru-protocol";
 import { TURN_TOKEN_ENV } from "../approvals/constants.js";
 import { UsageError } from "../daemon/errors.js";
 import { passphraseFromText, promptPassphrase, readStdin } from "../secrets/passphrase.js";
@@ -47,17 +47,23 @@ async function readValue(options: RunOptions): Promise<string> {
 export function parseSecretAsk(argv: readonly string[]): SecretRequest {
   let label: string | undefined;
   let target: string | undefined;
+  let check: SecretCheck | undefined;
   const words: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
-    if (token === "--secret" || token === "--to") {
+    if (token === "--secret" || token === "--to" || token === "--check") {
       const value = argv[index + 1];
       index += 1;
       if (value === undefined || value.length === 0) throw new UsageError(`maru ask ${token} needs a value`);
       if (token === "--secret") {
         if (label !== undefined) throw new UsageError("maru ask --secret was given twice");
         label = value;
+      } else if (token === "--check") {
+        if (check !== undefined) throw new UsageError("maru ask --check was given twice");
+        const kind = SECRET_CHECKS.find((item) => item === value);
+        if (kind === undefined) throw new UsageError(`unknown --check ${value}; use one of ${SECRET_CHECKS.join(", ")}`);
+        check = kind;
       } else {
         if (target !== undefined) throw new UsageError("maru ask --to was given twice");
         target = value;
@@ -72,7 +78,7 @@ export function parseSecretAsk(argv: readonly string[]): SecretRequest {
     throw new UsageError('usage: maru ask --secret <label> --to <target> "<why>"');
   }
   if (reason.includes("\n")) throw new UsageError("the reason is one line");
-  return { label, reason, target };
+  return check === undefined ? { label, reason, target } : { label, reason, target, check };
 }
 
 export async function runSecretAsk(request: SecretRequest, socketPath: string, env: NodeJS.ProcessEnv): Promise<CliResult> {
