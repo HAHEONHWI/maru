@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -266,6 +266,95 @@ describe("connector tools", () => {
     const saved = readFileSync(join(botFolder(dataDir, "bot-1"), "attachments", "gmail", "m-1", "회의 자료.hwp"));
     expect(saved.equals(bytes)).toBe(true);
     expect(documentText(saved).text.startsWith("회의 안내")).toBe(true);
+  });
+
+  describe("file arguments", () => {
+    const UPLOAD_SCHEMA = {
+      type: "object",
+      properties: { key: { type: "string" }, body: { type: "string" } },
+      required: ["key", "body"],
+      additionalProperties: false,
+    };
+
+    async function uploader(): Promise<{
+      db: DatabaseSync;
+      conversationId: string;
+      dataDir: string;
+      folder: string;
+      seen: Record<string, unknown>[];
+    }> {
+      const db = open();
+      const secrets = memorySecrets();
+      const seen: Record<string, unknown>[] = [];
+      const mcp = client([{ name: "put_object", title: "put_object", description: "Upload an object", inputSchema: UPLOAD_SCHEMA }], (input) => {
+        seen.push(input.arguments);
+        return { ok: true, result: { text: "stored" } };
+      });
+      await connect(db, secrets, mcp, "work");
+      bindTools(db, secrets, mcp);
+      const { conversationId } = seed(db);
+      const { dataDir } = tempHome();
+      const folder = botFolder(dataDir, "bot-1");
+      mkdirSync(folder, { recursive: true });
+      return { db, conversationId, dataDir, folder, seen };
+    }
+
+    const upload = (db: DatabaseSync, conversationId: string, dataDir: string, file: string) =>
+      run(db, conversationId, "connector_call", { connection: "mail", tool: "put_object", arguments: { key: "a.bin", body: { $file: file } } }, dataDir);
+
+    it("sends a file in the bot folder as base64 in place of the reference", async () => {
+      const { db, conversationId, dataDir, folder, seen } = await uploader();
+      const bytes = Buffer.from([0, 255, 1, 254, 80, 75]);
+      writeFileSync(join(folder, "a.bin"), bytes);
+      const result = await upload(db, conversationId, dataDir, "a.bin");
+      expect(result.status).toBe("done");
+      expect(seen).toEqual([{ key: "a.bin", body: bytes.toString("base64") }]);
+    });
+
+    it("sends a media file of the same conversation and refuses another conversation's", async () => {
+      const { db, conversationId, dataDir, seen } = await uploader();
+      const id = "ab".repeat(32);
+      mkdirSync(join(dataDir, "media", "ab"), { recursive: true });
+      writeFileSync(join(dataDir, "media", "ab", id), "photo");
+      db.prepare("INSERT INTO media (id, name, type, size, conversation_id, created_at) VALUES (?, 'p.png', 'image/png', 5, ?, ?)").run(id, conversationId, NOW);
+      expect((await upload(db, conversationId, dataDir, id)).status).toBe("done");
+      expect(seen).toEqual([{ key: "a.bin", body: Buffer.from("photo").toString("base64") }]);
+      db.prepare("UPDATE media SET conversation_id = NULL WHERE id = ?").run(id);
+      const refused = await upload(db, conversationId, dataDir, id);
+      expect(refused).toMatchObject({ status: "failed", text: "No file in this conversation has that media id." });
+      expect(seen).toHaveLength(1);
+    });
+
+    it("refuses a file over the limit with a clear message and does not call the tool", async () => {
+      const { db, conversationId, dataDir, folder, seen } = await uploader();
+      const big = join(folder, "big.bin");
+      writeFileSync(big, "");
+      truncateSync(big, 20 * 1024 * 1024 + 1);
+      const result = await upload(db, conversationId, dataDir, "big.bin");
+      expect(result.status).toBe("failed");
+      expect(result.text).toContain("20 MB");
+      expect(result.text).toContain("connector cannot take it");
+      expect(seen).toEqual([]);
+    });
+
+    it("refuses a path outside the bot folder, also through a link", async () => {
+      const { db, conversationId, dataDir, folder, seen } = await uploader();
+      const outside = join(dataDir, "outside.txt");
+      writeFileSync(outside, "private");
+      symlinkSync(outside, join(folder, "link.txt"));
+      for (const file of [outside, "../../outside.txt", "link.txt"]) {
+        const result = await upload(db, conversationId, dataDir, file);
+        expect(result).toMatchObject({ status: "failed", text: "The file is outside your folder, so it was not sent." });
+      }
+      expect((await upload(db, conversationId, dataDir, "missing.bin")).text).toBe("The file is missing.");
+      expect(seen).toEqual([]);
+    });
+
+    it("still rejects a reference where the schema wants a number", async () => {
+      const { db, conversationId, dataDir } = await uploader();
+      const result = await run(db, conversationId, "connector_call", { connection: "mail", tool: "put_object", arguments: { key: { $file: "a" }, body: 1 } }, dataDir);
+      expect(result).toMatchObject({ status: "failed", text: "The arguments do not match the input schema." });
+    });
   });
 
   it("searches at most ten tools and accepts the agent-wire name", async () => {

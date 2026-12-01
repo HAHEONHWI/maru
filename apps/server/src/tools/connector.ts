@@ -18,6 +18,7 @@ import type { ConnectionLine } from "../loop/context.js";
 import { connectIntent, type ConnectIntent } from "../connectors/card.js";
 import { readableGoogleResult } from "../connectors/google-mail.js";
 import { folderSaver, savedAttachmentResult } from "../connectors/mail-attachments.js";
+import { hasFileRefs, resolveFileArguments, withoutFileRefs } from "../connectors/file-args.js";
 import { redactStoredText } from "./redact.js";
 import { AUTHOR_META } from "../vault/mcp/meta.js";
 
@@ -31,6 +32,7 @@ export interface ConnectorToolEnv {
   readonly secrets?: SecretStore;
   readonly mcp?: McpClient;
   readonly fetch?: FetchLike;
+  readonly dataDir?: string;
 }
 
 type ConnectorToolName = "connector_search" | "connector_call";
@@ -105,9 +107,10 @@ export async function runConnectorTool(
   args: Record<string, unknown>,
   folder?: string,
   author?: string,
+  conversationId?: string,
 ): Promise<ToolOutcome> {
   if (name === "connector_search") return search(env.db, args);
-  return call(env, args, folder, author);
+  return call(env, args, folder, author, conversationId);
 }
 
 function search(db: DatabaseSync, args: Record<string, unknown>): ToolOutcome {
@@ -251,7 +254,7 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
   }
   const tool = resolved.connection.tools.find((item) => item.name === toolArg);
   if (tool === undefined) return { ok: false, message: "That connection has no tool with this name." };
-  if (!schemaAccepts(tool.inputSchema, toolArgs)) return { ok: false, message: "The arguments do not match the input schema." };
+  if (!schemaAccepts(tool.inputSchema, withoutFileRefs(toolArgs))) return { ok: false, message: "The arguments do not match the input schema." };
   return {
     ok: true,
     connector: resolved.connector,
@@ -262,10 +265,23 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
   };
 }
 
-async function call(env: ConnectorToolEnv, args: Record<string, unknown>, folder: string | undefined, author: string | undefined): Promise<ToolOutcome> {
+async function call(
+  env: ConnectorToolEnv,
+  args: Record<string, unknown>,
+  folder: string | undefined,
+  author: string | undefined,
+  conversationId: string | undefined,
+): Promise<ToolOutcome> {
   const inspected = inspectConnectorCall(env.db, args);
   if (!inspected.ok) return fail(inspected.message, inspected.connect);
   if (env.secrets === undefined || env.mcp === undefined) return fail("The MCP client is not available yet.");
+  let toolArguments = inspected.arguments;
+  if (hasFileRefs(toolArguments)) {
+    if (folder === undefined || env.dataDir === undefined) return fail("This call has no bot folder, so it cannot send a file.");
+    const files = await resolveFileArguments(toolArguments, { db: env.db, dataDir: env.dataDir, folder, conversationId });
+    if (!files.ok) return fail(files.message);
+    toolArguments = files.arguments;
+  }
   try {
     const outcome = await callConnection(
       env.db,
@@ -273,7 +289,7 @@ async function call(env: ConnectorToolEnv, args: Record<string, unknown>, folder
       env.mcp,
       inspected.connection.id,
       inspected.tool.name,
-      inspected.arguments,
+      toolArguments,
       new Date().toISOString(),
       env.fetch,
       author === undefined ? undefined : { [AUTHOR_META]: author },
