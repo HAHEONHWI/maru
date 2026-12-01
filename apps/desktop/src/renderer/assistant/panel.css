@@ -154,6 +154,11 @@ html:lang(ko)
   justify-content: flex-end;
 }
 
+:is(.titlebar-start, .titlebar-end) > .icon-button > .icon {
+  width: 12px;
+  height: 12px;
+}
+
 .assistant[data-platform='darwin'] .titlebar button,
 .assistant[data-platform='darwin'] .titlebar button *,
 .assistant[data-platform='darwin'] .titlebar .context-chip,
