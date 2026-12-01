@@ -17,6 +17,24 @@ export function workStepsFixture(now: number): WorkStepsFixture {
   const ponderStart = now - 8_000
   const stepsKey = mainSessionKey('steps')
   const ponderKey = mainSessionKey('ponder')
+  const shellKey = mainSessionKey('shell')
+  const notesKey = mainSessionKey('notes')
+  const shellStart = now - 12_000
+  const notesStart = now - 5 * MINUTE
+  const notesEnd = notesStart + 40_000
+  const notesFirst = 'Checking the offsite notes.'
+  const notesLast = 'The lakeside lodge still has Thursday free.'
+  const progressStep = (id: string, startedAt: number, text: string, seq: number) => ({
+    ...toolStep(
+      id,
+      'shell',
+      'Share a progress report',
+      startedAt,
+      { command: `maru send --progress '${text}'` },
+      'sent',
+    ),
+    seq,
+  })
   const progressText = 'I found the offsite note and will check the venue.'
   const finishedSteps = [
     toolStep(
@@ -128,11 +146,46 @@ export function workStepsFixture(now: number): WorkStepsFixture {
       output: null,
     },
   ]
+  const shellSteps = [
+    toolStep(
+      'shell-ls',
+      'shell',
+      'Exec ls notes',
+      shellStart + 1_000,
+      { command: 'ls notes' },
+      'offsite.md',
+    ),
+  ]
+  const notesSteps = [
+    progressStep('notes-first', notesStart + 1_000, notesFirst, 1),
+    toolStep(
+      'notes-read',
+      'read',
+      'notes/offsite.md',
+      notesStart + 5_000,
+      { path: 'notes/offsite.md' },
+      'venue: lakeside',
+    ),
+    progressStep('notes-last', notesStart + 9_000, notesLast, 3),
+  ]
+  const progressMessage = (id: string, text: string, at: number, seq: number): Message => ({
+    ...message(id, 'assistant', text, at),
+    progressNote: true,
+    serverTurnId: 'notes-done',
+    seq,
+  })
   return {
-    agents: [agent('steps', 'Steps', 'working'), agent('ponder', 'Ponder', 'thinking')],
+    agents: [
+      agent('steps', 'Steps', 'working'),
+      agent('ponder', 'Ponder', 'thinking'),
+      agent('shell', 'Shell', 'working'),
+      agent('notes', 'Notes', 'idle'),
+    ],
     sessions: [
       session('steps', 'The lodge fits 24.', finishedEnd, true),
       session('ponder', 'Thinking about the layout.', ponderStart, true),
+      session('shell', 'Listing the notes.', shellStart, true),
+      session('notes', notesLast, notesEnd, false),
     ],
     transcripts: {
       [stepsKey]: [
@@ -154,11 +207,19 @@ export function workStepsFixture(now: number): WorkStepsFixture {
       [ponderKey]: [
         message('ponder-user-1', 'user', 'Think about the layout.', ponderStart - 1_000),
       ],
+      [shellKey]: [message('shell-user-1', 'user', 'List my notes.', shellStart - 1_000)],
+      [notesKey]: [
+        message('notes-user-1', 'user', 'Check the offsite notes.', notesStart - 1_000),
+        progressMessage('notes-report-1', notesFirst, notesStart + 2_000, 2),
+        progressMessage('notes-report-2', notesLast, notesStart + 10_000, 4),
+      ],
     },
     runs: [
       run('steps-done', 'steps', 'done', finishedStart, finishedEnd, finishedSteps),
       run('steps-live', 'steps', 'running', liveStart, null, liveSteps),
       run('ponder-live', 'ponder', 'running', ponderStart, null, []),
+      run('shell-live', 'shell', 'running', shellStart, null, shellSteps),
+      run('notes-done', 'notes', 'done', notesStart, notesEnd, notesSteps),
     ],
   }
 }

@@ -11,15 +11,86 @@ commit this line starts after. release-please ignores history through that commi
 A `chore` commit does not bump the version. The next release-please PR is the first
 automated one, and it starts from the `v0.1.0` tag.
 
+## How to check a change
+
+Pick the lightest check that answers the question. A Beta is not a way to look at
+one fix: it holds the Mac runner for 12 to 26 minutes, signs, notarizes, and uploads
+to R2.
+
+| Change | Check | Build | Upload |
+|---|---|---|---|
+| UI or renderer | The desktop from source on the Mac, paired with the home server | none | none |
+| Server only | The home server updated to `main` or the branch | none | none |
+| Behaviour only an installed app has: auto-update, Keychain, macOS permissions, deep links | A local build on the Mac, not notarized | local | none |
+| Several fixes to test together, or one installed app on several devices | A Beta | Mac runner | R2 |
+| A release | A stable, after the site update and the maintainer's check | Mac runner | R2 |
+
+1. **UI or renderer.** On the Mac, from a checkout of the branch:
+
+   ```sh
+   npm ci
+   npm run dev -w @chaeyn/maru-desktop
+   ```
+
+   Pair the window with the home server as usual. Vite reloads the renderer on save.
+
+2. **Server only.** On the home server, build the checkout and restart the service.
+   No desktop build.
+
+   ```sh
+   git -C <checkout> fetch origin
+   git -C <checkout> checkout <branch>
+   git -C <checkout> pull --ff-only
+   MARU_SERVER_SOURCE=<checkout> sh <checkout>/scripts/install.sh --server
+   systemctl --user restart maru.service
+   maru status
+   ```
+
+   Go back to `main` the same way when the check is done.
+
+3. **Installed-app behaviour.** On an Apple silicon Mac:
+
+   ```sh
+   npm run mac:local
+   ditto -x -k apps/desktop/release/Maru-<version>-arm64-mac.zip /Applications
+   ```
+
+   `scripts/mac-local-build.sh` runs `dist:mac:dev`: notarization off,
+   `--publish never`, nothing uploaded. It signs with the Developer ID in the login
+   Keychain when there is one; `--unsigned` skips signing. Auto-update and Keychain
+   checks need the signed build: an unsigned app does not update itself, and
+   Keychain asks again after each rebuild. A `ditto` install from a local file
+   carries no quarantine flag, so Gatekeeper does not ask for notarization.
+   `--version X.Y.Z-local.N` builds an older version for the run only (the
+   `package.json` change is put back), so the installed app sees the published
+   Beta or stable as an update and you can watch it update.
+
+4. **Beta.** At most once or twice a day, with several changes bundled.
+   `desktop-beta-build` skips the build when nothing under `apps/desktop`,
+   `apps/server`, `packages`, `package.json`, or `package-lock.json` changed since
+   the commit in `desktop/0/beta/support.json` (`scripts/beta-changes.sh`). The run
+   summary says which. Dispatch with `force` to build anyway, for example after a
+   release script change:
+
+   ```sh
+   gh workflow run desktop-beta-build.yml --ref main -f force=true
+   ```
+
+5. **Stable.** Only after the site shows the new version (next section) and the
+   maintainer has checked the newest Beta.
+
 ## Update the site before every stable release
 
 The landing page is `apps/web`, served at `https://maru.chaeyn.com`. It must show
 the version being released before that stable is published, never after. Do this
 before the first step of "Promote a Beta to v0.1.0" or "Every later release".
 
-1. Set the version in `apps/web/index.html` to the release: the release notes link
-   and label in the hero, the roadmap heading, and the footer. Search the page for
-   the previous version to find every place.
+1. Set the version in `apps/web/version.txt` and in `apps/web/index.html`: the
+   release notes link and label in the hero, the roadmap heading, and the footer.
+   Search the page for the previous version to find every place. A script test
+   fails when `index.html` and `version.txt` disagree. The version text is not
+   generated at build time: the site is deployed before the release-please pull
+   request bumps the app version, so no build input names the new version yet.
 2. Write the "what's new" copy from the `## [X.Y.Z]` section of `CHANGELOG.md`.
    Check that the install command, the license text (Apache-2.0), and the
    download links still match the release, and that nothing names a removed
@@ -34,6 +105,13 @@ before the first step of "Promote a Beta to v0.1.0" or "Every later release".
    The Worker caches HTML for five minutes and other assets for an hour.
 4. Open `https://maru.chaeyn.com` and check that it shows `X.Y.Z`, the new notes,
    and working links. Do not publish the stable until it does.
+
+   `desktop-build` enforces this on a stable tag. Its first step after the tag
+   check runs `node scripts/check-site-version.mjs vX.Y.Z`, which reads
+   `https://maru.chaeyn.com/version.txt` and stops the job, before anything is
+   built or uploaded, when the live site shows another version. Deploy the site,
+   then re-run `desktop-build` on the tag. The GitHub release is already public at
+   that point; the update feeds are not written until the gate passes.
 
 Beta builds do not need a site update.
 
@@ -78,8 +156,9 @@ in the repository is edited by hand. Do these in order, in one sitting.
    - writes `support.json` with `latest`, `minSupported`, `notes`, `commit`,
      `serverArchive`, and `serverSha256`,
    - uploads the app zip, its blockmap, the DMG, the archive, `support.json`, and
-     `latest-mac.yml` to `desktop/v0.1.0/`; that is the only copy of the zip and
-     of the DMG,
+     `latest-mac.yml` to `desktop/v0.1.0/`, all at the same time; that is the only
+     copy of the zip and of the DMG. When one of them fails, the job stops before
+     it writes a feed folder,
    - then writes `desktop/0/latest/`: the archive, `support.json`, and last a
      `latest-mac.yml` whose `url` and `path` are `../../v0.1.0/<zip>`,
    - writes the same small files into the Beta feed (`desktop/0/beta/`) when it is
@@ -132,22 +211,33 @@ was not built fails the job.
 First update the site (previous section). The stable is not published until the live
 page shows this version.
 
-1. Merge the release-please pull request. That tags `vX.Y.Z`, updates `CHANGELOG.md`,
+1. Open the release pull request. In GitHub go to Actions, then release-please, then Run
+   workflow, and enter the version (`X.Y.Z`) or leave it empty. Empty means
+   release-please computes it from the commits since the last release. A value is passed as
+   `release-as`, so no `Release-As` commit is needed. The run refuses a value that is not
+   `X.Y.Z` or is not newer than the latest stable release. It closes any release pull
+   request that is still open and opens a fresh one with the chosen version and the
+   `CHANGELOG.md` entry. From a terminal:
+   `gh workflow run release-please.yml -f version=0.2.2`. Merges to `main` do not open or
+   refresh a release pull request.
+2. Merge the release-please pull request. That tags `vX.Y.Z`, updates `CHANGELOG.md`,
    and keeps the desktop, server, and memory-import versions on the same number.
-2. Check `desktop-build`. It must be green, signed, and notarized. A missing Apple
+   The merge changes `.release-please-manifest.json`, and that file is the only path
+   that starts the workflow on a push, so the tag and the `desktop-build` dispatch still follow the merge.
+3. Check `desktop-build`. It must be green, signed, and notarized. A missing Apple
    secret fails the job.
-3. Set `minSupported` when an older install must update before it can be used.
+4. Set `minSupported` when an older install must update before it can be used.
    Change `release-floor.json` on `main` before the build, or put one line
    `minSupported: X.Y.Z` in that release's body. The body line applies to that
    publish only.
-4. Smoke test the same checks as v0.1.0, with the version you just built. To see
+5. Smoke test the same checks as v0.1.0, with the version you just built. To see
    the forced screen, package a build with `npm run dist:mac -w @chaeyn/maru-desktop`
    and `-c.publish.url` pointed at a scratch feed you control, never `desktop/0/*`,
    and raise `minSupported` there above the installed version.
-5. Publish is the R2 upload from the green `desktop-build` job. Confirm
+6. Publish is the R2 upload from the green `desktop-build` job. Confirm
    `desktop/0/latest/support.json` and the zip that `latest-mac.yml` names in
    `desktop/vX.Y.Z/`.
-6. Check `install.sh` and `llms.txt` (next section).
+7. Check `install.sh` and `llms.txt` (next section).
 
 Installed apps and servers read the feed every 30 minutes. The update button in the
 app updates the paired server first, then the app (spec
@@ -157,7 +247,9 @@ publishes next to the app (`desktop/0/latest/maru-server-<version>.tar.gz`, or
 `desktop/0/beta/` for a Beta) and keeps the replaced build until the new one answers on `/healthz`. A server installed another way must be
 updated by hand, and the app shows a banner until both sides match.
 
-Beta stays manual: `desktop-beta-build`. It does not write the stable feed. By default it numbers the build from the feeds (`scripts/desktop-channel-version.mjs beta`). Its `version` input sets the number instead, for example `0.2.1-beta.1` for a patch line; the job refuses a value that is not `X.Y.Z-beta.N` or is not newer than every version in the Beta and stable feeds. `desktop-beta-build` also packs the server source of
+Beta stays manual: `desktop-beta-build`. It does not write the stable feed, and it
+skips the build when no desktop or server source changed since the last Beta (see
+"How to check a change"). By default it numbers the build from the feeds (`scripts/desktop-channel-version.mjs beta`). Its `version` input sets the number instead, for example `0.2.1-beta.1` for a patch line; the job refuses a value that is not `X.Y.Z-beta.N` or is not newer than every version in the Beta and stable feeds. `desktop-beta-build` also packs the server source of
 the built commit (`scripts/pack-server-source.sh`) and publishes it before the Beta
 `support.json` that names it with its SHA-256. After a Beta publish, confirm that
 `desktop/0/beta/support.json` has `serverArchive` and that the archive downloads. A dispatch without Apple secrets still packages an
@@ -170,6 +262,29 @@ only lists what it would delete until the repository variable `R2_PRUNE_APPLY` i
 `true`. Read the dry-run list in the next build log before you set it. To check by
 hand with the R2 secrets in the environment:
 `node scripts/prune-desktop-r2.mjs --channel beta` (add `--apply` to delete).
+
+## Runner network
+
+`scripts/runner-route-probe.sh [interface ...]` measures, from the machine it runs
+on, one 64 MiB upload and four at once to the Cloudflare edge that also serves R2,
+and connect, TLS, and first-byte times to the Beta feed and to Apple's notary API.
+It runs the default route, then one route per interface it is given
+(`curl --interface`). The exit column is a short hash of the public address, so two
+routes with the same hash left through the same network. Run it on the build Mac as
+`bash scripts/runner-route-probe.sh en0`, with and without the exit node.
+
+Measured on 2026-11-30 (UTC) from the runners, two runs each:
+
+| Runner | One upload | Four at once | Apple first byte |
+|---|---|---|---|
+| Mac, default route and `en0` | 1.5 to 6.4 MB/s | 3.9 to 5.3 MB/s | 330 to 520 ms |
+| Linux runner | 24 to 51 MB/s | 87 to 101 MB/s | 215 to 250 ms |
+
+The Mac had no exit node on during the runs: the default route was `en0`, and both
+routes left through the same network. The Mac's uplink is the limit. Four uploads at
+once are no faster than one there, so the parallel upload of the version folder
+saves little on the Mac, while the same zip, DMG, and server archive would upload
+about ten times faster from the Linux runner.
 
 ## install.sh and llms.txt
 
@@ -215,3 +330,16 @@ produced. Lines that start with `held` are kept because a live feed yml,
 `support.json`, or the published `install.sh` still needs them. They become
 deletable after the first stable release with this layout. Pass `--apply` to delete
 the listed objects. A workflow never runs it.
+
+## Remove in 0.3.0
+
+These one-time migrations only serve installs that update from old builds. Delete each
+one in 0.3.0, once supported versions no longer need it (noted 2026-12-01, issue 1232).
+
+| Migration | Where |
+|---|---|
+| `gateway-device.json` and `gateway-connection.json` renamed to the current names | `apps/desktop/src/main/connection/settings-files.ts`, `LEGACY_DIRS` in `apps/desktop/src/main/identity.ts` |
+| Legacy `runs-settings.json` path | `apps/desktop/src/main/index.ts`, `apps/desktop/src/main/runs/index.ts` |
+| Nightly and dev update channel mapped to beta | `apps/desktop/src/shared/updater.ts` |
+| Old local message queue flushed to the server | `apps/desktop/src/renderer/assistant/legacyQueue.ts` |
+| Browser-stored teams (`maru.bot-groups`) sent to the server once, then the key dropped | `apps/desktop/src/renderer/assistant/legacyGroups.ts` |

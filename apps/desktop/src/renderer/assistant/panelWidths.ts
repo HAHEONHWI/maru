@@ -12,13 +12,6 @@ export const SIDEBAR_WIDTH: PanelWidthConfig = {
   max: 420,
 }
 
-export const RIGHT_RAIL_WIDTH: PanelWidthConfig = {
-  key: 'maru.right-rail-width',
-  default: 320,
-  min: 280,
-  max: 560,
-}
-
 export const WIDTH_STEP = 10
 
 export function clampWidth(value: number, min: number, max: number): number {

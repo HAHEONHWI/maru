@@ -994,6 +994,10 @@ export const METHODS = {
     params: object({}, { refresh: onlyTrue }),
     result: usageList,
   },
+  "media.size": {
+    params: empty,
+    result: object({ files: count, bytes: count }),
+  },
   "document.move": {
     params: object({ id, parent: nullable(id), position: string({ min: 1, max: 1024 }), key }),
     result: documentRecord,

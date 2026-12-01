@@ -27,7 +27,7 @@ export function ConversationMenu() {
 
   return (
     <>
-      <DropdownMenu.Root>
+      <DropdownMenu.Root modal={false}>
         <DropdownMenu.Trigger asChild>
           <IconButton label={t('chat.menu.label')} icon="more" />
         </DropdownMenu.Trigger>

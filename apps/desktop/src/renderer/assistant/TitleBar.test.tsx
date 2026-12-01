@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCurrentLanguage } from '../../shared/i18n'
-import { resetBotGroupsCache, saveBotGroups } from './groups'
+import { resetBotGroupsCache, seedBotGroups } from './groups'
 import { TitleBar } from './TitleBar'
 import { UiProvider } from './ui'
 
@@ -115,7 +115,7 @@ describe('TitleBar sidebar toggle', () => {
   })
 
   it('shows Team label and fallback name in the thread header for team views', () => {
-    saveBotGroups([
+    seedBotGroups([
       {
         id: 'design-review',
         name: 'Design review',

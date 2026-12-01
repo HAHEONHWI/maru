@@ -553,7 +553,7 @@ export function registerRunsIpc({
       return await probe(await sourceFor(location))
     } catch (error) {
       const problem = problemOf(error, 'Could not check that location.')
-      return { location, tmux: false, engines: { 'claude-code': false, cursor: false }, problem }
+      return { location, tmux: false, problem }
     }
   })
 

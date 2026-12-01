@@ -1709,6 +1709,10 @@ export const METHOD_SAMPLES: MethodSamples = {
       { schedule: null, warning: null },
     ],
   },
+  "media.size": {
+    params: [{}],
+    result: [{ files: 0, bytes: 0 }, { files: 3, bytes: 1_610_612_736 }],
+  },
   "usage.list": {
     params: [{}, { refresh: true }],
     result: [

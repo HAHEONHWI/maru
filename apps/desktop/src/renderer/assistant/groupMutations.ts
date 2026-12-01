@@ -5,10 +5,16 @@ import {
   type BotGroup,
 } from '../../shared/groups'
 import { isServerTeam, teamSessionKey } from '../../shared/teams'
-import { deleteBotGroup, getBotGroup, updateBotGroup, type CreateBotGroupInput } from './groups'
+import { getBotGroup } from './groups'
 import { runOptimisticMutation } from './optimisticMutation'
 import type { AssistantStore } from './store'
 import { t } from '../i18n'
+
+export type CreateBotGroupInput = {
+  name: string
+  coordinatorId: string
+  memberIds: readonly string[]
+}
 
 export type GroupStore = Pick<AssistantStore, 'getState' | 'dispatch'> &
   Partial<Pick<AssistantStore, 'createTeam' | 'updateTeam' | 'deleteTeam'>>
@@ -75,7 +81,7 @@ export function updateGroupOptimistic(
       },
     })
   }
-  return Promise.resolve(updateBotGroup(groupId, patch) !== null)
+  return Promise.resolve(false)
 }
 
 export function deleteGroupOptimistic(
@@ -83,18 +89,14 @@ export function deleteGroupOptimistic(
   group: BotGroup,
   onRemoved?: () => void,
 ): Promise<boolean> {
-  if (isServerTeam(group)) {
-    return runOptimisticMutation<null>({
-      failureLabel: t('sidebar.team.deleteFailed', { name: group.name }),
-      apply() {
-        onRemoved?.()
-        return null
-      },
-      rollback: () => undefined,
-      commit: async () => (await store.deleteTeam?.(group.id)) ?? noTeams(),
-    })
-  }
-  deleteBotGroup(group.id)
-  onRemoved?.()
-  return Promise.resolve(true)
+  if (!isServerTeam(group)) return Promise.resolve(false)
+  return runOptimisticMutation<null>({
+    failureLabel: t('sidebar.team.deleteFailed', { name: group.name }),
+    apply() {
+      onRemoved?.()
+      return null
+    },
+    rollback: () => undefined,
+    commit: async () => (await store.deleteTeam?.(group.id)) ?? noTeams(),
+  })
 }

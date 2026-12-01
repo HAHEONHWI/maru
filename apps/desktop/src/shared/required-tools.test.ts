@@ -20,7 +20,7 @@ describe('required-tools catalog', () => {
   })
 
   it('requires tmux on Linux and does not ask for libfuse', () => {
-    expect(toolsForOs('linux').map((tool) => tool.id)).toEqual(['tmux', 'claude-code', 'cursor'])
+    expect(toolsForOs('linux').map((tool) => tool.id)).toEqual(['tmux'])
     expect(setupProbeScript()).not.toContain('libfuse')
   })
 
@@ -32,13 +32,6 @@ describe('required-tools catalog', () => {
     expect(installCommandFor(tmux, 'linux', 'apt')).toBe('sudo apt-get install -y tmux')
     expect(installCommandFor(tmux, 'linux', 'pacman')).toBe('sudo pacman -S --noconfirm tmux')
   })
-
-  it('falls back to other for optional CLIs', () => {
-    const claude = REQUIRED_TOOLS.find((tool) => tool.id === 'claude-code')
-    expect(claude).toBeTruthy()
-    if (!claude) return
-    expect(installCommandFor(claude, 'darwin', 'none')).toMatch(/claude\.ai\/install/)
-  })
 })
 
 describe('parseSetupProbe', () => {
@@ -47,13 +40,10 @@ describe('parseSetupProbe', () => {
 os Darwin
 pkg brew
 tool tmux present
-tool claude-code missing
-tool cursor present
 `)
     expect(result.os).toBe('darwin')
     expect(result.packageManager).toBe('brew')
     expect(result.tools.tmux).toBe(true)
-    expect(result.tools.cursor).toBe(true)
   })
 
   it('maps uname and pkg aliases', () => {
@@ -63,18 +53,14 @@ tool cursor present
   })
 
   it('builds rows and missing required list', () => {
-    const probe = parseSetupProbe(
-      `os Linux\npkg apt\ntool tmux missing\ntool claude-code missing\ntool cursor missing\n`,
-    )
+    const probe = parseSetupProbe(`os Linux\npkg apt\ntool tmux missing\n`)
     const rows = setupRowsFor(probe)
     expect(rows.find((row) => row.tool.id === 'tmux')?.command).toBe('sudo apt-get install -y tmux')
     expect(missingRequired(probe).map((tool) => tool.id)).toEqual(['tmux'])
   })
 
   it('marks brew-needed when Homebrew is absent on macOS', () => {
-    const probe = parseSetupProbe(
-      `os Darwin\npkg none\ntool tmux missing\ntool claude-code missing\ntool cursor missing\n`,
-    )
+    const probe = parseSetupProbe(`os Darwin\npkg none\ntool tmux missing\n`)
     const tmux = setupRowsFor(probe).find((row) => row.tool.id === 'tmux')
     expect(tmux?.needsHomebrew).toBe(true)
     expect(tmux?.command).toBeNull()
@@ -83,9 +69,11 @@ tool cursor present
 })
 
 describe('setupProbeScript', () => {
-  it('emits detectable markers for each catalog tool', () => {
+  it('emits detectable markers for tmux only', () => {
     const script = setupProbeScript()
     expect(script).toContain("echo 'tool tmux present'")
-    expect(script).toContain("echo 'tool claude-code missing'")
+    expect(script).toContain("echo 'tool tmux missing'")
+    expect(script).not.toContain('claude')
+    expect(script).not.toContain('cursor')
   })
 })
