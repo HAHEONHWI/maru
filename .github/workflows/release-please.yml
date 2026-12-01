@@ -21,6 +21,11 @@ jobs:
   release-please:
     runs-on: [self-hosted, Linux, X64, maru-ci-linux]
     steps:
+      - uses: actions/setup-node@v7
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        with:
+          node-version: 24
+          package-manager-cache: false
       - name: Check the requested version
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
         uses: actions/checkout@v4
@@ -34,7 +39,11 @@ jobs:
           REQUESTED: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          latest="$(gh release list --repo "${{ github.repository }}" --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')"
+          latest="$(curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/latest" |
+            node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).tag_name)')"
           node scripts/release-version.mjs --version "${REQUESTED}" --latest "${latest}"
       - name: Close an open release PR so this run opens it with the chosen version
         if: ${{ github.event_name == 'workflow_dispatch' }}
@@ -42,8 +51,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for number in $(gh pr list --repo "${{ github.repository }}" --state open --head release-please--branches--main --json number --jq '.[].number'); do
-            gh pr close "${number}" --repo "${{ github.repository }}" --comment "Closed so the manual release-please run can reopen it with the requested version."
+          api="https://api.github.com/repos/${{ github.repository }}"
+          numbers="$(curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "${api}/pulls?state=open&head=${{ github.repository_owner }}:release-please--branches--main" |
+            node -e 'for (const pr of JSON.parse(require("fs").readFileSync(0, "utf8"))) console.log(pr.number)')"
+          for number in ${numbers}; do
+            curl --fail-with-body --silent --show-error --output /dev/null \
+              --request POST \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              --data '{"body":"Closed so the manual release-please run can reopen it with the requested version."}' \
+              "${api}/issues/${number}/comments"
+            curl --fail-with-body --silent --show-error --output /dev/null \
+              --request PATCH \
+              --header "Authorization: Bearer ${GH_TOKEN}" \
+              --header "Accept: application/vnd.github+json" \
+              --data '{"state":"closed"}' \
+              "${api}/pulls/${number}"
           done
       - uses: googleapis/release-please-action@v5
         id: release
