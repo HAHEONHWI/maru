@@ -69,7 +69,7 @@ A follow-up is a `waiting` row until it fires or is cancelled. A greeting and a 
 - `TURN_TRIGGERS` gains `wake`.
 - `bot` gains optional `checkIn: integer 15..1440 | null`. The server always sends it.
 - `bot.update` takes optional `checkIn: integer 15..1440 | null`. Null turns check-ins off.
-- `bot.create` takes optional `greet: boolean`.
+- `bot.create` takes optional `greet: boolean` and `greetingLanguage: en | ko`.
 - `wake { id, bot, conversation, kind, dueAt, note: text | null, state, turn: id | null, createdAt }`.
 - `wake.list { bot? } -> { wakes }`: the `waiting` wakes, soonest first.
 - `wake.create { id, note } + { bot?, at?, inMinutes? } -> wake`: exactly one of `at` and `inMinutes`. A repeated `id` returns the same row.
@@ -96,7 +96,7 @@ A follow-up is a `waiting` row until it fires or is cancelled. A greeting and a 
 
 ### Greeting
 
-`bot.create { greet: true }` starts one wake turn in the new bot's `main` right after the bot and its folder exist, so the turn reads the bot's instructions. It greets only when a turn could run: when the main conversation's chain (its model override and the bot's chain; there is no account-wide default) is not empty. A repeated `bot.create` with the same id greets once: the greeting row is the record. The app's New bot dialog sends `greet: true`. `maru bot add` greets only with `--greet`. `maru import` never sends it.
+`bot.create { greet: true }` starts one wake turn in the new bot's `main` right after the bot and its folder exist, so the turn reads the bot's instructions. It greets only when a turn could run: when the main conversation's chain (its model override and the bot's chain; there is no account-wide default) is not empty. A repeated `bot.create` with the same id greets once: the greeting row is the record. The app's New bot dialog sends `greet: true` with the resolved app language, including the operating system preference in System mode. The language applies to the greeting turn. `maru bot add` greets only with `--greet`. `maru import` never sends it.
 
 ### Scheduler
 

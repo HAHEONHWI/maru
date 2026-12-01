@@ -244,7 +244,10 @@ export const METHODS = {
   "bot.create": {
     params: object(
       { id, name: label },
-      { conversation: id, template: slug, instructions: text, ...botSettings, greet: boolean },
+      {
+        conversation: id, template: slug, instructions: text, ...botSettings, greet: boolean,
+        greetingLanguage: oneOf(["en", "ko"] as const),
+      },
     ),
     result: bot,
   },

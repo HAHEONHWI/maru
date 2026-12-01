@@ -72,6 +72,7 @@ export type CreateServerBotInput = {
   instructions?: string | null
   chain?: { account: string; model: string } | null
   greet?: boolean
+  greetingLanguage?: Params<'bot.create'>['greetingLanguage']
 }
 
 export type ServerAssistant = {
@@ -993,17 +994,31 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         ...(input.emoji ? { emoji: input.emoji } : {}),
         ...(input.title ? { role: input.title } : {}),
       }
+      const params: Params<'bot.create'> = {
+        id: input.id,
+        name: input.name,
+        conversation: newId(),
+        appearance,
+        ...(input.template ? { template: input.template } : {}),
+        ...(input.chain ? { chain: [input.chain] } : {}),
+        ...(input.instructions ? { instructions: input.instructions } : {}),
+        ...(input.greet === true ? { greet: true } : {}),
+      }
+      const greetingLanguage = input.greet === true ? input.greetingLanguage : undefined
       try {
-        const bot = await deps.call('bot.create', {
-          id: input.id,
-          name: input.name,
-          conversation: newId(),
-          appearance,
-          ...(input.template ? { template: input.template } : {}),
-          ...(input.chain ? { chain: [input.chain] } : {}),
-          ...(input.instructions ? { instructions: input.instructions } : {}),
-          ...(input.greet === true ? { greet: true } : {}),
-        })
+        const bot = await deps
+          .call('bot.create', greetingLanguage ? { ...params, greetingLanguage } : params)
+          .catch((error: unknown) => {
+            if (
+              greetingLanguage &&
+              error instanceof MaruServerCallError &&
+              error.code === 'invalid_params' &&
+              error.message === 'unknown field'
+            ) {
+              return deps.call('bot.create', params)
+            }
+            throw error
+          })
         return { ok: true, agentId: bot.id }
       } catch (error) {
         return { ok: false, error: errorText(error) }
