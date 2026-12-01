@@ -81,6 +81,7 @@ const TERMINAL_GONE = "the worker's terminal is gone";
 const HOME_FOLDER = "~";
 const LAUNCH_KINDS: ReadonlySet<Worker["kind"]> = new Set(["terminal", "local-agent"]);
 const BYTES_PER_GIB = 1024 ** 3;
+const MIN_WORKER_LIMIT = 2;
 
 export const ENGINE_MEMORY_FLOOR: Readonly<Record<string, number>> = {
   claude: 2 * BYTES_PER_GIB,
@@ -272,6 +273,7 @@ function placeDeviceOf(
   const online = primary || device.state !== "offline";
   const freeMemory = primary ? local.freeMemory : online ? reported : null;
   const loadPerCore = loadPerCoreOf(device, primary ? local : null);
+  const cores = primary ? local.cores : device.capacity?.cores;
   const workspace = primary ? folderExists(host, folder) : undefined;
   return {
     id: device.id,
@@ -283,7 +285,20 @@ function placeDeviceOf(
     engineProblem,
     ...(workspace === undefined ? {} : { workspace }),
     loadPerCore,
+    activeWorkers: activeWorkersOn(host.db, device.id),
+    workerLimit: workerLimitOf(cores),
   };
+}
+
+function activeWorkersOn(db: DatabaseSync, deviceId: string): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS active FROM workers WHERE device_id = ? AND status IN ('running', 'waiting', 'blocked')")
+    .get(deviceId);
+  return row === undefined ? 0 : Number(row.active);
+}
+
+function workerLimitOf(cores: number | undefined): number | null {
+  return cores === undefined || cores <= 0 ? null : Math.max(MIN_WORKER_LIMIT, Math.floor(cores / 2));
 }
 
 function loadPerCoreOf(device: Device, local: LocalCapacity | null): number | null {

@@ -8,6 +8,8 @@ export interface PlaceDevice {
   readonly engineProblem?: string | null;
   readonly workspace?: boolean;
   readonly loadPerCore?: number | null;
+  readonly activeWorkers?: number;
+  readonly workerLimit?: number | null;
 }
 
 export interface PlaceInput {
@@ -58,10 +60,21 @@ export function problemOf(device: PlaceDevice, input: Pick<PlaceInput, "memoryFl
   if (device.online === false) return `the device ${label} is offline`;
   if (device.engineProblem !== undefined && device.engineProblem !== null) return device.engineProblem;
   const floor = input.memoryFloor;
-  if (!device.primary && device.freeMemory !== null && floor !== undefined && floor !== null && device.freeMemory < floor) {
+  if (device.freeMemory !== null && floor !== undefined && floor !== null && device.freeMemory < floor) {
     return `the device ${label} has too little free memory`;
   }
   return null;
+}
+
+function crowdedProblem(device: PlaceDevice): string | null {
+  const limit = device.workerLimit;
+  const active = device.activeWorkers ?? 0;
+  if (limit === undefined || limit === null || active < limit) return null;
+  return `the device ${device.name ?? device.id} is already running ${String(active)} Workers`;
+}
+
+function autoProblem(device: PlaceDevice, input: Pick<PlaceInput, "memoryFloor">): string | null {
+  return problemOf(device, input) ?? crowdedProblem(device);
 }
 
 export function workspacePinFor(pins: readonly WorkspacePin[], folder: string): string | null {
@@ -81,7 +94,7 @@ function pinned(input: PlaceInput, id: string, reason: string): Placement {
 }
 
 function automatic(input: PlaceInput): Placement {
-  const ready = input.devices.filter((device) => problemOf(device, input) === null);
+  const ready = input.devices.filter((device) => autoProblem(device, input) === null);
   const withWorkspace = ready.filter((device) => device.workspace === true);
   const candidates = withWorkspace.length === 0 ? ready : withWorkspace;
   const narrowed = candidates.length < ready.length;
@@ -94,11 +107,11 @@ function automatic(input: PlaceInput): Placement {
   if (fallback !== undefined) return { placed: true, device: fallback.id, reason: PLACEMENT_REASONS.default };
   const primary = ready.find((device) => device.primary);
   if (primary !== undefined) return { placed: true, device: primary.id, reason: PLACEMENT_REASONS.primary };
-  return { placed: false, device: null, reason: "no device can run this job", choices: choicesOf(input) };
+  return { placed: false, device: null, reason: "no device can run this job", choices: choicesOf(input, autoProblem) };
 }
 
-function choicesOf(input: PlaceInput): readonly string[] {
-  const problems = input.devices.map((device) => problemOf(device, input));
+function choicesOf(input: PlaceInput, check: typeof problemOf = problemOf): readonly string[] {
+  const problems = input.devices.map((device) => check(device, input));
   const failed = problems.filter((problem): problem is string => problem !== null);
   return failed.length < problems.length ? [...failed, "choose another device"] : failed;
 }
