@@ -75,8 +75,6 @@ export type SettingsSection =
 
 type Props = {
   collapsed: boolean
-  onToggleCollapsed(): void
-  onNewBot?(): void
   onOpenSettings(section: SettingsSection): void
   onOpenBotInfo?(agentId: string): void
   width: number
@@ -752,8 +750,6 @@ function UserChip({
 
 export function Sidebar({
   collapsed,
-  onToggleCollapsed,
-  onNewBot,
   onOpenSettings,
   onOpenBotInfo,
   width,
@@ -765,7 +761,6 @@ export function Sidebar({
   onResizeDragChange,
 }: Props) {
   const t = useT()
-  const handleNewBot = onNewBot ?? (() => undefined)
   const { store } = useAssistant()
   const state = useAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])
@@ -1142,18 +1137,6 @@ export function Sidebar({
       <div className="sidebar-bottom">
         {layout === 'rail' ? (
           <div className="sidebar-rail-actions">
-            <IconButton
-              label={t('sidebar.expandSidebar')}
-              icon="sidebar"
-              hintSide="right"
-              onClick={onToggleCollapsed}
-            />
-            <IconButton
-              label={t('sidebar.newBot')}
-              icon="plus"
-              hintSide="right"
-              onClick={handleNewBot}
-            />
             <IconButton
               label={t('sidebar.newTeam')}
               icon="compose"

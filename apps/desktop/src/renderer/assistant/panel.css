@@ -765,14 +765,11 @@ html:lang(ko)
 .group-rail-avatar {
   position: relative;
   display: inline-flex;
-  width: var(--size-avatar-rail);
-  height: var(--size-avatar-rail);
 }
 
 .group-rail-avatar .avatar {
-  width: var(--size-avatar-rail);
-  height: var(--size-avatar-rail);
-  font-size: var(--text-lg);
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
 }
 
 .group-rail-badge {
@@ -1130,8 +1127,8 @@ html:lang(ko)
   background: var(--bg-hover);
 }
 
-.bot-rail-item[aria-pressed='true'] {
-  background: var(--bg-secondary-active);
+:is(.bot-rail-item, .group-row-rail)[aria-pressed='true'] {
+  background: var(--accent-soft);
 }
 
 .bot-rail-avatar {
@@ -1140,9 +1137,8 @@ html:lang(ko)
 }
 
 .bot-rail-avatar .avatar {
-  width: var(--size-avatar-rail);
-  height: var(--size-avatar-rail);
-  font-size: var(--text-lg);
+  width: var(--size-avatar-md);
+  height: var(--size-avatar-md);
 }
 
 .bot-rail-avatar .count-badge {
@@ -1158,6 +1154,13 @@ html:lang(ko)
   flex-direction: column;
   align-items: center;
   gap: var(--space-1);
+}
+
+.sidebar-rail-actions::before {
+  content: '';
+  width: var(--size-avatar-md);
+  height: var(--hairline);
+  background: var(--border-primary-translucent);
 }
 
 .sidebar-bottom {
@@ -1195,7 +1198,7 @@ html:lang(ko)
 .assistant[data-sidebar='collapsed'] .sidebar-scroll {
   align-items: center;
   gap: var(--space-2);
-  padding: var(--focus-ring-clearance) var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-2) var(--space-4);
 }
 
 .assistant[data-sidebar='collapsed'] .group-row {
