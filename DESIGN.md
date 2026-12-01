@@ -91,9 +91,11 @@ The chat input leaves placeholder text unselectable when empty and keeps typed t
 
 Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px.
 
+The collapsed sidebar draws on the workspace surface and blends to the expanded sidebar surface with the width transition. On macOS the collapsed title bar limits window dragging to a blank strip clear of the leading controls. The workspace frame starts below the title bar and uses a half-pixel stroke. Footer action glyphs use 16px and the account control stays at the bottom.
+
 `--size-titlebar` is 52px and `--size-topbar` points at it. `--size-titlebar-compact` is 44px. The bar still uses 52px; nothing switches to 44px until a compact mode is specified. `--chat-min-width` points at `--pane-min-width` (no separate number was given). `--palette-radius` points at `--radius-2xl` and `--palette-inset` points at `--space-2`. `--list-item-radius` points at `--radius-base`.
 
-`--sidebar-width` defaults to `272px` and the user may drag it between 160 and 420 px (`maru.sidebar-width` in `localStorage`). Dragging below 160 px snaps to the avatar rail (`--sidebar-rail-width`), and dragging the rail edge right past 160 px reopens it at the pointer; the sidebar toggle switches between that rail and the last expanded width. Roster layout steps follow the sidebar width: **wide** (at least 260 px, 3-column pinned grid), **medium** (160–259 px, 2 then 1 pinned columns), **rail** (collapsed). `--right-rail-width` stays `320px`. The window has no right sidebar to drag. Pinned bots (and their order) are stored in `maru.pinned-agents`. Unpinned bot order is stored in `maru.agent-order`. Hidden bots are stored in `maru.hidden-agents`. Teams (name, members, session key) are stored in `maru.bot-groups`. The roster has no Recent list.
+`--sidebar-width` defaults to `272px` and the user may drag it between 160 and 420 px (`maru.sidebar-width` in `localStorage`). Dragging below 160 px snaps to the avatar rail (`--sidebar-rail-width`), and the title-bar toggle restores the last expanded width. The resize handle is available at expanded widths. Roster layout steps follow the sidebar width: **wide** (at least 260 px, 3-column pinned grid), **medium** (160–259 px, 2 then 1 pinned columns), **rail** (collapsed). `--right-rail-width` stays `320px`. The window has no right sidebar to drag. Pinned bots (and their order) are stored in `maru.pinned-agents`. Unpinned bot order is stored in `maru.agent-order`. Hidden bots are stored in `maru.hidden-agents`. Teams (name, members, session key) are stored in `maru.bot-groups`. The roster has no Recent list.
 
 Motion follows spec 0010. `--duration` is `--duration-normal` (.15s). `--duration-fast` is .1s and `--duration-slow` is .2s. `--easing` and `--easing-standard` are `--easing-sharp`. `--easing-emphasized` is `--easing-drawer`.
 
@@ -638,7 +640,7 @@ Group titles use the colour solid, icons use it at `--group-icon-mix` (70%), and
 | `--size-image-chat` | `200px` |
 | `--lightbox-toolbar-height` | `44px` |
 | `--sidebar-width` | `272px` |
-| `--sidebar-rail-width` | `64px` |
+| `--sidebar-rail-width` | `56px` |
 | `--right-rail-width` | `320px` |
 | `--column-width` | `720px` |
 | `--pane-min-width` | `240px` |

@@ -1,5 +1,12 @@
+@property --sidebar-surface {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: transparent;
+}
+
 .assistant {
   --sidebar-track-width: var(--sidebar-width);
+  --sidebar-surface: var(--chrome-sidebar);
 
   position: relative;
   display: flex;
@@ -16,11 +23,12 @@
 .assistant:not([data-popout])::before {
   position: absolute;
   z-index: 3;
-  inset: 0 0 0 var(--sidebar-track-width);
-  border: var(--hairline) solid var(--border-secondary-translucent);
+  inset: 0;
+  inset-inline-start: var(--sidebar-track-width);
+  border: calc(var(--hairline) / 2) solid var(--border-tertiary-translucent);
   border-radius: var(--radius-3xl);
-  box-shadow: 0 0 0 var(--radius-3xl) var(--chrome-sidebar);
-  clip-path: inset(0);
+  box-shadow: 0 0 0 var(--radius-3xl) var(--sidebar-surface);
+  clip-path: inset(var(--size-topbar) 0 0);
   content: '';
   pointer-events: none;
 }
@@ -70,8 +78,8 @@ html:lang(ko)
   flex-shrink: 0;
   height: var(--size-topbar);
   background:
-    linear-gradient(var(--chrome-sidebar), var(--chrome-sidebar)) left / var(--sidebar-track-width)
-      100% no-repeat,
+    linear-gradient(var(--sidebar-surface), var(--sidebar-surface)) left /
+      var(--sidebar-track-width) 100% no-repeat,
     linear-gradient(
         var(--chrome-bar),
         color-mix(in srgb, var(--chrome-bar) 88%, var(--chrome-bg)) 25%,
@@ -89,6 +97,21 @@ html:lang(ko)
   padding-inline-start: var(--titlebar-traffic-inset);
 }
 
+.assistant[data-platform='darwin'][data-sidebar='collapsed'] .titlebar {
+  -webkit-app-region: no-drag;
+}
+
+.assistant[data-platform='darwin'][data-sidebar='collapsed'] .titlebar-workspace::before {
+  grid-area: 1 / 1;
+  align-self: stretch;
+  margin-inline-start: calc(
+    var(--titlebar-traffic-inset) + var(--size-control) * 3 + var(--space-4) -
+      var(--sidebar-rail-width)
+  );
+  content: '';
+  -webkit-app-region: drag;
+}
+
 .titlebar-section {
   display: flex;
   align-items: center;
@@ -99,6 +122,7 @@ html:lang(ko)
 .titlebar-start {
   z-index: 1;
   justify-content: flex-start;
+  min-width: max-content;
   gap: var(--space-1-5);
   padding-inline: var(--space-3);
 }
@@ -1190,12 +1214,26 @@ html:lang(ko)
 
 .assistant[data-sidebar='collapsed'] {
   --sidebar-track-width: var(--sidebar-rail-width);
+  --sidebar-surface: var(--chrome-bg);
+}
+
+.assistant[data-sidebar='collapsed'] .sidebar {
+  background-color: var(--chrome-bg);
 }
 
 .assistant[data-sidebar='collapsed'] .sidebar-scroll {
   align-items: center;
   gap: var(--space-2);
   padding: var(--focus-ring-clearance) var(--space-2) var(--space-4);
+}
+
+.assistant[data-sidebar='collapsed'] .sidebar .sidebar-scroll {
+  padding-inline: var(--space-1);
+}
+
+.assistant[data-sidebar='collapsed'] .sidebar-rail-actions > .icon-button > .icon {
+  width: 16px;
+  height: 16px;
 }
 
 .assistant[data-sidebar='collapsed'] .group-row {

@@ -44,13 +44,7 @@ import {
 } from './pinnedAgents'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { useServerConnectorsApi } from './useServerConnectors'
-import {
-  pinnedColumns,
-  rosterLayout,
-  SIDEBAR_RAIL_WIDTH,
-  truncatePreview,
-  type RosterLayout,
-} from './rosterLayout'
+import { pinnedColumns, rosterLayout, truncatePreview, type RosterLayout } from './rosterLayout'
 import { selectAgentPending, selectAgents } from './store'
 import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
 import { Hint, IconButton } from './ui'
@@ -936,11 +930,16 @@ export function Sidebar({
 
   return (
     <aside
+      id="assistant-sidebar"
       className="sidebar"
       data-roster-layout={layout}
       data-theme={resolvedTheme}
       data-material={appearance.material}
-      style={appearance.material === 'solid' ? { backgroundColor: sidebarBg } : undefined}
+      style={
+        appearance.material === 'solid' && layout !== 'rail'
+          ? { backgroundColor: sidebarBg }
+          : undefined
+      }
       aria-label={t('sidebar.botRoster')}
     >
       <nav className="sidebar-scroll" aria-label={t('sidebar.bots')}>
@@ -1210,18 +1209,20 @@ export function Sidebar({
           }}
         />
       )}
-      <PanelResizeHandle
-        label={t('sidebar.resizeSidebar')}
-        edge="end"
-        value={layout === 'rail' ? SIDEBAR_RAIL_WIDTH : width}
-        min={widthMin}
-        max={widthMax}
-        direction={1}
-        onChange={onWidthChange}
-        onReset={onWidthReset}
-        onDragChange={onResizeDragChange}
-        onCollapse={onCollapseToRail}
-      />
+      {layout !== 'rail' && (
+        <PanelResizeHandle
+          label={t('sidebar.resizeSidebar')}
+          edge="end"
+          value={width}
+          min={widthMin}
+          max={widthMax}
+          direction={1}
+          onChange={onWidthChange}
+          onReset={onWidthReset}
+          onDragChange={onResizeDragChange}
+          onCollapse={onCollapseToRail}
+        />
+      )}
     </aside>
   )
 }

@@ -1,5 +1,21 @@
+@media (prefers-reduced-motion: no-preference) {
+  .assistant {
+    transition: --sidebar-surface var(--duration-slow) var(--easing);
+  }
+
+  .assistant:not([data-popout])::before {
+    transition: inset-inline-start var(--duration-slow) var(--easing);
+  }
+
+  .titlebar {
+    transition: background-size var(--duration-slow) var(--easing);
+  }
+}
+
 .sidebar {
-  transition: width var(--duration-slow) var(--easing);
+  transition:
+    width var(--duration-slow) var(--easing),
+    background-color var(--duration-slow) var(--easing);
   will-change: width;
 }
 
@@ -18,6 +34,9 @@
   animation: motion-fade-in var(--duration) var(--easing);
 }
 
+.assistant[data-resizing='true'],
+.assistant[data-resizing='true']::before,
+.assistant[data-resizing='true'] .titlebar,
 .assistant[data-resizing='true'] .sidebar,
 .assistant[data-resizing='true'] .sidebar * {
   transition: none;

@@ -74,7 +74,10 @@ function Panel() {
 
   const toggleSidebar = () => setCollapsed((value) => !value)
   const sidebarCollapsed = collapsed
-  const collapseSidebarToRail = () => setCollapsed(true)
+  const collapseSidebarToRail = () => {
+    setResizing(false)
+    setCollapsed(true)
+  }
   const setSidebarWidth = (next: number) => {
     setCollapsed(false)
     sidebar.setWidth(next)
