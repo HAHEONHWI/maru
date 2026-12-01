@@ -330,3 +330,16 @@ produced. Lines that start with `held` are kept because a live feed yml,
 `support.json`, or the published `install.sh` still needs them. They become
 deletable after the first stable release with this layout. Pass `--apply` to delete
 the listed objects. A workflow never runs it.
+
+## Remove in 0.3.0
+
+These one-time migrations only serve installs that update from old builds. Delete each
+one in 0.3.0, once supported versions no longer need it (noted 2026-12-01, issue 1232).
+
+| Migration | Where |
+|---|---|
+| `gateway-device.json` and `gateway-connection.json` renamed to the current names | `apps/desktop/src/main/connection/settings-files.ts`, `LEGACY_DIRS` in `apps/desktop/src/main/identity.ts` |
+| Legacy `runs-settings.json` path | `apps/desktop/src/main/index.ts`, `apps/desktop/src/main/runs/index.ts` |
+| Nightly and dev update channel mapped to beta | `apps/desktop/src/shared/updater.ts` |
+| Old local message queue flushed to the server | `apps/desktop/src/renderer/assistant/legacyQueue.ts` |
+| Browser-stored teams (`maru.bot-groups`) sent to the server once, then the key dropped | `apps/desktop/src/renderer/assistant/legacyGroups.ts` |

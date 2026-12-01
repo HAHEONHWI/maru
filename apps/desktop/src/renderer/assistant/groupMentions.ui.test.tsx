@@ -11,7 +11,8 @@ import { agentAppearanceStore } from './agentAppearance'
 import { Composer, type ComposerIntent } from './Composer'
 import { Conversation } from './Conversation'
 import { AssistantContext, type AssistantEnvironment } from './context'
-import { createBotGroup, resetBotGroupsCache } from './groups'
+import { resetBotGroupsCache } from './groups'
+import { seedGroup } from './groupFixture.test-util'
 import { createAssistantStore, type AssistantState, type AssistantStore } from './store'
 import { Thread, type ThreadItem } from './Thread'
 import { UiProvider } from './ui'
@@ -682,7 +683,7 @@ describe('Conversation group vs 1:1 mention wiring', () => {
   }
 
   it('offers the other bots in a direct chat and every member in a group chat', async () => {
-    const group = createBotGroup({
+    const group = seedGroup({
       name: 'Launch',
       coordinatorId: 'chief',
       memberIds: ['chief', 'research', 'writer'],
@@ -734,7 +735,7 @@ describe('Conversation group vs 1:1 mention wiring', () => {
   })
 
   it('opens a mentioned bot or team from a sent message and leaves a removed bot plain', async () => {
-    const group = createBotGroup({
+    const group = seedGroup({
       name: 'Launch',
       coordinatorId: 'chief',
       memberIds: ['chief', 'research', 'writer', 'gone'],

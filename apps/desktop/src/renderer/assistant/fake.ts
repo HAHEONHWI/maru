@@ -43,7 +43,7 @@ import {
   REPLY,
   WIDE_REPLY,
 } from './fakeText'
-import { saveBotGroups } from './groups'
+import { seedBotGroups } from './groups'
 import { applyQueueAction } from './messageQueueModel'
 import { workStepsFixture } from './workStepsFixture'
 import { usageLimitFixture } from './usageLimitFixture'
@@ -1632,7 +1632,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       const name = agents.find((candidate) => candidate.id === id)?.name ?? id
       return { id, name, displayName: name }
     })
-    saveBotGroups([
+    seedBotGroups([
       designGroup,
       {
         id: 'desk',

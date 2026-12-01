@@ -79,12 +79,11 @@ export function focusPaneContent(paneId: string, kind: PaneKind): void {
   region?.focus()
 }
 
-export type WorkspaceRegion = 'sidebar' | 'workspace' | 'rail'
+export type WorkspaceRegion = 'sidebar' | 'workspace'
 
 const REGION_SELECTOR: Record<WorkspaceRegion, string> = {
   sidebar: '.sidebar',
   workspace: '.workspace',
-  rail: '.right-rail',
 }
 
 function firstFocusable(root: HTMLElement): HTMLElement | null {
@@ -99,13 +98,8 @@ function firstFocusable(root: HTMLElement): HTMLElement | null {
   return null
 }
 
-export function listWorkspaceRegions(root: ParentNode = document): WorkspaceRegion[] {
-  const regions: WorkspaceRegion[] = ['sidebar', 'workspace']
-  const rail = root.querySelector<HTMLElement>(REGION_SELECTOR.rail)
-  if (rail && rail.getAttribute('aria-hidden') !== 'true' && rail.inert !== true) {
-    regions.push('rail')
-  }
-  return regions
+export function listWorkspaceRegions(): WorkspaceRegion[] {
+  return ['sidebar', 'workspace']
 }
 
 export function focusWorkspaceRegion(region: WorkspaceRegion, root: ParentNode = document): void {
@@ -120,8 +114,8 @@ export function focusWorkspaceRegion(region: WorkspaceRegion, root: ParentNode =
   el.focus()
 }
 
-export function cycleWorkspaceRegion(root: ParentNode = document): WorkspaceRegion | null {
-  const regions = listWorkspaceRegions(root)
+export function cycleWorkspaceRegion(): WorkspaceRegion | null {
+  const regions = listWorkspaceRegions()
   if (regions.length === 0) return null
   const active = document.activeElement
   let index = -1
@@ -130,6 +124,6 @@ export function cycleWorkspaceRegion(root: ParentNode = document): WorkspaceRegi
   }
   const next = regions[(index + 1) % regions.length]
   if (!next) return null
-  focusWorkspaceRegion(next, root)
+  focusWorkspaceRegion(next)
   return next
 }

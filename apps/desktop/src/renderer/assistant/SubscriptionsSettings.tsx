@@ -10,6 +10,7 @@ import {
   signInRowView,
   subscriptionEngineSpec,
   actionErrorText,
+  type EngineCliState,
   type HttpProvider,
   type SubscriptionAccountGroup,
   type SubscriptionActionInput,
@@ -458,6 +459,41 @@ function ApiKeyPanel({
   )
 }
 
+function CliLine({ cli }: { cli: EngineCliState }) {
+  const t = useT()
+  const [copied, setCopied] = useState(false)
+  const status = !cli.installed
+    ? t('models.cli.notInstalled')
+    : cli.signedIn === true
+      ? t('models.cli.signedIn')
+      : cli.signedIn === false
+        ? t('models.cli.signedOut')
+        : t('models.cli.installed')
+  return (
+    <span className="subscription-device-cli" data-installed={cli.installed}>
+      <span>{t('models.cli.label')}</span>
+      <span>{cli.version ? `${status} · ${cli.version}` : status}</span>
+      {cli.installCommand && (
+        <>
+          <code className="subscription-device-command">{cli.installCommand}</code>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(cli.installCommand ?? '').then(
+                () => setCopied(true),
+                () => undefined,
+              )
+            }}
+          >
+            {copied ? t('models.cli.copied') : t('models.cli.copy')}
+          </button>
+        </>
+      )}
+    </span>
+  )
+}
+
 function DeviceRow({
   device,
   busy,
@@ -525,6 +561,7 @@ function DeviceRow({
         {device.planShared === false && !device.signingIn && (
           <span className="subscription-device-hint">{t('models.subs.planNotShared')}</span>
         )}
+        {device.cli && <CliLine cli={device.cli} />}
       </div>
       <div className="inline-controls">
         {showUsage && device.usageUrl && (

@@ -339,7 +339,6 @@ export type SaveSettingsResult =
 export interface LocationCapabilities {
   readonly location: LocationId
   readonly tmux: boolean
-  readonly engines: Readonly<Record<RunEngine, boolean>>
   
   readonly problem: string | null
 }

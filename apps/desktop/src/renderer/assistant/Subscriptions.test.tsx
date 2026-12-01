@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
 import {
   buildSubscriptionsSnapshot,
+  engineCliState,
   type ConnectedServerSummary,
   type ServerAccountEntry,
   type SubscriptionsApi,
@@ -341,6 +342,55 @@ describe('Subscriptions UI', () => {
     await vi.waitFor(() => {
       expect(activeHarness.signIn).toHaveBeenCalledWith({ serverId: 'gpu', accountId: 'plan-gpu' })
     })
+  })
+
+  it('shows per device whether the engine CLI is installed and signed in, with the install command when it is missing', async () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const harness = createHarnessApi([
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        account: {
+          kind: 'subscription',
+          id: 'claude-mac',
+          label: 'Claude Pro',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        },
+        cli: engineCliState('claude', { version: '2.1.0', signedIn: true }),
+      },
+      {
+        serverId: 'gpu',
+        deviceName: 'GPU server',
+        account: {
+          kind: 'subscription',
+          id: 'claude-gpu',
+          label: 'Claude Pro',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        },
+        cli: engineCliState('claude', null),
+      },
+    ])
+    await mountWithSubscriptions(harness.api, <SubscriptionsSettings />)
+
+    const installed = await screen.findByText('Installed, signed in · 2.1.0')
+    expect(installed.closest('.subscription-device-cli')?.getAttribute('data-installed')).toBe(
+      'true',
+    )
+    const missing = screen.getByText('Not installed').closest('.subscription-device-cli')
+    expect(missing?.getAttribute('data-installed')).toBe('false')
+    const line = within(missing as HTMLElement)
+    expect(line.getByText('curl -fsSL https://claude.ai/install.sh | bash')).toBeTruthy()
+    fireEvent.click(line.getByRole('button', { name: 'Copy command' }))
+    await vi.waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith('curl -fsSL https://claude.ai/install.sh | bash'),
+    )
   })
 
   it('lists each usage window with its reset time on the account card', async () => {

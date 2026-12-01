@@ -1,15 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClientPrefsApi, ClientPrefsSnapshot } from '../../shared/client-prefs'
-import type { BotGroup } from '../../shared/groups'
 import { startClientPrefs } from './clientPrefs'
-import {
-  BOT_GROUPS_KEY,
-  createBotGroup,
-  loadBotGroups,
-  resetBotGroupsCache,
-  subscribeBotGroups,
-} from './groups'
+import { loadBotGroups, resetBotGroupsCache } from './groups'
 import {
   loadPinnedAgents,
   pinAgent,
@@ -18,16 +11,6 @@ import {
   subscribePinnedAgents,
   unpinAgent,
 } from './pinnedAgents'
-
-const serverGroup: BotGroup = {
-  id: 'ops',
-  name: 'Ops',
-  coordinatorId: 'main',
-  memberIds: ['main', 'helper'],
-  sessionKey: 'agent:main:group-ops',
-  createdAt: 1,
-  updatedAt: 1,
-}
 
 function fakeApi(initial: ClientPrefsSnapshot) {
   const listeners = new Set<(snapshot: ClientPrefsSnapshot) => void>()
@@ -72,30 +55,24 @@ describe('startClientPrefs', () => {
 
   it('follows the server and writes through it without touching local copies', async () => {
     window.localStorage.setItem(PINNED_AGENTS_KEY, JSON.stringify(['local']))
-    const { api, push } = fakeApi({ synced: true, pins: ['main'], groups: [serverGroup] })
+    const { api, push } = fakeApi({ synced: true, pins: ['main'], groups: [] })
     const pinsChanged = vi.fn()
-    const groupsChanged = vi.fn()
     subscribePinnedAgents(pinsChanged)
-    subscribeBotGroups(groupsChanged)
     const stop = startClientPrefs(api)
     await vi.waitFor(() => expect(loadPinnedAgents()).toEqual(['main']))
 
-    expect(loadBotGroups()).toEqual([serverGroup])
+    expect(loadBotGroups()).toEqual([])
     pinAgent('helper')
     expect(loadPinnedAgents()).toEqual(['main', 'helper'])
     expect(api.setPins).toHaveBeenLastCalledWith(['main', 'helper'])
     unpinAgent('main')
     expect(api.setPins).toHaveBeenLastCalledWith(['helper'])
-    const created = createBotGroup({ name: 'Lab', coordinatorId: 'main', memberIds: ['helper'] })
-    expect(api.setGroups).toHaveBeenLastCalledWith([serverGroup, created])
     expect(window.localStorage.getItem(PINNED_AGENTS_KEY)).toBe(JSON.stringify(['local']))
-    expect(window.localStorage.getItem(BOT_GROUPS_KEY)).toBeNull()
 
     push({ synced: true, pins: ['other'], groups: [] })
     expect(loadPinnedAgents()).toEqual(['other'])
     expect(loadBotGroups()).toEqual([])
     expect(pinsChanged).toHaveBeenCalled()
-    expect(groupsChanged).toHaveBeenCalled()
 
     push({ synced: false, pins: [], groups: [] })
     expect(loadPinnedAgents()).toEqual(['local'])
