@@ -1216,6 +1216,7 @@ function timelineFor(
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
+    atHistoryStart: state.historyPaging[sessionKey]?.older === 'start',
     group: null,
   })
 }
