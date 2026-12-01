@@ -25,12 +25,18 @@
   z-index: 3;
   inset: 0;
   inset-inline-start: var(--sidebar-track-width);
-  border: calc(var(--hairline) / 2) solid var(--border-tertiary-translucent);
+  border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-3xl);
   box-shadow: 0 0 0 var(--radius-3xl) var(--sidebar-surface);
-  clip-path: inset(var(--size-topbar) 0 0);
+  clip-path: inset(0);
   content: '';
   pointer-events: none;
+}
+
+.assistant[data-sidebar='collapsed']:not([data-popout])::before {
+  border-width: calc(var(--hairline) / 2);
+  border-color: var(--border-tertiary-translucent);
+  clip-path: inset(var(--size-topbar) 0 0);
 }
 
 :where(
