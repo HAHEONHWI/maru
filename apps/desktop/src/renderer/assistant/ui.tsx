@@ -25,9 +25,11 @@ export function Hint({
   label,
   side = 'bottom',
   railExtension,
+  content,
   children,
 }: {
   label: string
+  content?: ReactNode
   side?: Side
   railExtension?: { selectedColor?: string }
   children: ReactElement
@@ -52,7 +54,11 @@ export function Hint({
           sideOffset={railExtension ? -1 : 6}
           collisionPadding={8}
         >
-          {railExtension ? <span className="bot-rail-hint-label">{label}</span> : label}
+          {railExtension ? (
+            <span className="bot-rail-hint-label">{label}</span>
+          ) : (
+            (content ?? label)
+          )}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>

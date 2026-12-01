@@ -129,6 +129,17 @@ describe("work on a joined device", () => {
     expect(echoed.stdout).toBe("ok\n");
   });
 
+  it("lists the version a joined device reports, and keeps it when the device goes offline", async () => {
+    const made = await world();
+    const version = (await callMethod(made.primary.socketPath, "app.version", { version: "0.1.0", minServer: "0.1.0" })).version;
+    const listed = async () => (await callMethod(made.primary.socketPath, "device.list", {})).devices;
+    await until(async () => (await listed()).find((item) => item.id === made.device)?.version === version, "the device version");
+    await made.joined.close();
+    const after = (await listed()).find((item) => item.id === made.device);
+    expect(after?.version).toBe(version);
+    expect((await listed()).find((item) => item.kind === "primary")?.version).toBe(version);
+  });
+
   it("finds and reads files on the joined device", async () => {
     const made = await world();
     mkdirSync(join(made.home, "Downloads"));

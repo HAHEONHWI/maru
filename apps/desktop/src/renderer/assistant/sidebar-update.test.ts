@@ -1,129 +1,194 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import type { UpdateGate, UpdateStatus, UpdaterSnapshot } from '../../shared/updater'
+import type { UpdateDevice, UpdateGate, UpdateStatus, UpdaterSnapshot } from '../../shared/updater'
 import {
-  FAKE_SIDEBAR_UPDATE_VERSION,
   fakeSidebarUpdate,
   nextSidebarUpdate,
   sidebarUpdate,
   sidebarUpdateLabel,
-  type SidebarUpdate,
+  sidebarUpdateProgress,
+  sidebarUpdateTarget,
+  type SidebarUpdateRow,
 } from './sidebar-update'
+import { t } from '../i18n'
 
 function view(
   status: UpdateStatus,
   gate: UpdateGate = { kind: 'hidden' },
   server: string | null = null,
-): Pick<UpdaterSnapshot, 'status' | 'gate' | 'currentVersion' | 'server'> {
-  return { status, gate, currentVersion: '0.1.0', server }
+  devices: readonly UpdateDevice[] = [],
+): Pick<UpdaterSnapshot, 'status' | 'gate' | 'currentVersion' | 'server' | 'devices'> {
+  return { status, gate, currentVersion: '0.1.0', server, devices }
 }
 
-function sidebarUpdateVersion(snapshot: Parameters<typeof sidebarUpdate>[0]): string | null {
-  const update = sidebarUpdate(snapshot)
-  return update ? sidebarUpdateLabel(update) : null
-}
+const mac = (version: string, online = true): UpdateDevice => ({
+  id: 'mac',
+  name: 'Test Mac',
+  version,
+  online,
+  lastSeenAt: '2026-03-04T09:30:00.000Z',
+})
 
-const app = (version: string): SidebarUpdate => ({ version, target: 'app' })
+const summary = (rows: readonly SidebarUpdateRow[]) =>
+  rows.map((row) => `${row.device}:${row.installed}>${row.offered}:${row.state}`)
 
-describe('sidebarUpdateVersion', () => {
-  it('hides the button when there is no update', () => {
-    expect(sidebarUpdateVersion(null)).toBeNull()
-    expect(sidebarUpdateVersion(undefined)).toBeNull()
-    expect(sidebarUpdateVersion(view({ kind: 'idle' }))).toBeNull()
-    expect(sidebarUpdateVersion(view({ kind: 'not-available' }))).toBeNull()
-    expect(sidebarUpdateVersion(view({ kind: 'checking' }))).toBeNull()
-    expect(sidebarUpdateVersion(view({ kind: 'disabled', reason: 'dev' }))).toBeNull()
-    expect(sidebarUpdateVersion(view({ kind: 'error', message: 'offline' }))).toBeNull()
-  })
-
-  it('shows the ready or available version', () => {
-    expect(sidebarUpdateVersion(view({ kind: 'ready', version: '0.2.0' }))).toBe('0.2.0')
-    expect(sidebarUpdateVersion(view({ kind: 'available', version: '0.2.1' }))).toBe('0.2.1')
-    expect(sidebarUpdateVersion(view({ kind: 'updating-server', version: '0.2.2' }))).toBe('0.2.2')
-  })
-
-  it('shows the feed version for an optional update', () => {
+describe('sidebarUpdate', () => {
+  it('lists nothing when there is no update', () => {
+    expect(sidebarUpdate(null)).toEqual([])
+    expect(sidebarUpdate(undefined)).toEqual([])
+    for (const status of [
+      { kind: 'idle' },
+      { kind: 'not-available' },
+      { kind: 'checking' },
+      { kind: 'disabled', reason: 'dev' },
+      { kind: 'error', message: 'offline' },
+    ] as const) {
+      expect(sidebarUpdate(view(status))).toEqual([])
+    }
     expect(
-      sidebarUpdateVersion(
-        view({ kind: 'idle' }, { kind: 'optional', latest: '0.3.0', text: 'Notes' }),
+      sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.1.0', [mac('0.1.0')])),
+    ).toEqual([])
+  })
+
+  it('lists the app when it is behind the feed', () => {
+    expect(summary(sidebarUpdate(view({ kind: 'ready', version: '0.2.0' })))).toEqual([
+      'app:0.1.0>0.2.0:ready',
+    ])
+    expect(summary(sidebarUpdate(view({ kind: 'available', version: '0.2.1' })))).toEqual([
+      'app:0.1.0>0.2.1:ready',
+    ])
+    expect(
+      summary(
+        sidebarUpdate(view({ kind: 'idle' }, { kind: 'optional', latest: '0.3.0', text: 'Notes' })),
       ),
-    ).toBe('0.3.0')
+    ).toEqual(['app:0.1.0>0.3.0:ready'])
   })
 
-  it('prefers the updater version over the feed version', () => {
+  it('prefers the updater version over the feed version and ignores a blank one', () => {
     expect(
-      sidebarUpdateVersion(
-        view(
-          { kind: 'ready', version: '0.2.4' },
-          { kind: 'optional', latest: '0.2.0', text: 'Notes' },
+      summary(
+        sidebarUpdate(
+          view(
+            { kind: 'ready', version: '0.2.4' },
+            { kind: 'optional', latest: '0.2.0', text: 'Notes' },
+          ),
         ),
       ),
-    ).toBe('0.2.4')
+    ).toEqual(['app:0.1.0>0.2.4:ready'])
+    expect(sidebarUpdate(view({ kind: 'ready', version: '   ' }))).toEqual([])
+  })
+
+  it('lists the app when the server is ahead', () => {
+    expect(summary(sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.2.0')))).toEqual([
+      'app:0.1.0>0.2.0:ready',
+    ])
+  })
+
+  it('lists the server when it is behind', () => {
+    const rows = sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.0.9'))
+    expect(summary(rows)).toEqual(['server:0.0.9>0.1.0:ready'])
+    expect(sidebarUpdateTarget(rows)).toBe('server')
+  })
+
+  it('lists a joined device that is behind and starts nothing for it', () => {
+    const rows = sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.1.0', [mac('0.0.9')]))
+    expect(summary(rows)).toEqual(['joined:0.0.9>0.1.0:waiting'])
+    expect(rows[0]).toMatchObject({ name: 'Test Mac', offline: false })
+    expect(sidebarUpdateTarget(rows)).toBeNull()
+  })
+
+  it('lists several devices at once, the app first and the server before joined devices', () => {
+    const rows = sidebarUpdate(
+      view({ kind: 'ready', version: '0.2.0' }, undefined, '0.0.9', [mac('0.1.0')]),
+    )
+    expect(summary(rows)).toEqual([
+      'app:0.1.0>0.2.0:ready',
+      'server:0.0.9>0.2.0:ready',
+      'joined:0.1.0>0.2.0:waiting',
+    ])
+    expect(sidebarUpdateTarget(rows)).toBe('app')
+  })
+
+  it('marks an offline device and keeps its last known version and time', () => {
+    const rows = sidebarUpdate(
+      view({ kind: 'not-available' }, undefined, '0.1.0', [mac('0.0.9', false)]),
+    )
+    expect(rows[0]).toMatchObject({ offline: true, installed: '0.0.9' })
+    const label = sidebarUpdateLabel(rows, t)
+    expect(label).toContain('Test Mac (joined device)')
+    expect(label).toContain('0.0.9 → 0.1.0')
+    expect(label).toContain('Offline, last seen')
   })
 
   it('stays hidden for a forced update', () => {
     expect(
-      sidebarUpdateVersion(
-        view({ kind: 'ready', version: '0.2.0' }, { kind: 'forced', latest: '0.2.0', text: 'Now' }),
+      sidebarUpdate(
+        view(
+          { kind: 'ready', version: '0.2.0' },
+          { kind: 'forced', latest: '0.2.0', text: 'Now' },
+          '0.0.9',
+          [mac('0.0.9')],
+        ),
       ),
-    ).toBeNull()
+    ).toEqual([])
   })
 
-  it('keeps the last version while a download is in progress', () => {
-    expect(nextSidebarUpdate(app('0.2.0'), view({ kind: 'downloading', percent: 40 }))).toEqual(
-      app('0.2.0'),
-    )
-    expect(nextSidebarUpdate(null, view({ kind: 'downloading', percent: 40 }))).toBeNull()
+  it('keeps the last app row while a download is in progress', () => {
+    const previous = sidebarUpdate(view({ kind: 'ready', version: '0.2.0' }))
+    const rows = nextSidebarUpdate(previous, view({ kind: 'downloading', percent: 40.6 }))
+    expect(summary(rows)).toEqual(['app:0.1.0>0.2.0:downloading'])
+    expect(rows[0]?.percent).toBe(40)
+    expect(nextSidebarUpdate([], view({ kind: 'downloading', percent: 40 }))).toEqual([])
     expect(
       nextSidebarUpdate(
-        app('0.2.0'),
+        previous,
         view(
           { kind: 'downloading', percent: 10 },
           { kind: 'forced', latest: '0.2.0', text: 'Now' },
         ),
       ),
-    ).toBeNull()
+    ).toEqual([])
   })
 
-  it('ignores a blank version', () => {
-    expect(sidebarUpdateVersion(view({ kind: 'ready', version: '   ' }))).toBeNull()
-  })
-
-  it('offers an app update when the server is ahead', () => {
-    expect(sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.2.0'))).toEqual(app('0.2.0'))
-    expect(sidebarUpdate(view({ kind: 'idle' }, undefined, '0.2.0'))).toEqual(app('0.2.0'))
-  })
-
-  it('offers a server update when the server is behind', () => {
-    const update = sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.0.9'))
-    expect(update).toEqual({ version: '0.1.0', target: 'server' })
-    expect(update && sidebarUpdateLabel(update)).toBe('Maru Server 0.1.0')
-  })
-
-  it('lets a known app update carry the server along', () => {
-    expect(sidebarUpdate(view({ kind: 'ready', version: '0.2.0' }, undefined, '0.0.9'))).toEqual(
-      app('0.2.0'),
+  it('shows the joint update as updating on the app and the server', () => {
+    const rows = sidebarUpdate(
+      view({ kind: 'updating-server', version: '0.2.0' }, undefined, '0.0.9'),
     )
+    expect(summary(rows)).toEqual(['app:0.1.0>0.2.0:updating', 'server:0.0.9>0.2.0:updating'])
+  })
+})
+
+describe('sidebarUpdateProgress', () => {
+  const rows = sidebarUpdate(
+    view({ kind: 'ready', version: '0.2.0' }, undefined, '0.0.9', [mac('0.1.0')]),
+  )
+
+  it('marks the rows it starts as updating and leaves joined devices alone', () => {
+    expect(summary(sidebarUpdateProgress(rows, { busy: true, failure: null }))).toEqual([
+      'app:0.1.0>0.2.0:updating',
+      'server:0.0.9>0.2.0:updating',
+      'joined:0.1.0>0.2.0:waiting',
+    ])
   })
 
-  it('stays hidden when versions match, no server answers, or an update is forced', () => {
-    expect(sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.1.0'))).toBeNull()
-    expect(sidebarUpdate(view({ kind: 'not-available' }, undefined, null))).toBeNull()
-    expect(
-      sidebarUpdate(
-        view({ kind: 'idle' }, { kind: 'forced', latest: '0.2.0', text: 'Now' }, '0.0.9'),
-      ),
-    ).toBeNull()
+  it('puts the failure reason on the row the click started', () => {
+    const failed = sidebarUpdateProgress(rows, { busy: false, failure: 'No network.' })
+    expect(failed[0]).toMatchObject({ state: 'failed', reason: 'No network.' })
+    expect(failed[1]?.state).toBe('ready')
+    expect(sidebarUpdateLabel(failed, t)).toContain('Failed: No network.')
   })
 })
 
 describe('fakeSidebarUpdate', () => {
   it('reads only the audit query', () => {
-    expect(fakeSidebarUpdate('?fake=1&fakeUpdate=ready')).toEqual(app(FAKE_SIDEBAR_UPDATE_VERSION))
-    expect(fakeSidebarUpdate('?fake=1&fakeUpdate=server-behind')).toEqual({
-      version: FAKE_SIDEBAR_UPDATE_VERSION,
-      target: 'server',
-    })
+    expect(summary(fakeSidebarUpdate('?fake=1&fakeUpdate=ready')?.update ?? [])).toEqual([
+      'app:0.1.0>0.2.0:ready',
+    ])
+    expect(fakeSidebarUpdate('?fake=1&fakeUpdate=downloading')?.percent).toBe(58)
+    expect(summary(fakeSidebarUpdate('?fake=1&fakeUpdate=server-behind')?.update ?? [])).toEqual([
+      'server:0.0.9>0.2.0:ready',
+    ])
+    expect(fakeSidebarUpdate('?fake=1&fakeUpdate=several')?.update).toHaveLength(4)
     expect(fakeSidebarUpdate('?fakeUpdate=ready')).toBeNull()
     expect(fakeSidebarUpdate('?fake=1')).toBeNull()
     expect(fakeSidebarUpdate('')).toBeNull()

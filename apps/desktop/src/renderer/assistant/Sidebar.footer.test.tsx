@@ -124,7 +124,7 @@ describe('sidebar footer', () => {
     expect(connect.closest('.connect-apps-launch')).toBeNull()
     expect(connect.textContent).toBe('')
     expect(screen.queryByText('Connect apps')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull()
 
     const account = screen.getByRole('button', { name: 'Account menu' })
     expect(account.textContent).toBe('YYou')
@@ -155,6 +155,7 @@ describe('sidebar footer', () => {
       allowed: true,
       gate: { kind: 'hidden' },
       server: null,
+      devices: [],
     }
     ;(window as { maru?: unknown }).maru = {
       updater: {
@@ -166,7 +167,7 @@ describe('sidebar footer', () => {
     }
     await renderSidebar(false)
     const connect = screen.getByRole('button', { name: 'Connect apps' })
-    const update = await screen.findByRole('button', { name: 'Update' })
+    const update = await screen.findByRole('button', { name: /^Update/ })
     expect(update.closest('.user-chip-row')).toBe(connect.closest('.user-chip-row'))
     expect(connect.compareDocumentPosition(update) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
     fireEvent.click(update)
@@ -181,6 +182,7 @@ describe('sidebar footer', () => {
       allowed: true,
       gate: { kind: 'hidden' },
       server: null,
+      devices: [],
     }
     ;(window as { maru?: unknown }).maru = {
       updater: {
@@ -193,7 +195,7 @@ describe('sidebar footer', () => {
     expect(connect).toHaveLength(1)
     const connectButton = connect[0]
     if (!connectButton) throw new Error('Connect apps is missing')
-    const update = await screen.findByRole('button', { name: 'Update' })
+    const update = await screen.findByRole('button', { name: /^Update/ })
     expect(update.closest('.sidebar-rail-actions')).toBe(
       connectButton.closest('.sidebar-rail-actions'),
     )

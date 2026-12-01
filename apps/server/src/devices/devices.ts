@@ -6,13 +6,14 @@ import { appendEvent, withTransaction } from "../db/database.js";
 import { jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
 import type { PendingPairing } from "./pairing.js";
+import { serverVersion } from "../release/version.js";
 import { statusOf } from "./capacity.js";
 import { probeSshHost } from "./ssh.js";
 
 const ED25519_PUBLIC_KEY_BYTES = 32;
 const KEY_LIMIT = 256;
 
-const DEVICE_COLUMNS = "id, name, kind, ssh_alias, paired_at, last_seen_at, revoked_at, capacity";
+const DEVICE_COLUMNS = "id, name, kind, ssh_alias, paired_at, last_seen_at, revoked_at, capacity, version";
 
 const sshKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const renameKeys = new WeakMap<DatabaseSync, Map<string, string>>();
@@ -192,6 +193,15 @@ function remember(map: WeakMap<DatabaseSync, Map<string, string>>, db: DatabaseS
   keys.set(key, id);
 }
 
+function versionOf(kind: string, stored: string | null): { version?: string } {
+  const version = kind === "primary" ? serverVersion() : stored;
+  return version === null ? {} : { version };
+}
+
+export function recordDeviceVersion(db: DatabaseSync, id: string, version: string): void {
+  db.prepare("UPDATE devices SET version = ? WHERE id = ? AND version IS NOT ?").run(version, id, version);
+}
+
 function toDevice(row: Row): Device {
   const kind = text(row, "kind");
   const base = {
@@ -201,6 +211,7 @@ function toDevice(row: Row): Device {
     lastSeenAt: textOrNull(row, "last_seen_at"),
     revoked: textOrNull(row, "revoked_at") !== null,
     ...statusOf(kind, jsonOrNull(row, "capacity")),
+    ...versionOf(kind, textOrNull(row, "version")),
   };
   if (kind === "ssh") {
     const sshAlias = textOrNull(row, "ssh_alias");

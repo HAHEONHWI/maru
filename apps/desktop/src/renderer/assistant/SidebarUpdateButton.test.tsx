@@ -11,6 +11,7 @@ function snapshot(
   status: UpdaterSnapshot['status'],
   gate: UpdaterSnapshot['gate'] = { kind: 'hidden' },
   server: string | null = null,
+  devices: UpdaterSnapshot['devices'] = [],
 ): UpdaterSnapshot {
   return {
     status,
@@ -19,6 +20,7 @@ function snapshot(
     allowed: true,
     gate,
     server,
+    devices,
   }
 }
 
@@ -81,7 +83,7 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    const button = await screen.findByRole('button', { name: 'Update' })
+    const button = await screen.findByRole('button', { name: /^Update/ })
     act(() => push(snapshot({ kind: 'downloading', percent: 28.7 })))
     expect(button.textContent).toBe('28%')
     expect(button.querySelector('.spinner')).toBeNull()
@@ -118,7 +120,7 @@ describe('SidebarUpdateButton', () => {
     }
     renderButton()
     act(() => push(snapshot({ kind: 'downloading', percent: 52 })))
-    const button = screen.getByRole('button', { name: 'Update' })
+    const button = screen.getByRole('button', { name: /^Update/ })
     expect(button.textContent).toBe('52%')
     expect((button as HTMLButtonElement).disabled).toBe(true)
     await act(async () => initial(snapshot({ kind: 'available', version: '0.2.0' })))
@@ -136,7 +138,7 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull())
   })
 
   it('shows a primary cloud button and restarts through the fake updater', async () => {
@@ -151,11 +153,11 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    const button = await screen.findByRole('button', { name: 'Update' })
+    const button = await screen.findByRole('button', { name: /^Update/ })
     expect(button.className).toContain('sidebar-footer-update')
     expect(button.querySelector('svg')).not.toBeNull()
     fireEvent.focus(button)
-    expect((await screen.findByRole('tooltip')).textContent).toBe('0.2.0')
+    expect((await screen.findByRole('tooltip')).textContent).toContain('0.1.0 → 0.2.0')
     fireEvent.click(button)
     await waitFor(() => expect(restart).toHaveBeenCalledOnce())
     expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -176,7 +178,7 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    const button = await screen.findByRole('button', { name: 'Update' })
+    const button = await screen.findByRole('button', { name: /^Update/ })
     fireEvent.click(button)
     expect((await screen.findByRole('alertdialog')).textContent).toContain('Server update failed.')
     expect((button as HTMLButtonElement).disabled).toBe(false)
@@ -196,13 +198,13 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton(true)
-    fireEvent.click(await screen.findByRole('button', { name: 'Update' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Update/ }))
     expect(await screen.findByRole('alertdialog')).toBeTruthy()
     expect(restart).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Restart anyway' }))
     await waitFor(() => expect(restart).toHaveBeenCalledOnce())
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Update' }).querySelector('.spinner')).not.toBeNull()
+    expect(screen.getByRole('button', { name: /^Update/ }).querySelector('.spinner')).not.toBeNull()
   })
 
   it('checks when the feed reports an update that is not downloaded yet', async () => {
@@ -217,7 +219,7 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    fireEvent.click(await screen.findByRole('button', { name: 'Update' }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Update/ }))
     await waitFor(() => expect(check).toHaveBeenCalledOnce())
     expect((await screen.findByRole('alertdialog')).textContent).toContain('offline')
   })
@@ -244,12 +246,14 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    const button = await screen.findByRole('button', { name: 'Update' })
+    const button = await screen.findByRole('button', { name: /^Update/ })
     fireEvent.focus(button)
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Maru Server 0.1.0')
+    const tip = (await screen.findByRole('tooltip')).textContent
+    expect(tip).toContain('Main server')
+    expect(tip).toContain('0.0.9 → 0.1.0')
     fireEvent.click(button)
     await waitFor(() => expect(updateServer).toHaveBeenCalledOnce())
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Update' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull())
     expect(restartToUpdate).not.toHaveBeenCalled()
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
@@ -270,7 +274,7 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    const button = await screen.findByRole('button', { name: 'Update' })
+    const button = await screen.findByRole('button', { name: /^Update/ })
     fireEvent.click(button)
     expect((await screen.findByRole('alertdialog')).textContent).toContain(
       'Maru Server did not update.',
@@ -293,9 +297,9 @@ describe('SidebarUpdateButton', () => {
       },
     }
     renderButton()
-    const button = await screen.findByRole('button', { name: 'Update' })
+    const button = await screen.findByRole('button', { name: /^Update/ })
     fireEvent.focus(button)
-    expect((await screen.findByRole('tooltip')).textContent).toBe('0.2.0')
+    expect((await screen.findByRole('tooltip')).textContent).toContain('0.1.0 → 0.2.0')
     fireEvent.click(button)
     await waitFor(() => expect(restart).toHaveBeenCalledOnce())
     expect(check).toHaveBeenCalledOnce()
@@ -308,11 +312,95 @@ describe('SidebarUpdateButton', () => {
       updater: { get, check: get, restartToUpdate: vi.fn(), onChange: () => () => undefined },
     }
     renderButton()
-    const button = await screen.findByRole('button', { name: 'Update' })
+    const button = await screen.findByRole('button', { name: /^Update/ })
     fireEvent.focus(button)
-    expect((await screen.findByRole('tooltip')).textContent).toBe('0.2.0')
+    expect((await screen.findByRole('tooltip')).textContent).toContain('0.1.0 → 0.2.0')
     fireEvent.click(button)
     await waitFor(() => expect(button.querySelector('.spinner')).not.toBeNull())
     expect(get).not.toHaveBeenCalled()
+  })
+
+  it('lists every device that is behind, and names the same content on the button', async () => {
+    const devices = [
+      {
+        id: 'd1',
+        name: 'Test Mac',
+        version: '0.0.9',
+        online: false,
+        lastSeenAt: '2026-03-04T09:30:00.000Z',
+      },
+      { id: 'd2', name: 'Test Box', version: '0.1.0', online: true, lastSeenAt: null },
+    ]
+    const current = snapshot({ kind: 'ready', version: '0.2.0' }, undefined, '0.0.9', devices)
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => current,
+        check: async () => current,
+        restartToUpdate: vi.fn(),
+        updateServer: vi.fn(),
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: /^Update/ })
+    fireEvent.focus(button)
+    const tip = (await screen.findByRole('tooltip')).textContent ?? ''
+    for (const part of [
+      'This app',
+      'Main server',
+      'Test Mac (joined device)',
+      'Test Box (joined device)',
+      '0.0.9 → 0.2.0',
+      '0.1.0 → 0.2.0',
+      'Offline, last seen',
+      'Waiting for it to update itself',
+    ]) {
+      expect(tip).toContain(part)
+      expect(button.getAttribute('aria-label')).toContain(part)
+    }
+    expect(document.querySelectorAll('.sidebar-update-hint-row')).toHaveLength(4)
+  })
+
+  it('shows a joined device that is behind without starting anything from the button', async () => {
+    const devices = [
+      { id: 'd1', name: 'Test Mac', version: '0.0.9', online: true, lastSeenAt: null },
+    ]
+    const current = snapshot({ kind: 'not-available' }, undefined, '0.1.0', devices)
+    const restartToUpdate = vi.fn()
+    const updateServer = vi.fn()
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => current,
+        check: async () => current,
+        restartToUpdate,
+        updateServer,
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: /^Update/ })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(button)
+    expect(updateServer).not.toHaveBeenCalled()
+    expect(restartToUpdate).not.toHaveBeenCalled()
+    expect(button.getAttribute('aria-label')).toContain('Test Mac (joined device)')
+  })
+
+  it('shows the reason on the row after a server update fails', async () => {
+    const behind = snapshot({ kind: 'not-available' }, undefined, '0.0.9')
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => behind,
+        check: async () => behind,
+        restartToUpdate: vi.fn(),
+        updateServer: async () => ({ ok: false as const, message: 'No network.' }),
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: /^Update/ })
+    fireEvent.click(button)
+    await screen.findByRole('alertdialog')
+    expect(button.getAttribute('aria-label')).toContain('Failed: No network.')
   })
 })

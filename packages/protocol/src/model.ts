@@ -1,3 +1,4 @@
+import { RELEASE_VERSION_PATTERN } from "./release-line.js";
 import {
   array,
   boolean,
@@ -584,6 +585,15 @@ export const settings = object(
 );
 export type Settings = Infer<typeof settings>;
 
+export const releaseVersion = string({
+  min: 5,
+  max: 80,
+  pattern: RELEASE_VERSION_PATTERN,
+  message: "must be a release version",
+});
+
+const deviceOptional = { version: releaseVersion };
+
 export const DEVICE_KINDS = ["primary", "joined", "ssh", "client"] as const;
 
 const sshHost = string({ min: 1, max: 1024 });
@@ -595,6 +605,8 @@ const deviceFields = {
   lastSeenAt: nullable(timestamp),
   revoked: boolean,
 };
+
+
 
 export const DEVICE_STATES = ["online", "offline"] as const;
 
@@ -612,10 +624,10 @@ export type DeviceCapacity = Infer<typeof deviceCapacity>;
 const deviceStatus = { state: oneOf(DEVICE_STATES), capacity: deviceCapacity };
 
 export const device = tagged("kind", {
-  primary: object(deviceFields, deviceStatus),
-  joined: object(deviceFields, deviceStatus),
-  client: object(deviceFields, deviceStatus),
-  ssh: object({ ...deviceFields, sshAlias: sshHost }, deviceStatus),
+  primary: object(deviceFields, { ...deviceStatus, ...deviceOptional }),
+  joined: object(deviceFields, { ...deviceStatus, ...deviceOptional }),
+  client: object(deviceFields, { ...deviceStatus, ...deviceOptional }),
+  ssh: object({ ...deviceFields, sshAlias: sshHost }, { ...deviceStatus, ...deviceOptional }),
 });
 export type Device = Infer<typeof device>;
 export type DeviceState = (typeof DEVICE_STATES)[number];

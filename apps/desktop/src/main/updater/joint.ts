@@ -1,8 +1,9 @@
 import { compareReleaseVersions } from '@chaeyn/maru-protocol'
-import type { UpdateRestart } from '../../shared/updater'
+import type { UpdateDevice, UpdateRestart } from '../../shared/updater'
 
 export type ServerPeer = {
   version(): Promise<string | null>
+  devices(): Promise<readonly UpdateDevice[]>
   update(version: string): Promise<void>
 }
 

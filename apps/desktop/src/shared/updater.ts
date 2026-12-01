@@ -52,6 +52,14 @@ export type UpdateGate =
 
 export const UPDATE_GATE_HIDDEN: UpdateGate = { kind: 'hidden' }
 
+export type UpdateDevice = {
+  readonly id: string
+  readonly name: string
+  readonly version: string
+  readonly online: boolean
+  readonly lastSeenAt: string | null
+}
+
 export type UpdaterSnapshot = {
   readonly status: UpdateStatus
   readonly settings: UpdaterSettings
@@ -59,6 +67,7 @@ export type UpdaterSnapshot = {
   readonly allowed: boolean
   readonly gate: UpdateGate
   readonly server: string | null
+  readonly devices: readonly UpdateDevice[]
 }
 
 export type UpdateRestart = { readonly ok: true } | { readonly ok: false; readonly message: string }
