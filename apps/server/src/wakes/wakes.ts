@@ -8,7 +8,7 @@ import { chainFor } from "../loop/fallback.js";
 import { backgroundTarget } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
-import { CHECK_IN_PROMPT, followUpPrompt, GREETING_PROMPT, skillNoticePrompt } from "./prompts.js";
+import { CHECK_IN_PROMPT, followUpPrompt, greetingPrompt, skillNoticePrompt } from "./prompts.js";
 
 export const WAITING_LIMIT = 10;
 export const MINUTE_MS = 60_000;
@@ -96,7 +96,7 @@ export function cancelWake(db: DatabaseSync, caller: Caller, params: Params<"wak
   });
 }
 
-export function greetNewBot(host: LoopHost, botId: string): void {
+export function greetNewBot(host: LoopHost, botId: string, language?: "en" | "ko"): void {
   const conversationId = mainConversationOf(host.db, botId);
   if (conversationId === null) return;
   if (chainFor(host.db, conversationId).length === 0) return;
@@ -109,7 +109,7 @@ export function greetNewBot(host: LoopHost, botId: string): void {
     return true;
   });
   if (!inserted) return;
-  launchWake(host, id, conversationId, GREETING_PROMPT);
+  launchWake(host, id, conversationId, greetingPrompt(language));
 }
 
 const NOTICE_DESCRIPTION_LIMIT = 300;

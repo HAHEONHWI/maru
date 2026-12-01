@@ -7,6 +7,12 @@ export const CHECK_IN_PROMPT =
 export const GREETING_PROMPT =
   "The user just created you and has not written yet. Greet them in two or three sentences, based on your instructions: who you are and what you can do. End with one question about what they need.";
 
+export function greetingPrompt(language?: "en" | "ko"): string {
+  if (language === undefined) return GREETING_PROMPT;
+  const name = language === "ko" ? "Korean" : "English";
+  return `${GREETING_PROMPT} Write the entire greeting in ${name}.`;
+}
+
 export function followUpPrompt(note: string): string {
   return FOLLOW_UP_PROMPT.replace("{note}", () => note);
 }

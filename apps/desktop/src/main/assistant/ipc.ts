@@ -15,7 +15,7 @@ import { createServerAssistant } from '../server/assistant'
 import { createServerControls, parseModelRef } from '../server/controls'
 import { createServerMemory } from '../server/memory'
 import { createServerRoutines } from '../server/routines'
-import { onLanguageChange } from '../../shared/i18n'
+import { currentLanguage, onLanguageChange } from '../../shared/i18n'
 import { createServerWorkers } from '../server/workers'
 import { serverIndex } from '../server/roster'
 import { createServerUnread } from '../server/unread'
@@ -226,6 +226,7 @@ export function startAssistant(
           ? value.instructions
           : null,
       greet: value.greet === true,
+      ...(value.greet === true ? { greetingLanguage: currentLanguage() } : {}),
     })
   })
   ipcMain.handle(ASSISTANT_CHANNELS.botTemplates, () => chat.botTemplates())

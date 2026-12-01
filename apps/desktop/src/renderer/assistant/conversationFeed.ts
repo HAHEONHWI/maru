@@ -88,6 +88,7 @@ export function mergeConversationFeed(input: {
   routineRuns: readonly BriefingRun[]
   localEvents: readonly LocalSystemEvent[]
   now: number
+  atHistoryStart?: boolean
 }): ConversationItem[] {
   const extras: { at: number; item: ConversationItem }[] = [
     ...input.routineRuns.map((run) => ({ at: run.at, item: runItem(run) })),
@@ -97,9 +98,10 @@ export function mergeConversationFeed(input: {
   const items: ConversationItem[] = []
   let previousAt: number | undefined
   let extraIndex = 0
+  let firstMainMessage = true
 
-  const pushStamp = (at: number, key: string) => {
-    if (needsDayStamp(previousAt, at)) {
+  const pushStamp = (at: number, key: string, skipStamp = false) => {
+    if (!skipStamp && needsDayStamp(previousAt, at)) {
       items.push({
         kind: 'day-stamp',
         key: `stamp-merge-${key}`,
@@ -136,7 +138,18 @@ export function mergeConversationFeed(input: {
       continue
     }
     flushExtrasThrough(at)
-    if (item.kind !== 'work') pushStamp(at, item.key)
+    if (item.kind !== 'work') {
+      const botSpeaksFirst =
+        firstMainMessage &&
+        item.kind === 'bubble' &&
+        item.message.role === 'assistant' &&
+        item.message.serverTurnId !== undefined &&
+        !item.message.failure &&
+        !item.message.progressNote &&
+        (input.atHistoryStart === true || item.message.seq === 1)
+      pushStamp(at, item.key, botSpeaksFirst)
+      firstMainMessage = false
+    }
     items.push(item)
   }
   flushExtrasThrough(Number.POSITIVE_INFINITY)

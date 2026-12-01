@@ -732,10 +732,33 @@ export function buildTimeline(input: {
   const lastOpenChoice = entries.findLast((entry) => entry.message.choice?.answer === null)?.message
     .id
 
-  const pushUnits = (index: number) => {
+  const pushStamp = (message: Message) => {
+    if (message.id === input.firstUnreadId) {
+      items.push({ kind: 'new-divider', key: `new-${message.id}` })
+    }
+    if (needsDayStamp(previous?.timestamp, message.timestamp)) {
+      items.push({
+        kind: 'day-stamp',
+        key: `stamp-${message.id}`,
+        label: formatStamp(message.timestamp, input.now),
+      })
+    }
+  }
+
+  const pushUnits = (index: number, answer?: Message) => {
+    let stampPlaced = false
     for (const unit of units) {
       if (unit.at !== index) continue
       if (collapsedUnitKeys.has(unit.key)) continue
+      if (
+        answer &&
+        !stampPlaced &&
+        unit.showElapsed &&
+        (!answer.serverTurnId || unit.turnId === answer.serverTurnId)
+      ) {
+        pushStamp(answer)
+        stampPlaced = true
+      }
       if (input.firstUnreadId && unit.claims.has(input.firstUnreadId)) {
         items.push({ kind: 'new-divider', key: `new-${input.firstUnreadId}` })
       }
@@ -761,23 +784,10 @@ export function buildTimeline(input: {
     if (noReply) {
       items.push({ kind: 'no-reply', key: `no-reply-${noReply.id}`, message: noReply })
     }
-  }
-
-  const pushStamp = (message: Message) => {
-    if (message.id === input.firstUnreadId) {
-      items.push({ kind: 'new-divider', key: `new-${message.id}` })
-    }
-    if (needsDayStamp(previous?.timestamp, message.timestamp)) {
-      items.push({
-        kind: 'day-stamp',
-        key: `stamp-${message.id}`,
-        label: formatStamp(message.timestamp, input.now),
-      })
-    }
+    return stampPlaced
   }
 
   const pushMessage = ({ message, delivery }: TimelineEntry) => {
-    pushStamp(message)
     const handed = handoffEvent(message)
     if (handed) {
       items.push({ kind: 'system-event', key: message.id, message, event: handed })
@@ -845,7 +855,7 @@ export function buildTimeline(input: {
   }
 
   entries.forEach((entry, index) => {
-    pushUnits(index)
+    const stampPlaced = pushUnits(index, isAnswer(entry) ? entry.message : undefined)
     if (foldedProgress.has(entry.message.id)) return
     const { failure } = entry.message
     if (failure && entry.message.text.trim() === '') {
@@ -858,7 +868,10 @@ export function buildTimeline(input: {
         retry: index > lastTurnStart,
       })
       previous = entry.message
-    } else if (!isHiddenBubble(entry)) pushMessage(entry)
+    } else if (!isHiddenBubble(entry)) {
+      if (!stampPlaced) pushStamp(entry.message)
+      pushMessage(entry)
+    }
   })
   pushUnits(entries.length)
   const draft = input.draft
