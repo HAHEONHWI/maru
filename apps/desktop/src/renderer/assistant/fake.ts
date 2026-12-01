@@ -7,6 +7,7 @@ import type {
   ConnectCard,
   DraftCard,
   RunCard,
+  SecretCard,
   Message,
   QueuedMessage,
   Routine,
@@ -1112,6 +1113,35 @@ function seedServerThread(): Message[] {
     ...seedDraftCards(deploysAt + 60 * SECOND),
     ...seedChoiceCards(deploysAt + 5 * 60 * SECOND),
     ...seedRunCards(deploysAt + 8 * 60 * SECOND),
+    ...seedSecretCards(deploysAt + 12 * 60 * SECOND),
+  ]
+}
+
+function secretCard(
+  name: string,
+  timestamp: number,
+  outcome: SecretCard['outcome'],
+  expiresAt = Date.now() + 10 * MINUTE,
+): Message {
+  const secret: SecretCard = {
+    label: 'Anthropic API key',
+    reason: 'To answer with Claude in this chat',
+    target: 'account:anthropic/work',
+    expiresAt,
+    outcome,
+  }
+  const text = `${secret.label}\n\n${secret.reason}\n\nStored in ${secret.target}`
+  return msg('assistant', text, timestamp, { id: `secret:fake-${name}`, secret })
+}
+
+function seedSecretCards(start: number): Message[] {
+  return [
+    msg('user', 'Use my Anthropic key for this bot.', start),
+    secretCard('saved', start + SECOND, { by: 'saved', last4: '7f3a' }),
+    secretCard('cancelled', start + 30 * SECOND, { by: 'cancelled' }),
+    secretCard('expired', start + 60 * SECOND, null, Date.now() - MINUTE),
+    secretCard('error', start + 90 * SECOND, null),
+    secretCard('open', start + 120 * SECOND, null),
   ]
 }
 

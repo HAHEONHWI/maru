@@ -304,6 +304,36 @@ export type RunCard = Infer<typeof runCard>;
 export const runRequest = object({ command: runCommandText, reason: runReasonText }, { device: id });
 export type RunRequest = Infer<typeof runRequest>;
 
+export const SECRET_LABEL_MAX = 80;
+export const SECRET_REASON_MAX = 200;
+export const SECRET_TARGET_MAX = 300;
+export const SECRET_VALUE_MAX = 16_384;
+
+const secretLabelText = string({ min: 1, max: SECRET_LABEL_MAX });
+const secretReasonText = string({ min: 1, max: SECRET_REASON_MAX });
+const secretTargetText = string({
+  min: 1,
+  max: SECRET_TARGET_MAX,
+  pattern: /^(account|connector):\S+$/,
+  message: "must be account:<id>, account:<provider>/<id>, or connector:<connector>/<label>:<field>",
+});
+
+export const secretOutcome = tagged("by", {
+  saved: object({ last4: string({ min: 0, max: 4 }) }),
+  cancelled: object({}),
+  expired: object({}),
+});
+export type SecretOutcome = Infer<typeof secretOutcome>;
+
+export const secretCard = object(
+  { label: secretLabelText, reason: secretReasonText, target: secretTargetText, expiresAt: timestamp },
+  { outcome: secretOutcome },
+);
+export type SecretCard = Infer<typeof secretCard>;
+
+export const secretRequest = object({ label: secretLabelText, reason: secretReasonText, target: secretTargetText });
+export type SecretRequest = Infer<typeof secretRequest>;
+
 export const exchange = object({
   id,
   bots: array(id, { min: 2, max: 2 }),
@@ -326,7 +356,7 @@ export const message = tagged("kind", {
       attachments: array(attachment, { max: 20 }),
       model: nullable(chainEntry),
     },
-    { choice, exchange, run: runCard, routine: id, routineName: label },
+    { choice, exchange, run: runCard, secret: secretCard, routine: id, routineName: label },
   ),
   step: object(
     {

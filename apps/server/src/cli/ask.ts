@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { CHOICE_LABEL_MAX, type ChoiceRequest, type RunRequest } from "@chaeyn/maru-protocol";
+import { CHOICE_LABEL_MAX, type ChoiceRequest, type RunRequest, type SecretRequest } from "@chaeyn/maru-protocol";
 import { TURN_TOKEN_ENV } from "../approvals/constants.js";
 import { UsageError } from "../daemon/errors.js";
 import { isRunRequest, parseRunAsk, runAskRun } from "./ask-run.js";
 import { callMethod } from "./client.js";
 import type { CliResult } from "./run.js";
+import { parseSecretAsk, runSecretAsk } from "./secret.js";
 
 const MIN_OPTIONS = 2;
 const MAX_OPTIONS = 6;
@@ -14,11 +15,21 @@ export const ASK_USAGE = `  ask --option <label>[=<description>] --option … <q
   ask --run "<command>" "<why>"        post that maru command; Run runs it once, then end the turn
   ask --run "<command>" --device <device> "<why>"
                                        post any command; Run opens it in a terminal on that device
+  ask --secret <label> --to <target> "<why>"
+                                       ask the person to paste a secret into the app; it is stored
+                                       at the target (account:<id>, account:<provider>/<id>,
+                                       connector:<connector>/<label>:<field>) and never shown to you
 `;
 
-export type AskArgs = ChoiceRequest | RunRequest;
+export type AskArgs = ChoiceRequest | RunRequest | SecretRequest;
 
 export function parseAskArgs(argv: readonly string[]): AskArgs {
+  if (argv.some((token) => token === "--secret")) {
+    if (argv.some((token) => token.startsWith("--run") || token.startsWith("--option"))) {
+      throw new UsageError("maru ask --secret cannot be combined with --run or --option");
+    }
+    return parseSecretAsk(argv);
+  }
   if (argv.some((token) => token === "--run" || token.startsWith("--run="))) return parseRunAsk(argv);
   const options: ChoiceRequest["options"][number][] = [];
   const words: string[] = [];
@@ -58,6 +69,7 @@ function optionOf(value: string): ChoiceRequest["options"][number] {
 }
 
 export async function runAsk(args: AskArgs, socketPath: string, env: NodeJS.ProcessEnv): Promise<CliResult> {
+  if (isSecretRequest(args)) return runSecretAsk(args, socketPath, env);
   if (isRunRequest(args)) return runAskRun(args, socketPath, env);
   const token = env[TURN_TOKEN_ENV];
   if (typeof token !== "string" || token.length === 0) {
@@ -71,4 +83,8 @@ export async function runAsk(args: AskArgs, socketPath: string, env: NodeJS.Proc
     env,
   );
   return { exitCode: 0, stdout: "Asked. The answer arrives as the person's next message; end this turn now.\n", stderr: "" };
+}
+
+function isSecretRequest(args: AskArgs): args is SecretRequest {
+  return "target" in args;
 }

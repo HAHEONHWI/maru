@@ -15,6 +15,8 @@ import {
   type Choice,
   type ConnectionState,
   type RunCard,
+  type SecretCard,
+  secretCard,
   type Message,
   type Schema,
   type Turn,
@@ -268,6 +270,7 @@ function toMessage(row: Row): Message {
         model: modelOf(data["model"]),
         ...withChoice(kind === "assistant" ? choiceOf(data["choice"]) : null),
         ...withRun(kind === "assistant" ? runOf(data["run"]) : null),
+        ...withSecret(kind === "assistant" ? secretOf(data["secret"]) : null),
         ...withRoutine(kind === "assistant" ? data : {}),
       };
       break;
@@ -440,6 +443,16 @@ function withChoice(card: Choice | null): { readonly choice?: Choice } {
 
 function withRun(card: RunCard | null): { readonly run?: RunCard } {
   return card === null ? {} : { run: card };
+}
+
+export function secretOf(value: unknown): SecretCard | null {
+  if (value === undefined || value === null) return null;
+  const parsed = parse(secretCard, value);
+  return parsed.ok ? parsed.value : null;
+}
+
+function withSecret(card: SecretCard | null): { readonly secret?: SecretCard } {
+  return card === null ? {} : { secret: card };
 }
 
 function withRoutine(data: Readonly<Record<string, unknown>>): { routine?: string; routineName?: string } {

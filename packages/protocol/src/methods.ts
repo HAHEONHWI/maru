@@ -17,6 +17,9 @@ import {
   chainEntry,
   choiceRequest,
   runRequest,
+  SECRET_VALUE_MAX,
+  secretCard,
+  secretRequest,
   catalogPlugin,
   connection,
   connector,
@@ -326,10 +329,17 @@ export const METHODS = {
   },
   "conversation.post": {
     params: object(
-      { id, text, key, post: oneOf(["message", "progress", "file", "quiet", "ask", "run"]) },
-      { conversation: id, file: filePath, choice: choiceRequest, run: runRequest },
+      { id, text, key, post: oneOf(["message", "progress", "file", "quiet", "ask", "run", "secret"]) },
+      { conversation: id, file: filePath, choice: choiceRequest, run: runRequest, secret: secretRequest },
     ),
     result: object({ message: nullable(id) }),
+  },
+  "secret.answer": {
+    params: tagged("by", {
+      save: object({ message: id, key, value: string({ min: 1, max: SECRET_VALUE_MAX }) }),
+      cancel: object({ message: id, key }),
+    }),
+    result: secretCard,
   },
   "conversation.stop": {
     params: object({ conversation: id, key }),

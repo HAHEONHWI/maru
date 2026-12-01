@@ -175,6 +175,42 @@ export function readConnection(db: DatabaseSync, id: string): Connection | null 
   return row === undefined ? null : toConnection(row);
 }
 
+export function findConnection(db: DatabaseSync, connectorId: string, label: string): Connection | null {
+  const row = db
+    .prepare(`SELECT ${CONNECTION_COLUMNS} FROM connections WHERE connector_id = ? AND label = ?`)
+    .get(connectorId, label);
+  return row === undefined ? null : toConnection(row);
+}
+
+export async function sealConnectionSecret(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  connectionId: string,
+  field: string,
+  value: string,
+  now: string,
+): Promise<void> {
+  const connection = readConnection(db, connectionId);
+  if (connection === null) throw new MethodError("not_found", `no connection ${connectionId}`);
+  const connector = mustConnector(db, connection.connector);
+  const defined = connector.keyFields.find((item) => item.id === field);
+  if (connector.auth !== "key" || defined === undefined || !defined.secret) {
+    throw new MethodError("invalid_params", `the connector ${connector.id} has no secret field ${field}`);
+  }
+  if (secrets.locked()) throw lockedError(secrets);
+  let blob: string | null;
+  try {
+    blob = await secrets.get(connectionSecretId(connectionId));
+  } catch (error) {
+    rethrowSeal(error);
+  }
+  const current = blob === null ? {} : readBlob(blob);
+  await sealFields(secrets, connector, connectionId, { ...current, [field]: value });
+  withTransaction(db, () => {
+    appendEvent(db, { type: "connection", ref: connectionId, createdAt: now });
+  });
+}
+
 export function addConnector(db: DatabaseSync, params: Params<"connector.add">, now: string): Connector {
   const existing = readConnector(db, params.id);
   if (existing !== null) return existing;

@@ -30,6 +30,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
         uses: actions/checkout@v4
         with:
+          path: release-version-check
           sparse-checkout: scripts/release-version.mjs
           sparse-checkout-cone-mode: false
       - name: Refuse a version that is not newer than the latest stable release
@@ -44,7 +45,7 @@ jobs:
             --header "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/releases/latest" |
             node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).tag_name)')"
-          node scripts/release-version.mjs --version "${REQUESTED}" --latest "${latest}"
+          node release-version-check/scripts/release-version.mjs --version "${REQUESTED}" --latest "${latest}"
       - name: Close an open release PR so this run opens it with the chosen version
         if: ${{ github.event_name == 'workflow_dispatch' }}
         env:

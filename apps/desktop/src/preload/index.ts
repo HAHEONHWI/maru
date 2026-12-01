@@ -11,6 +11,7 @@ import {
   type UploadProgress,
 } from '../shared/media-upload'
 import { APPROVALS_CHANNELS, type ApprovalsSnapshot } from '../shared/approvals'
+import { SECRETS_CHANNELS } from '../shared/secrets'
 import { APP_MENU_CHANNELS, parseAppMenuAction, type AppMenuApi } from '../shared/app-menu'
 import {
   BROWSER_CHANNELS,
@@ -637,6 +638,9 @@ const bridge: MaruBridge = {
       }
     },
     resolve: (id, decision) => ipcRenderer.invoke(APPROVALS_CHANNELS.resolve, id, decision),
+  },
+  secrets: {
+    answer: (answer) => ipcRenderer.invoke(SECRETS_CHANNELS.answer, answer),
   },
 }
 
