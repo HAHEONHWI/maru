@@ -83,6 +83,8 @@ export const STATES = [
     hover: ".titlebar button.context-chip",
   },
   { id: "bot-info", scenario: "server", enter: ["bot-info"] },
+  { id: "bot-info-rail", scenario: "default", enter: ["bot-info-rail"] },
+  { id: "bot-info-rail-library", scenario: "default", enter: ["bot-info-rail", "library"] },
   { id: "reply-reference", scenario: "default", enter: null, reveal: ".reply-quote" },
   { id: "reply-strip", scenario: "default", enter: ["reply-strip"] },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
@@ -2462,6 +2464,20 @@ export async function enterState(action, arg, mac) {
       await wait(() => document.querySelector(".toast[data-tone='error']"), "live failure toast");
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "bot-info-rail") {
+    const toggle = await wait(
+      () => document.querySelector('.titlebar [aria-controls="bot-info-rail"]'),
+      "bot info rail toggle",
+    );
+    if (toggle.getAttribute("aria-expanded") === "false") toggle.click();
+    const rail = await wait(() => document.querySelector("#bot-info-rail"), "bot info rail");
+    if (arg === "library") {
+      const tab = rail.querySelectorAll('[role="tab"]')[1];
+      tab.focus();
+      await wait(() => tab.getAttribute("aria-selected") === "true", "bot library tab");
+    }
     return true;
   }
   if (action === "bot-info") {
