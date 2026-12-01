@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { followClaude } from "./claude-transcript.js";
+import { claudeLimitAfter, followClaude } from "./claude-transcript.js";
 import { EMPTY_TRANSCRIPT, clip, splitLines } from "./transcript.js";
 import type { TranscriptState } from "./transcript.js";
 
@@ -300,5 +300,51 @@ describe("followClaude", () => {
     expect(state.rows).toEqual([
       { kind: "step", id: "tool-8", tool: "Bash", summary: JSON.stringify({ command: "true" }), state: "running" },
     ]);
+  });
+});
+
+describe("claudeLimitAfter", () => {
+  const now = new Date("2026-12-01T10:00:00Z");
+  const resetSeconds = Date.parse("2026-12-01T15:00:00Z") / 1000;
+  const errorLine = (fields: Record<string, unknown>, said: string): string =>
+    JSON.stringify({
+      type: "assistant",
+      isApiErrorMessage: true,
+      error: "rate_limit",
+      ...fields,
+      message: { role: "assistant", model: "<synthetic>", content: [{ type: "text", text: said }] },
+    });
+  const reply = JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Done." }] } });
+
+  it("reads the reset time Claude Code reports with a usage limit", () => {
+    const line = errorLine(
+      { apiError: "usage_limit_reached", apiErrorParams: { rate_limit_info: { status: "rejected", resetsAt: resetSeconds } } },
+      "You've hit your session limit",
+    );
+    expect(claudeLimitAfter(`${line}\n`, null, now)).toEqual({ resetsAt: "2026-12-01T15:00:00.000Z" });
+  });
+
+  it("reads the older limit text with its reset time", () => {
+    expect(claudeLimitAfter(errorLine({}, `Claude AI usage limit reached|${String(resetSeconds)}`), null, now)).toEqual({
+      resetsAt: "2026-12-01T15:00:00.000Z",
+    });
+  });
+
+  it("takes a limit text without a reset time", () => {
+    expect(claudeLimitAfter(errorLine({}, "You've hit your weekly limit"), null, now)).toEqual({ resetsAt: null });
+  });
+
+  it("ignores other rate limits, other errors, and limits that already reset", () => {
+    expect(claudeLimitAfter(errorLine({}, "API Error: Request rejected (429)"), null, now)).toBeNull();
+    expect(claudeLimitAfter(errorLine({ error: "server_error" }, "You've hit your session limit"), null, now)).toBeNull();
+    const reset = errorLine({ apiErrorParams: { rate_limit_info: { status: "rejected", resetsAt: resetSeconds - 86_400 } } }, "You've hit your session limit");
+    expect(claudeLimitAfter(reset, null, now)).toBeNull();
+  });
+
+  it("drops a limit once Claude answers again", () => {
+    const limit = { resetsAt: null };
+    expect(claudeLimitAfter(`${reply}\n`, limit, now)).toBeNull();
+    expect(claudeLimitAfter(`${reply}\n${errorLine({}, "You've hit your session limit")}\n`, null, now)).toEqual(limit);
+    expect(claudeLimitAfter('{"type":"user","message":{"role":"user","content":"go on"}}\n', limit, now)).toBe(limit);
   });
 });

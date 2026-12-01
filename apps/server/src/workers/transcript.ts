@@ -3,6 +3,8 @@ import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Device, Worker } from "@chaeyn/maru-protocol";
+import { claudeLimitAfter } from "../engines/claude-transcript.js";
+import type { ClaudeLimit } from "../providers/agent/usage.js";
 import { clipText, insertMessage, updateStep, type StepData } from "../conversations/messages.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
@@ -50,6 +52,7 @@ interface Follow {
   readonly offset: number;
   readonly state: TranscriptState;
   readonly ids: readonly string[];
+  readonly limit: ClaudeLimit | null;
 }
 
 interface Appended {
@@ -192,7 +195,15 @@ async function followRemote(
 function applyAppended(host: LoopHost, workerId: string, follower: TranscriptFollower, follow: Follow, appended: Appended): void {
   const state = follower(follow.state, appended.text);
   const ids = storeTranscriptRows(host, workerId, follow.run, follow.ids, rowChanges(follow.state.rows, state.rows, follow.ids.length));
-  remember(host.db, workerId, { ...follow, offset: appended.offset, state, ids });
+  const limit = claudeLimitAfter(`${follow.state.rest}${appended.text}`, follow.limit, host.now());
+  remember(host.db, workerId, { ...follow, offset: appended.offset, state, ids, limit });
+}
+
+export function takeTranscriptLimit(db: DatabaseSync, workerId: string): ClaudeLimit | null {
+  const current = follows.get(db)?.get(workerId);
+  if (current === undefined || current.limit === null) return null;
+  remember(db, workerId, { ...current, limit: null });
+  return current.limit;
 }
 
 export function transcriptTurnEnded(db: DatabaseSync, workerId: string): boolean {
@@ -208,7 +219,11 @@ export function knownTranscript(db: DatabaseSync, workerId: string, run: string)
 
 export function moveTranscript(db: DatabaseSync, workerId: string, run: string, path: string, from: TranscriptFollow | null, size: number): void {
   closeTranscriptWatch(db, workerId);
-  remember(db, workerId, from === null ? { run, path, misses: 0, offset: size, state: EMPTY_TRANSCRIPT, ids: [] } : { ...from, run, path });
+  remember(
+    db,
+    workerId,
+    from === null ? { run, path, misses: 0, offset: size, state: EMPTY_TRANSCRIPT, ids: [], limit: null } : { ...from, run, path, limit: null },
+  );
 }
 
 export function forgetTranscript(db: DatabaseSync, workerId: string): void {
@@ -245,7 +260,7 @@ async function locateTranscript(
 function followOf(db: DatabaseSync, worker: Worker, run: string): Follow {
   const current = follows.get(db)?.get(worker.id);
   if (current !== undefined && current.run === run) return current;
-  return { run, path: null, misses: 0, offset: 0, state: EMPTY_TRANSCRIPT, ids: storedIds(db, worker.transcript, run) };
+  return { run, path: null, misses: 0, offset: 0, state: EMPTY_TRANSCRIPT, ids: storedIds(db, worker.transcript, run), limit: null };
 }
 
 function remember(db: DatabaseSync, workerId: string, follow: Follow): void {

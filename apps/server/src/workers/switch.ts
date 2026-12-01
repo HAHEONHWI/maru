@@ -1,17 +1,23 @@
+import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, stat } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Params, Worker } from "@chaeyn/maru-protocol";
+import { flagSkippedAccount, usageLimitUntil } from "../accounts/accounts.js";
 import { claudeAccountEnv } from "../accounts/claude-homes.js";
+import { insertMessage } from "../conversations/messages.js";
+import { appendEvent, withTransaction } from "../db/database.js";
 import { DIRECTORY_MODE } from "../daemon/paths.js";
 import { readDevice } from "../devices/devices.js";
+import { workerEngineName } from "../engines/followers.js";
 import { transcriptFollower, transcriptPlace } from "../engines/index.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { claudeLimitMessage, type ClaudeLimit } from "../providers/agent/usage.js";
 import { launchWorker, openRun, stopRun, workerRun, type WorkerHost, type WorkerPlace } from "./launch.js";
 import { findTranscript, knownTranscript, moveTranscript } from "./transcript.js";
-import { ACCOUNT_ON_PRIMARY, claudeAccountFor, workerAccountEnv } from "./worker-account.js";
-import { ownedWorker, remember, setWorkerAccount, settleWorker } from "./workers.js";
+import { ACCOUNT_ON_PRIMARY, claudeAccountFor, roomiestClaudeAccount, workerAccountEnv, workerClaudeAccount } from "./worker-account.js";
+import { ownedWorker, readWorker, remember, setWorkerAccount, settleWorker } from "./workers.js";
 
 const SESSION_SUFFIX = ".jsonl";
 const PROGRESS_MAX = 2000;
@@ -24,17 +30,65 @@ export async function switchWorkerAccount(host: WorkerHost, caller: Caller, para
   const remembered = switchKeys.get(host.db)?.get(params.key);
   if (remembered !== undefined) return ownedWorker(host.db, caller, remembered);
   const worker = ownedWorker(host.db, caller, params.id);
+  const moved = await movingOnce(host, worker, params.account);
+  remember(switchKeys, host.db, params.key, moved.id);
+  return moved;
+}
+
+export async function continueOnLimit(host: WorkerHost, id: string, limit: ClaudeLimit): Promise<boolean> {
+  const worker = readWorker(host.db, id);
+  if (worker === null || workerEngineName(worker.engine) !== "claude") return false;
+  if (worker.device === null || readDevice(host.db, worker.device)?.kind !== "primary") return false;
+  const spent = workerClaudeAccount(host.db, worker);
+  if (spent === null) return false;
+  const now = host.now().toISOString();
+  const skipUntil = limit.resetsAt ?? usageLimitUntil(now);
+  flagSkippedAccount(host.db, spent.id, { kind: "usage-limit", skipUntil, error: claudeLimitMessage(limit) }, now);
+  host.hub.flush();
+  const next = roomiestClaudeAccount(host.db, host.now(), spent.id);
+  if (next === null) return false;
+  let moved: Worker;
+  try {
+    moved = await movingOnce(host, worker, next.id);
+  } catch {
+    return false;
+  }
+  if (moved.status === "running") noteSwitch(host, moved, `${spent.label} hit its usage limit. Continuing on ${next.label}.`);
+  return true;
+}
+
+async function movingOnce(host: WorkerHost, worker: Worker, account: string): Promise<Worker> {
   const active = switching.get(host.db) ?? new Set<string>();
   switching.set(host.db, active);
   if (active.has(worker.id)) throw new MethodError("conflict", "this Worker is already moving to another account");
   active.add(worker.id);
   try {
-    const moved = await moveWorker(host, worker, params.account);
-    remember(switchKeys, host.db, params.key, moved.id);
-    return moved;
+    return await moveWorker(host, worker, account);
   } finally {
     active.delete(worker.id);
   }
+}
+
+function noteSwitch(host: WorkerHost, worker: Worker, line: string): void {
+  const conversationId = worker.transcript;
+  if (conversationId === null) return;
+  const now = host.now().toISOString();
+  withTransaction(host.db, () => {
+    const id = randomUUID();
+    insertMessage(host.db, {
+      id,
+      conversationId,
+      kind: "event",
+      authorBotId: null,
+      turnId: null,
+      text: line,
+      data: { type: "model-switched" },
+      createdAt: now,
+      unread: false,
+    });
+    appendEvent(host.db, { type: "message", ref: id, createdAt: now });
+  });
+  host.hub.flush();
 }
 
 async function moveWorker(host: WorkerHost, worker: Worker, account: string): Promise<Worker> {

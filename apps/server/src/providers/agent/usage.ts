@@ -77,3 +77,8 @@ export function isClaudeLimitText(message: string): boolean {
 export function claudeLimitMessage(limit: ClaudeLimit): string {
   return limit.resetsAt === null ? CLAUDE_LIMIT_TEXT : `${CLAUDE_LIMIT_TEXT}, resets at ${limit.resetsAt}`;
 }
+
+export function claudeUsageLeft(usage: AccountUsage | null): number | null {
+  const used = (usage?.windows ?? []).filter((window) => !MODEL_WINDOWS.has(window.id)).map((window) => window.usedPercent);
+  return used.length === 0 ? null : Math.max(0, 100 - Math.max(...used));
+}

@@ -1,3 +1,6 @@
+import { field } from "../providers/agent/jsonrpc.js";
+import { claudeLimitFromRateLimit, isClaudeLimitText, type ClaudeLimit } from "../providers/agent/usage.js";
+import { resetFromEpochSeconds } from "../providers/usage.js";
 import { clip, splitLines } from "./transcript.js";
 import type { TranscriptFollower, TranscriptRow, TranscriptState } from "./transcript.js";
 
@@ -142,3 +145,43 @@ export const followClaude: TranscriptFollower = (state, chunk) => {
   for (const line of lines) next = applyLine(next, line);
   return { rows: next.rows, turnEnded: next.turnEnded, rest };
 };
+
+const API_ERROR_MARK = '"isApiErrorMessage":true';
+const ASSISTANT_MARK = '"type":"assistant"';
+const OLD_LIMIT = /^Claude AI usage limit reached\|(\d+)/;
+
+export function claudeLimitAfter(chunk: string, before: ClaudeLimit | null, now: Date): ClaudeLimit | null {
+  let found = before;
+  for (const line of chunk.split("\n")) {
+    if (line.includes(API_ERROR_MARK)) found = limitOfLine(line, now) ?? found;
+    else if (line.includes(ASSISTANT_MARK)) found = null;
+  }
+  return found;
+}
+
+function limitOfLine(line: string, now: Date): ClaudeLimit | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || parsed["type"] !== "assistant" || parsed["isApiErrorMessage"] !== true || parsed["error"] !== "rate_limit") return null;
+  const info = field(parsed, "apiErrorParams", "rate_limit_info");
+  const reset = field(info, "resetsAt");
+  if (typeof reset === "number" && reset * 1000 <= now.getTime()) return null;
+  const reported = claudeLimitFromRateLimit(info, now);
+  if (reported !== null) return reported;
+  const said = errorText(parsed["message"]);
+  const old = OLD_LIMIT.exec(said);
+  if (old !== null) return Number(old[1]) * 1000 <= now.getTime() ? null : { resetsAt: resetFromEpochSeconds(Number(old[1]), now) };
+  return parsed["apiError"] === "usage_limit_reached" || isClaudeLimitText(said) ? { resetsAt: null } : null;
+}
+
+function errorText(message: unknown): string {
+  const content = isRecord(message) ? message["content"] : undefined;
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  const first = (content as readonly unknown[]).find((block) => isRecord(block) && typeof block["text"] === "string");
+  return isRecord(first) && typeof first["text"] === "string" ? first["text"] : "";
+}
