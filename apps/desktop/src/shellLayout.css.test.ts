@@ -159,7 +159,7 @@ describe('shell layout CSS contracts', () => {
     const clearance = 'var(--focus-ring-clearance)'
     expect(blockBody(panelCss, '.sidebar-scroll')).toContain('padding: var(--space-3) ')
     expect(blockBody(panelCss, ".assistant[data-sidebar='collapsed'] .sidebar-scroll")).toContain(
-      `padding: ${clearance} `,
+      `padding: max(var(--space-2), ${clearance}) `,
     )
   })
 
