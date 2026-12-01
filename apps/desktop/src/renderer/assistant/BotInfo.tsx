@@ -1,11 +1,13 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
+import * as Tabs from '@radix-ui/react-tabs'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Agent } from '../../shared/assistant'
 import type { MemoryItemSummary } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar } from './Avatar'
+import { AgentAvatar, Avatar } from './Avatar'
+import { botComputerStore, isComputerActive, useBotComputerStore } from './botComputerModel'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
@@ -104,6 +106,103 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+function BotRoutines({ agentId }: { agentId: string }) {
+  const t = useT()
+  const state = useAssistantState()
+  const now = useNow(true, 30_000)
+  const routines = selectRoutines(state).filter((routine) => routine.agentId === agentId)
+  const [creating, setCreating] = useState(false)
+
+  return (
+    <Section title={t('sidebar.info.routines')}>
+      {routines.length > 0 ? (
+        <ul className="rail-list">
+          {routines.map((routine) => (
+            <RoutineRow key={routine.id} routine={routine} now={now} />
+          ))}
+        </ul>
+      ) : (
+        <p className="bot-info-note">{t('sidebar.info.noRoutines')}</p>
+      )}
+      <button type="button" className="link-button" onClick={() => setCreating(true)}>
+        {t('sidebar.info.newRoutine')}
+      </button>
+      {creating && <RoutineDialog agentId={agentId} onClose={() => setCreating(false)} />}
+    </Section>
+  )
+}
+
+export function BotInfoRail({
+  agent,
+  onClose,
+  onOpenMemory,
+}: {
+  agent: Agent
+  onClose(): void
+  onOpenMemory(): void
+}) {
+  const t = useT()
+  const state = useAssistantState()
+  const appearance = useResolvedAppearance(agent.id, agent.name)
+  const { view, workers } = useBotComputerStore()
+  const computerActive = isComputerActive(agent, Object.values(state.runs), workers[agent.id] ?? [])
+  const previewOpen = view?.agentId === agent.id
+  const computerStatus = t(computerActive ? 'work.computer.inUse' : 'sidebar.info.computerIdle')
+
+  return (
+    <aside id="bot-info-rail" className="bot-info-rail" aria-labelledby="bot-info-rail-name">
+      <header className="bot-info-rail-header">
+        <IconButton label={t('sidebar.info.close')} icon="close" iconSize={14} onClick={onClose} />
+        <Avatar appearance={appearance} size="xl" animated />
+        <h2 id="bot-info-rail-name">{appearance.displayName}</h2>
+        {agent.title && <p className="bot-info-title">{agent.title}</p>}
+      </header>
+      <Tabs.Root className="rail-tabs" defaultValue="activity">
+        <Tabs.List className="bot-info-rail-tabs" aria-label={t('sidebar.botInfo')}>
+          <Tabs.Trigger value="activity">{t('sidebar.info.activity')}</Tabs.Trigger>
+          <Tabs.Trigger value="library">{t('composer.library')}</Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content className="rail-scroll bot-info-rail-content" value="activity">
+          <BotRoutines agentId={agent.id} />
+          <Section title={t('work.computer.kicker')}>
+            <div className="bot-info-computer">
+              <div>
+                <div>{t('sidebar.info.botComputer')}</div>
+                <span className="bot-info-note">{computerStatus}</span>
+              </div>
+              <IconButton
+                label={
+                  computerActive
+                    ? t(previewOpen ? 'work.computer.hide' : 'work.computer.showPreview')
+                    : computerStatus
+                }
+                icon="computer"
+                iconSize={16}
+                disabled={!computerActive}
+                aria-pressed={previewOpen}
+                onClick={() => botComputerStore.togglePreview(agent.id)}
+              />
+            </div>
+          </Section>
+          <Section title={t('sidebar.info.voiceChat')}>
+            <p className="bot-info-note">{t('composer.voiceComingSoon')}</p>
+          </Section>
+        </Tabs.Content>
+        <Tabs.Content className="rail-scroll bot-info-rail-content" value="library">
+          <Section title={t('sidebar.info.workFiles')}>
+            <WorkFilesSection agentId={agent.id} />
+          </Section>
+          <Section title={t('sidebar.info.memory')}>
+            <button type="button" className="link-button" onClick={onOpenMemory}>
+              {t('sidebar.info.openMemory')}
+            </button>
+          </Section>
+        </Tabs.Content>
+      </Tabs.Root>
+    </aside>
+  )
+}
+
 export function BotInfo({
   agent,
   onClose,
@@ -115,14 +214,10 @@ export function BotInfo({
 }) {
   const t = useT()
   const container = usePortalContainer()
-  const state = useAssistantState()
-  const now = useNow(true, 30_000)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
   const pinned = pinnedIds.includes(agent.id)
-  const routines = selectRoutines(state).filter((routine) => routine.agentId === agent.id)
   const [editing, setEditing] = useState(false)
-  const [creating, setCreating] = useState(false)
 
   const openMemory = () => {
     onClose()
@@ -172,23 +267,7 @@ export function BotInfo({
                 </button>
               </Section>
 
-              <Section title={t('sidebar.info.routines')}>
-                {routines.length > 0 ? (
-                  <ul className="rail-list">
-                    {routines.map((routine) => (
-                      <RoutineRow key={routine.id} routine={routine} now={now} />
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="bot-info-note">{t('sidebar.info.noRoutines')}</p>
-                )}
-                <button type="button" className="link-button" onClick={() => setCreating(true)}>
-                  {t('sidebar.info.newRoutine')}
-                </button>
-                {creating && (
-                  <RoutineDialog agentId={agent.id} onClose={() => setCreating(false)} />
-                )}
-              </Section>
+              <BotRoutines key={agent.id} agentId={agent.id} />
 
               <Section title={t('sidebar.info.workFiles')}>
                 <WorkFilesSection agentId={agent.id} />

@@ -59,9 +59,9 @@ Main owns the file. The renderer never writes it.
 
 ### UI
 
-- **Avatar**: one of twelve flat shapes with two oval eyes (`bot-avatars/avatar-NN.svg`, traced from owner-approved Grok artwork). The palette slot fills the body; the eyes are that colour mixed with 55% black. No background tile or resting ring. A running turn may add a temporary ring around the box (spec 0018). Ids from the first avatar set (`plain`, `spects`, …) are parsed into the closest new shape, so saved overrides keep working.
+- **Avatar**: one of twelve base silhouettes with two oval eyes (`bot-avatars/avatar-NN.svg`, traced from owner-approved Grok artwork). The palette slot fills the body; the eyes are that colour mixed with 55% black. No background tile or resting ring. A running turn may add a temporary ring around the box (spec 0018). Ids from the first avatar set (`plain`, `spects`, …) are parsed into the closest new shape, so saved overrides keep working.
 - **Edit agent**: Radix Dialog opened from the tile context menu (right-click / long-press menu) or Bot info. Preview, name field, avatar grid, color swatches, Save / Reset.
-- Same resolved name and avatar everywhere the agent appears.
+- Same resolved name and avatar everywhere the agent appears. The larger bot information avatar adds body lighting, eye reflections, cheek marks, and idle motion. Its eyes follow a nearby pointer. It stays still when reduced motion is requested.
 
 ### Security
 

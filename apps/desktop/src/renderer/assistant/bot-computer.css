@@ -222,3 +222,195 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }
+
+.bot-info-rail {
+  --bot-info-rail-width: 320px;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-height: 0;
+  width: calc(var(--bot-info-rail-width) - var(--space-6));
+  margin: var(--space-2) var(--space-3) var(--space-3);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-2xl);
+  background: var(--bg-pane);
+  box-shadow: var(--shadow-lg);
+}
+
+.bot-info-rail-header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-5) var(--space-3);
+  text-align: center;
+}
+
+.bot-info-rail-header > .icon-button {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  border-radius: var(--radius-full);
+}
+
+.bot-info-rail-header h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.bot-info-rail-header p {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bot-info-rail-tabs {
+  display: flex;
+  align-self: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.bot-info-rail-tabs button {
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.bot-info-rail-tabs button:is(:hover, [data-state='active']) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.bot-info-rail-content:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.bot-info-rail .bot-info-section {
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+}
+
+.bot-info-rail .bot-info-heading {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.bot-info-rail .bot-info-note {
+  margin: 0;
+}
+
+.bot-info-computer {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--bg-hover);
+}
+
+@media (max-width: 899px) {
+  .assistant[data-rail='open'] .assistant-body {
+    position: relative;
+  }
+
+  .bot-info-rail {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 4;
+    width: min(calc(var(--bot-info-rail-width) - var(--space-6)), 85%);
+  }
+}
+
+.avatar-character-shadow {
+  filter: drop-shadow(0 3px 4px rgb(24 44 68 / 0.12));
+}
+
+.avatar-character-cheeks {
+  filter: drop-shadow(0 0.7px 1px rgb(37 63 83 / 0.24));
+}
+
+.avatar-character-gaze {
+  filter: drop-shadow(0 1px 1.4px rgb(29 47 72 / 0.3));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .avatar-character-body {
+    transform-box: fill-box;
+    transform-origin: center 72%;
+    animation: avatar-character-breathe 4.8s ease-in-out infinite;
+  }
+
+  .avatar-character-gaze {
+    transform: translate(var(--avatar-pointer-x, 0px), var(--avatar-pointer-y, 0px));
+    transition: transform 160ms ease-out;
+  }
+
+  .avatar-character-idle-glance {
+    animation: avatar-character-glance 9.3s ease-in-out infinite;
+  }
+
+  .avatar-character[data-following-pointer] .avatar-character-idle-glance {
+    animation: none;
+  }
+
+  .avatar-character-eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: avatar-character-blink 7.4s ease-in-out infinite;
+  }
+}
+
+@keyframes avatar-character-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.015, 0.984);
+  }
+  50% {
+    transform: translateY(-3px) rotate(-1.5deg) scale(0.992, 1.018);
+  }
+}
+
+@keyframes avatar-character-glance {
+  0%,
+  16%,
+  48%,
+  100% {
+    transform: translate(0, 0);
+  }
+  24%,
+  33% {
+    transform: translate(2.3px, -1px);
+  }
+  64%,
+  75% {
+    transform: translate(-2px, 0.8px);
+  }
+}
+
+@keyframes avatar-character-blink {
+  0%,
+  27%,
+  31%,
+  69%,
+  73%,
+  100% {
+    transform: scaleY(1);
+  }
+  29%,
+  71% {
+    transform: scaleY(0.08);
+  }
+}
