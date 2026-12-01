@@ -48,6 +48,7 @@ import {
   type ClientPrefsSnapshot,
 } from '../shared/client-prefs'
 import { LANGUAGE_CHANNEL } from '../shared/i18n/ipc'
+import { WINDOW_FULLSCREEN_CHANNELS } from '../shared/window-fullscreen'
 import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
 import { MARU_SERVER_CHANNELS, type ConnectionApi, type MaruServerView } from '../shared/connection'
 import {
@@ -619,6 +620,10 @@ const bridge: MaruBridge = {
   clipboard: clipboardApi,
   language: {
     set: (preference) => ipcRenderer.invoke(LANGUAGE_CHANNEL, preference),
+  },
+  windowFullscreen: {
+    get: () => ipcRenderer.invoke(WINDOW_FULLSCREEN_CHANNELS.get),
+    onChange: (listener) => listen(WINDOW_FULLSCREEN_CHANNELS.changed, listener),
   },
   setWindowMaterial: (material, theme) =>
     ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),

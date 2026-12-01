@@ -32,6 +32,7 @@ import type { MediaApi } from './media-size'
 import type { UsageApi } from './usage'
 import type { WorkspaceLayoutApi } from './workspace-layout'
 import type { LanguageApi } from './i18n/ipc'
+import type { WindowFullscreenApi } from './window-fullscreen'
 import type { ResolvedTheme, WindowMaterial } from './window-material'
 
 export interface MaruBridge {
@@ -76,5 +77,6 @@ export interface MaruBridge {
   readonly documents: DocumentsApi
   readonly clipboard: ClipboardApi
   readonly language?: LanguageApi
+  readonly windowFullscreen?: WindowFullscreenApi
   setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
 }

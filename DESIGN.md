@@ -89,6 +89,8 @@ The chat input leaves placeholder text unselectable when empty and keeps typed t
 
 ### Spacing, radius, motion, layout
 
+On macOS, native fullscreen clears the title-bar inset while the system window controls are hidden.
+
 Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px.
 
 The collapsed sidebar draws on the workspace surface and blends to the expanded sidebar surface with the width transition. On macOS the collapsed title bar limits window dragging to a blank strip clear of the leading controls. The workspace frame uses a low-contrast half-pixel stroke. In the collapsed layout the frame starts below the title bar. The expanded frame meets the top edge with rounded corners. Footer action glyphs use 16px and the account control stays at the bottom.
