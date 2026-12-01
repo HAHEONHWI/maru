@@ -34,8 +34,6 @@ command -v node >/dev/null 2>&1 || {
 }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-UPLOADED_NAMES="$(mktemp)"
-trap 'rm -f "${UPLOADED_NAMES}"' EXIT
 
 export AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}"
 export AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}"
@@ -49,24 +47,46 @@ FEED_PREFIX="desktop/0/${CHANNEL}"
 ROOT_FILES=(scripts/install.sh llms.txt)
 UPLOADED_OBJECTS=0
 UPLOADED_BYTES=0
+VERSION_FILES=()
+
+count() {
+  UPLOADED_OBJECTS=$((UPLOADED_OBJECTS + 1))
+  UPLOADED_BYTES=$((UPLOADED_BYTES + $(wc -c <"$1")))
+}
 
 put() {
   local src="$1"
   shift
   aws s3 cp "${src}" "$@" --endpoint-url "${ENDPOINT}"
-  UPLOADED_OBJECTS=$((UPLOADED_OBJECTS + 1))
-  UPLOADED_BYTES=$((UPLOADED_BYTES + $(wc -c <"${src}")))
+  count "${src}"
 }
 
 to_version() {
   local src="$1"
-  local name
-  name="$(basename "${src}")"
-  if grep -Fxq -- "${name}" "${UPLOADED_NAMES}"; then
-    return 0
+  local listed
+  for listed in ${VERSION_FILES[@]+"${VERSION_FILES[@]}"}; do
+    if [ "$(basename "${listed}")" = "$(basename "${src}")" ]; then
+      return 0
+    fi
+  done
+  VERSION_FILES+=("${src}")
+}
+
+upload_version_files() {
+  local src pid failed=0
+  local pids=()
+  for src in "${VERSION_FILES[@]}"; do
+    aws s3 cp "${src}" "${BUCKET}/${VERSION_PREFIX}/$(basename "${src}")" --endpoint-url "${ENDPOINT}" &
+    pids+=("$!")
+    count "${src}"
+  done
+  for pid in "${pids[@]}"; do
+    wait "${pid}" || failed=1
+  done
+  if [ "${failed}" -ne 0 ]; then
+    printf 'an upload to %s/%s/ failed; the feed was not changed\n' "${BUCKET}" "${VERSION_PREFIX}" >&2
+    exit 1
   fi
-  put "${src}" "${BUCKET}/${VERSION_PREFIX}/${name}"
-  printf '%s\n' "${name}" >>"${UPLOADED_NAMES}"
 }
 
 to_feed() {
@@ -175,6 +195,7 @@ fi
 for yml in "${FEED_YMLS[@]}"; do
   to_version "${yml}"
 done
+upload_version_files
 
 small_files_to_feed "${FEED_PREFIX}"
 for yml in "${FEED_YMLS[@]}"; do

@@ -11,6 +11,11 @@ on:
         required: false
         default: ""
         type: string
+      force:
+        description: "Build even when nothing under apps/desktop, apps/server, or packages changed since the last Beta."
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -25,12 +30,15 @@ jobs:
     runs-on: [self-hosted, macOS, maru-ci]
     outputs:
       version: ${{ steps.version.outputs.version }}
+      changed: ${{ steps.changes.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           package-manager-cache: false
+      - id: changes
+        run: bash scripts/beta-changes.sh
       - id: version
         env:
           REQUESTED: ${{ inputs.version }}
@@ -47,6 +55,7 @@ jobs:
   build-mac:
     name: mac arm64 (beta)
     needs: [version]
+    if: inputs.force || needs.version.outputs.changed == 'true'
     runs-on: [self-hosted, macOS, ARM64, maru-mac]
     environment: release
     concurrency:
