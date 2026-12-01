@@ -199,19 +199,16 @@ export function transcriptTurnEnded(db: DatabaseSync, workerId: string): boolean
   return follows.get(db)?.get(workerId)?.state.turnEnded === true;
 }
 
-export function knownTranscriptPath(db: DatabaseSync, workerId: string, run: string): string | null {
+export type TranscriptFollow = Follow;
+
+export function knownTranscript(db: DatabaseSync, workerId: string, run: string): TranscriptFollow | null {
   const current = follows.get(db)?.get(workerId);
-  return current === undefined || current.run !== run ? null : current.path;
+  return current === undefined || current.run !== run || current.path === null ? null : current;
 }
 
-export function moveTranscript(db: DatabaseSync, workerId: string, run: string, path: string, size: number): void {
-  const current = follows.get(db)?.get(workerId);
+export function moveTranscript(db: DatabaseSync, workerId: string, run: string, path: string, from: TranscriptFollow | null, size: number): void {
   closeTranscriptWatch(db, workerId);
-  if (current !== undefined && current.path !== null) {
-    remember(db, workerId, { ...current, run, path });
-    return;
-  }
-  remember(db, workerId, { run, path, misses: 0, offset: size, state: EMPTY_TRANSCRIPT, ids: [] });
+  remember(db, workerId, from === null ? { run, path, misses: 0, offset: size, state: EMPTY_TRANSCRIPT, ids: [] } : { ...from, run, path });
 }
 
 export function forgetTranscript(db: DatabaseSync, workerId: string): void {

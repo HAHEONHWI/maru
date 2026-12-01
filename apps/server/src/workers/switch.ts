@@ -9,7 +9,7 @@ import { transcriptFollower, transcriptPlace } from "../engines/index.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { launchWorker, openRun, stopRun, workerRun, type WorkerHost, type WorkerPlace } from "./launch.js";
-import { findTranscript, knownTranscriptPath, moveTranscript } from "./transcript.js";
+import { findTranscript, knownTranscript, moveTranscript } from "./transcript.js";
 import { ACCOUNT_ON_PRIMARY, claudeAccountFor, workerAccountEnv } from "./worker-account.js";
 import { ownedWorker, remember, setWorkerAccount, settleWorker } from "./workers.js";
 
@@ -49,7 +49,9 @@ async function moveWorker(host: WorkerHost, worker: Worker, account: string): Pr
   const from = transcriptPlace(worker.engine, { ...host.runEnv, ...workerAccountEnv(worker) });
   const to = transcriptPlace(worker.engine, { ...host.runEnv, ...claudeAccountEnv(target.id) });
   if (from === null || to === null) throw new MethodError("conflict", NO_SESSION);
-  const session = await sessionPath(host, worker, from);
+  if (from.root === to.root) throw new MethodError("conflict", `this Worker already runs on ${target.label}`);
+  const followed = knownTranscript(host.db, worker.id, worker.tmux);
+  const session = followed?.path ?? (await locateSession(host, worker, from));
   const inside = session === null ? null : relative(from.root, session);
   if (session === null || inside === null || inside.startsWith("..") || isAbsolute(inside)) {
     throw new MethodError("conflict", NO_SESSION);
@@ -65,9 +67,11 @@ async function moveWorker(host: WorkerHost, worker: Worker, account: string): Pr
   const copied = join(to.root, inside);
   await mkdir(dirname(copied), { recursive: true, mode: DIRECTORY_MODE });
   await copyFile(session, copied);
+  const size = (await stat(copied)).size;
+  const carried = knownTranscript(host.db, worker.id, tmux) ?? followed;
   setWorkerAccount(host, worker.id, target.id);
   const launched = await relaunchOn(host, worker.id, { device: worker.device, folder: worker.folder }, basename(session, SESSION_SUFFIX));
-  if (launched.tmux !== null) moveTranscript(host.db, worker.id, launched.tmux, copied, (await stat(copied)).size);
+  if (launched.tmux !== null) moveTranscript(host.db, worker.id, launched.tmux, copied, carried, size);
   return launched;
 }
 
@@ -82,9 +86,7 @@ async function relaunchOn(host: WorkerHost, id: string, place: WorkerPlace, sess
   }
 }
 
-async function sessionPath(host: WorkerHost, worker: Worker, place: { readonly root: string; readonly depth: number }): Promise<string | null> {
-  const known = worker.tmux === null ? null : knownTranscriptPath(host.db, worker.id, worker.tmux);
-  if (known !== null) return known;
+async function locateSession(host: WorkerHost, worker: Worker, place: { readonly root: string; readonly depth: number }): Promise<string | null> {
   const follower = transcriptFollower(worker.engine);
   const run = await workerRun(host, worker);
   if (follower === null || run === null) return null;

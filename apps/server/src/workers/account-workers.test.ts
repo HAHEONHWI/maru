@@ -131,5 +131,9 @@ describe("a Claude Worker on a chosen account", () => {
       ),
     ).toBe("invalid_params");
     expect(tmuxWindows(world.runEnv)).toEqual([]);
+    const shared = await callMethod(socket, "worker.start", { ...BARE, id: "wrk-shared", folder: world.work });
+    expect(shared.account).toBeUndefined();
+    expect(await refusal(() => callMethod(socket, "worker.switch", { id: "wrk-shared", key: "k-shared", account: "claude-a" }))).toBe("conflict");
+    expect(tmuxWindows(world.runEnv)).toEqual([shared.tmux]);
   }, 60_000);
 });
