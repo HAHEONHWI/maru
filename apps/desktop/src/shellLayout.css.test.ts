@@ -59,10 +59,13 @@ describe('shell layout CSS contracts', () => {
     )
 
     expect(
-      hasDecl(frame, 'border', 'var(--hairline) solid var(--border-secondary-translucent)'),
+      hasDecl(
+        frame,
+        'border',
+        'calc(var(--hairline) / 2) solid var(--border-tertiary-translucent)',
+      ),
     ).toBe(true)
     expect(hasDecl(frame, 'clip-path', 'inset(0)')).toBe(true)
-    expect(hasDecl(collapsedFrame, 'border-width', 'calc(var(--hairline) / 2)')).toBe(true)
     expect(hasDecl(collapsedFrame, 'clip-path', 'inset(var(--size-topbar) 0 0)')).toBe(true)
   })
 
