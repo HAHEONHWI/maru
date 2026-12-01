@@ -1,3 +1,4 @@
+import { featureList } from "./features.js";
 import {
   account,
   AGENT_ENGINES,
@@ -233,7 +234,7 @@ export const METHODS = {
   },
   "app.version": {
     params: object({ version: releaseVersion, minServer: releaseVersion }),
-    result: object({ version: releaseVersion, minDesktop: releaseVersion }),
+    result: object({ version: releaseVersion, minDesktop: releaseVersion }, { features: featureList, events: featureList }),
   },
   "server.update": {
     params: object({ version: releaseVersion }),
@@ -730,6 +731,10 @@ export const METHODS = {
   },
   "device.report": {
     params: deviceReport,
+    result: empty,
+  },
+  "features.report": {
+    params: object({ deviceRequests: featureList }),
     result: empty,
   },
   "device.exec": {

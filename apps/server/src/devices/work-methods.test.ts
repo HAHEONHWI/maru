@@ -44,6 +44,7 @@ function fakeAsks(): DeviceAsks & { connect(device: string): void; listeners(): 
   return {
     ask: unused,
     attach: unused,
+    advertise: unused,
     detach: unused,
     receive: unused,
     online: (device) => live.has(device),

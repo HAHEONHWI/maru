@@ -241,4 +241,47 @@ describe("asking a joined device", () => {
     await until(() => joined.status().join?.state === "revoked", "the device to learn it was revoked");
     expect(slow.signals[0]?.aborted).toBe(true);
   });
+  it("hears the device's request list on connect and refuses an unlisted request by device name without sending it", async () => {
+    const primary = await startPrimary();
+    const heard: string[][] = [];
+    const asks = primary.asks;
+    const advertise = asks.advertise.bind(asks);
+    asks.advertise = (device, names) => {
+      heard.push([...names]);
+      advertise(device, names);
+    };
+    let pings = 0;
+    const joined = await startJoined(primary, {
+      "device.ping": () => {
+        pings += 1;
+        return { device: "dev-test", time: "2026-01-02T03:04:05.000Z" };
+      },
+    });
+    await until(() => heard.length === 1, "the device to report what it answers");
+    expect(heard[0]).toContain("device.ping");
+    expect(heard[0]).toContain("import.files");
+
+    primary.asks.advertise(joined.device, ["import.files"]);
+    expect(await refusal(primary.asks.ask(joined.device, "device.ping", {}))).toEqual({
+      code: "unavailable",
+      message: "This needs a newer Maru on test-box. Update Maru there.",
+    });
+    expect(pings).toBe(0);
+    primary.asks.advertise(joined.device, ["device.ping"]);
+    expect((await primary.asks.ask(joined.device, "device.ping", {})).device).toBe("dev-test");
+    expect(pings).toBe(1);
+  });
+
+  it("turns unknown_method from a device that lists nothing into the same sentence", async () => {
+    const primary = await startPrimary();
+    const joined = await startJoined(primary, {
+      "device.ping": () => {
+        throw new MethodError("unknown_method", "this device does not answer device.ping");
+      },
+    });
+    expect(await refusal(primary.asks.ask(joined.device, "device.ping", {}))).toEqual({
+      code: "unavailable",
+      message: "This needs a newer Maru on test-box. Update Maru there.",
+    });
+  });
 });

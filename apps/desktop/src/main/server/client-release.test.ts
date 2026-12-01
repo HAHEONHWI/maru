@@ -90,3 +90,31 @@ describe('release check', () => {
     expect(client.roster().bots.map((bot) => bot.id)).toContain('alpha')
   })
 })
+
+describe('feature negotiation', () => {
+  it('refuses a method the server does not list without sending it', async () => {
+    const server = await FakeMaruServer.start()
+    servers.push(server)
+    server.features = ['hello', 'app.version', 'bot.list']
+    const client = await connect(server)
+    await until(() => client.status().kind === 'connected')
+    await expect(client.call('vault.status', {})).rejects.toMatchObject({
+      name: 'FeatureMissingError',
+      missing: { side: 'server', feature: 'vault.status' },
+      message: 'This needs a newer Maru Server. Update Maru Server.',
+    })
+    expect(server.requests.some((request) => request.method === 'vault.status')).toBe(false)
+  })
+
+  it('maps unknown_method from a server that lists nothing to the same error', async () => {
+    const server = await FakeMaruServer.start()
+    servers.push(server)
+    server.withoutMethods.add('vault.status')
+    const client = await connect(server)
+    await until(() => client.status().kind === 'connected')
+    await expect(client.call('vault.status', {})).rejects.toMatchObject({
+      name: 'FeatureMissingError',
+      message: 'This needs a newer Maru Server. Update Maru Server.',
+    })
+  })
+})

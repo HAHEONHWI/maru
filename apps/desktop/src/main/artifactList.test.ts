@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Result } from '@chaeyn/maru-protocol'
+import { FeatureMissingError, type Result } from '@chaeyn/maru-protocol'
 import { mainSessionKey } from '../shared/assistant'
 import { teamSessionKey } from '../shared/teams'
 import { createArtifactList, type ArtifactListRoster } from './artifactList'
@@ -23,7 +23,7 @@ describe('createArtifactList', () => {
       roster: () => roster,
       call: () => {
         calls += 1
-        return Promise.reject(new MaruServerCallError('unknown_method', 'unknown method'))
+        return Promise.reject(new FeatureMissingError({ side: 'server', feature: 'artifact.list' }))
       },
     })
     expect(await list.support()).toBe('no')

@@ -358,6 +358,8 @@ export class FakeMaruServer {
   #movedTo: MovedTo | null = null
   failHello: ErrorCode | null = null
   peer: { version: string; minDesktop: string } | 'missing' | null = null
+  features: readonly string[] | null = null
+  readonly withoutMethods = new Set<string>()
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -1901,6 +1903,9 @@ export class FakeMaruServer {
       this.failNext = null
       return fail('unavailable', `${request.method} failed`)
     }
+    if (this.withoutMethods.has(request.method)) {
+      return fail('unknown_method', `unknown method ${request.method}`)
+    }
     const documentsAnswer = this.#documents.answer(request, {
       now: () => this.#at(),
       eventSeq: () => this.#seq,
@@ -2954,7 +2959,13 @@ export class FakeMaruServer {
       }
       case 'app.version':
         if (this.peer === 'missing') return fail('unknown_method', 'app.version is not available')
-        return { ok: true, result: this.peer ?? { version: '0.1.0', minDesktop: '0.1.0' } }
+        return {
+          ok: true,
+          result: {
+            ...(this.peer ?? { version: '0.1.0', minDesktop: '0.1.0' }),
+            ...(this.features === null ? {} : { features: this.features }),
+          },
+        }
       default:
         return fail('not_found', `${request.method} is not in the fake`)
     }

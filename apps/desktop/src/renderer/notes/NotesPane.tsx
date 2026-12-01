@@ -1,10 +1,18 @@
 import { useEffect, useState } from 'react'
+import type { FeatureMissing } from '@chaeyn/maru-protocol'
 import { notePathFromRef, notesRef } from '../../shared/artifact-ref'
-import { noteTitle, type VaultEntry, type VaultHit, type VaultNote } from '../../shared/vault'
+import {
+  noteTitle,
+  type VaultEntry,
+  type VaultHit,
+  type VaultNote,
+  type VaultResult,
+} from '../../shared/vault'
 import { Markdown } from '../assistant/Markdown'
 import { NoteLinkContext } from '../assistant/noteLink'
 import { Icon } from '../assistant/icons'
 import { useT } from '../i18n'
+import { UpdateNeeded } from '../update/UpdateNeeded'
 import type { PaneNode } from '../workspace/splitTree'
 import { setArtifactPaneRef } from '../workspace/workspaceStore'
 import { getVaultApi } from './client'
@@ -15,6 +23,7 @@ type Loaded<T> =
   | { state: 'loading' }
   | { state: 'ready'; value: T }
   | { state: 'missing' }
+  | { state: 'outdated'; missing: FeatureMissing }
   | { state: 'failed'; error: string }
 
 type Save =
@@ -47,40 +56,44 @@ function useLoaded<T>(
   return loaded?.key === key ? loaded.value : { state: 'loading' }
 }
 
+function loadedOf<T>(result: VaultResult<T>): Loaded<T> {
+  if (result.ok) return { state: 'ready', value: result.value }
+  if (result.code === 'outdated') return { state: 'outdated', missing: result.missing }
+  if (result.code === 'not_found') return { state: 'missing' }
+  return { state: 'failed', error: result.error }
+}
+
 async function loadFolder(folder: string): Promise<Loaded<VaultEntry[]>> {
-  const result = await getVaultApi().list(folder)
-  return result.ok
-    ? { state: 'ready', value: result.value }
-    : { state: 'failed', error: result.error }
+  return loadedOf(await getVaultApi().list(folder))
 }
 
 async function loadHits(query: string): Promise<Loaded<VaultHit[]>> {
-  const result = await getVaultApi().search(query)
-  return result.ok
-    ? { state: 'ready', value: result.value }
-    : { state: 'failed', error: result.error }
+  return loadedOf(await getVaultApi().search(query))
 }
 
 async function loadNote(path: string): Promise<Loaded<VaultNote>> {
-  const result = await getVaultApi().read(path)
-  if (result.ok) return { state: 'ready', value: result.value }
-  return result.code === 'not_found'
-    ? { state: 'missing' }
-    : { state: 'failed', error: result.error }
+  return loadedOf(await getVaultApi().read(path))
 }
 
-function Folder({
-  folder,
-  selected,
-  onOpen,
-}: {
+type FolderProps = {
   folder: string
   selected: string | null
   onOpen(path: string): void
-}) {
+}
+
+function Folder(props: FolderProps) {
+  return <FolderEntries {...props} entries={useLoaded(props.folder, loadFolder, true)} />
+}
+
+function FolderEntries({
+  folder,
+  entries,
+  selected,
+  onOpen,
+}: FolderProps & { entries: Loaded<VaultEntry[]> }) {
   const t = useT()
-  const entries = useLoaded(folder, loadFolder, true)
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(() => new Map())
+  if (entries.state === 'outdated') return <UpdateNeeded missing={entries.missing} />
   if (entries.state === 'failed') {
     return <p className="documents-alert">{t('notes.failed', { error: entries.error })}</p>
   }
@@ -129,6 +142,7 @@ function Folder({
 function SearchResults({ query, onOpen }: { query: string; onOpen(path: string): void }) {
   const t = useT()
   const hits = useLoaded(query, loadHits, true)
+  if (hits.state === 'outdated') return <UpdateNeeded missing={hits.missing} />
   if (hits.state === 'failed') {
     return <p className="documents-alert">{t('notes.failed', { error: hits.error })}</p>
   }
@@ -299,6 +313,8 @@ function SelectedNote({
   const loaded = useLoaded(path, loadNote)
   if (loaded.state === 'loading') return <p className="documents-empty">{t('notes.opening')}</p>
   if (loaded.state === 'missing') return <p className="documents-empty">{t('notes.missing')}</p>
+  if (loaded.state === 'outdated')
+    return <UpdateNeeded missing={loaded.missing} onUpdated={onReload} />
   if (loaded.state === 'failed') {
     return <p className="documents-alert">{t('notes.failed', { error: loaded.error })}</p>
   }
@@ -314,6 +330,14 @@ export function NotesPane({ pane }: { pane: PaneNode }) {
   const [reloads, setReloads] = useState(0)
   const open = (path: string) => setArtifactPaneRef(pane.id, notesRef(path))
   const searching = query.trim()
+  const root = useLoaded('', loadFolder, true)
+  if (root.state === 'outdated') {
+    return (
+      <div className="notes-pane notes-outdated">
+        <UpdateNeeded missing={root.missing} />
+      </div>
+    )
+  }
   return (
     <div className="notes-pane">
       <div className="notes-layout">
@@ -329,7 +353,7 @@ export function NotesPane({ pane }: { pane: PaneNode }) {
           {searching ? (
             <SearchResults query={searching} onOpen={open} />
           ) : (
-            <Folder folder="" selected={selected} onOpen={open} />
+            <FolderEntries folder="" entries={root} selected={selected} onOpen={open} />
           )}
         </nav>
         <div className="notes-main">

@@ -99,4 +99,21 @@ describe('Notes pane', () => {
     fireEvent.change(screen.getByLabelText('Search notes'), { target: { value: 'nothing-here' } })
     expect(await screen.findByText('No notes match.')).toBeTruthy()
   })
+
+  it('shows the update notice, not the raw error, against a server without notes', async () => {
+    const outdated = {
+      ok: false,
+      code: 'outdated',
+      error: 'This needs a newer Maru Server. Update Maru Server.',
+      missing: { side: 'server', feature: 'vault.call' },
+    } as const
+    setVaultApi({ ...vault, list: async () => outdated, read: async () => outdated })
+    renderNotes('Plan.md')
+    expect(
+      await screen.findAllByText('This needs a newer Maru Server. Update Maru Server.'),
+    ).toHaveLength(1)
+    expect(screen.queryByRole('heading', { name: 'Plan' })).toBeNull()
+    expect(screen.queryByText(/unknown method/)).toBeNull()
+    expect(screen.queryByText(/Couldn’t read the vault/)).toBeNull()
+  })
 })

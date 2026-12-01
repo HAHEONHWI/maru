@@ -70,8 +70,25 @@ The updater snapshot carries `server`, the paired server's release version or nu
 
 When a server read shows the app behind (on connect or reconnect), the desktop starts an update check at once instead of waiting for the 30-minute timer, unless automatic checks are off. A failure brings the icon back and shows the reason in the button's dialog. The button stays hidden while a forced update owns the screen, and `minSupported` still forces as in spec 0045.
 
+## Feature lists
+
+Issue: #1184. The app, the server, and joined devices update at different times, and two builds can share a version string. A release floor blocks the whole app, so a single missing method is handled by feature lists instead. A feature is a protocol method, an event kind, or a device request. The lists are generated from the tables that run them, so nobody maintains them by hand.
+
+| Peer | Sends | When | Generated from |
+|---|---|---|---|
+| Server to app | `features` (methods) and `events` (event kinds), both optional, in the `app.version` answer | Every connect | the server's dispatch table (`HANDLERS` in `protocol/dispatch.ts`) plus `hello`, and `EVENT_NAMES` |
+| Joined device to primary | `features.report { deviceRequests }`, answered `{}` | After every `hello` that succeeds, so on every reconnect | the device's request table (`createDeviceRequests(...).names()`) |
+
+`@chaeyn/maru-protocol` exports `supports(features, name)`, `featureMissingText`, and `FeatureMissingError { missing: { side, feature, deviceName? } }`. A peer that sends no list (one built before #1184) is trusted, and its `unknown_method` answer means the same as a missing entry.
+
+- **App to server.** The desktop client (`main/server/client.ts`) refuses a method the server does not list with `FeatureMissingError` (side `server`) and never sends it. An `unknown_method` answer becomes the same error there, in that one place. A feature shows the update-needed notice for it (DESIGN.md), never the raw text. Notes and the artifact list are the first features that do.
+- **Primary to device.** Before it sends a device request, the primary checks the list the device sent on this connection. A request the device does not list, or an `unknown_method` answer from a device that sent no list, fails with `unavailable` and the fixed sentence "This needs a newer Maru on <device name>. Update Maru there." The request is not sent. A new connection clears the list until the device sends it again.
+- **Server to app.** Event kinds the app does not know are already skipped (open parsing, #1127). The app does not send its own lists yet: `app.version` params are closed, so an older server would refuse a new field.
+- `minServer` and `minDesktop` move only for a change that breaks the whole app (wire format, auth), never for one new feature.
+
 ## Test plan
 
 - Server: `startReleaseCheck` with fake timers (start, 30 minutes, stop, failed read). `createSelfUpdate` with a fake installer (success, already current, failed install leaves no restart, downgrade, no install, no service, busy). The restart helper with a fake `curl` (success drops `app.previous`, timeout puts it back). `server.update` dispatch: a paired app and the CLI run it, a bot and a joined computer are refused.
 - Installer: `MARU_SERVER_KEEP_PREVIOUS=1` keeps `app.previous`.
+- Feature lists: the server's `app.version` answer lists its handlers and events; `features.report` is refused for anyone but a joined device; the primary refuses a device request the device did not list, by device name, without sending it, and maps `unknown_method` from a device with no list to the same sentence. The desktop client refuses a method the server does not list without sending it and maps `unknown_method` from a server with no list to `FeatureMissingError`; the Notes pane shows one update-needed notice and no raw error.
 - Desktop: the updater checks on start, every 30 minutes, and on wake (fake timers). The joint update calls the server first, then `quitAndInstall`. A fake server failure and a server that never returns both leave `quitAndInstall` uncalled. A server that is behind updates from the sidebar button. A server that is ahead starts a check at once. The button appears for a mismatch either way, shows the failure reason in its dialog, and stays hidden when versions match or an update is forced.

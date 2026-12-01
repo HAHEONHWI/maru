@@ -207,6 +207,7 @@ export const STATES = [
   { id: "notes-edit", scenario: "default", enter: ["notes", "edit"] },
   { id: "notes-stale", scenario: "default", enter: ["notes", "stale"] },
   { id: "notes-git-confirm", scenario: "default", enter: ["notes", "git-confirm"] },
+  { id: "notes-outdated-server", scenario: "default", enter: ["notes", "outdated"] },
   {
     id: "new-bot",
     scenario: "default",
@@ -3368,6 +3369,16 @@ export async function enterState(action, arg, mac) {
       type(field, "/vaults/Notes");
       (await button(document, "Use folder")).click();
       await wait(() => document.querySelector("[role='alertdialog']"), "the git confirm");
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
+    if (arg === "outdated") {
+      hook.outdated();
+      await hook.open("Plan.md");
+      await wait(
+        () => document.querySelector(".notes-outdated .update-needed"),
+        "the update notice",
+      );
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       return true;
     }

@@ -1,3 +1,5 @@
+import type { FeatureMissing } from '@chaeyn/maru-protocol'
+
 export const VAULT_CHANNELS = {
   status: 'vault:status',
   use: 'vault:use',
@@ -28,7 +30,9 @@ export type VaultHit = { path: string; title: string; snippet: string }
 export type VaultFailureCode = 'conflict' | 'not_found' | 'offline' | 'failed'
 
 export type VaultResult<T> =
-  { ok: true; value: T } | { ok: false; code: VaultFailureCode; error: string }
+  | { ok: true; value: T }
+  | { ok: false; code: VaultFailureCode; error: string }
+  | { ok: false; code: 'outdated'; error: string; missing: FeatureMissing }
 
 export type VaultUseInput = { path: string; initGit: boolean }
 

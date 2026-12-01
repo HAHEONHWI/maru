@@ -1,4 +1,4 @@
-import type { Params, Result } from '@chaeyn/maru-protocol'
+import { FeatureMissingError, type Params, type Result } from '@chaeyn/maru-protocol'
 import { nfc } from '../shared/nfc'
 import { MaruServerCallError } from './server/client'
 import { conversationSessionKey } from './server/roster'
@@ -130,8 +130,8 @@ function titleOf(
 }
 
 function isMissingMethod(error: unknown): boolean {
+  if (error instanceof FeatureMissingError) return true
   if (!(error instanceof MaruServerCallError)) return false
-  if (error.code === 'unknown_method') return true
   if (error.code === 'unavailable' && error.message.endsWith('is not available yet')) return true
   return error.code === 'not_found' && error.message.includes('is not in the fake')
 }

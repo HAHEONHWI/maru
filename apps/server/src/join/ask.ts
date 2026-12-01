@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  featureMissingText,
   parseDeviceFrame,
   type DeviceParams,
   type DevicePart,
@@ -30,6 +31,7 @@ export interface DeviceAsks {
     options?: AskOptions<N>,
   ): Promise<DeviceResult<N>>;
   online(device: string): boolean;
+  advertise(device: string, deviceRequests: readonly string[]): void;
   onConnect(listener: (device: string) => void): () => void;
   attach(connection: DeviceConnection): void;
   detach(connection: DeviceConnection): void;
@@ -60,6 +62,7 @@ export function createDeviceAsks(db: DatabaseSync): DeviceAsks {
   const live = new Map<string, DeviceConnection>();
   const open = new Map<number, OpenAsk>();
   const listeners = new Set<(device: string) => void>();
+  const advertised = new Map<string, ReadonlySet<string>>();
   let nextId = 1;
 
   const take = (id: number): OpenAsk | undefined => {
@@ -85,6 +88,7 @@ export function createDeviceAsks(db: DatabaseSync): DeviceAsks {
       if (refusal !== null) return Promise.reject(refusal);
       const connection = live.get(device);
       if (connection === undefined) return Promise.reject(unavailable(`device ${device} is offline`));
+      if (advertised.get(device)?.has(name) === false) return Promise.reject(missingOn(db, device, name));
       const signal = options.signal;
       if (signal?.aborted === true) return Promise.reject(unavailable("the ask was cancelled"));
       const id = nextId;
@@ -123,6 +127,9 @@ export function createDeviceAsks(db: DatabaseSync): DeviceAsks {
       });
     },
     online: (device) => live.has(device),
+    advertise: (device, deviceRequests) => {
+      if (live.has(device)) advertised.set(device, new Set(deviceRequests));
+    },
     onConnect: (listener) => {
       listeners.add(listener);
       return () => {
@@ -132,6 +139,7 @@ export function createDeviceAsks(db: DatabaseSync): DeviceAsks {
     attach: (connection) => {
       if (refusalOf(db, connection.device) !== null) return;
       live.set(connection.device, connection);
+      advertised.delete(connection.device);
       for (const listener of listeners) {
         try {
           listener(connection.device);
@@ -141,7 +149,10 @@ export function createDeviceAsks(db: DatabaseSync): DeviceAsks {
       }
     },
     detach: (connection) => {
-      if (live.get(connection.device) === connection) live.delete(connection.device);
+      if (live.get(connection.device) === connection) {
+        live.delete(connection.device);
+        advertised.delete(connection.device);
+      }
       for (const [id, ask] of open) {
         if (ask.connection === connection) fail(id, unavailable(`device ${connection.device} disconnected`));
       }
@@ -172,6 +183,7 @@ export function createDeviceAsks(db: DatabaseSync): DeviceAsks {
       const ask = take(frame.answer);
       if (ask === undefined) return;
       if (frame.ok) ask.resolve(frame.result);
+      else if (frame.error.code === "unknown_method") ask.reject(missingOn(db, connection.device, ask.name));
       else ask.reject(new MethodError(frame.error.code, frame.error.message));
     },
   };
@@ -183,6 +195,11 @@ function refusalOf(db: DatabaseSync, id: string): MethodError | null {
   if (device.revoked) return new MethodError("conflict", `device ${id} is revoked`);
   if (device.kind !== "joined") return new MethodError("forbidden", `device ${id} is not a joined device`);
   return null;
+}
+
+function missingOn(db: DatabaseSync, device: string, feature: string): MethodError {
+  const deviceName = readDevice(db, device)?.name ?? device;
+  return unavailable(featureMissingText({ side: "device", feature, deviceName }));
 }
 
 function unavailable(message: string): MethodError {
