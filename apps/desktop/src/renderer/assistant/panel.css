@@ -104,7 +104,7 @@ html:lang(ko)
 }
 
 .titlebar-workspace {
-  --titlebar-side-space: calc(var(--size-control) * 2 + var(--space-0));
+  --titlebar-side-space: calc(var(--size-control) * 3 + var(--space-0) * 2);
 
   display: grid;
   grid-template-columns:
