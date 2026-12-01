@@ -54,7 +54,7 @@ export type AvatarColor = { body: string; eye: string }
 
 const BLUE: AvatarColor = { body: '#3B82F6', eye: '#1E3A8A' }
 
-const AVATAR_BODIES = [
+const DEFAULT_AVATAR_BODIES = [
   BLUE.body,
   '#8B5CF6',
   '#059669',
@@ -76,10 +76,12 @@ export function avatarEyeColor(body: string): string {
   return `#${channel(1)}${channel(3)}${channel(5)}`.toUpperCase()
 }
 
-export const AVATAR_COLORS: readonly AvatarColor[] = AVATAR_BODIES.map((body) => ({
-  body,
-  eye: avatarEyeColor(body),
-}))
+export const AVATAR_COLORS: readonly AvatarColor[] = [...DEFAULT_AVATAR_BODIES, '#EE7C37'].map(
+  (body) => ({
+    body,
+    eye: avatarEyeColor(body),
+  }),
+)
 
 export const AVATAR_COLOR_COUNT = AVATAR_COLORS.length
 
@@ -145,7 +147,7 @@ export function defaultAvatarId(agentId: string): AvatarId {
 }
 
 export function defaultColorSlot(agentId: string): number {
-  return appearanceSlot(`color:${agentId}`, AVATAR_COLOR_COUNT)
+  return appearanceSlot(`color:${agentId}`, DEFAULT_AVATAR_BODIES.length)
 }
 
 export function resolveAgentAppearance(
