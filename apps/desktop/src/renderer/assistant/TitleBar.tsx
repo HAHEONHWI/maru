@@ -1,5 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
+import { documentShortcutLabel } from '../appShortcuts'
+import { searchDocuments } from '../artifacts/commands'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar } from './Avatar'
 import { BotComputerStatus } from './BotComputer'
@@ -100,6 +102,8 @@ export function TitleBar({
   const state = useAssistantState()
   const agent = useMemo(() => selectCurrentAgent(state), [state])
   const searchLabel = t('sidebar.titlebar.search', { shortcut: shortcutLabel(platform, 'K') })
+  const documentsShortcut = documentShortcutLabel('search-documents', platform)
+  const documentsLabel = `${t('sidebar.palette.searchDocuments')} (${documentsShortcut})`
   const handleNewBot = onNewBot ?? (() => undefined)
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
@@ -136,6 +140,12 @@ export function TitleBar({
         <div className="titlebar-section titlebar-end">
           {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
           <ConversationMenu />
+          <IconButton
+            label={documentsLabel}
+            icon="panelRight"
+            iconSize={14}
+            onClick={searchDocuments}
+          />
         </div>
       </div>
     </header>

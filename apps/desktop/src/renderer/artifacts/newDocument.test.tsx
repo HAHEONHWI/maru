@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DocumentCreateInput } from '../../shared/documents'
 import { listPanes } from '../workspace/splitTree'
 import { getWorkspaceState, resetWorkspaceState } from '../workspace/workspaceStore'
@@ -20,6 +20,7 @@ import { createDocumentsMemory } from './memory'
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   setDocumentsApi(null)
   resetCatalog()
   resetDocumentDocuments()
@@ -30,10 +31,10 @@ afterEach(() => {
 
 function installFrames(): { flush(): void } {
   const queued: FrameRequestCallback[] = []
-  window.requestAnimationFrame = (callback) => {
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
     queued.push(callback)
     return queued.length
-  }
+  })
   return {
     flush() {
       const batch = queued.splice(0, queued.length)
@@ -114,7 +115,7 @@ describe('New document', () => {
 })
 
 describe('Search documents', () => {
-  it('opens the list and focuses the title filter once the pane is in the page', () => {
+  it('focuses the title filter even when the list takes many frames to mount', async () => {
     const frames = installFrames()
     resetWorkspaceState()
     searchDocuments()
@@ -122,16 +123,14 @@ describe('Search documents', () => {
       (entry) => entry.kind === 'artifact' && entry.ref === 'list',
     )
     expect(pane).toBeTruthy()
+    for (let frame = 0; frame < 12; frame += 1) frames.flush()
     const slot = document.createElement('div')
     slot.dataset.paneId = pane?.id
     const filter = document.createElement('input')
     filter.className = 'documents-search'
     slot.append(filter)
     document.body.append(slot)
-    for (let attempt = 0; attempt < 8 && document.activeElement !== filter; attempt += 1) {
-      frames.flush()
-    }
-    expect(document.activeElement).toBe(filter)
+    await waitFor(() => expect(document.activeElement).toBe(filter))
     expect(getWorkspaceState().focusedPaneId).toBe(pane?.id)
   })
 })
