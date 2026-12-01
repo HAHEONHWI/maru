@@ -59,7 +59,10 @@ describe('TitleBar sidebar toggle', () => {
         />
       </UiProvider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
+    const toggle = screen.getByRole('button', { name: 'Expand sidebar' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.getAttribute('aria-controls')).toBe('assistant-sidebar')
+    fireEvent.click(toggle)
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1)
   })
 

@@ -17,7 +17,7 @@ import {
   resetPinnedAgentsCache,
   savePinnedAgents,
 } from './pinnedAgents'
-import { pinnedColumns, rosterLayout, SIDEBAR_RAIL_WIDTH } from './rosterLayout'
+import { pinnedColumns, rosterLayout } from './rosterLayout'
 import { appearanceStore } from './settings'
 import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
@@ -483,25 +483,9 @@ describe('Sidebar roster', () => {
     expect(onCollapseToRail).toHaveBeenCalledTimes(1)
   })
 
-  it('reopens from the rail when the edge is dragged past the min width', async () => {
-    const onWidthChange = vi.fn()
-    await renderSidebar({ collapsed: true, width: 300, onWidthChange })
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
-    Object.assign(handle, {
-      setPointerCapture: () => undefined,
-      hasPointerCapture: () => false,
-    })
-    const drag = (toX: number) => {
-      fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: SIDEBAR_RAIL_WIDTH })
-      fireEvent.pointerMove(handle, { pointerId: 1, clientX: toX })
-      fireEvent.pointerUp(handle, { pointerId: 1, clientX: toX })
-    }
-
-    drag(SIDEBAR_RAIL_WIDTH + 80)
-    expect(onWidthChange, 'short drag stays on the rail').not.toHaveBeenCalled()
-
-    drag(SIDEBAR_RAIL_WIDTH + 120)
-    expect(onWidthChange).toHaveBeenCalledWith(SIDEBAR_RAIL_WIDTH + 120)
+  it('omits the resize handle in the collapsed rail', async () => {
+    await renderSidebar({ collapsed: true, width: 300 })
+    expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull()
   })
 
   it('reorders unpinned bots by drag and restores the saved order across reload', async () => {

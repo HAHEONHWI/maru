@@ -4,13 +4,11 @@ import {
   previewMaxChars,
   ROSTER_MEDIUM_MIN,
   rosterLayout,
-  SIDEBAR_RAIL_WIDTH,
   truncatePreview,
 } from './rosterLayout'
 
 describe('rosterLayout', () => {
   it('returns rail when collapsed regardless of width', () => {
-    expect(SIDEBAR_RAIL_WIDTH).toBe(64)
     expect(ROSTER_MEDIUM_MIN).toBe(160)
     expect(rosterLayout(420, true)).toBe('rail')
     expect(rosterLayout(160, true)).toBe('rail')
