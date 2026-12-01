@@ -500,7 +500,9 @@ function PinnedTile({
           draggable
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent, working)}
-          style={selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined}
+          style={
+            selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined
+          }
           aria-keyshortcuts={
             rail
               ? 'Alt+ArrowUp Alt+ArrowDown'
@@ -592,7 +594,9 @@ function UnpinnedRow({
           draggable={reorder ? true : undefined}
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent, working)}
-          style={selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined}
+          style={
+            selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined
+          }
           aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-pending={pending || undefined}
           data-dragging={reorder?.dragging || undefined}

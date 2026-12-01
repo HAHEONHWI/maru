@@ -45,7 +45,9 @@ export function Hint({
           className="tooltip"
           data-rail-extension={railExtension ? '' : undefined}
           data-selected={selectedColor ? true : undefined}
-          style={selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined}
+          style={
+            selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined
+          }
           side={side}
           sideOffset={railExtension ? -1 : 6}
           collisionPadding={8}
