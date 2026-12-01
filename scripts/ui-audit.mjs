@@ -2471,7 +2471,11 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector('.titlebar [aria-controls="bot-info-rail"]'),
       "bot info rail toggle",
     );
-    if (toggle.getAttribute("aria-expanded") === "false") toggle.click();
+    if (toggle.getAttribute("aria-expanded") === "true") {
+      toggle.click();
+      await wait(() => toggle.getAttribute("aria-expanded") === "false", "bot info rail closed");
+    }
+    toggle.click();
     const rail = await wait(() => document.querySelector("#bot-info-rail"), "bot info rail");
     if (arg === "library") {
       const tab = rail.querySelectorAll('[role="tab"]')[1];
