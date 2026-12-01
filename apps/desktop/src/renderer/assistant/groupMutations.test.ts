@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GroupStore } from './groupMutations'
 import { deleteGroupOptimistic, updateGroupOptimistic } from './groupMutations'
-import { BOT_GROUPS_KEY, createBotGroup, loadBotGroups, resetBotGroupsCache } from './groups'
+import { resetBotGroupsCache } from './groups'
 
 function fakeStore(overrides: Partial<GroupStore> = {}): GroupStore {
   return {
@@ -13,30 +13,29 @@ function fakeStore(overrides: Partial<GroupStore> = {}): GroupStore {
 }
 
 afterEach(() => {
-  window.localStorage.removeItem(BOT_GROUPS_KEY)
   resetBotGroupsCache()
 })
 
 describe('group mutations', () => {
-  it('edits and deletes a group kept only on this device', async () => {
-    const group = createBotGroup({ name: 'Desk', coordinatorId: 'chief', memberIds: ['research'] })
-    if (!group) throw new Error('fixture')
+  it('does nothing for a group the server does not hold', async () => {
     const store = fakeStore()
-
+    const group = {
+      id: 'desk',
+      name: 'Desk',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'research'],
+      sessionKey: 'agent:chief:group-desk',
+      createdAt: 1,
+      updatedAt: 1,
+    }
     expect(
       await updateGroupOptimistic(store, group.id, {
         name: 'Front desk',
-        memberIds: ['chief', 'research', 'writing'],
+        memberIds: ['chief', 'research'],
       }),
-    ).toBe(true)
-    expect(loadBotGroups()[0]).toMatchObject({
-      name: 'Front desk',
-      memberIds: ['chief', 'research', 'writing'],
-    })
-
+    ).toBe(false)
     const removed = vi.fn()
-    expect(await deleteGroupOptimistic(store, group, removed)).toBe(true)
-    expect(removed).toHaveBeenCalled()
-    expect(loadBotGroups()).toEqual([])
+    expect(await deleteGroupOptimistic(store, group, removed)).toBe(false)
+    expect(removed).not.toHaveBeenCalled()
   })
 })

@@ -3,6 +3,7 @@ import { lazy, memo, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import type { RunStep } from '../../shared/assistant'
 import { useAssistant, useNow } from './context'
 import { Icon } from './icons'
+import { excerpt } from './messages'
 import { presentStep, presentStepSummary } from './stepLabel'
 import { StatusMark, SubagentList } from './Subagents'
 import type { Work } from './timeline'
@@ -15,6 +16,8 @@ import {
   type LiveStepSummary,
 } from './work'
 import { useT } from '../i18n'
+
+const HEADLINE_MAX = 200
 
 const Markdown = lazy(() => import('./Markdown').then((module) => ({ default: module.Markdown })))
 
@@ -313,11 +316,15 @@ export function WorkTrace({
       : currentStep
   const summaryText = reportText || work.status?.trim()
   const thinking = compactSummary && !summaryStep && !summaryText
+  const headline =
+    !expanded && work.state === 'done' && work.unanswered && reportText
+      ? excerpt(reportText, HEADLINE_MAX)
+      : ''
   const label = awaitingReply
     ? compactSummary
       ? summaryStep?.label || summaryText || t('chat.thread.thinking')
       : t('chat.thread.working')
-    : workLabel(work, now)
+    : headline || workLabel(work, now)
   const showLive = live && !expanded && (!compactLive || !hasBody)
   const liveStep =
     showLive && (!work.status || work.replyStarted || work.progressNotes?.length)

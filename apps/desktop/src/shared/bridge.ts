@@ -28,6 +28,7 @@ import type { ServerConnectorsApi } from './server-connectors'
 import type { SetupApi } from './setup'
 import type { SubscriptionsApi } from './subscriptions'
 import type { UpdaterApi } from './updater'
+import type { MediaApi } from './media-size'
 import type { UsageApi } from './usage'
 import type { WorkspaceLayoutApi } from './workspace-layout'
 import type { LanguageApi } from './i18n/ipc'
@@ -68,6 +69,7 @@ export interface MaruBridge {
   readonly artifacts: ArtifactApi
   readonly artifactList?: ArtifactListApi
   readonly usage?: UsageApi
+  readonly media?: MediaApi
   readonly updater: UpdaterApi
   readonly notifications: NotificationsApi
   readonly discord?: DiscordPresenceApi

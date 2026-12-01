@@ -211,22 +211,33 @@ was not built fails the job.
 First update the site (previous section). The stable is not published until the live
 page shows this version.
 
-1. Merge the release-please pull request. That tags `vX.Y.Z`, updates `CHANGELOG.md`,
+1. Open the release pull request. In GitHub go to Actions, then release-please, then Run
+   workflow, and enter the version (`X.Y.Z`) or leave it empty. Empty means
+   release-please computes it from the commits since the last release. A value is passed as
+   `release-as`, so no `Release-As` commit is needed. The run refuses a value that is not
+   `X.Y.Z` or is not newer than the latest stable release. It closes any release pull
+   request that is still open and opens a fresh one with the chosen version and the
+   `CHANGELOG.md` entry. From a terminal:
+   `gh workflow run release-please.yml -f version=0.2.2`. Merges to `main` do not open or
+   refresh a release pull request.
+2. Merge the release-please pull request. That tags `vX.Y.Z`, updates `CHANGELOG.md`,
    and keeps the desktop, server, and memory-import versions on the same number.
-2. Check `desktop-build`. It must be green, signed, and notarized. A missing Apple
+   The merge changes `.release-please-manifest.json`, and that file is the only path
+   that starts the workflow on a push, so the tag and the `desktop-build` dispatch still follow the merge.
+3. Check `desktop-build`. It must be green, signed, and notarized. A missing Apple
    secret fails the job.
-3. Set `minSupported` when an older install must update before it can be used.
+4. Set `minSupported` when an older install must update before it can be used.
    Change `release-floor.json` on `main` before the build, or put one line
    `minSupported: X.Y.Z` in that release's body. The body line applies to that
    publish only.
-4. Smoke test the same checks as v0.1.0, with the version you just built. To see
+5. Smoke test the same checks as v0.1.0, with the version you just built. To see
    the forced screen, package a build with `npm run dist:mac -w @chaeyn/maru-desktop`
    and `-c.publish.url` pointed at a scratch feed you control, never `desktop/0/*`,
    and raise `minSupported` there above the installed version.
-5. Publish is the R2 upload from the green `desktop-build` job. Confirm
+6. Publish is the R2 upload from the green `desktop-build` job. Confirm
    `desktop/0/latest/support.json` and the zip that `latest-mac.yml` names in
    `desktop/vX.Y.Z/`.
-6. Check `install.sh` and `llms.txt` (next section).
+7. Check `install.sh` and `llms.txt` (next section).
 
 Installed apps and servers read the feed every 30 minutes. The update button in the
 app updates the paired server first, then the app (spec
@@ -319,3 +330,16 @@ produced. Lines that start with `held` are kept because a live feed yml,
 `support.json`, or the published `install.sh` still needs them. They become
 deletable after the first stable release with this layout. Pass `--apply` to delete
 the listed objects. A workflow never runs it.
+
+## Remove in 0.3.0
+
+These one-time migrations only serve installs that update from old builds. Delete each
+one in 0.3.0, once supported versions no longer need it (noted 2026-12-01, issue 1232).
+
+| Migration | Where |
+|---|---|
+| `gateway-device.json` and `gateway-connection.json` renamed to the current names | `apps/desktop/src/main/connection/settings-files.ts`, `LEGACY_DIRS` in `apps/desktop/src/main/identity.ts` |
+| Legacy `runs-settings.json` path | `apps/desktop/src/main/index.ts`, `apps/desktop/src/main/runs/index.ts` |
+| Nightly and dev update channel mapped to beta | `apps/desktop/src/shared/updater.ts` |
+| Old local message queue flushed to the server | `apps/desktop/src/renderer/assistant/legacyQueue.ts` |
+| Browser-stored teams (`maru.bot-groups`) sent to the server once, then the key dropped | `apps/desktop/src/renderer/assistant/legacyGroups.ts` |

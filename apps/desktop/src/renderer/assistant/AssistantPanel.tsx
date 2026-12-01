@@ -34,6 +34,7 @@ import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import type { LastChatStore } from './lastChat'
 import { botConnection, useMaruServerView } from './connection'
+import { useLegacyGroupsMigration } from './legacyGroups'
 import { useLegacyQueueFlush } from './legacyQueue'
 import { createAssistantStore, selectAgents } from './store'
 import { TitleBar } from './TitleBar'
@@ -86,6 +87,7 @@ function Panel() {
 
   useEffect(() => store.start(), [store])
   useLegacyQueueFlush(store, botConnection(state.index, serverView).connected)
+  useLegacyGroupsMigration(store, botConnection(state.index, serverView).connected)
   useEffect(() => appearanceStore.start(), [])
   useEffect(() => notificationSettingsStore.start(), [])
   useEffect(() => {

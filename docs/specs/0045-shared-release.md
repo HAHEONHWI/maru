@@ -26,6 +26,8 @@ Desktop and server ship as one version, `MAJOR.MINOR.PATCH`, from one tag. On th
 
 `maru --version` and `maru -v` print the server's release version and exit 0. That is the stamp in `apps/server/release-version`, which `install.sh --server` and the Beta build write. Without the stamp it is the `apps/server/package.json` version as `X.Y.Z-beta.0` (spec 0007), and `MIN_SERVER_VERSION` is `0.1.0-beta.0` so such a server still connects. `GET /healthz` on the primary and on a joined daemon adds `version` next to `ok` and `protocol`. `maru doctor` accepts that field and still accepts a body that omits it.
 
+release-please runs only when the maintainer starts it: Actions, release-please, Run workflow, with an optional `version` input (`X.Y.Z`) that is passed as `release-as`. An empty input lets release-please compute the version from the commits. A value that is not `X.Y.Z` or not newer than the latest stable release fails the run (`scripts/release-version.mjs`). The run closes an open release PR and opens a new one, so no release PR exists between releases. A push to `main` starts the workflow only when it changes `.release-please-manifest.json`, which is the merge of the release PR; that run tags the release and dispatches `desktop-build`. A `publish` input that releases without a PR is not offered, because the version files and `CHANGELOG.md` are written by the release PR.
+
 release-please `extra-files` include `apps/server/package.json` `$.version`, the matching `package-lock.json` entry, and the server's `@chaeyn/maru-memory-import` dependency so the shared packages stay on one number. The floor file `release-floor.json` is not rewritten by the workflow. A release body line `minSupported: X.Y.Z` overrides it for that publish only.
 
 ## Peer check

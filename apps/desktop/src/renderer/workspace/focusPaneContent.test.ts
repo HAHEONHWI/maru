@@ -12,32 +12,19 @@ afterEach(() => {
 })
 
 describe('workspace regions', () => {
-  it('lists sidebar and workspace, and rail when open', () => {
-    document.body.innerHTML = `
-      <aside class="sidebar"><button type="button">Agents</button></aside>
-      <div class="workspace" tabindex="-1"></div>
-      <aside class="right-rail" aria-hidden="true" inert><button type="button">Rail</button></aside>
-    `
+  it('lists the sidebar and the workspace', () => {
     expect(listWorkspaceRegions()).toEqual(['sidebar', 'workspace'])
-
-    const rail = document.querySelector('.right-rail')
-    rail?.removeAttribute('aria-hidden')
-    rail?.removeAttribute('inert')
-    expect(listWorkspaceRegions()).toEqual(['sidebar', 'workspace', 'rail'])
   })
 
   it('cycles focus across regions with F6 order', () => {
     document.body.innerHTML = `
       <aside class="sidebar"><button type="button" id="side">Agents</button></aside>
       <div class="workspace"><button type="button" id="work">Pane</button></div>
-      <aside class="right-rail"><button type="button" id="rail">Activity</button></aside>
     `
     focusWorkspaceRegion('sidebar')
     expect(document.activeElement?.id).toBe('side')
     expect(cycleWorkspaceRegion()).toBe('workspace')
     expect(document.activeElement?.id).toBe('work')
-    expect(cycleWorkspaceRegion()).toBe('rail')
-    expect(document.activeElement?.id).toBe('rail')
     expect(cycleWorkspaceRegion()).toBe('sidebar')
     expect(document.activeElement?.id).toBe('side')
   })

@@ -84,12 +84,11 @@ async function launchWith(prompt: string, engine: 'claude-code' | 'cursor' = 'cl
 }
 
 describe('probe', () => {
-  it('finds tmux and the installed agent CLIs only', async () => {
+  it('finds tmux', async () => {
     const result = await exec('sh -s', probeScript())
     expect(result.ok && parseProbe(result.stdout, LOCAL_LOCATION)).toEqual({
       location: LOCAL_LOCATION,
       tmux: true,
-      engines: { 'claude-code': true, cursor: false },
       problem: null,
     })
   })

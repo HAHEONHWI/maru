@@ -13,7 +13,7 @@ After installing Maru, and again inside the desktop app, the user can see which 
 
 - I run the one-liner installer and, unless I pass `--no-deps`, a missing `tmux` is installed or I am told the exact command.
 - On macOS, Maru uses Homebrew when it is present; when it is missing, the installer prints the Homebrew install one-liner and continues without installing Homebrew itself.
-- On first launch (and later via Settings → Setup check) I see required and optional tools for this computer and each configured runs location, with Install or Copy command for anything missing.
+- On first launch (and later via Settings → Setup check) I see the tools Maru needs (tmux) for this computer and each configured runs location, with Install or Copy command for anything missing.
 - When a run cannot start because `tmux` is missing, the UI links me to Setup check instead of a bare error.
 
 ## Scope
@@ -35,10 +35,10 @@ After installing Maru, and again inside the desktop app, the user can see which 
 | Tool | Level | Platforms | Detect |
 |---|---|---|---|
 | `tmux` | required | darwin, linux | `command -v tmux` |
-| Claude Code CLI | optional | darwin, linux | `command -v claude` |
-| Cursor CLI | optional | darwin, linux | `command -v cursor-agent` |
 
-Install recipes: Homebrew / apt / dnf / pacman / zypper for package tools; documented one-liners for optional CLIs. `install.sh` embeds the same package commands; a unit test fails if they drift from the catalog.
+Install recipes: Homebrew / apt / dnf / pacman / zypper for package tools; Agent CLIs (Claude Code, Codex, Copilot, Kiro, Auggie, Grok Build, Antigravity, Cursor) are not part of the catalog. Settings → Models shows, per device, whether each engine's CLI is installed and signed in (from `agent.list`) with its install command.
+
+_Updated 2026-12-01 (issue 1232): Claude Code and Cursor CLI rows removed from Setup check._ `install.sh` embeds the same package commands; a unit test fails if they drift from the catalog.
 
 ### Installer
 

@@ -7,7 +7,8 @@ import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant
 import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import { AssistantContext } from './context'
 import { resetAgentOrderCache } from './agentOrder'
-import { createBotGroup, loadBotGroups, resetBotGroupsCache, saveBotGroups } from './groups'
+import { loadBotGroups, resetBotGroupsCache, seedBotGroups } from './groups'
+import { seedGroup } from './groupFixture.test-util'
 import { notificationSettingsStore } from './notificationPrefs'
 import { SIDEBAR_WIDTH } from './panelWidths'
 import { resetHiddenAgentsCache } from './hiddenAgents'
@@ -16,6 +17,7 @@ import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
 import { resetToasts } from './toasts'
 import { ToastHost } from './ToastHost'
+import { SERVER_TEAM } from '../../shared/teams'
 import { UiProvider } from './ui'
 
 const agent = (id: string): Agent => ({
@@ -112,7 +114,7 @@ async function renderSidebar(
 }
 
 function seedDesk() {
-  createBotGroup({ name: 'Desk', coordinatorId: 'chief', memberIds: ['research'] })
+  seedGroup({ name: 'Desk', coordinatorId: 'chief', memberIds: ['research'] })
 }
 
 describe('Sidebar groups', () => {
@@ -145,9 +147,25 @@ describe('Sidebar groups', () => {
     ).toBe(true)
   })
 
-  it('renames and deletes a team through the row menu', async () => {
-    seedDesk()
-    await renderSidebar(makeIndex(['chief', 'research']))
+  it('renames and deletes a team through the row menu on the server', async () => {
+    const updateTeam = vi.fn(async () => ({ ok: true as const }))
+    const deleteTeam = vi.fn(async () => ({ ok: true as const }))
+    const index: AssistantIndex = {
+      ...makeIndex(['chief', 'research']),
+      serverTeams: [
+        {
+          id: 'desk',
+          name: 'Desk',
+          coordinatorId: 'chief',
+          memberIds: ['chief', 'research'],
+          sessionKey: 'agent:chief:group-desk',
+          createdAt: 1,
+          updatedAt: 1,
+          backend: SERVER_TEAM,
+        },
+      ],
+    }
+    await renderSidebar(index, { updateTeam, deleteTeam })
     const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
 
     fireEvent.contextMenu(row)
@@ -155,14 +173,20 @@ describe('Sidebar groups', () => {
     const edit = screen.getByRole('dialog', { name: 'Edit team' })
     fireEvent.change(within(edit).getByDisplayValue('Desk'), { target: { value: 'Front desk' } })
     fireEvent.click(within(edit).getByRole('button', { name: 'Save' }))
-    await screen.findByRole('button', { name: 'Front desk, 2 bots' })
+    await vi.waitFor(() =>
+      expect(updateTeam).toHaveBeenCalledWith({
+        id: 'desk',
+        name: 'Front desk',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+      }),
+    )
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Front desk, 2 bots' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Desk, 2 bots' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete team' }))
-    const confirm = screen.getByRole('dialog', { name: 'Delete Front desk?' })
+    const confirm = screen.getByRole('dialog', { name: 'Delete Desk?' })
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete team' }))
-    expect(screen.queryByRole('button', { name: 'Front desk, 2 bots' })).toBeNull()
-    expect(loadBotGroups()).toEqual([])
+    await vi.waitFor(() => expect(deleteTeam).toHaveBeenCalledWith('desk'))
   })
 
   it('mutes and unmutes a group from its row menu', async () => {
@@ -227,7 +251,7 @@ describe('Sidebar groups', () => {
   })
 
   it('draws one representative avatar with a +N badge for rail teams and keeps stacked avatars when expanded', async () => {
-    saveBotGroups([
+    seedBotGroups([
       {
         id: 'launch-crew',
         name: 'Launch crew',

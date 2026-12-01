@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import type { MaruBridge } from '../../shared/bridge'
 import { isBetaBuild } from '../../shared/updater'
 import { CleanupSettings } from '../runs/CleanupSettings'
+import { MediaSizeSettings } from '../runs/MediaSizeSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
 import { Icon, type IconName } from './icons'
@@ -412,7 +413,12 @@ export function SettingsModal({
                   {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
                   {candidate.id === 'setup' && <SetupCheckSettings />}
                   {candidate.id === 'computer' && <MacComputerSettings />}
-                  {candidate.id === 'cleanup' && <CleanupSettings />}
+                  {candidate.id === 'cleanup' && (
+                    <>
+                      <MediaSizeSettings />
+                      <CleanupSettings />
+                    </>
+                  )}
                   {candidate.id === 'usage' && <Usage />}
                 </Tabs.Content>
               ))}
