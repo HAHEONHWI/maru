@@ -17,6 +17,7 @@ import { sshCarryTargets } from "../primary/ssh-carry.js";
 import { moveRecordFile, toMove } from "../primary/record.js";
 import {
   interruptRunningTurns,
+  resumeAfterRestart,
   setToolRunner,
   unavailableTool,
   type ProviderSource,
@@ -48,6 +49,7 @@ import { startManifestRefresh } from "../models/manifest.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
 import { skillLoopJob } from "../skills/loop.js";
+import { readSettings } from "../settings/settings.js";
 import { skillLoopHost } from "../skills/host.js";
 import { createSkillReflector } from "../skills/reflector.js";
 import { startHooks } from "../hooks/runs.js";
@@ -441,6 +443,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     await importArrival(services, logger);
     options.ready?.(services);
     finishHandOver(services, logger);
+    resumeAfterRestart(services, readSettings(db).resume !== false);
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
     const manifestRefresh = engineGuardActive()

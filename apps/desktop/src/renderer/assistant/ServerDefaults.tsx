@@ -1,3 +1,4 @@
+import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useState } from 'react'
 import {
   SERVER_EFFORTS,
@@ -127,6 +128,17 @@ export function ServerDefaults() {
           />
         </Row>
       )}
+      <Row label={t('system.defaults.resume')} description={t('system.defaults.resumeDescription')}>
+        <Switch.Root
+          className="switch"
+          checked={defaults?.resume ?? true}
+          disabled={!availability.ok}
+          onCheckedChange={(resume) => void save({ resume })}
+          aria-label={t('system.defaults.resume')}
+        >
+          <Switch.Thumb className="switch-thumb" />
+        </Switch.Root>
+      </Row>
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />

@@ -388,7 +388,7 @@ export const message = tagged("kind", {
 });
 export type Message = Infer<typeof message>;
 
-export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry", "connect", "wake"] as const;
+export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry", "connect", "wake", "resume"] as const;
 export const TURN_STATES = ["queued", "running", "done", "error", "stopped", "interrupted"] as const;
 
 export const attempt = object({
@@ -564,7 +564,7 @@ export const settings = object(
     device: nullable(id),
     folder: nullable(filePath),
   },
-  { tasks: taskModels },
+  { tasks: taskModels, resume: boolean },
 );
 export type Settings = Infer<typeof settings>;
 

@@ -475,7 +475,8 @@ function triggerOf(value: string): Turn["trigger"] {
     value === "routine" ||
     value === "retry" ||
     value === "connect" ||
-    value === "wake"
+    value === "wake" ||
+    value === "resume"
   ) {
     return value;
   }

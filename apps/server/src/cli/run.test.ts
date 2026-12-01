@@ -62,6 +62,11 @@ describe("maru commands", () => {
     });
     expect(() => parseArgs(["settings", "set", "--permission", "nope"])).toThrow(/permission must be one of/);
     expect(() => parseArgs(["settings", "set"])).toThrow(/needs a setting/);
+    expect(parseArgs(["settings", "set", "--no-resume"])).toEqual({
+      command: "settings",
+      settings: { action: "set", resume: false },
+    });
+    expect(() => parseArgs(["settings", "set", "--resume", "--no-resume"])).toThrow(/given twice/);
     expect(() => parseArgs(["settings", "set", "--effort", "high", "--no-effort"])).toThrow(/cannot be combined/);
     expect(parseArgs(["bot", "add", "bot-1", "Ada", "--emoji", "tea", "--chain", "work", "model/a"])).toEqual({
       command: "bot",

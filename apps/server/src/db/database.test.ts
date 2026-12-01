@@ -152,8 +152,9 @@ describe("migrate from an empty file", () => {
         { version: 42, name: "run_progress" },
         { version: 43, name: "turn_answer" },
         { version: 44, name: "device_worker_screens" },
+        { version: 45, name: "turn_resume" },
       ]);
-      expect(SCHEMA_VERSION).toBe(44);
+      expect(SCHEMA_VERSION).toBe(45);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -371,6 +372,7 @@ describe("migrate from an empty file", () => {
         { version: 42, name: "run_progress" },
         { version: 43, name: "turn_answer" },
         { version: 44, name: "device_worker_screens" },
+        { version: 45, name: "turn_resume" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -520,6 +522,7 @@ describe("migrate from an empty file", () => {
         { version: 42, name: "run_progress" },
         { version: 43, name: "turn_answer" },
         { version: 44, name: "device_worker_screens" },
+        { version: 45, name: "turn_resume" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -1006,7 +1009,7 @@ describe("migrate from an empty file", () => {
         db.prepare("INSERT INTO turns (id, conversation_id, trigger, status, started_at) VALUES ('t-early', 'conv-1', 'wake', 'done', ?)").run(at);
       }).toThrow(/CHECK/);
       migrate(db);
-      expect(columnNames(db, "turns")).toEqual([...columnsBefore, "answer", "progress"]);
+      expect(columnNames(db, "turns")).toEqual([...columnsBefore, "answer", "progress", "interrupt_reason"]);
       expect(db.prepare("SELECT trigger, queue_order, prompt FROM turns WHERE id = 'turn-1'").get()).toEqual({
         trigger: "connect",
         queue_order: 7,
@@ -1025,6 +1028,50 @@ describe("migrate from an empty file", () => {
       expect(() => {
         db.prepare("UPDATE bots SET check_in_minutes = 10 WHERE id = 'bot-1'").run();
       }).toThrow(/CHECK/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("rebuilds turns for the resume trigger and the interrupt reason, keeping every row (migration 45)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 44),
+      );
+      const columnsBefore = columnNames(db, "turns");
+      const at = "2026-01-01T00:00:00.000Z";
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES ('bot-1', 'Bot', ?)").run(at);
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES ('conv-1', 'bot-1', 'main', ?)").run(at);
+      db.prepare(
+        `INSERT INTO turns (id, conversation_id, trigger, status, started_at, queued, queue_order, prompt, answer)
+         VALUES ('turn-1', 'conv-1', 'wake', 'interrupted', ?, 0, 3, 'go on', 'done')`,
+      ).run(at);
+      db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, turn_id, created_at) VALUES ('m1', 'conv-1', 1, 'assistant', 'hi', 'turn-1', ?)",
+      ).run(at);
+      migrate(db);
+      expect(columnNames(db, "turns")).toEqual([...columnsBefore, "interrupt_reason"]);
+      expect(db.prepare("SELECT trigger, queue_order, prompt, answer, interrupt_reason FROM turns WHERE id = 'turn-1'").get()).toEqual({
+        trigger: "wake",
+        queue_order: 3,
+        prompt: "go on",
+        answer: "done",
+        interrupt_reason: null,
+      });
+      db.prepare(
+        "INSERT INTO turns (id, conversation_id, trigger, status, started_at, interrupt_reason) VALUES ('t-resume', 'conv-1', 'resume', 'interrupted', ?, 'restart')",
+      ).run(at);
+      expect(() => {
+        db.prepare(
+          "INSERT INTO turns (id, conversation_id, trigger, status, started_at, interrupt_reason) VALUES ('t-bad', 'conv-1', 'user', 'interrupted', ?, 'crash')",
+        ).run(at);
+      }).toThrow(/CHECK/);
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'turns_conversation'").get()).toEqual({
+        name: "turns_conversation",
+      });
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     } finally {
       db.close();
     }

@@ -132,6 +132,23 @@ describe('Settings → General on Maru Server', () => {
     expect(server.settings()).toMatchObject({ effort: 'high' })
   })
 
+  it('turns resume after a restart off on the server', async () => {
+    const server = await startServer()
+    const view = openWindow(windowApi(await openDevice(server)), <ServerDefaults />)
+    await view.findByRole('button', { name: /^Server default reasoning effort/ })
+    const toggle = await view.findByRole('switch', { name: 'Resume after a restart' })
+    expect(toggle.getAttribute('aria-checked')).toBe('true')
+    await act(async () => {
+      fireEvent.click(toggle)
+    })
+    expect(server.settings()).toMatchObject({ resume: false })
+    expect(
+      (await view.findByRole('switch', { name: 'Resume after a restart' })).getAttribute(
+        'aria-checked',
+      ),
+    ).toBe('false')
+  })
+
   it('does not offer a server permission picker', async () => {
     const server = await startServer()
     const view = openWindow(windowApi(await openDevice(server)), <ServerDefaults />)

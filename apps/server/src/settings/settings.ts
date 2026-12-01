@@ -17,7 +17,7 @@ const KEY_LIMIT = 256;
 const updateKeys = new WeakMap<DatabaseSync, Map<string, true>>();
 
 export function readSettings(db: DatabaseSync): Settings {
-  const rows = db.prepare("SELECT key, value FROM settings WHERE key IN ('permission', 'effort', 'device', 'folder')").all();
+  const rows = db.prepare("SELECT key, value FROM settings WHERE key IN ('permission', 'effort', 'device', 'folder', 'resume')").all();
   const raw = new Map<string, unknown>();
   for (const row of rows) raw.set(text(row, "key"), JSON.parse(text(row, "value")) as unknown);
   return {
@@ -26,6 +26,7 @@ export function readSettings(db: DatabaseSync): Settings {
     device: readNullable(id, raw.get("device")),
     folder: readNullable(filePath, raw.get("folder")),
     tasks: readTaskModels(db),
+    resume: raw.get("resume") !== false,
   };
 }
 
@@ -53,6 +54,10 @@ export function updateSettings(db: DatabaseSync, params: Params<"settings.update
     }
     if (params.folder !== undefined && params.folder !== current.folder) {
       writeKey(db, "folder", next.folder);
+      changed = true;
+    }
+    if (params.resume !== undefined && params.resume !== current.resume) {
+      writeKey(db, "resume", params.resume);
       changed = true;
     }
     if (changed) appendEvent(db, { type: "settings", ref: "defaults", createdAt: now });

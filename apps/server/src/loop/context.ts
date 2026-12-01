@@ -220,7 +220,11 @@ export function contextFor(
   routinePrompt: string | null,
 ): ModelContent[] {
   if (
-    (turn.trigger === "connect" || turn.trigger === "worker" || turn.trigger === "bot" || turn.trigger === "wake") &&
+    (turn.trigger === "connect" ||
+      turn.trigger === "worker" ||
+      turn.trigger === "bot" ||
+      turn.trigger === "wake" ||
+      turn.trigger === "resume") &&
     routinePrompt !== null &&
     routinePrompt.length > 0
   ) {

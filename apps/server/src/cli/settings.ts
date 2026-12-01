@@ -11,6 +11,7 @@ export type SettingsArgs =
       readonly effort?: string | null;
       readonly device?: string | null;
       readonly folder?: string | null;
+      readonly resume?: boolean;
       readonly task?: {
         readonly tier: TaskTierName;
         readonly model?: { readonly account: string; readonly model: string } | null;
@@ -23,6 +24,7 @@ export type SettingsArgs =
 export const SETTINGS_USAGE = `  settings get                         print account defaults
   settings set [--effort <level> | --no-effort]
                [--device <id> | --no-device] [--folder <path> | --no-folder]
+               [--resume | --no-resume]
                [--task <tier> [--model <account> <model> | --no-model]
                  [--task-effort <level> | --no-task-effort]
                  [--follow-chat | --no-follow-chat] [--reset]]
@@ -48,6 +50,7 @@ export async function runSettings(args: SettingsArgs, socketPath: string, env?: 
       ...(args.effort === undefined ? {} : { effort: args.effort }),
       ...(args.device === undefined ? {} : { device: args.device }),
       ...(args.folder === undefined ? {} : { folder: args.folder }),
+      ...(args.resume === undefined ? {} : { resume: args.resume }),
       ...(args.task === undefined ? {} : { task: args.task }),
     },
     undefined,
@@ -57,7 +60,7 @@ export async function runSettings(args: SettingsArgs, socketPath: string, env?: 
 }
 
 function formatSettings(settings: Settings): string {
-  const head = `permission: ${settings.permission}\neffort: ${settings.effort ?? "-"}\ndevice: ${settings.device ?? "-"}\nfolder: ${settings.folder ?? "-"}\n`;
+  const head = `permission: ${settings.permission}\neffort: ${settings.effort ?? "-"}\ndevice: ${settings.device ?? "-"}\nfolder: ${settings.folder ?? "-"}\nresume: ${settings.resume === false ? "off" : "on"}\n`;
   if (settings.tasks === undefined) return head;
   const lines = TASK_TIERS.map((tier) => {
     const row = settings.tasks?.[tier];
@@ -84,6 +87,7 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
   let taskEffort: string | undefined;
   let clearTaskEffort = false;
   let followChat: boolean | undefined;
+  let resume: boolean | undefined;
   let reset = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -194,6 +198,11 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
       followChat = false;
       continue;
     }
+    if (token === "--resume" || token === "--no-resume") {
+      if (resume !== undefined) throw new UsageError("--resume was given twice");
+      resume = token === "--resume";
+      continue;
+    }
     if (token === "--reset") {
       if (reset) throw new UsageError("--reset was given twice");
       reset = true;
@@ -212,7 +221,7 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
   const taskFields = task !== undefined || modelAccount !== undefined || clearModel || taskEffort !== undefined || clearTaskEffort || followChat !== undefined || reset;
   if (taskFields && task === undefined) throw new UsageError("--task <tier> is required");
   const ignored = permission !== undefined || confirm !== undefined;
-  if (!ignored && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder && !taskFields) {
+  if (!ignored && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder && resume === undefined && !taskFields) {
     throw new UsageError("usage: maru settings set needs a setting");
   }
   return {
@@ -220,6 +229,7 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
     ...(effort !== undefined ? { effort } : clearEffort ? { effort: null } : {}),
     ...(device !== undefined ? { device } : clearDevice ? { device: null } : {}),
     ...(folder !== undefined ? { folder } : clearFolder ? { folder: null } : {}),
+    ...(resume === undefined ? {} : { resume }),
     ...(task === undefined
       ? {}
       : {

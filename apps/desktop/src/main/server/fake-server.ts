@@ -383,7 +383,13 @@ export class FakeMaruServer {
   readonly #fileKeys = new Map<string, BotFile>()
   readonly #deviceKeys = new Map<string, Device>()
   readonly probeFailures = new Map<string, string>()
-  #settings: Settings = { permission: 'guarded', effort: null, device: null, folder: null }
+  #settings: Settings = {
+    permission: 'guarded',
+    effort: null,
+    device: null,
+    folder: null,
+    resume: true,
+  }
   #profile: { text: string; modifiedAt: string | null } = { text: '', modifiedAt: null }
   #clock = 0
   readonly #models = new Map<string, ModelList>()

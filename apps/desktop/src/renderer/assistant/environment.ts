@@ -80,6 +80,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     { createFakeSubscriptions, fakeSignInOf, fakeSubscriptionSetOf },
     { createFakeConnectors },
     { createFakeConnection, fakeConnectionState, fakeServerStatus },
+    { createFakeServerSettings },
   ] = await Promise.all([
     import('./fake'),
     import('./fakeMemory'),
@@ -87,6 +88,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     import('./fakeSubscriptions'),
     import('./fakeConnectors'),
     import('./fakeConnection'),
+    import('./fakeServerSettings'),
   ])
   const agentAppearance = createFakeAgentAppearanceApi()
   agentAppearanceStore.use(agentAppearance)
@@ -116,7 +118,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       set: fakeSubscriptionSetOf(query.get('fakeSubscriptions')),
       signIn: fakeSignInOf(query.get('fakeSignIn')),
     }),
-    serverSettings: null,
+    serverSettings: query.get('fakeServerSettings') === '1' ? createFakeServerSettings() : null,
     serverConnectors: query.get('fakeServer') === '1' ? createFakeConnectors() : null,
     agentAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),
