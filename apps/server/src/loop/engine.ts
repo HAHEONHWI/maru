@@ -19,6 +19,7 @@ import {
   updateStep,
   type StepData,
 } from "../conversations/messages.js";
+import { cancelWaiting, isWaitingOnTerminal } from "../exec/registry.js";
 import { applyOnce, clearTurnRead, listQueue, noteQueueMoved, noteTurnRead, requireQueued } from "../conversations/queue.js";
 import { userReactionLines } from "../conversations/reactions.js";
 import { namedMembers, teamRoster } from "../conversations/teams.js";
@@ -270,21 +271,24 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       }
       const turnId = textOrNull(existing, "turn_id");
       if (turnId === null) throw new MethodError("conflict", "this message has no turn");
-      return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[], fresh: false };
+      return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[], answered: [] as string[], fresh: false };
     }
     const interrupted: string[] = [];
     const launches: string[] = [];
+    const answered: string[] = [];
     let first: { messageId: string; turnId: string } | undefined;
     for (const [index, conversationId] of destinations.entries()) {
       const stored = storeUserSend(host, params, conversationId, index === 0 ? params.id : randomUUID());
       interrupted.push(...stored.interrupted);
       launches.push(...stored.launches);
+      if (stored.answered) answered.push(conversationId);
       if (first === undefined) first = { messageId: stored.messageId, turnId: stored.turnId };
     }
     if (first === undefined) throw new MethodError("not_found", "no conversation for the named bot");
-    return { messageId: first.messageId, turnId: first.turnId, launches, interrupted, fresh: true };
+    return { messageId: first.messageId, turnId: first.turnId, launches, interrupted, answered, fresh: true };
   });
   for (const id of created.interrupted) controllerFor(host.db, id)?.abort();
+  for (const conversationId of created.answered) cancelWaiting(host.db, conversationId, params.text);
   if (created.fresh) {
     directPostListener?.(host, {
       conversationId: params.conversation,
@@ -303,12 +307,16 @@ function storeUserSend(
   params: Params<"conversation.send">,
   conversationId: string,
   messageId: string,
-): { messageId: string; turnId: string; launches: string[]; interrupted: string[] } {
+): { messageId: string; turnId: string; launches: string[]; interrupted: string[]; answered: boolean } {
   if (params.replyTo !== undefined) requireReplyTarget(host.db, conversationId, params.replyTo);
   const interrupted = params.interrupt === true ? interruptActive(host, conversationId) : [];
   const turnId = randomUUID();
-  const queued = hasActiveWorkTurn(host.db, conversationId);
+  const answered = hasActiveWorkTurn(host.db, conversationId) && isWaitingOnTerminal(host.db, conversationId);
+  const queued = !answered && hasActiveWorkTurn(host.db, conversationId);
   insertTurn(host, turnId, conversationId, "user", queued, null, null);
+  if (answered) {
+    host.db.prepare("UPDATE turns SET status = 'done', ended_at = ? WHERE id = ?").run(nowIso(host), turnId);
+  }
   insertMessage(host.db, {
     id: messageId,
     conversationId,
@@ -328,7 +336,7 @@ function storeUserSend(
   appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
   if (queued) appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
   recordCorrection(host.db, { conversationId, newTurnId: turnId, messageId, text: params.text, now: nowIso(host) });
-  return { messageId, turnId, launches: queued ? [] : [turnId], interrupted };
+  return { messageId, turnId, launches: queued || answered ? [] : [turnId], interrupted, answered };
 }
 
 function sendDestinations(db: DatabaseSync, conversationId: string, kind: string, body: string): string[] {

@@ -23,7 +23,7 @@ import { postExecCard } from "./card.js";
 import { localHost, sshHost, type ExecHost } from "./host.js";
 import { presentResult } from "./output.js";
 import { pipedHere } from "./piped-local.js";
-import { closeExec, openExec } from "./registry.js";
+import { closeExec, openExec, type ExecCancel } from "./registry.js";
 import { execInteractive, execOnce, execPiped, type ExecRequest } from "./run.js";
 
 export type ExecServices = Pick<Services, "db" | "hub" | "now" | "dataDir" | "runEnv">;
@@ -55,7 +55,7 @@ export async function deviceExec(services: Services, caller: Caller, params: Par
   return audited(services, actorOf(caller), device, display, async () => {
     if (device.kind === "joined") await untilOnline(deviceAsks(services.db), device, params.waitSeconds);
     if (!interactive || caller.kind !== "bot") return presentResult(await runOnceOn(services, device, request));
-    return lockCardAfter(services, request.exec, runInPane(services, device, request, () => {
+    return lockCardAfter(services, request.exec, runInPane(services, device, request, { conversation: caller.conversationId, turn: caller.turnId }, () => {
       postExecCard(
         services.db,
         {
@@ -100,15 +100,18 @@ export function requireExecDevice(db: ExecServices["db"], id: string): Device {
 export async function runInPane(
   services: ExecServices,
   device: Device,
-  request: ExecRequest,
+  base: ExecRequest,
+  waiter: { readonly conversation: string; readonly turn: string } | null,
   onReady: () => void,
 ): Promise<ExecResult> {
   const live = openExec(services.db, {
-    id: request.exec,
+    id: base.exec,
     device: device.id,
     joined: device.kind === "joined",
     sshAlias: device.kind === "ssh" ? device.sshAlias : null,
+    ...(waiter === null ? {} : waiter),
   });
+  const request: ExecRequest = { ...base, signal: live.abort.signal };
   const onTarget = (tmux: string): void => {
     if (live.tmux !== null) return;
     live.tmux = tmux;
@@ -127,15 +130,26 @@ export async function runInPane(
               timeoutMs: request.timeoutMs,
               interactive: true,
             },
-            { timeoutMs: null, signal: AbortSignal.timeout(request.timeoutMs + ASK_GRACE_MS), onPart: (part) => {
+            { timeoutMs: null, signal: AbortSignal.any([AbortSignal.timeout(request.timeoutMs + ASK_GRACE_MS), live.abort.signal]), onPart: (part) => {
               onTarget(part.tmux);
             } },
           ).catch(offline(device))
         : await execInteractive(await hostOf(services, device), request, { onTarget });
     return presentResult(raw, live.typed);
+  } catch (error) {
+    if (live.cancel !== null) return presentResult(cancelledResult(live.cancel), live.typed);
+    throw error;
   } finally {
     closeExec(services.db, request.exec);
   }
+}
+
+function cancelledResult(cancel: ExecCancel): ExecResult {
+  const stderr =
+    cancel.by === "skip"
+      ? "cancelled: the person skipped this terminal step. Do not open it again; ask what they want in chat."
+      : `cancelled: the person replied in chat: ${cancel.text}`;
+  return { exitCode: 1, stdout: "", stderr };
 }
 
 async function runOnceOn(services: ExecServices, device: Device, request: ExecRequest): Promise<ExecResult> {

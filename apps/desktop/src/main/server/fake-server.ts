@@ -2823,6 +2823,8 @@ export class FakeMaruServer {
           },
         }
       }
+      case 'device.exec.skip':
+        return { ok: true, result: {} }
       case 'worker.steer':
       case 'worker.stop':
       case 'worker.rerun':

@@ -26,6 +26,8 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
   const [sending, setSending] = useState<ApprovalDecision | null>(null)
   const [error, setError] = useState<string | null>(null)
   const once = useRef(false)
+  const skipOnce = useRef(false)
+  const [skipping, setSkipping] = useState(false)
   const state = stateOf(card)
   const open = state === 'open'
   const running = state === 'running' && card.exec !== null
@@ -55,6 +57,27 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
       })
   }
 
+  const skip = () => {
+    const api = (window as { maru?: Partial<MaruBridge> }).maru?.workers
+    if (!card.exec || !api?.skipExec || skipOnce.current) return
+    skipOnce.current = true
+    setSkipping(true)
+    setError(null)
+    void api
+      .skipExec(card.exec)
+      .then((result) => {
+        if (result.ok) return
+        skipOnce.current = false
+        setSkipping(false)
+        setError(result.error)
+      })
+      .catch((cause: unknown) => {
+        skipOnce.current = false
+        setSkipping(false)
+        setError(cause instanceof Error ? cause.message : t(FAILURE.failed))
+      })
+  }
+
   return (
     <article
       className="run-card"
@@ -73,8 +96,14 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
           <span className="run-card-state">{t('chat.run.dismissed')}</span>
         ) : null}
         {running ? <span className="run-card-state">{t('chat.run.waiting')}</span> : null}
+        {running ? (
+          <button type="button" className="text-button" disabled={skipping} onClick={skip}>
+            {skipping ? t('chat.run.skipping') : t('chat.run.skip')}
+          </button>
+        ) : null}
       </header>
       <pre className="run-card-command">{card.command}</pre>
+      {running ? <p className="run-card-note">{t('chat.run.waitingHint')}</p> : null}
       {running && card.exec ? (
         <div className="run-card-terminal">
           <ServerWorkerTerminal

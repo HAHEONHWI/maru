@@ -827,6 +827,12 @@ export const STATES = [
     reveal: `.secret-card[data-message-id='secret:fake-${name}']`,
   })),
   {
+    id: "terminal-wait-notice",
+    scenario: "terminal-wait",
+    enter: ["draft-card"],
+    reveal: ".terminal-wait-notice",
+  },
+  {
     id: "worker-device-chip",
     scenario: "server",
     enter: ["server-workers", "dock"],
@@ -997,6 +1003,7 @@ export const SCENARIOS = {
   long: { messages: 300 },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
+  "terminal-wait": { messages: 0, query: { fakeServer: "1", fakeTerminalWait: "1" } },
   "work-steps": { messages: 0, query: { fakeWork: "1" } },
   "usage-limit": { messages: 0, query: { fakeUsageLimit: "1" } },
   "memory-empty": { messages: 0, query: { fakeMemory: "empty" } },

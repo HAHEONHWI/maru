@@ -76,13 +76,13 @@ After Run the card shows `Exit N` and locks on every client through the message 
 
 ### A command on a device (#957)
 
-`maru ask --run "<command>" --device <device> "<why>"` posts a card whose command may be any program with its arguments, still without shell syntax. The card carries `device`, and the binding hashes `{ command, device }`, so Run cannot move it to another device. Run starts the command as an interactive `device.exec` (spec 0027 §2.9, Running a command on a device) and returns at once. When the window is open the card gains `exec`, and the app draws the terminal inside the card; the person answers prompts there. When the command ends the card locks with the exit code, and the tail of the terminal, with each typed line hidden, arrives as the person's next message. A bot's `maru device exec --interactive` posts the same card already running: it has `exec` and no buttons.
+`maru ask --run "<command>" --device <device> "<why>"` posts a card whose command may be any program with its arguments, still without shell syntax. The card carries `device`, and the binding hashes `{ command, device }`, so Run cannot move it to another device. Run starts the command as an interactive `device.exec` (spec 0027 §2.9, Running a command on a device) and returns at once. When the window is open the card gains `exec`, and the app draws the terminal inside the card; the person answers prompts there. When the command ends the card locks with the exit code, and the tail of the terminal, with each typed line hidden, arrives as the person's next message. A bot's `maru device exec --interactive` posts the same card already running: it has `exec` and a Skip button. While the card waits, the composer shows a notice instead of the queued-message strip, and a chat reply cancels the exec and reaches the bot (spec 0027 §2.9).
 
 ### Desktop and web
 
 The card is drawn in place of the bubble (DESIGN.md, Run card). Desktop and web share that renderer. The reason is the title. The command is a monospace block that scrolls when it is long. Run and Dismiss use the same buttons as a draft card's Send and Discard. A double click resolves once. The buttons stay disabled, labelled Running… or Dismissing…, until the message arrives with an outcome. A refusal is shown on the card and the buttons work again. A run approval is tracked so Run can resolve it, and it does not join the ask dock.
 
-A device card's Run reads Run in terminal, with a line under the command saying that what the person types stays out of the chat. While `exec` is set the card shows Waiting for your answer and a terminal in control mode, and no buttons.
+A device card's Run reads Run in terminal, with a line under the command saying that what the person types stays out of the chat. While `exec` is set the card shows Waiting for your answer in this terminal, a line saying that replying in chat also cancels it, a terminal in control mode, and a Skip button that cancels the exec and tells the bot it was skipped.
 
 `npm run ui:audit` states: `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-dismissed`, `run-card-device`.
 
