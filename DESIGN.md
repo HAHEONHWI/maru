@@ -89,6 +89,8 @@ The chat input leaves placeholder text unselectable when empty and keeps typed t
 
 ### Spacing, radius, motion, layout
 
+On macOS, native fullscreen clears the title-bar inset while the system window controls are hidden.
+
 Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px.
 
 `--size-titlebar` is 52px and `--size-topbar` points at it. `--size-titlebar-compact` is 44px. The bar still uses 52px; nothing switches to 44px until a compact mode is specified. `--chat-min-width` points at `--pane-min-width` (no separate number was given). `--palette-radius` points at `--radius-2xl` and `--palette-inset` points at `--space-2`. `--list-item-radius` points at `--radius-base`.

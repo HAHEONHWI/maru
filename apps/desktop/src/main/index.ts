@@ -18,6 +18,7 @@ import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
+import { WINDOW_FULLSCREEN_CHANNELS } from '../shared/window-fullscreen'
 import {
   WINDOW_MATERIAL_CHANNEL,
   isResolvedTheme,
@@ -249,6 +250,14 @@ async function createMainWindow(): Promise<void> {
   )
   if (loaded.document.mainWindow?.isMaximized) window.maximize()
   mainWindow = window
+  if (process.platform === 'darwin') {
+    window.on('enter-full-screen', () =>
+      window.webContents.send(WINDOW_FULLSCREEN_CHANNELS.changed, true),
+    )
+    window.on('leave-full-screen', () =>
+      window.webContents.send(WINDOW_FULLSCREEN_CHANNELS.changed, false),
+    )
+  }
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
   })
@@ -847,6 +856,16 @@ async function runApp(): Promise<void> {
   ipcMain.handle(LANGUAGE_CHANNEL, (_event, preference: unknown) => {
     const next = parseLanguagePreference(preference)
     if (next && next !== language.preference()) language.set(next)
+  })
+  ipcMain.handle(WINDOW_FULLSCREEN_CHANNELS.get, ({ sender }) => {
+    const window = mainWindow
+    return (
+      process.platform === 'darwin' &&
+      window !== null &&
+      !window.isDestroyed() &&
+      sender === window.webContents &&
+      window.isFullScreen()
+    )
   })
   ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (_event, material: unknown, theme: unknown) => {
     if (!isWindowMaterial(material) || !isResolvedTheme(theme)) return

@@ -81,6 +81,10 @@ html:lang(ko)
       right / calc(100% - var(--sidebar-track-width)) 100% no-repeat;
 }
 
+.assistant[data-platform='darwin'][data-native-fullscreen] {
+  --titlebar-traffic-inset: var(--space-3);
+}
+
 .assistant[data-platform='darwin'] .titlebar {
   -webkit-app-region: drag;
 }

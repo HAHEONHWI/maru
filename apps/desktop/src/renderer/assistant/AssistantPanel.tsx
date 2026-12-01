@@ -41,6 +41,7 @@ import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
 import { ReleaseUpdate } from './ReleaseUpdate'
 import { UiProvider } from './ui'
+import { useNativeFullscreen } from './useNativeFullscreen'
 import { usePanelWidth } from './usePanelWidth'
 import './fonts.css'
 import './tokens.css'
@@ -69,6 +70,7 @@ function Panel() {
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' })
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const sidebar = usePanelWidth(SIDEBAR_WIDTH)
+  const nativeFullscreen = useNativeFullscreen()
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
   const railOpen = shellRailOpen(state.rail.open)
@@ -226,6 +228,7 @@ function Panel() {
         ref={setRoot}
         className="assistant"
         data-platform={platform}
+        data-native-fullscreen={nativeFullscreen || undefined}
         data-theme={resolvedTheme}
         data-material={appearance.material}
         data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}
