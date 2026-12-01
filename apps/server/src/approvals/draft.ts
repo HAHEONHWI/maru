@@ -41,6 +41,7 @@ function tableRows(args: Readonly<Record<string, unknown>>): { readonly name: st
 
 function textField(args: Readonly<Record<string, unknown>>, field: string): string | null {
   const value = args[field];
+  if (Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string")) return clip(value.join(", "));
   return typeof value === "string" ? clip(value) : null;
 }
 

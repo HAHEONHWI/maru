@@ -33,6 +33,35 @@ export function planCall(tool: string, raw: unknown, now: number): HelperRequest
     case "icloud_mail_get_message":
       only(args, ["mailbox", "uid"]);
       return { op: "mail_get", mailbox: mailboxOf(args), uid: required(integerOrNull(args, "uid", 1, Number.MAX_SAFE_INTEGER), "uid") };
+    case "icloud_mail_mark": {
+      only(args, ["mailbox", "uid", "read", "flagged"]);
+      for (const key of ["read", "flagged"]) {
+        if (args[key] !== undefined && typeof args[key] !== "boolean") throw new PlanError(`${key} must be a boolean`);
+      }
+      if (args.read === undefined && args.flagged === undefined) throw new PlanError("give read, flagged, or both");
+      return {
+        op: "mail_mark",
+        mailbox: mailboxOf(args),
+        uid: required(integerOrNull(args, "uid", 1, Number.MAX_SAFE_INTEGER), "uid"),
+        read: args.read ?? null,
+        flagged: args.flagged ?? null,
+      };
+    }
+    case "icloud_mail_move":
+      only(args, ["mailbox", "uid", "to"]);
+      return {
+        op: "mail_move",
+        mailbox: mailboxOf(args),
+        uid: required(integerOrNull(args, "uid", 1, Number.MAX_SAFE_INTEGER), "uid"),
+        to: oneLine(text(args, "to", 300), "to"),
+      };
+    case "icloud_mail_delete":
+      only(args, ["mailbox", "uid"]);
+      return { op: "mail_delete", mailbox: mailboxOf(args), uid: required(integerOrNull(args, "uid", 1, Number.MAX_SAFE_INTEGER), "uid") };
+    case "icloud_mail_create_draft":
+      return composePlan("mail_draft", args);
+    case "icloud_mail_send":
+      return composePlan("mail_send", args);
     case "icloud_calendar_list_calendars":
       only(args, []);
       return { op: "calendars", kind: "event" };
@@ -125,9 +154,118 @@ export function planCall(tool: string, raw: unknown, now: number): HelperRequest
     case "icloud_contacts_get":
       only(args, ["id"]);
       return { op: "contact", id: text(args, "id", 512) };
+    case "icloud_contacts_create": {
+      only(args, ["addressbook", ...CONTACT_FIELDS]);
+      const fields = contactFields(args);
+      if ([fields.first_name, fields.last_name, fields.organization].every((item) => item === null || item === "")) {
+        throw new PlanError("give a first name, a last name, or an organization");
+      }
+      return { op: "contact_create", ...fields };
+    }
+    case "icloud_contacts_update": {
+      only(args, ["id", ...CONTACT_FIELDS]);
+      const fields = contactFields(args);
+      if (Object.values(fields).every((item) => item === null)) throw new PlanError("give at least one field to change");
+      return { op: "contact_update", id: text(args, "id", 512), ...fields };
+    }
+    case "icloud_contacts_delete":
+      only(args, ["id"]);
+      return { op: "contact_delete", id: text(args, "id", 512) };
     default:
       throw new PlanError("this connection has no tool with that name");
   }
+}
+
+const CONTACT_FIELDS = ["first_name", "last_name", "organization", "title", "nickname", "birthday", "note", "emails", "phones"] as const;
+const RECIPIENT_CAP = 20;
+const EMAIL = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/;
+const PHONE = /^[+\d\s().-]{3,40}$/;
+const EMAIL_TYPES = ["home", "work", "other"];
+const PHONE_TYPES = ["home", "work", "mobile", "main", "other"];
+
+function oneLine(value: string, key: string): string {
+  if (value.includes("\n") || value.includes("\r") || value.includes("\0")) throw new PlanError(`${key} must be one line`);
+  return value;
+}
+
+function addresses(args: Record<string, unknown>, key: string, min: number): string[] {
+  const value = args[key];
+  if (value === undefined) {
+    if (min > 0) throw new PlanError(`${key} is required`);
+    return [];
+  }
+  if (!Array.isArray(value) || value.length > 50) throw new PlanError(`${key} must be a list of at most 50 email addresses`);
+  const out: string[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "string" || item.length > 254 || !EMAIL.test(item)) throw new PlanError(`each address in ${key} must be an email address`);
+    if (!out.includes(item.trim())) out.push(item.trim());
+  }
+  if (out.length < min) throw new PlanError(`${key} is required`);
+  return out;
+}
+
+function composePlan(op: string, args: Record<string, unknown>): HelperRequest {
+  only(args, ["to", "cc", "bcc", "subject", "text", "reply_to_uid", "forward_uid", "original_mailbox"]);
+  const to = addresses(args, "to", 1);
+  const cc = addresses(args, "cc", 0);
+  const bcc = addresses(args, "bcc", 0);
+  if (new Set([...to, ...cc, ...bcc].map((item) => item.toLowerCase())).size > RECIPIENT_CAP) {
+    throw new PlanError(`a message can go to at most ${String(RECIPIENT_CAP)} addresses`);
+  }
+  const subject = optional(args, "subject", 500);
+  if (subject !== null) oneLine(subject, "subject");
+  const reply = integerOrNull(args, "reply_to_uid", 1, Number.MAX_SAFE_INTEGER);
+  const forward = integerOrNull(args, "forward_uid", 1, Number.MAX_SAFE_INTEGER);
+  if (reply !== null && forward !== null) throw new PlanError("give reply_to_uid or forward_uid, not both");
+  if (reply === null && forward === null && subject === null) throw new PlanError("subject is required");
+  return {
+    op,
+    to,
+    cc,
+    bcc,
+    subject,
+    text: text(args, "text", 100_000),
+    reply_to_uid: reply,
+    forward_uid: forward,
+    original_mailbox: mailboxOf({ mailbox: args.original_mailbox }),
+  };
+}
+
+function labelled(args: Record<string, unknown>, key: string, valid: RegExp, types: readonly string[], what: string): unknown[] | null {
+  const value = args[key];
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length > 20) throw new PlanError(`${key} must be a list of at most 20 items`);
+  return (value as unknown[]).map((item) => {
+    if (!isPlainObject(item)) throw new PlanError(`each item of ${key} needs a value`);
+    only(item, ["value", "type"]);
+    const entry = item.value;
+    if (typeof entry !== "string" || entry.length > 254 || !valid.test(entry.trim())) throw new PlanError(`each item of ${key} needs ${what} as value`);
+    const type = item.type;
+    if (type !== undefined && (typeof type !== "string" || !types.includes(type))) throw new PlanError(`type in ${key} must be one of ${types.join(", ")}`);
+    return { value: entry.trim(), type: type ?? null };
+  });
+}
+
+function contactFields(args: Record<string, unknown>): Record<string, unknown> {
+  if (args.note !== undefined) {
+    throw new PlanError("an iCloud connection on a Mac cannot change a contact's note. Use an app-specific password connection for that.");
+  }
+  const line = (key: string, max: number): string | null => {
+    const value = optional(args, key, max);
+    return value === null ? null : oneLine(value, key);
+  };
+  const birthday = optional(args, "birthday", 10);
+  if (birthday !== null && birthday !== "") midnightUtc(birthday);
+  return {
+    first_name: line("first_name", 200),
+    last_name: line("last_name", 200),
+    organization: line("organization", 300),
+    title: line("title", 300),
+    nickname: line("nickname", 200),
+    birthday,
+    emails: labelled(args, "emails", EMAIL, EMAIL_TYPES, "an email address"),
+    phones: labelled(args, "phones", PHONE, PHONE_TYPES, "a phone number"),
+  };
 }
 
 function only(args: Record<string, unknown>, allowed: readonly string[]): void {

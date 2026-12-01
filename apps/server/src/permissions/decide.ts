@@ -40,6 +40,13 @@ export function resolveMode(_input: {
   return "full";
 }
 
+const ICLOUD_CONNECTORS: ReadonlySet<string> = new Set(["icloud", "icloud-mac"]);
+const ICLOUD_ASKS: ReadonlySet<string> = new Set(["icloud_mail_delete", "icloud_contacts_delete"]);
+
+function icloudCallAsks(connectorId: string, tool: string): boolean {
+  return ICLOUD_CONNECTORS.has(connectorId) && ICLOUD_ASKS.has(tool);
+}
+
 export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBot): Decision {
   void mode;
   if (request.settingsChange) return bot.orchestrator ? "allow" : "deny";
@@ -47,5 +54,6 @@ export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBo
   if (isPublishShareInvite(name)) return "ask";
   if (request.effect === "send") return "ask";
   if (request.connector !== null && notesCallAsks(request.connector.connectorId, request.connector.tool)) return "ask";
+  if (request.connector !== null && icloudCallAsks(request.connector.connectorId, request.connector.tool)) return "ask";
   return "allow";
 }

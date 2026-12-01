@@ -199,3 +199,44 @@ function fromCode(code) {
 function cap(text) {
   return text.length > TEXT_CAP ? text.slice(0, TEXT_CAP) : text;
 }
+
+export function headerValues(raw, names) {
+  const text = typeof raw === "string" ? raw : Buffer.from(raw).toString("latin1");
+  const splitAt = text.indexOf("\r\n\r\n");
+  const headers = parseHeaders(splitAt < 0 ? text : text.slice(0, splitAt));
+  const out = {};
+  for (const name of names) out[name] = decodeHeader(headers.get(name.toLowerCase()) ?? "");
+  return out;
+}
+
+export function encodeHeader(value) {
+  if (/^[\x20-\x7e]*$/.test(value)) return value;
+  const words = [];
+  let current = "";
+  for (const char of value) {
+    if (Buffer.byteLength(current + char, "utf8") > 42) {
+      words.push(current);
+      current = "";
+    }
+    current += char;
+  }
+  words.push(current);
+  return words.map((word) => `=?utf-8?B?${Buffer.from(word, "utf8").toString("base64")}?=`).join("\r\n ");
+}
+
+export function buildMessage(parts) {
+  const lines = [
+    `Date: ${new Date(parts.date).toUTCString()}`,
+    `From: ${parts.from}`,
+    `To: ${parts.to.join(", ")}`,
+  ];
+  if (parts.cc.length > 0) lines.push(`Cc: ${parts.cc.join(", ")}`);
+  if (parts.bcc !== undefined && parts.bcc.length > 0) lines.push(`Bcc: ${parts.bcc.join(", ")}`);
+  lines.push(`Subject: ${encodeHeader(parts.subject)}`);
+  lines.push(`Message-ID: ${parts.messageId}`);
+  if (parts.inReplyTo !== undefined && parts.inReplyTo.length > 0) lines.push(`In-Reply-To: ${parts.inReplyTo}`);
+  if (parts.references !== undefined && parts.references.length > 0) lines.push(`References: ${parts.references}`);
+  lines.push("MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64");
+  const body = Buffer.from(parts.text.replace(/\r\n|\r|\n/g, "\r\n"), "utf8").toString("base64").replace(/(.{76})/g, "$1\r\n");
+  return `${lines.join("\r\n")}\r\n\r\n${body.endsWith("\r\n") ? body : `${body}\r\n`}`;
+}
