@@ -70,7 +70,7 @@ export const settings = defineMessages(
     'settings.section.workspaces': '작업 공간',
     'settings.section.devices': '기기',
     'settings.section.import': '가져오기',
-    'settings.section.connectors': '커넥터',
+    'settings.section.connectors': 'Connectors',
     'settings.section.setup': '설치 점검',
     'settings.section.cleanup': '정리',
     'settings.section.usage': '사용량',
