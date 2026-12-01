@@ -532,8 +532,7 @@ html:lang(ko)
 }
 
 .assistant[data-resizing='true'] .sidebar,
-.assistant[data-resizing='true'] .sidebar *,
-.assistant[data-resizing='true'] .right-rail {
+.assistant[data-resizing='true'] .sidebar * {
   transition: none;
   animation: none;
 }
@@ -4149,34 +4148,6 @@ html:lang(ko) .composer-input {
 
 .connect-card-form .status-line {
   margin: var(--space-3) 0 0;
-}
-
-.right-rail {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  width: var(--right-rail-width);
-  min-height: 0;
-  border-left: var(--hairline) solid var(--border-secondary-translucent);
-  background: var(--chrome-sidebar);
-  transition: width var(--duration) var(--easing);
-}
-
-.rail-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-5) var(--space-4) var(--space-4);
-}
-
-.rail-header > .icon-button {
-  align-self: flex-start;
-}
-
-.rail-header-text {
-  flex: 1;
-  min-width: 0;
 }
 
 .rail-title {

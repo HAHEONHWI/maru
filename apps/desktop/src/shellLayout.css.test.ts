@@ -134,7 +134,7 @@ describe('shell layout CSS contracts', () => {
   it('does not reserve workspace margin for an open right rail', () => {
     const squashed = squash(panelCss)
     expect(squashed).not.toContain(".assistant[data-rail='open'] .workspace { margin-right:")
-    expect(squashed).not.toContain('.right-rail { position: absolute;')
+    expect(squashed).not.toContain('.right-rail')
   })
 
   it("pads the sidebar scroller so the first bot's focus ring is not clipped in either layout", () => {
