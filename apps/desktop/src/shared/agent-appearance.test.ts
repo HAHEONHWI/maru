@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   AVATAR_COLORS,
   AVATAR_IDS,
+  appearanceSlot,
   avatarColor,
   defaultAvatarId,
   defaultColorSlot,
@@ -14,7 +15,8 @@ import {
 describe('agent appearance', () => {
   it('picks a stable default avatar and color for an agent id', () => {
     expect(defaultAvatarId('main')).toBe(defaultAvatarId('main'))
-    expect(defaultColorSlot('main')).toBe(defaultColorSlot('main'))
+    expect(defaultColorSlot('main')).toBe(appearanceSlot('color:main', 10))
+    expect(defaultColorSlot('research')).toBe(appearanceSlot('color:research', 10))
     expect(defaultAvatarId('main')).not.toBe(defaultAvatarId('research'))
   })
 
@@ -58,9 +60,11 @@ describe('agent appearance', () => {
     })
   })
 
-  it('offers twelve shapes and ten colours with darker eyes', () => {
+  it('offers twelve shapes and eleven colours with darker eyes', () => {
     expect(AVATAR_IDS).toHaveLength(12)
-    expect(AVATAR_COLORS).toHaveLength(10)
+    expect(AVATAR_COLORS).toHaveLength(11)
+    expect(avatarColor(11).body).toBe('#EE7C37')
+    expect(parseAgentAppearanceOverride({ colorSlot: 11 })).toEqual({ colorSlot: 11 })
     expect(avatarColor(1)).toEqual({ body: '#3B82F6', eye: '#1E3A8A' })
     expect(avatarColor(2)).toEqual({ body: '#8B5CF6', eye: '#3F296F' })
     expect(avatarColor(99)).toEqual(avatarColor(1))
