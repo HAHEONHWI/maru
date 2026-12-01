@@ -16,6 +16,50 @@ const ID_ONLY = {
   additionalProperties: false,
 } as const;
 
+const ADDRESSES = { type: "array", items: { type: "string" }, description: "Email addresses." } as const;
+const COMPOSE = {
+  type: "object",
+  properties: {
+    to: ADDRESSES,
+    cc: ADDRESSES,
+    bcc: ADDRESSES,
+    subject: { type: "string", description: "Defaults to Re: or Fwd: of the original when replying or forwarding." },
+    text: { type: "string", description: "Plain text body." },
+    reply_to_uid: { type: "integer", minimum: 1, description: "UID of the message this answers." },
+    forward_uid: { type: "integer", minimum: 1, description: "UID of the message to forward. Its text goes below yours." },
+    original_mailbox: { type: "string", description: MAILBOX_HELP },
+  },
+  required: ["to", "text"],
+  additionalProperties: false,
+} as const;
+
+function labelled(types: readonly string[]): unknown {
+  return {
+    type: "array",
+    items: {
+      type: "object",
+      properties: { value: { type: "string" }, type: { type: "string", enum: types } },
+      required: ["value"],
+      additionalProperties: false,
+    },
+    maxItems: 20,
+  };
+}
+
+function contactProperties(): Record<string, unknown> {
+  return {
+    first_name: { type: "string" },
+    last_name: { type: "string" },
+    organization: { type: "string" },
+    title: { type: "string" },
+    nickname: { type: "string" },
+    birthday: { type: "string", description: "YYYY-MM-DD." },
+    note: { type: "string", description: "Not supported on this Mac. Leave it out." },
+    emails: labelled(["home", "work", "other"]),
+    phones: labelled(["home", "work", "mobile", "main", "other"]),
+  };
+}
+
 interface MacTool extends McpToolList {
   readonly service: ICloudService;
 }
@@ -54,6 +98,60 @@ export const MAC_TOOLS: readonly MacTool[] = [
       required: ["uid"],
       additionalProperties: false,
     },
+  ),
+  tool(
+    "mail",
+    "icloud_mail_mark",
+    "Mark one message read or unread, and flag or unflag it. Give read, flagged, or both. Nothing else about the message changes.",
+    {
+      type: "object",
+      properties: {
+        mailbox: { type: "string", description: MAILBOX_HELP },
+        uid: { type: "integer", minimum: 1 },
+        read: { type: "boolean", description: "true marks the message read, false unread." },
+        flagged: { type: "boolean", description: "true flags the message, false removes the flag." },
+      },
+      required: ["uid"],
+      additionalProperties: false,
+    },
+  ),
+  tool(
+    "mail",
+    "icloud_mail_move",
+    "Move one message to another mailbox, such as Archive. To delete a message, use icloud_mail_delete instead.",
+    {
+      type: "object",
+      properties: {
+        mailbox: { type: "string", description: MAILBOX_HELP },
+        uid: { type: "integer", minimum: 1 },
+        to: { type: "string", description: "Name of an existing mailbox from icloud_mail_list_mailboxes." },
+      },
+      required: ["uid", "to"],
+      additionalProperties: false,
+    },
+  ),
+  tool(
+    "mail",
+    "icloud_mail_delete",
+    "Delete one message by moving it to Trash. Mail already in Trash is not deleted for good. Name the message to the user first.",
+    {
+      type: "object",
+      properties: { mailbox: { type: "string", description: MAILBOX_HELP }, uid: { type: "integer", minimum: 1 } },
+      required: ["uid"],
+      additionalProperties: false,
+    },
+  ),
+  tool(
+    "mail",
+    "icloud_mail_create_draft",
+    "Save a message in Drafts without sending it. To reply or forward, give reply_to_uid or forward_uid (and original_mailbox when it is not INBOX); the subject then defaults to Re: or Fwd: of the original.",
+    COMPOSE,
+  ),
+  tool(
+    "mail",
+    "icloud_mail_send",
+    "Send a message through iCloud. The user approves it in a card first. One recipient list per call, at most 20 addresses in all. To reply or forward, give reply_to_uid or forward_uid.",
+    COMPOSE,
   ),
   tool("calendar", "icloud_calendar_list_calendars", "List iCloud calendars that hold events. Each has an id for the other calendar tools.", NONE),
   tool(
@@ -135,7 +233,7 @@ export const MAC_TOOLS: readonly MacTool[] = [
     additionalProperties: false,
   }),
   tool("reminders", "icloud_reminders_complete", "Mark one reminder done.", ID_ONLY),
-  tool("contacts", "icloud_contacts_search", "Search iCloud contacts by name, email, phone, nickname, or company. Read only.", {
+  tool("contacts", "icloud_contacts_search", "Search iCloud contacts by name, email, phone, nickname, or company.", {
     type: "object",
     properties: {
       query: { type: "string" },
@@ -145,6 +243,18 @@ export const MAC_TOOLS: readonly MacTool[] = [
     additionalProperties: false,
   }),
   tool("contacts", "icloud_contacts_get", "Read one contact: emails, phones, addresses, company, and birthday. Photos are not returned.", ID_ONLY),
+  tool("contacts", "icloud_contacts_create", "Add a contact. Give a first name, a last name, or an organization. emails and phones take {value, type}.", {
+    type: "object",
+    properties: { addressbook: { type: "string", description: "Not used on this Mac. Leave it out." }, ...contactProperties() },
+    additionalProperties: false,
+  }),
+  tool(
+    "contacts",
+    "icloud_contacts_update",
+    "Change a contact. Only the given fields change. emails and phones replace the whole list. An empty string clears a text field. Other details of the contact stay.",
+    { type: "object", properties: { id: { type: "string", description: ID_HELP }, ...contactProperties() }, required: ["id"], additionalProperties: false },
+  ),
+  tool("contacts", "icloud_contacts_delete", "Delete a contact. This cannot be undone from here. Name the contact to the user first.", ID_ONLY),
 ];
 
 const BY_NAME = new Map(MAC_TOOLS.map((entry) => [entry.name, entry]));

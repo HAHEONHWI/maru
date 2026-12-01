@@ -9,10 +9,12 @@ import {
   listReminders,
   updateEvent,
 } from "./caldav.mjs";
-import { contactsStore, getContact, searchContacts } from "./carddav.mjs";
+import { randomUUID } from "node:crypto";
+import { contactsStore, createContact, deleteContact, getContact, searchContacts, updateContact } from "./carddav.mjs";
 import { DavClient, davCredentials, davEndpoint } from "./dav.mjs";
-import { openLoggedIn, imapDate } from "./imap.mjs";
-import { parseRfc822 } from "./mime.mjs";
+import { IMAP_SENTENCES, imapDate, openLoggedIn, requireMailbox, trashOf } from "./imap.mjs";
+import { buildMessage, headerValues, parseRfc822 } from "./mime.mjs";
+import { sendMail } from "./smtp.mjs";
 
 const READ = "iCloud Mail could not read the mailbox.";
 const MISSING = "iCloud Mail could not read that message.";
@@ -105,6 +107,117 @@ const mailTools = [
           attachments: parsed.attachments,
         };
       });
+    },
+  },
+  {
+    name: "icloud_mail_mark",
+    description: "Mark one message read or unread, and flag or unflag it. Give read, flagged, or both. Nothing else about the message changes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mailbox: { type: "string", description: "Mailbox name. Defaults to INBOX." },
+        uid: { type: "integer", minimum: 1 },
+        read: { type: "boolean", description: "true marks the message read, false unread." },
+        flagged: { type: "boolean", description: "true flags the message, false removes the flag." },
+      },
+      required: ["uid"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      rejectUnknown(args, new Set(["mailbox", "uid", "read", "flagged"]));
+      const mailbox = mailboxOf(args);
+      const uid = uidOf(args);
+      if (args.read !== undefined && typeof args.read !== "boolean") fail("read must be a boolean");
+      if (args.flagged !== undefined && typeof args.flagged !== "boolean") fail("flagged must be a boolean");
+      if (args.read === undefined && args.flagged === undefined) fail("give read, flagged, or both");
+      return withMailbox(async (session) => {
+        await session.select(mailbox);
+        const found = await headersOf(session, uid);
+        await session.store(uid, { seen: args.read, flagged: args.flagged });
+        return { mailbox, uid, subject: found.subject, ...(args.read === undefined ? {} : { read: args.read }), ...(args.flagged === undefined ? {} : { flagged: args.flagged }) };
+      });
+    },
+  },
+  {
+    name: "icloud_mail_move",
+    description: "Move one message to another mailbox, such as Archive. To delete a message, use icloud_mail_delete instead.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mailbox: { type: "string", description: "Mailbox the message is in. Defaults to INBOX." },
+        uid: { type: "integer", minimum: 1 },
+        to: { type: "string", description: "Name of an existing mailbox from icloud_mail_list_mailboxes." },
+      },
+      required: ["uid", "to"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      rejectUnknown(args, new Set(["mailbox", "uid", "to"]));
+      const mailbox = mailboxOf(args);
+      const uid = uidOf(args);
+      const to = requiredText(args, "to", 400);
+      if (/[\r\n\u0000]/.test(to)) fail("a mailbox name contains a character this client will not send");
+      return withMailbox(async (session) => {
+        const boxes = await session.listMailboxes("*");
+        const target = requireMailbox(boxes, to);
+        if (target === mailbox) fail("The message is already in that mailbox.");
+        if (target === trashOf(boxes)) fail(IMAP_SENTENCES.TO_TRASH);
+        await session.select(mailbox);
+        const found = await headersOf(session, uid);
+        await session.move(uid, target);
+        return { moved: uid, subject: found.subject, from: mailbox, to: target };
+      });
+    },
+  },
+  {
+    name: "icloud_mail_delete",
+    description: "Delete one message by moving it to Trash. Mail already in Trash is not deleted for good. Name the message to the user first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        mailbox: { type: "string", description: "Mailbox the message is in. Defaults to INBOX." },
+        uid: { type: "integer", minimum: 1 },
+      },
+      required: ["uid"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      rejectUnknown(args, new Set(["mailbox", "uid"]));
+      const mailbox = mailboxOf(args);
+      const uid = uidOf(args);
+      return withMailbox(async (session) => {
+        const trash = trashOf(await session.listMailboxes("*"));
+        if (mailbox === trash) fail(IMAP_SENTENCES.IN_TRASH);
+        await session.select(mailbox);
+        const found = await headersOf(session, uid);
+        await session.move(uid, trash);
+        return { deleted: uid, subject: found.subject, from: found.from, movedTo: trash };
+      });
+    },
+  },
+  {
+    name: "icloud_mail_create_draft",
+    description: "Save a message in Drafts without sending it. To reply or forward, give reply_to_uid or forward_uid (and original_mailbox when it is not INBOX); the subject then defaults to Re: or Fwd: of the original.",
+    inputSchema: composeSchema(),
+    handler: async (args) => {
+      const mail = await composed(args);
+      return withMailbox(async (session) => {
+        const boxes = await session.listMailboxes("*");
+        const drafts = draftsOf(boxes);
+        const uid = await session.append(drafts, buildMessage({ ...mail.parts, bcc: mail.bcc }));
+        return { drafted: true, mailbox: drafts, ...(uid === null ? {} : { uid }), to: mail.parts.to, subject: mail.parts.subject };
+      });
+    },
+  },
+  {
+    name: "icloud_mail_send",
+    description: "Send a message through iCloud. The user approves it in a card first. One recipient list per call, at most 20 addresses in all. To reply or forward, give reply_to_uid or forward_uid.",
+    inputSchema: composeSchema(),
+    handler: async (args) => {
+      const mail = await composed(args);
+      const message = buildMessage(mail.parts);
+      await sendMail(process.env, { from: appleId(), to: [...mail.parts.to, ...mail.parts.cc, ...mail.bcc] }, message);
+      return { sent: true, to: mail.parts.to, cc: mail.parts.cc, bccCount: mail.bcc.length, subject: mail.parts.subject, messageId: mail.parts.messageId };
     },
   },
 ];
@@ -322,7 +435,7 @@ const reminderTools = [
 const contactTools = [
   {
     name: "icloud_contacts_search",
-    description: "Search iCloud contacts by name, email, phone, nickname, or company. Read only.",
+    description: "Search iCloud contacts by name, email, phone, nickname, or company.",
     inputSchema: {
       type: "object",
       properties: {
@@ -351,7 +464,210 @@ const contactTools = [
       return getContact(await contacts(), requiredText(args, "id", 512));
     },
   },
+  {
+    name: "icloud_contacts_create",
+    description: "Add a contact. Give a first name, a last name, or an organization. emails and phones take {value, type}.",
+    inputSchema: contactSchema(false),
+    handler: async (args) => {
+      rejectUnknown(args, new Set(["addressbook", ...CONTACT_FIELDS]));
+      return createContact(await contacts(), {
+        addressbook: optionalText(args, "addressbook", 512),
+        ...contactFields(args),
+      });
+    },
+  },
+  {
+    name: "icloud_contacts_update",
+    description: "Change a contact. Only the given fields change. emails and phones replace the whole list. An empty string clears a text field. Other details of the contact stay.",
+    inputSchema: contactSchema(true),
+    handler: async (args) => {
+      rejectUnknown(args, new Set(["id", ...CONTACT_FIELDS]));
+      const change = { id: requiredText(args, "id", 512), ...contactFields(args) };
+      if (Object.entries(change).every(([key, value]) => key === "id" || value === undefined)) fail("give at least one field to change");
+      return updateContact(await contacts(), change);
+    },
+  },
+  {
+    name: "icloud_contacts_delete",
+    description: "Delete a contact. This cannot be undone from here. Name the contact to the user first.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: ID_HELP } },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      rejectUnknown(args, new Set(["id"]));
+      return deleteContact(await contacts(), requiredText(args, "id", 512));
+    },
+  },
 ];
+
+const CONTACT_FIELDS = ["first_name", "last_name", "organization", "title", "nickname", "birthday", "note", "emails", "phones"];
+const RECIPIENT_CAP = 20;
+
+function contactSchema(update) {
+  const labelled = (what) => ({
+    type: "array",
+    items: {
+      type: "object",
+      properties: { value: { type: "string" }, type: { type: "string", enum: what } },
+      required: ["value"],
+      additionalProperties: false,
+    },
+    maxItems: 20,
+  });
+  return {
+    type: "object",
+    properties: {
+      ...(update ? { id: { type: "string", description: ID_HELP } } : { addressbook: { type: "string", description: "An address book id. Defaults to the first one." } }),
+      first_name: { type: "string" },
+      last_name: { type: "string" },
+      organization: { type: "string" },
+      title: { type: "string" },
+      nickname: { type: "string" },
+      birthday: { type: "string", description: "YYYY-MM-DD." },
+      note: { type: "string" },
+      emails: labelled(["home", "work", "other"]),
+      phones: labelled(["home", "work", "mobile", "main", "other"]),
+    },
+    ...(update ? { required: ["id"] } : {}),
+    additionalProperties: false,
+  };
+}
+
+function contactFields(args) {
+  const out = {
+    first_name: optionalText(args, "first_name", 200, true),
+    last_name: optionalText(args, "last_name", 200, true),
+    organization: optionalText(args, "organization", 300, true),
+    title: optionalText(args, "title", 300, true),
+    nickname: optionalText(args, "nickname", 200, true),
+    birthday: optionalText(args, "birthday", 10, true),
+    note: optionalText(args, "note", 4_000, true),
+    emails: labelledOf(args, "emails", (value) => /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/.test(value), "an email address"),
+    phones: labelledOf(args, "phones", (value) => /^[+\d\s().-]{3,40}$/.test(value), "a phone number"),
+  };
+  for (const [key, value] of Object.entries(out)) {
+    if (typeof value === "string" && /[\r\n\u0000]/.test(value) && key !== "note") fail(`${key} must be one line`);
+  }
+  if (out.birthday !== undefined && out.birthday.length > 0) {
+    const time = Date.parse(`${out.birthday}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(out.birthday) || Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== out.birthday) {
+      fail("birthday must be a real date, YYYY-MM-DD");
+    }
+  }
+  return out;
+}
+
+function labelledOf(args, field, valid, what) {
+  const value = args[field];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 20) fail(`${field} must be a list of at most 20 items`);
+  return value.map((item) => {
+    if (typeof item !== "object" || item === null || Array.isArray(item)) fail(`each item of ${field} needs a value`);
+    rejectUnknown(item, new Set(["value", "type"]));
+    if (typeof item.value !== "string" || item.value.length > 254 || !valid(item.value.trim())) fail(`each item of ${field} needs ${what} as value`);
+    if (item.type !== undefined && typeof item.type !== "string") fail(`type in ${field} must be text`);
+    return { value: item.value.trim(), ...(item.type === undefined ? {} : { type: item.type }) };
+  });
+}
+
+function composeSchema() {
+  const addresses = (what) => ({ type: "array", items: { type: "string" }, description: what });
+  return {
+    type: "object",
+    properties: {
+      to: addresses("Email addresses."),
+      cc: addresses("Email addresses."),
+      bcc: addresses("Email addresses."),
+      subject: { type: "string", description: "Defaults to Re: or Fwd: of the original when replying or forwarding." },
+      text: { type: "string", description: "Plain text body." },
+      reply_to_uid: { type: "integer", minimum: 1, description: "UID of the message this answers. Sets In-Reply-To and References." },
+      forward_uid: { type: "integer", minimum: 1, description: "UID of the message to forward. Its text goes below yours." },
+      original_mailbox: { type: "string", description: "Mailbox of the original. Defaults to INBOX." },
+    },
+    required: ["to", "text"],
+    additionalProperties: false,
+  };
+}
+
+const COMPOSE_FIELDS = new Set(["to", "cc", "bcc", "subject", "text", "reply_to_uid", "forward_uid", "original_mailbox"]);
+
+function addressList(args, field, min) {
+  const value = args[field];
+  if (value === undefined) {
+    if (min > 0) fail(`${field} is required`);
+    return [];
+  }
+  const list = emailsOf({ attendees: value }, field);
+  if (list.length < min) fail(`${field} is required`);
+  return list;
+}
+
+async function composed(args) {
+  rejectUnknown(args, COMPOSE_FIELDS);
+  const to = addressList(args, "to", 1);
+  const cc = addressList(args, "cc", 0);
+  const bcc = addressList(args, "bcc", 0);
+  if (new Set([...to, ...cc, ...bcc].map((item) => item.toLowerCase())).size > RECIPIENT_CAP) fail(`a message can go to at most ${String(RECIPIENT_CAP)} addresses`);
+  let subject = optionalText(args, "subject", 500);
+  if (subject !== undefined && /[\r\n\u0000]/.test(subject)) fail("subject must be one line");
+  const text = requiredText(args, "text", 100_000);
+  const reply = args.reply_to_uid === undefined ? null : uidOf({ uid: args.reply_to_uid });
+  const forward = args.forward_uid === undefined ? null : uidOf({ uid: args.forward_uid });
+  if (reply !== null && forward !== null) fail("give reply_to_uid or forward_uid, not both");
+  const original = reply ?? forward;
+  const originalMailbox = mailboxOf({ mailbox: args.original_mailbox });
+  const id = appleId();
+  const domain = id.includes("@") ? id.slice(id.lastIndexOf("@") + 1) : "icloud.com";
+  const parts = {
+    date: Date.now(),
+    from: id,
+    to,
+    cc,
+    subject: subject ?? "",
+    text,
+    messageId: `<${randomUUID()}@${/^[A-Za-z0-9.-]+$/.test(domain) ? domain : "icloud.com"}>`,
+  };
+  if (original === null) {
+    if (subject === undefined) fail("subject is required");
+    return { parts, bcc };
+  }
+  await withMailbox(async (session) => {
+    await session.examine(originalMailbox);
+    const item = await session.fetchMessage(original);
+    if (item === null) fail(MISSING);
+    const head = headerValues(item.body, ["message-id", "references", "subject", "from", "date"]);
+    const parsed = parseRfc822(item.body);
+    const messageId = /^<[^<>\s]{1,300}>$/.test(head["message-id"]) ? head["message-id"] : "";
+    const older = head.references.split(/\s+/).filter((ref) => /^<[^<>\s]{1,300}>$/.test(ref));
+    parts.inReplyTo = reply === null ? undefined : messageId;
+    parts.references = [...older, ...(messageId === "" ? [] : [messageId])].slice(-20).join(" ");
+    const base = head.subject.replace(/[\r\n]+/g, " ");
+    if (subject === undefined) subject = reply === null ? (/^fwd?:/i.test(base) ? base : `Fwd: ${base}`) : (/^re:/i.test(base) ? base : `Re: ${base}`);
+    parts.subject = subject;
+    if (forward !== null) {
+      parts.text = `${text}\n\n---------- Forwarded message ----------\nFrom: ${head.from}\nDate: ${head.date}\nSubject: ${base}\n\n${parsed.text}`;
+    }
+  });
+  return { parts, bcc };
+}
+
+async function headersOf(session, uid) {
+  const fetched = await session.fetchHeaders([uid]);
+  const item = fetched.find((entry) => entry.uid === uid);
+  if (item === undefined) fail(MISSING);
+  return parseRfc822(item.body);
+}
+
+function draftsOf(boxes) {
+  const special = boxes.find((box) => box.flags.some((flag) => flag.toLowerCase() === "\\drafts"));
+  const named = boxes.find((box) => box.name.toLowerCase() === "drafts");
+  const found = special ?? named;
+  if (found === undefined) fail("iCloud Mail did not list a Drafts mailbox.");
+  return found.name;
+}
 
 const tools = [...mailTools, ...calendarTools, ...reminderTools, ...contactTools];
 
@@ -473,13 +789,14 @@ function intOf(args, field, fallback, max) {
   return value;
 }
 
-function emailsOf(args) {
+function emailsOf(args, field = "attendees") {
   const value = args.attendees;
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length > 50) fail("attendees must be a list of at most 50 email addresses");
+  const each = field === "attendees" ? "attendee" : `address in ${field}`;
+  if (!Array.isArray(value) || value.length > 50) fail(`${field} must be a list of at most 50 email addresses`);
   for (const email of value) {
     if (typeof email !== "string" || email.length > 254 || !/^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/.test(email)) {
-      fail("each attendee must be an email address");
+      fail(`each ${each} must be an email address`);
     }
   }
   return [...new Set(value.map((email) => email.trim()))];

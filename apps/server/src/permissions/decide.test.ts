@@ -48,6 +48,21 @@ describe("decide", () => {
     }
   });
 
+  it("asks before a bot deletes an iCloud message or contact, on either connector, and not before it marks, moves, or writes", () => {
+    const icloud = (connectorId: string, tool: string): DecideRequest["connector"] => ({ connectorId, tool, address: `${connectorId}/main`, arguments: {} });
+    for (const mode of modes) {
+      for (const id of ["icloud", "icloud-mac"]) {
+        expect(decide(mode, request({ effect: "irreversible", connector: icloud(id, "icloud_mail_delete") }), member)).toBe("ask");
+        expect(decide(mode, request({ effect: "irreversible", connector: icloud(id, "icloud_contacts_delete") }), member)).toBe("ask");
+        expect(decide(mode, request({ effect: "send", connector: icloud(id, "icloud_mail_send") }), member)).toBe("ask");
+        for (const tool of ["icloud_mail_mark", "icloud_mail_move", "icloud_mail_create_draft", "icloud_contacts_create", "icloud_contacts_update"]) {
+          expect(decide(mode, request({ effect: "write", connector: icloud(id, tool) }), member)).toBe("allow");
+        }
+      }
+      expect(decide(mode, request({ effect: "irreversible", connector: icloud("other", "icloud_mail_delete") }), member)).toBe("allow");
+    }
+  });
+
   it("asks for a send even after a cleared review", () => {
     for (const mode of modes) {
       expect(decide(mode, request({ effect: "send", tool: "shell", review: "cleared" }), member)).toBe("ask");

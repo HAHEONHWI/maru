@@ -14,6 +14,7 @@ import { APPROVAL_TTL_MS } from "./constants.js";
 import { setToolRunner, unavailableTool } from "../loop/engine.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
 import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
+import { buildDraftPreview } from "./draft.js";
 
 const SCHEMA = { type: "object", additionalProperties: true };
 const SEND_ARGS = { page_id: "page-1", title: "Hello", text: "Body", files: ["a.txt", "b.txt"] };
@@ -391,3 +392,14 @@ function pause(ms: number): Promise<void> {
     setTimeout(resolve, ms);
   });
 }
+
+describe("draft preview of an address list", () => {
+  it("shows a list of recipients as one line", () => {
+    const preview = buildDraftPreview({
+      address: "icloud/main",
+      arguments: { to: ["a@example.com", "b@example.com"], subject: "Hi", text: "Body" },
+      mapping: { to: "to", subject: "subject", body: "text" },
+    });
+    expect(preview).toEqual({ form: "mapped", address: "icloud/main", to: "a@example.com, b@example.com", subject: "Hi", body: "Body", attachments: [] });
+  });
+});
