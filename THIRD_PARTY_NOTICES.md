@@ -1276,7 +1276,7 @@ THE SOFTWARE.
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
-| `cross-spawn` | 7.0.6 | MIT | [https://github.com/moxystudio/node-cross-spawn](https://github.com/moxystudio/node-cross-spawn) |
+| `cross-spawn` | 7.1.2 | MIT | [https://github.com/moxystudio/node-cross-spawn](https://github.com/moxystudio/node-cross-spawn) |
 | `dequal` | 2.0.3 | MIT | [lukeed/dequal](lukeed/dequal) |
 
 Copyright notices:
