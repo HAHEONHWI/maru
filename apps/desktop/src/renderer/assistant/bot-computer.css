@@ -333,6 +333,14 @@
   filter: drop-shadow(0 3px 4px rgb(24 44 68 / 0.12));
 }
 
+.avatar-character-cheeks {
+  filter: drop-shadow(0 0.7px 1px rgb(37 63 83 / 0.24));
+}
+
+.avatar-character-gaze {
+  filter: drop-shadow(0 1px 1.4px rgb(29 47 72 / 0.3));
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .avatar-character-body {
     transform-box: fill-box;
@@ -341,7 +349,16 @@
   }
 
   .avatar-character-gaze {
+    transform: translate(var(--avatar-pointer-x, 0px), var(--avatar-pointer-y, 0px));
+    transition: transform 160ms ease-out;
+  }
+
+  .avatar-character-idle-glance {
     animation: avatar-character-glance 9.3s ease-in-out infinite;
+  }
+
+  .avatar-character[data-following-pointer] .avatar-character-idle-glance {
+    animation: none;
   }
 
   .avatar-character-eye {

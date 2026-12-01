@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { avatarColor, type AvatarId } from '../../shared/agent-appearance'
 import { AVATAR_SHAPES } from './avatarShapes'
+import { useAvatarGaze } from './useAvatarGaze'
 
 export function AgentAvatarIcon({
   id,
@@ -35,26 +36,36 @@ export function AgentAvatarIcon({
 export function AnimatedAgentAvatarIcon({ id, colorSlot }: { id: AvatarId; colorSlot: number }) {
   const shape = AVATAR_SHAPES[id]
   const paletteColor = avatarColor(colorSlot).body
-  const surface = colorSlot === 1 ? '#55c9f1' : `color-mix(in srgb, ${paletteColor}, white 21%)`
-  const lowerEdge = colorSlot === 1 ? '#289fd8' : `color-mix(in srgb, ${surface}, white 14%)`
+  const surface = colorSlot === 1 ? '#55c9f0' : `color-mix(in srgb, ${paletteColor}, white 21%)`
+  const lowerEdge = colorSlot === 1 ? '#2296d3' : `color-mix(in srgb, ${paletteColor}, white 9%)`
   const gradientId = useId()
+  const gazeRef = useAvatarGaze()
   const body = `${gradientId}-body`
   const gloss = `${gradientId}-gloss`
   const rim = `${gradientId}-rim`
   const eyes = `${gradientId}-eyes`
+  const silhouette = `${gradientId}-silhouette`
 
   return (
-    <svg viewBox="0 0 100 100" className="avatar-icon avatar-character" aria-hidden="true">
+    <svg
+      ref={gazeRef}
+      viewBox="0 0 100 100"
+      className="avatar-icon avatar-character"
+      aria-hidden="true"
+    >
       <defs>
-        <radialGradient id={body} cx="46%" cy="34%" r="76%" fx="39%" fy="26%">
-          <stop stopColor={`color-mix(in srgb, ${surface}, white 52%)`} />
-          <stop offset=".54" stopColor={`color-mix(in srgb, ${surface}, white 29%)`} />
-          <stop offset=".76" stopColor={`color-mix(in srgb, ${surface}, white 18%)`} />
+        <clipPath id={silhouette}>
+          <path d={shape.body} />
+        </clipPath>
+        <radialGradient id={body} cx="46%" cy="37%" r="67%" fx="47%" fy="27%">
+          <stop stopColor={`color-mix(in srgb, ${surface}, white 31%)`} />
+          <stop offset=".46" stopColor={`color-mix(in srgb, ${surface}, white 16%)`} />
+          <stop offset=".68" stopColor={surface} />
           <stop offset="1" stopColor={lowerEdge} />
         </radialGradient>
-        <radialGradient id={gloss} cx="32%" cy="13%" r="48%">
-          <stop stopColor="white" stopOpacity=".58" />
-          <stop offset=".43" stopColor="white" stopOpacity=".17" />
+        <radialGradient id={gloss} cx="65%" cy="15%" r="38%">
+          <stop stopColor="white" stopOpacity=".48" />
+          <stop offset=".45" stopColor="white" stopOpacity=".15" />
           <stop offset="1" stopColor="white" stopOpacity="0" />
         </radialGradient>
         <linearGradient id={rim} x1="0" x2=".84" y1="0" y2="1">
@@ -62,24 +73,46 @@ export function AnimatedAgentAvatarIcon({ id, colorSlot }: { id: AvatarId; color
           <stop offset=".44" stopColor="white" stopOpacity="0" />
           <stop offset="1" stopColor="white" stopOpacity=".2" />
         </linearGradient>
-        <radialGradient id={eyes} cx="63%" cy="19%" r="88%">
-          <stop stopColor="#79583e" />
-          <stop offset=".48" stopColor="#3c2b22" />
-          <stop offset="1" stopColor="#201b18" />
+        <radialGradient id={eyes} cx="62%" cy="21%" r="85%">
+          <stop stopColor="#644631" />
+          <stop offset=".42" stopColor="#382820" />
+          <stop offset="1" stopColor="#211a16" />
         </radialGradient>
       </defs>
       <g className="avatar-character-body">
         <path className="avatar-character-shadow" d={shape.body} fill={`url(#${body})`} />
         <path d={shape.body} fill={`url(#${gloss})`} stroke={`url(#${rim})`} strokeWidth=".7" />
-        <g className="avatar-character-gaze">
-          {shape.eyes.map(({ cx, cy, rx, ry }) => (
-            <g key={cx} transform={`translate(${cx} ${cy + 1}) rotate(9)`}>
-              <g className="avatar-character-eye">
-                <ellipse rx={rx * 1.26} ry={ry * 1.2} fill={`url(#${eyes})`} />
-                <circle cx={rx * 0.45} cy={-ry * 0.58} r={rx * 0.41} fill="white" />
-              </g>
+        <g clipPath={`url(#${silhouette})`}>
+          <g
+            className="avatar-character-cheeks"
+            fill="none"
+            stroke="#fff6ed"
+            strokeLinecap="round"
+            strokeWidth="2.55"
+          >
+            {shape.eyes.map(({ cx, cy, rx, ry }) => {
+              const side = cx < 50 ? -1 : 1
+              return (
+                <path
+                  key={cx}
+                  d="M -4 1.6 l 3 -3.4 M 1.5 1.6 l 3 -3.4"
+                  transform={`translate(${cx + side * rx * 3.25} ${cy + ry * 1.68})`}
+                />
+              )
+            })}
+          </g>
+          <g className="avatar-character-gaze">
+            <g className="avatar-character-idle-glance">
+              {shape.eyes.map(({ cx, cy, rx, ry }) => (
+                <g key={cx} transform={`translate(${cx} ${cy + 1}) rotate(14)`}>
+                  <g className="avatar-character-eye">
+                    <ellipse rx={rx * 1.34} ry={ry * 1.46} fill={`url(#${eyes})`} />
+                    <circle cx={rx * 0.54} cy={-ry * 0.83} r={rx * 0.45} fill="white" />
+                  </g>
+                </g>
+              ))}
             </g>
-          ))}
+          </g>
         </g>
       </g>
     </svg>
