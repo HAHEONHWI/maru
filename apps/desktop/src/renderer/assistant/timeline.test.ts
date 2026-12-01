@@ -740,6 +740,18 @@ describe('buildTimeline work items', () => {
     ])
   })
 
+  it('marks finished work as unanswered only when its turn has no reply', () => {
+    const asked = [message('u1', 'user', at(15, 10, 0, 0)), toolMessage('t1', at(15, 10, 0, 5))]
+    expect(works(build(asked))[0]?.unanswered).toBe(true)
+    const answered = [...asked, message('a1', 'assistant', at(15, 10, 0, 21))]
+    expect(works(build(answered))[0]?.unanswered).toBeUndefined()
+    const reported = [
+      ...asked,
+      { ...message('r1', 'assistant', at(15, 10, 0, 9)), progressNote: true as const },
+    ]
+    expect(works(build(reported))[0]?.unanswered).toBe(true)
+  })
+
   it('lets a run claim its saved tool messages by id so each step shows once', () => {
     const items = build(
       [

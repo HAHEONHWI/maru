@@ -612,4 +612,43 @@ describe('WorkTrace', () => {
     expect(later.querySelector('.status-mark')).toBe(mark)
     expect(screen.queryByTestId('work-live-thinking')).toBeNull()
   })
+
+  it('draws the step icon in the summary row while the run is still working', () => {
+    vi.useFakeTimers({ now: START + 4_000 })
+    render(<WorkTrace work={work({ status: 'Thinking…' })} compactLive />)
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }))
+    const toggle = screen.getByRole('button', { name: 'Command execution' })
+    expect(toggle.className).toBe('work-toggle')
+    expect(toggle.querySelector('.work-toggle-icon svg.icon')).toBeTruthy()
+    expect(toggle.querySelector('.work-toggle-label')?.textContent).toBe('Command execution')
+  })
+
+  it('shows the last progress note as the collapsed header when no reply follows', () => {
+    const progressNotes = [
+      { id: 'first', text: 'First step started.', at: START },
+      { id: 'last', text: 'Found **two** halls free.', at: START + 2_000 },
+    ]
+    const finished = work({
+      state: 'done',
+      endedAt: START + 3_000,
+      progressNotes,
+      unanswered: true,
+    })
+    const { rerender } = render(<WorkTrace work={finished} />)
+    const toggle = screen.getByRole('button', { name: 'Found two halls free.' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/^Worked for/)).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-label')).toBe('Worked for 3s')
+    expect(screen.getByText('First step started.')).toBeTruthy()
+
+    rerender(<WorkTrace work={{ ...finished, unanswered: undefined }} />)
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-label')).toBe('Worked for 3s')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+
+    rerender(<WorkTrace work={{ ...finished, state: 'error' }} />)
+    expect(screen.getByRole('button', { name: /^Failed after/ })).toBeTruthy()
+  })
 })

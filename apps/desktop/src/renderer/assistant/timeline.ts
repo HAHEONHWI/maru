@@ -44,6 +44,7 @@ export type Work = {
   untimed?: true
   status?: string
   replyStarted?: true
+  unanswered?: true
   steps: RunStep[]
   progressNotes?: WorkProgressNote[]
   subagents: Subagent[]
@@ -558,6 +559,14 @@ function turnHasVisibleReply(entries: TimelineEntry[], from: number, to: number)
   return false
 }
 
+function turnHasAnswer(entries: TimelineEntry[], from: number, to: number): boolean {
+  for (let index = from + 1; index < to; index += 1) {
+    const entry = entries[index]
+    if (entry && isAnswer(entry)) return true
+  }
+  return false
+}
+
 function turnEndedSilently(entries: TimelineEntry[], from: number, to: number): boolean {
   for (let index = to - 1; index > from; index -= 1) {
     const entry = entries[index]
@@ -684,6 +693,7 @@ export function buildTimeline(input: {
   const collapsedWork = new Map<string, Work>()
   const collapsedUnitKeys = new Set<string>()
   const noReplyAfter = new Map<number, Message>()
+  const unansweredKeys = new Set<string>()
 
   for (const { from, to } of turnRanges(entries)) {
     const opener = entries[from]
@@ -691,6 +701,9 @@ export function buildTimeline(input: {
     const systemEvent = readSystemEvent(opener.message)
     const visibleReply = turnHasVisibleReply(entries, from, to)
     const turnUnits = units.filter((unit) => unit.at > from && unit.at <= to)
+    if (!systemEvent && !turnHasAnswer(entries, from, to)) {
+      for (const unit of turnUnits) if (unit.work.state === 'done') unansweredKeys.add(unit.key)
+    }
     if (systemEvent && !visibleReply) {
       if (turnUnits.length > 0) {
         const merged = mergeTurnWork(turnUnits.map((unit) => unit.work))
@@ -726,7 +739,10 @@ export function buildTimeline(input: {
       if (input.firstUnreadId && unit.claims.has(input.firstUnreadId)) {
         items.push({ kind: 'new-divider', key: `new-${input.firstUnreadId}` })
       }
-      items.push({ kind: 'work', key: unit.key, work: unit.work })
+      const work = unansweredKeys.has(unit.key)
+        ? { ...unit.work, unanswered: true as const }
+        : unit.work
+      items.push({ kind: 'work', key: unit.key, work })
     }
     const failed = failedRuns.get(index) ?? []
     for (const run of failed) {
