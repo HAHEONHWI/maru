@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type ReactElement,
 } from 'react'
+import { avatarColor } from '../../shared/agent-appearance'
 import { mainSessionKey, type Agent, type Session } from '../../shared/assistant'
 import type { BotGroup } from '../../shared/groups'
 import { useResolvedAppearance } from './agentAppearance'
@@ -476,6 +477,7 @@ function PinnedTile({
       ? railTooltip(appearance.displayName, agent, working, subtitle)
       : (action ?? appearance.displayName)
   const rail = layout === 'rail'
+  const selectedColor = rail && selected ? avatarColor(appearance.colorSlot).body : undefined
 
   return (
     <BotMenu
@@ -493,13 +495,14 @@ function PinnedTile({
       onInfo={onInfo}
       onDelete={onDelete}
     >
-      <Hint label={hover} side="right" railExtension={rail ? { selected } : undefined}>
+      <Hint label={hover} side="right" railExtension={rail ? { selectedColor } : undefined}>
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'agent-tile'}
           draggable
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent, working)}
+          style={selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined}
           aria-keyshortcuts={
             rail
               ? 'Alt+ArrowUp Alt+ArrowDown'
@@ -563,6 +566,7 @@ function UnpinnedRow({
   const working = useBotWorking(agent.id)
   const action = botPresence(agent, working)
   const rail = layout === 'rail'
+  const selectedColor = rail && selected ? avatarColor(appearance.colorSlot).body : undefined
   const line = subtitle ?? truncatePreview(preview, layout)
   const hover = rail
     ? railTooltip(appearance.displayName, agent, working, subtitle)
@@ -583,13 +587,14 @@ function UnpinnedRow({
       onInfo={onInfo}
       onDelete={onDelete}
     >
-      <Hint label={hover} side="right" railExtension={rail ? { selected } : undefined}>
+      <Hint label={hover} side="right" railExtension={rail ? { selectedColor } : undefined}>
         <button
           type="button"
           className={rail ? 'bot-rail-item' : 'bot-row'}
           draggable={reorder ? true : undefined}
           aria-pressed={selected}
           aria-label={botLabel(appearance.displayName, agent, working)}
+          style={selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined}
           aria-keyshortcuts={reorder ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
           data-pending={pending || undefined}
           data-dragging={reorder?.dragging || undefined}

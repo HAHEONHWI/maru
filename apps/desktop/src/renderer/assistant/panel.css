@@ -1165,7 +1165,7 @@ html:lang(ko)
   border-end-end-radius: 0;
 }
 
-:is(.bot-rail-item, .group-row-rail)[aria-pressed='true'] {
+.group-row-rail[aria-pressed='true'] {
   background: var(--accent-soft);
 }
 
@@ -4718,9 +4718,10 @@ button.library-row:hover {
 
 .bot-rail-item[aria-pressed='true'],
 .tooltip[data-rail-extension][data-selected] {
-  --rail-extension-fill: color-mix(in srgb, var(--bg-pane), var(--accent) 20%);
+  --rail-extension-fill: color-mix(in srgb, var(--bg-pane), var(--rail-bot-color) 20%);
 }
 
+.bot-rail-item[aria-pressed='true'],
 .bot-rail-item:is([data-state='delayed-open'], [data-state='instant-open']),
 .tooltip[data-rail-extension] {
   background: var(--rail-extension-fill, color-mix(in srgb, var(--bg-pane), var(--bg-primary) 6%));

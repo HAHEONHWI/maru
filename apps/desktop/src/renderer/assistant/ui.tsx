@@ -1,5 +1,5 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
-import type { ComponentProps, ReactElement, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from 'react'
 import { PortalContainer, usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
 
@@ -29,10 +29,11 @@ export function Hint({
 }: {
   label: string
   side?: Side
-  railExtension?: { selected: boolean }
+  railExtension?: { selectedColor?: string }
   children: ReactElement
 }) {
   const container = usePortalContainer()
+  const selectedColor = railExtension?.selectedColor
   return (
     <Tooltip.Root
       delayDuration={railExtension ? 0 : undefined}
@@ -43,7 +44,8 @@ export function Hint({
         <Tooltip.Content
           className="tooltip"
           data-rail-extension={railExtension ? '' : undefined}
-          data-selected={railExtension?.selected || undefined}
+          data-selected={selectedColor ? true : undefined}
+          style={selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined}
           side={side}
           sideOffset={railExtension ? -1 : 6}
           collisionPadding={8}
