@@ -38,6 +38,8 @@ const MESSAGE_COLUMNS =
 const TURN_COLUMNS = `id, conversation_id, trigger, status, queued, status_text, started_at, ended_at,
   attempts, error, partial_message_id, partial_text`;
 
+const QUEUED_HIDDEN = ` AND NOT EXISTS (SELECT 1 FROM turns WHERE turns.id = messages.turn_id AND turns.status = 'running' AND turns.queued = 1 AND turns.trigger = 'user' AND messages.kind = 'user')`;
+
 const STEP_STATUSES = ["running", "done", "failed", "denied"] as const;
 type StepStatus = (typeof STEP_STATUSES)[number];
 
@@ -97,6 +99,23 @@ export function insertMessage(db: DatabaseSync, input: NewMessage): Message {
   return stored;
 }
 
+export function placeQueuedMessage(db: DatabaseSync, turnId: string, now: string): void {
+  const row = db
+    .prepare("SELECT id, conversation_id, created_at, data FROM messages WHERE turn_id = ? AND kind = 'user' AND replaced_by IS NULL ORDER BY seq ASC LIMIT 1")
+    .get(turnId);
+  if (row === undefined) return;
+  const conversationId = text(row, "conversation_id");
+  const id = text(row, "id");
+  db.prepare("UPDATE messages SET seq = ?, created_at = ?, data = json_set(COALESCE(data, '{}'), '$.sentAt', COALESCE(json_extract(data, '$.sentAt'), ?)) WHERE id = ?").run(
+    nextSeq(db, conversationId),
+    now,
+    text(row, "created_at"),
+    id,
+  );
+  appendEvent(db, { type: "message", ref: id, createdAt: now });
+  appendEvent(db, { type: "conversation", ref: conversationId, createdAt: now });
+}
+
 export function updateStep(db: DatabaseSync, id: string, step: StepData): void {
   const summary = clipText(step.summary);
   db.prepare("UPDATE messages SET text = ?, data = ? WHERE id = ?").run(summary, JSON.stringify({ ...step, summary }), id);
@@ -154,14 +173,14 @@ export interface ReadPage {
 
 export const CONVERSATION_PAGE_NEWEST_SQL = `SELECT ${MESSAGE_COLUMNS} FROM (
   SELECT ${MESSAGE_COLUMNS} FROM messages
-  WHERE conversation_id = ?
+  WHERE conversation_id = ?${QUEUED_HIDDEN}
   ORDER BY seq DESC
   LIMIT ?
 ) ORDER BY seq ASC`;
 
 export const CONVERSATION_PAGE_BEFORE_SQL = `SELECT ${MESSAGE_COLUMNS} FROM (
   SELECT ${MESSAGE_COLUMNS} FROM messages
-  WHERE conversation_id = ? AND seq < ?
+  WHERE conversation_id = ? AND seq < ?${QUEUED_HIDDEN}
   ORDER BY seq DESC
   LIMIT ?
 ) ORDER BY seq ASC`;

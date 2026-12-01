@@ -370,14 +370,14 @@ describe("turn engine", () => {
     hold.release();
     await settle(db, first.turn);
     await settle(db, second.turn);
-    expect(texts(db, conversationId)).toEqual(["one", "two", "Nothing due", "first", "second"]);
+    expect(texts(db, conversationId)).toEqual(["one", "Nothing due", "first", "two", "second"]);
     const card = listStoredMessages(db, conversationId).find(
       (row) => row.message.kind === "assistant" && row.message.routine !== undefined,
     );
     expect(card?.message.kind === "assistant" ? card.message.routine : null).toBe("routine-1");
   });
 
-  it("keeps a queued user message at the seq and createdAt of its send", async () => {
+  it("moves a queued user message below the running turn's reply when its turn starts", async () => {
     const db = open();
     const { conversationId } = seed(db);
     const firstHold = gate();
@@ -417,9 +417,7 @@ describe("turn engine", () => {
     const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "two" });
     expect(turnState(db, second.turn)).toBe("queued");
     const queuedPage = readConversationPage(db, { conversation: conversationId });
-    const queuedTwo = queuedPage.messages.find((message) => message.kind === "user" && message.text === "two");
-    if (queuedTwo === undefined || queuedTwo.kind !== "user") throw new Error("no queued user row");
-    const snapshot = { id: queuedTwo.id, seq: queuedTwo.seq, createdAt: queuedTwo.createdAt };
+    expect(queuedPage.messages.some((message) => message.kind === "user" && message.text === "two")).toBe(false);
     firstHold.release();
     await until(
       () => turnState(db, second.turn) === "running" && turnState(db, first.turn) === "done",
@@ -430,11 +428,11 @@ describe("turn engine", () => {
     if (two === undefined || two.kind !== "user") throw new Error("no user row");
     const assistant = page.messages.find((message) => message.turn === first.turn && message.kind === "assistant");
     if (assistant === undefined || assistant.kind !== "assistant") throw new Error("no assistant row");
-    expect(assistant.seq).toBeGreaterThan(two.seq);
-    expect(page.messages.findIndex((message) => message.id === assistant.id)).toBeGreaterThan(
+    expect(assistant.seq).toBeLessThan(two.seq);
+    expect(page.messages.findIndex((message) => message.id === assistant.id)).toBeLessThan(
       page.messages.findIndex((message) => message.id === two.id),
     );
-    expect({ id: two.id, seq: two.seq, createdAt: two.createdAt }).toEqual(snapshot);
+    expect(two.createdAt > assistant.createdAt).toBe(true);
     secondHold.release();
     await settle(db, second.turn);
   });
