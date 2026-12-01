@@ -8,7 +8,7 @@ import type { ServerConnectorsApi } from '../../shared/server-connectors'
 import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
-import { BotInfo } from './BotInfo'
+import { BotInfo, BotInfoRail } from './BotInfo'
 import { CommandPalette } from './CommandPalette'
 import { matchGlobalAppShortcut } from '../appShortcuts'
 import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
@@ -19,13 +19,14 @@ import {
   type AssistantEnvironment,
 } from './context'
 import { Workspace } from '../workspace/Workspace'
+import { findPane } from '../workspace/splitTree'
 import {
   flushWorkspaceLayout,
   startPaneWindows,
   startWorkspacePersistence,
+  useWorkspaceState,
 } from '../workspace/workspaceStore'
 import { SIDEBAR_WIDTH } from './panelWidths'
-import { shellRailOpen } from './shellFit'
 import { NewBotDialog } from './NewBotDialog'
 import { agentAppearanceStore } from './agentAppearance'
 import { notificationSettingsStore } from './notificationPrefs'
@@ -36,7 +37,7 @@ import type { LastChatStore } from './lastChat'
 import { botConnection, useMaruServerView } from './connection'
 import { useLegacyGroupsMigration } from './legacyGroups'
 import { useLegacyQueueFlush } from './legacyQueue'
-import { createAssistantStore, selectAgents } from './store'
+import { createAssistantStore, selectAgents, selectCurrentAgent } from './store'
 import { TitleBar } from './TitleBar'
 import { ToastHost } from './ToastHost'
 import { ReleaseUpdate } from './ReleaseUpdate'
@@ -73,7 +74,23 @@ function Panel() {
   const nativeFullscreen = useNativeFullscreen()
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
-  const railOpen = shellRailOpen(state.rail.open)
+  const workspace = useWorkspaceState()
+  const focusedPane = findPane(workspace.tree, workspace.maximizedPaneId ?? workspace.focusedPaneId)
+  const railAgent =
+    focusedPane?.kind === 'chat' && state.view?.kind === 'agent' ? selectCurrentAgent(state) : null
+  const [wideWindow, setWideWindow] = useState(
+    () => window.matchMedia?.('(min-width: 900px)').matches ?? false,
+  )
+  const [botRailPreference, setBotRailPreference] = useState<boolean | null>(null)
+  const railOpen = (botRailPreference ?? wideWindow) && railAgent !== null
+
+  useEffect(() => {
+    const query = window.matchMedia?.('(min-width: 900px)')
+    if (!query) return
+    const onChange = () => setWideWindow(query.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
 
   const toggleSidebar = () => setCollapsed((value) => !value)
   const sidebarCollapsed = collapsed
@@ -246,6 +263,8 @@ function Panel() {
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewBot={openNewBot}
           onOpenBotInfo={openBotInfo}
+          botRailOpen={railOpen}
+          onToggleBotRail={railAgent ? () => setBotRailPreference(!railOpen) : undefined}
         />
         <ToastHost />
         <ToastHost placement="titlebar" />
@@ -268,6 +287,14 @@ function Panel() {
             onNewBot={openNewBot}
             onOpenAccount={() => openSettings('account')}
           />
+          {railOpen && railAgent && (
+            <BotInfoRail
+              key={railAgent.id}
+              agent={railAgent}
+              onClose={() => setBotRailPreference(false)}
+              onOpenMemory={() => openSettings('memory', railAgent.id)}
+            />
+          )}
         </div>
         {overlay.kind === 'palette' && (
           <CommandPalette onClose={close} onOpenSettings={openSettings} />

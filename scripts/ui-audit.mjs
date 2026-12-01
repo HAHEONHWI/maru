@@ -88,6 +88,8 @@ export const STATES = [
     hover: ".titlebar button.context-chip",
   },
   { id: "bot-info", scenario: "server", enter: ["bot-info"] },
+  { id: "bot-info-rail", scenario: "default", enter: ["bot-info-rail"] },
+  { id: "bot-info-rail-library", scenario: "default", enter: ["bot-info-rail", "library"] },
   { id: "reply-reference", scenario: "default", enter: null, reveal: ".reply-quote" },
   { id: "reply-strip", scenario: "default", enter: ["reply-strip"] },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
@@ -2363,7 +2365,7 @@ export async function enterState(action, arg, mac) {
     );
     bot.click();
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2459,7 +2461,7 @@ export async function enterState(action, arg, mac) {
     );
     bot.click();
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
       await wait(() => document.querySelector(".assistant[data-rail='closed']"), "activity rail hidden");
     }
     await wait(() => document.querySelectorAll(".run-error").length >= 2, "usage limit rows");
@@ -2479,6 +2481,24 @@ export async function enterState(action, arg, mac) {
       await wait(() => document.querySelector(".toast[data-tone='error']"), "live failure toast");
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "bot-info-rail") {
+    const toggle = await wait(
+      () => document.querySelector('.titlebar [aria-controls="bot-info-rail"]'),
+      "bot info rail toggle",
+    );
+    if (toggle.getAttribute("aria-expanded") === "true") {
+      toggle.click();
+      await wait(() => toggle.getAttribute("aria-expanded") === "false", "bot info rail closed");
+    }
+    toggle.click();
+    const rail = await wait(() => document.querySelector("#bot-info-rail"), "bot info rail");
+    if (arg === "library") {
+      const tab = rail.querySelectorAll('[role="tab"]')[1];
+      tab.focus();
+      await wait(() => tab.getAttribute("aria-selected") === "true", "bot library tab");
+    }
     return true;
   }
   if (action === "bot-info") {
@@ -2577,7 +2597,7 @@ export async function enterState(action, arg, mac) {
       document.querySelector(".bot-info .modal-header button").click();
       await wait(() => !document.querySelector(".bot-info"), "bot info closed");
       if (document.querySelector(".assistant[data-rail='open']")) {
-        document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+        document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
         await wait(
           () => document.querySelector(".assistant[data-rail='closed']"),
           "activity rail hidden",
@@ -2638,7 +2658,7 @@ export async function enterState(action, arg, mac) {
       return true;
     }
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2678,7 +2698,7 @@ export async function enterState(action, arg, mac) {
       "five connect cards",
     );
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2708,7 +2728,7 @@ export async function enterState(action, arg, mac) {
       "server worker dock with device chip",
     );
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2797,7 +2817,7 @@ export async function enterState(action, arg, mac) {
       "five draft cards",
     );
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
