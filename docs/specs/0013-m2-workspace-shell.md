@@ -61,7 +61,7 @@ All names and content in the shots are synthetic.
 
 ## Layout model
 
-- The main window has three regions: title bar, sidebar, and workspace. There is no right sidebar, and the workspace does not keep a right margin for one. The sidebar still resizes and collapses as in M1.
+- The main window has three regions: title bar, sidebar, and workspace. Focused 1:1 chats can also show the bot information panel on the right, without a reserved margin when closed. The sidebar still resizes and collapses as in M1.
 - The workspace holds a split tree. An inner node splits its area into a row or a column of two or more children with fractional sizes. A leaf is one pane or a tab group. ADR 0010 fixes the data shape; ADR 0014 adds the tab group.
 - Every pane shows one thing. A tab group shows one of its tabs at a time under a tab strip (see Tab groups).
 - The default layout is one chat pane, so a fresh install looks like M1.
@@ -231,7 +231,7 @@ Same look as the mock: a centered field reading "Search bots, chats, actions…"
 
 ## Right rail
 
-Removed (#912). The window has no right sidebar at any width, including a layout that saved the rail open. Workers open from chat cards and the command palette into the conversation column. Subagent follow-ups use that column. Bot info, including routines, opens from the title-bar bot pill. Memory is Settings → Memory.
+The workspace-wide activity rail was removed (#912). The current right-hand panel is scoped to the focused bot chat. Workers open from chat cards and the command palette into the conversation column. Subagent follow-ups use that column. Bot info, including routines, opens from the title-bar bot pill. Memory is Settings → Memory.
 
 - The rail stays a list surface for status and steering. It does not host panes or full-height terminals any more.
 - Tabs: **Activity** (one activity list of chat runs and background runs — background/detached rows carry a Background badge and an All/Background filter; then Subagents, Approvals, and Upcoming routines; empty sections stay hidden), **Runs** (New terminal, New run, terminals, and runs from every location; padding matches the other rail tabs), **Memory** (as M1).

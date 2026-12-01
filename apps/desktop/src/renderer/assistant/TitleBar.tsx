@@ -86,6 +86,8 @@ type Props = {
   onSearch(): void
   onNewBot?(): void
   onOpenBotInfo?(agentId: string): void
+  botRailOpen?: boolean
+  onToggleBotRail?(): void
 }
 
 export function TitleBar({
@@ -94,6 +96,8 @@ export function TitleBar({
   onSearch,
   onNewBot,
   onOpenBotInfo,
+  botRailOpen = false,
+  onToggleBotRail,
 }: Props) {
   const t = useT()
   const { platform } = useAssistant()
@@ -121,7 +125,7 @@ export function TitleBar({
         <IconButton label={searchLabel} icon="search" iconSize={14} onClick={onSearch} />
         <IconButton label={t('sidebar.newBot')} icon="plus" iconSize={14} onClick={handleNewBot} />
       </div>
-      <div className="titlebar-workspace">
+      <div className="titlebar-workspace" data-bot-rail={onToggleBotRail ? '' : undefined}>
         <div className="titlebar-section titlebar-center">
           <ContextChip
             state={state}
@@ -136,6 +140,16 @@ export function TitleBar({
         <div className="titlebar-section titlebar-end">
           {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
           <ConversationMenu />
+          {onToggleBotRail && (
+            <IconButton
+              label={t(botRailOpen ? 'sidebar.info.close' : 'sidebar.info.openRail')}
+              icon="info"
+              iconSize={14}
+              aria-controls="bot-info-rail"
+              aria-expanded={botRailOpen}
+              onClick={onToggleBotRail}
+            />
+          )}
         </div>
       </div>
     </header>

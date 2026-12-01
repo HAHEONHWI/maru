@@ -222,3 +222,104 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }
+
+.bot-info-rail {
+  background: var(--bg-pane);
+}
+
+.bot-info-rail-header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-5) var(--space-3);
+  text-align: center;
+}
+
+.bot-info-rail-header > .icon-button {
+  position: absolute;
+  inset-block-start: var(--space-2);
+  inset-inline-end: var(--space-2);
+  border-radius: var(--radius-full);
+}
+
+.bot-info-rail-header h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.bot-info-rail-header p {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.bot-info-rail-tabs {
+  display: flex;
+  align-self: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-2);
+}
+
+.bot-info-rail-tabs button {
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-full);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.bot-info-rail-tabs button:is(:hover, [data-state='active']) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.bot-info-rail-content:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.bot-info-rail .bot-info-section {
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+}
+
+.bot-info-rail .bot-info-heading {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.bot-info-rail .bot-info-note {
+  margin: 0;
+}
+
+.bot-info-computer {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--bg-hover);
+}
+
+@media (max-width: 899px) {
+  .assistant[data-rail='open'] .assistant-body {
+    position: relative;
+  }
+
+  .bot-info-rail {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 4;
+    width: min(var(--right-rail-width), 85%);
+    box-shadow: var(--shadow-lg);
+  }
+}

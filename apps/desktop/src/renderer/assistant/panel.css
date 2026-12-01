@@ -116,6 +116,10 @@ html:lang(ko)
   padding-inline: var(--space-3);
 }
 
+.titlebar-workspace[data-bot-rail] {
+  --titlebar-side-space: calc(var(--size-control) * 4 + var(--space-0) * 3);
+}
+
 .titlebar-center {
   grid-column: 2;
   justify-content: center;
