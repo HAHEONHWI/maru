@@ -307,6 +307,35 @@ describe("plugins", () => {
     ]);
   });
 
+  it("reads an upload route on a tool and refuses one with a bad host", () => {
+    const route = { argument: "body", prepare: "prepare_upload", url: "upload.url", hosts: ["r2.example.com"] };
+    const make = (upload: unknown) =>
+      writePlugin(join(tempRoot(), "src"), {
+        id: "bucket",
+        description: "Bucket",
+        skill: "bucket",
+        mcp: { mcpServers: { bucket: { url: "https://example.com/mcp" } } },
+        maru: {
+          connectors: {
+            bucket: {
+              server: "bucket",
+              title: "Bucket",
+              auth: "none",
+              guidelines: "",
+              fields: [],
+              tools: { put_object: { effect: "write", upload }, prepare_upload: { effect: "read" } },
+            },
+          },
+        },
+      });
+    expect(readPlugin(make(route)).connectors[0]?.toolRules).toEqual([
+      { name: "prepare_upload", effect: "read" },
+      { name: "put_object", effect: "write", upload: route },
+    ]);
+    expect(() => readPlugin(make({ ...route, hosts: ["https://r2.example.com/"] }))).toThrow();
+    expect(() => readPlugin(make({ ...route, hosts: [] }))).toThrow();
+  });
+
   it("hides Google's MCP connectors from the catalog while the switch is off", () => {
     const root = shippedCatalogRoot();
     if (root === null) throw new Error("shipped catalog missing");

@@ -43,11 +43,13 @@ const SCHEMA = {
 const databases: DatabaseSync[] = [];
 let boundSecrets: SecretStore | undefined;
 let boundMcp: McpClient | undefined;
+let boundFetch: typeof fetch | undefined;
 
 afterEach(() => {
   setToolRunner(unavailableTool);
   boundSecrets = undefined;
   boundMcp = undefined;
+  boundFetch = undefined;
   for (const db of databases.splice(0)) db.close();
   removeTempDirs();
   removeTempHomes();
@@ -373,6 +375,103 @@ describe("connector tools", () => {
       const { db, conversationId, dataDir } = await uploader();
       const result = await run(db, conversationId, "connector_call", { connection: "mail", tool: "put_object", arguments: { key: { $file: "a" }, body: 1 } }, dataDir);
       expect(result).toMatchObject({ status: "failed", text: "The arguments do not match the input schema." });
+    });
+  });
+
+  describe("streamed upload", () => {
+    const ROUTE = { argument: "body", prepare: "prepare_upload", url: "upload.url", hosts: ["r2.example.com"] };
+    const BIG = 20 * 1024 * 1024 + 1;
+
+    async function streamer(address: string): Promise<{
+      db: DatabaseSync;
+      conversationId: string;
+      dataDir: string;
+      folder: string;
+      prepared: Record<string, unknown>[];
+      stored: Record<string, unknown>[];
+      puts: { url: string; length: string | null; bytes: number }[];
+    }> {
+      const db = open();
+      const secrets = memorySecrets();
+      const prepared: Record<string, unknown>[] = [];
+      const stored: Record<string, unknown>[] = [];
+      const puts: { url: string; length: string | null; bytes: number }[] = [];
+      const mcp = client(
+        [
+          { name: "put_object", title: "put_object", description: "Upload an object", inputSchema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" } }, required: ["key", "body"] } },
+          { name: "prepare_upload", title: "prepare_upload", description: "Presign an upload", inputSchema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] } },
+        ],
+        (input) => {
+          if (input.name === "prepare_upload") {
+            prepared.push(input.arguments);
+            return { ok: true, result: { content: [{ type: "text", text: JSON.stringify({ upload: { url: address } }) }] } };
+          }
+          stored.push(input.arguments);
+          return { ok: true, result: { text: "stored" } };
+        },
+      );
+      boundFetch = async (url, init) => {
+        let bytes = 0;
+        const body = init?.body as ReadableStream<Uint8Array> | undefined;
+        if (body !== undefined) for await (const chunk of body) bytes += chunk.byteLength;
+        const headers = new Headers(init?.headers);
+        puts.push({ url: url instanceof URL ? url.href : typeof url === "string" ? url : url.url, length: headers.get("content-length"), bytes });
+        return new Response(null, { status: 200 });
+      };
+      await connect(db, secrets, mcp, "work");
+      updateConnector(db, { id: "mail", key: "rules", toolRules: [{ name: "put_object", effect: "write", upload: ROUTE }, { name: "prepare_upload", effect: "read" }] }, NOW);
+      bindTools(db, secrets, mcp);
+      const { conversationId } = seed(db);
+      const { dataDir } = tempHome();
+      const folder = botFolder(dataDir, "bot-1");
+      mkdirSync(folder, { recursive: true });
+      return { db, conversationId, dataDir, folder, prepared, stored, puts };
+    }
+
+    const send = (db: DatabaseSync, conversationId: string, dataDir: string, file: string) =>
+      run(db, conversationId, "connector_call", { connection: "mail", tool: "put_object", arguments: { key: "a.bin", body: { $file: file } } }, dataDir);
+
+    it("streams a file over the limit to the address the prepare tool returns", async () => {
+      const { db, conversationId, dataDir, folder, prepared, stored, puts } = await streamer("https://bucket.r2.example.com/a.bin?sig=1");
+      writeFileSync(join(folder, "big.bin"), "");
+      truncateSync(join(folder, "big.bin"), BIG);
+      const result = await send(db, conversationId, dataDir, "big.bin");
+      expect(result.status).toBe("done");
+      expect(prepared).toEqual([{ key: "a.bin" }]);
+      expect(stored).toEqual([]);
+      expect(puts).toEqual([{ url: "https://bucket.r2.example.com/a.bin?sig=1", length: String(BIG), bytes: BIG }]);
+      expect(result.text).not.toContain("sig=1");
+    });
+
+    it("keeps the base64 path for a file under the limit", async () => {
+      const { db, conversationId, dataDir, folder, prepared, stored, puts } = await streamer("https://bucket.r2.example.com/a.bin");
+      writeFileSync(join(folder, "a.bin"), "small");
+      expect((await send(db, conversationId, dataDir, "a.bin")).status).toBe("done");
+      expect(stored).toEqual([{ key: "a.bin", body: Buffer.from("small").toString("base64") }]);
+      expect(prepared).toEqual([]);
+      expect(puts).toEqual([]);
+    });
+
+    it("refuses an address on a host the connector did not declare, or without https", async () => {
+      for (const address of ["https://evil.example.org/a", "http://bucket.r2.example.com/a", "https://r2.example.com.evil.org/a", "https://user:pw@bucket.r2.example.com/a"]) {
+        const { db, conversationId, dataDir, folder, puts } = await streamer(address);
+        writeFileSync(join(folder, "big.bin"), "");
+        truncateSync(join(folder, "big.bin"), BIG);
+        const result = await send(db, conversationId, dataDir, "big.bin");
+        expect(result).toMatchObject({ status: "failed", text: "The connector returned an upload address that this connector may not use." });
+        expect(puts).toEqual([]);
+      }
+    });
+
+    it("refuses a large file outside the bot folder before calling any tool", async () => {
+      const { db, conversationId, dataDir, prepared, puts } = await streamer("https://bucket.r2.example.com/a");
+      const outside = join(dataDir, "outside.bin");
+      writeFileSync(outside, "");
+      truncateSync(outside, BIG);
+      const result = await send(db, conversationId, dataDir, outside);
+      expect(result).toMatchObject({ status: "failed", text: "The file is outside your folder, so it was not sent." });
+      expect(prepared).toEqual([]);
+      expect(puts).toEqual([]);
     });
   });
 
@@ -718,7 +817,7 @@ async function run(
     signal: new AbortController().signal,
   };
   if (boundSecrets === undefined || boundMcp === undefined) throw new Error("the connector client is not bound");
-  return runTool({ db, dataDir, secrets: boundSecrets, mcp: boundMcp }, call);
+  return runTool({ db, dataDir, secrets: boundSecrets, mcp: boundMcp, ...(boundFetch === undefined ? {} : { fetch: boundFetch }) }, call);
 }
 
 function bindTools(db: DatabaseSync, secrets: SecretStore, mcp: McpClient): void {

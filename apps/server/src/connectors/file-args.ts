@@ -21,7 +21,7 @@ export type FileArguments =
   | { readonly ok: true; readonly arguments: Record<string, unknown> }
   | { readonly ok: false; readonly message: string };
 
-function reference(value: unknown): string | null {
+export function reference(value: unknown): string | null {
   if (!isPlainObject(value)) return null;
   const keys = Object.keys(value);
   const path = value[FILE_REF_KEY];
@@ -76,7 +76,12 @@ async function walk(value: unknown, context: FileContext, budget: { left: number
   return value;
 }
 
-async function encoded(ref: string, context: FileContext, budget: { left: number }): Promise<string> {
+export interface LocatedFile {
+  readonly path: string;
+  readonly size: number;
+}
+
+export async function locateFile(ref: string, context: FileContext): Promise<LocatedFile> {
   const path = sourcePath(ref, context);
   let real: string;
   try {
@@ -89,13 +94,22 @@ async function encoded(ref: string, context: FileContext, budget: { left: number
   }
   const info = await stat(real);
   if (!info.isFile()) throw new FileRefError("The path is not a file.");
-  if (info.size > budget.left) {
+  return { path: real, size: info.size };
+}
+
+export function fileRefMessage(error: unknown): string {
+  return error instanceof FileRefError ? error.message : "The file could not be read.";
+}
+
+async function encoded(ref: string, context: FileContext, budget: { left: number }): Promise<string> {
+  const located = await locateFile(ref, context);
+  if (located.size > budget.left) {
     throw new FileRefError(
-      `The file is ${sizeText(info.size)} and a connector call takes at most ${sizeText(CONNECTOR_FILE_LIMIT)} of files. Use a smaller file, or say that the connector cannot take it.`,
+      `The file is ${sizeText(located.size)} and a connector call takes at most ${sizeText(CONNECTOR_FILE_LIMIT)} of files. Use a smaller file, or say that the connector cannot take it.`,
     );
   }
-  budget.left -= info.size;
-  return (await readFile(real)).toString("base64");
+  budget.left -= located.size;
+  return (await readFile(located.path)).toString("base64");
 }
 
 function sourcePath(ref: string, context: FileContext): string {

@@ -18,7 +18,17 @@ import type { ConnectionLine } from "../loop/context.js";
 import { connectIntent, type ConnectIntent } from "../connectors/card.js";
 import { readableGoogleResult } from "../connectors/google-mail.js";
 import { folderSaver, savedAttachmentResult } from "../connectors/mail-attachments.js";
-import { hasFileRefs, resolveFileArguments, withoutFileRefs } from "../connectors/file-args.js";
+import {
+  CONNECTOR_FILE_LIMIT,
+  fileRefMessage,
+  hasFileRefs,
+  locateFile,
+  reference,
+  resolveFileArguments,
+  withoutFileRefs,
+  type FileContext,
+} from "../connectors/file-args.js";
+import { streamUpload, uploadTarget, withoutArgument } from "../connectors/upload.js";
 import { redactStoredText } from "./redact.js";
 import { IMAGE_LIMIT_BYTES, base64Bytes, imageContent, tooLargeText } from "./image-file.js";
 import { AUTHOR_META } from "../vault/mcp/meta.js";
@@ -280,7 +290,10 @@ async function call(
   let toolArguments = inspected.arguments;
   if (hasFileRefs(toolArguments)) {
     if (folder === undefined || env.dataDir === undefined) return fail("This call has no bot folder, so it cannot send a file.");
-    const files = await resolveFileArguments(toolArguments, { db: env.db, dataDir: env.dataDir, folder, conversationId });
+    const context: FileContext = { db: env.db, dataDir: env.dataDir, folder, conversationId };
+    const streamed = await streamedUpload(env, inspected, context);
+    if (streamed !== null) return streamed;
+    const files = await resolveFileArguments(toolArguments, context);
     if (!files.ok) return fail(files.message);
     toolArguments = files.arguments;
   }
@@ -318,6 +331,46 @@ async function call(
     if (error instanceof MethodError) return fail(error.message);
     return fail("The tool failed.");
   }
+}
+
+async function streamedUpload(
+  env: ConnectorToolEnv,
+  inspected: Extract<InspectedCall, { ok: true }>,
+  context: FileContext,
+): Promise<ToolOutcome | null> {
+  const route = inspected.connector.toolRules.find((rule) => rule.name === inspected.tool.name)?.upload;
+  if (route === undefined || env.secrets === undefined || env.mcp === undefined) return null;
+  const ref = reference(inspected.arguments[route.argument]);
+  if (ref === null) return null;
+  let located;
+  try {
+    located = await locateFile(ref, context);
+  } catch (error) {
+    return fail(fileRefMessage(error));
+  }
+  if (located.size <= CONNECTOR_FILE_LIMIT) return null;
+  if (!inspected.connection.tools.some((item) => item.name === route.prepare)) {
+    return fail("The upload route of this connector is not available. Say that the connector cannot take a file this large.");
+  }
+  const prepared = await callConnection(
+    env.db,
+    env.secrets,
+    env.mcp,
+    inspected.connection.id,
+    route.prepare,
+    withoutArgument(inspected.arguments, route.argument),
+    new Date().toISOString(),
+    env.fetch,
+  );
+  if (!prepared.ok) return fail(prepared.message);
+  const target = uploadTarget(prepared.result, route);
+  if (!target.ok) return fail(target.message);
+  const sent = await streamUpload({ url: target.url, path: located.path, size: located.size, fetch: env.fetch ?? fetch });
+  if (!sent.ok) return fail(sent.message);
+  return wrapped(
+    inspected.address,
+    JSON.stringify({ connection: inspected.address, tool: inspected.tool.name, result: { uploaded: true, bytes: located.size, host: target.url.hostname } }),
+  );
 }
 
 function resolveAddress(db: DatabaseSync, raw: string): { ok: true } & Resolved | { ok: false; message: string } {

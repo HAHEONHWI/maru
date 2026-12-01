@@ -762,11 +762,34 @@ export const keyField = object({
 });
 export type KeyField = Infer<typeof keyField>;
 
+const uploadHost = string({
+  min: 3,
+  max: 253,
+  pattern: /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/,
+  message: "must be a lower-case host name",
+});
+
+const resultPath = string({
+  min: 1,
+  max: 128,
+  pattern: /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/,
+  message: "must be a dotted path",
+});
+
+export const uploadRoute = object({
+  argument: string({ min: 1, max: 128 }),
+  prepare: toolName,
+  url: resultPath,
+  hosts: array(uploadHost, { min: 1, max: 8 }),
+});
+export type UploadRoute = Infer<typeof uploadRoute>;
+
 export const toolRule = object(
   { name: toolName, effect: toolEffect },
   {
     hidden: boolean,
     draft: object({ to: toolName, body: toolName }, { subject: toolName, attachments: toolName }),
+    upload: uploadRoute,
   },
 );
 export type ToolRule = Infer<typeof toolRule>;
