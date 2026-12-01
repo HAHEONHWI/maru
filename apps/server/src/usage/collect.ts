@@ -83,7 +83,13 @@ export function planUsage(db: DatabaseSync): AgentPlan[] {
 }
 
 function withAccountSeats(db: DatabaseSync, plan: AgentPlan, localName: string): AgentPlan {
-  const accounts = listAccounts(db).accounts.filter(
+  let listed: ReturnType<typeof listAccounts>["accounts"];
+  try {
+    listed = listAccounts(db).accounts;
+  } catch {
+    return plan;
+  }
+  const accounts = listed.filter(
     (account) => account.kind === "subscription" && account.engine === "claude" && hasClaudeHome(account.id),
   );
   if (accounts.length === 0) return plan;
