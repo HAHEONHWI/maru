@@ -209,6 +209,76 @@ describe("a bot runs an interactive command the person answers in a terminal", (
     });
   });
 
+  it("cancels the wait when the person replies in chat, hands the bot the reply, and does not queue it", async () => {
+    const primary = await startPrimary();
+    const tmux = fakeTmux(() => () => undefined);
+    const joined = await startJoined(primary, tmux);
+    const env = await botEnv(primary);
+    const conversation = botConversation(primary);
+    runTurn(primary, conversation);
+    const result = exec(primary, env, { device: joined.device, command: ["fake-gh", "auth", "login"], interactive: true });
+    const execId = await cardExec(primary);
+
+    const sent = await callMethod(primary.daemon.socketPath, "conversation.send", {
+      conversation,
+      id: randomUUID(),
+      text: "I do not have an account",
+    });
+
+    const answered = await result;
+    expect(answered.exitCode).toBe(1);
+    expect(answered.stderr).toBe("cancelled: the person replied in chat: I do not have an account");
+    await until(() => tmux.panes.get("maru-exec:@1")?.killed === true);
+    expect(turnRow(primary, sent.turn)).toEqual({ status: "done", queued: 0 });
+    const card = primary.services.db.prepare("SELECT data FROM messages WHERE id = ?").get(execId);
+    expect(runOfData(card?.["data"])).toMatchObject({ outcome: { by: "failed", exitCode: 1 } });
+  });
+
+  it("skips the wait when the person presses Skip, and a bot cannot skip", async () => {
+    const primary = await startPrimary();
+    const tmux = fakeTmux(() => () => undefined);
+    const joined = await startJoined(primary, tmux);
+    const env = await botEnv(primary);
+    const result = exec(primary, env, { device: joined.device, command: ["fake-gh", "auth", "login"], interactive: true });
+    const execId = await cardExec(primary);
+
+    expect(await refusal(callMethod(primary.daemon.socketPath, "device.exec.skip", { exec: execId, key: randomUUID() }, undefined, env))).toMatchObject({
+      code: "forbidden",
+    });
+    await callMethod(primary.daemon.socketPath, "device.exec.skip", { exec: execId, key: randomUUID() });
+
+    const answered = await result;
+    expect(answered.exitCode).toBe(1);
+    expect(answered.stderr).toContain("cancelled: the person skipped this terminal step");
+    await until(() => tmux.panes.get("maru-exec:@1")?.killed === true);
+    expect(await refusal(callMethod(primary.daemon.socketPath, "device.exec.skip", { exec: execId, key: randomUUID() }))).toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("tells the bot to ask in chat when nobody answers before the timeout", async () => {
+    const primary = await startPrimary();
+    const joined = await startJoined(primary, fakeTmux(() => () => undefined));
+    const env = await botEnv(primary);
+    const refused = await refusal(exec(primary, env, { device: joined.device, command: ["fake-gh", "auth", "login"], interactive: true, timeout: 1 }));
+    expect(refused.code).toBe("unavailable");
+    expect(refused.message).toContain("timed out after 1 s");
+    expect(refused.message).toContain("Ask them in chat instead of opening the terminal again");
+  });
+
+  it("still queues a chat message while a turn runs without waiting on a terminal", async () => {
+    const primary = await startPrimary();
+    await botEnv(primary);
+    const conversation = botConversation(primary);
+    runTurn(primary, conversation);
+    const sent = await callMethod(primary.daemon.socketPath, "conversation.send", {
+      conversation,
+      id: randomUUID(),
+      text: "are you there",
+    });
+    expect(turnRow(primary, sent.turn)).toEqual({ status: "running", queued: 1 });
+  });
+
   it("refuses --interactive outside a bot turn", async () => {
     const primary = await startPrimary();
     const joined = await startJoined(primary, fakeTmux(readsOneLine));
@@ -267,6 +337,22 @@ describe("a run card with a device", () => {
     expect(await refusal(post)).toEqual({ code: "invalid_params", message: "no device no-such-device" });
   });
 });
+
+function botConversation(primary: Primary): string {
+  const row = primary.services.db.prepare("SELECT id FROM conversations WHERE bot_id = 'bot-ops' AND kind = 'main'").get();
+  if (row === undefined) throw new Error("no conversation");
+  return String(row["id"]);
+}
+
+function runTurn(primary: Primary, conversation: string): void {
+  primary.services.db.prepare("UPDATE turns SET status = 'running' WHERE conversation_id = ?").run(conversation);
+}
+
+function turnRow(primary: Primary, turn: string): { status: string; queued: number } {
+  const row = primary.services.db.prepare("SELECT status, queued FROM turns WHERE id = ?").get(turn);
+  if (row === undefined) throw new Error("no turn");
+  return { status: String(row["status"]), queued: Number(row["queued"]) };
+}
 
 function runOfData(data: unknown): Record<string, unknown> {
   const parsed: unknown = JSON.parse(String(data));

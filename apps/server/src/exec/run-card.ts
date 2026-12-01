@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { EXEC_INTERACTIVE_TIMEOUT_DEFAULT_S } from "@chaeyn/maru-protocol";
 import { writeAudit } from "../approvals/audit.js";
 import { markRunExec, writeRunOutcome } from "../conversations/run-card.js";
 import { deviceCommandArgv, presentOutput } from "../conversations/run-command.js";
@@ -8,6 +7,8 @@ import { sendConversation, type LoopHost } from "../loop/engine.js";
 import { MethodError } from "../protocol/errors.js";
 import { redactStoredText } from "../tools/redact.js";
 import { requireExecDevice, runInPane, type ExecServices } from "./device-exec.js";
+
+const CARD_TIMEOUT_MS = 600_000;
 
 export type DeviceRunHost = LoopHost & ExecServices;
 
@@ -26,10 +27,10 @@ export async function runCardOnDevice(host: DeviceRunHost, card: DeviceRunCard, 
       exec: card.id,
       command: deviceCommandArgv(card.command),
       cwd: null,
-      timeoutMs: EXEC_INTERACTIVE_TIMEOUT_DEFAULT_S * 1000,
+      timeoutMs: CARD_TIMEOUT_MS,
       stdinFrom: null,
     };
-    const result = await runInPane(host, device, request, () => {
+    const result = await runInPane(host, device, request, null, () => {
       withTransaction(host.db, () => {
         markRunExec(host.db, card.id, card.id, host.now().toISOString());
       });

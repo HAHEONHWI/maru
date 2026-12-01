@@ -179,6 +179,14 @@ describe('Workers from Maru Server', () => {
     ).toEqual({ id: 'outline', key: 'key-1' })
   })
 
+  it('skips a command that waits in a terminal through the server', async () => {
+    const h = await setup()
+    await expect(h.api.skipExec?.('exec-9')).resolves.toEqual({ ok: true })
+    expect(
+      h.server.requests.find((request) => request.method === 'device.exec.skip')?.params,
+    ).toEqual({ exec: 'exec-9', key: 'key-1' })
+  })
+
   it('steers, stops and re-runs a Worker through the server', async () => {
     const h = await setup()
     const chief = h.watch('chief')

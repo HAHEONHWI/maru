@@ -736,6 +736,10 @@ export const METHODS = {
     params: execParams,
     result: execResult,
   },
+  "device.exec.skip": {
+    params: object({ exec: id, key }),
+    result: empty,
+  },
   "pin.list": {
     params: object({}),
     result: object({ pins: array(pin) }),

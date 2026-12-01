@@ -4,7 +4,7 @@ import { array, boolean, integer, nullable, object, string, type Infer } from ".
 
 export const EXEC_TIMEOUT_MAX_S = 3600;
 export const EXEC_TIMEOUT_DEFAULT_S = 60;
-export const EXEC_INTERACTIVE_TIMEOUT_DEFAULT_S = 600;
+export const EXEC_INTERACTIVE_TIMEOUT_DEFAULT_S = 180;
 export const EXEC_OUTPUT_MAX = 16_000;
 
 export const execCommand = array(string({ min: 1, max: 8000 }), { min: 1, max: 200 });

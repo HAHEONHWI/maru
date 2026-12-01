@@ -3092,6 +3092,21 @@ button.mention-chip:focus-visible {
   font-weight: var(--weight-medium);
 }
 
+.terminal-wait-notice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5, 2px);
+  max-width: var(--column-width);
+  margin: 0 auto var(--space-2);
+  padding: 0 var(--space-1) var(--space-1-5);
+}
+
+.terminal-wait-notice-title {
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
 .message-queue-hint {
   color: var(--text-quaternary);
   font-size: var(--text-xs);

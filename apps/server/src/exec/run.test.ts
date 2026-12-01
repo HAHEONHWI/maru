@@ -125,7 +125,7 @@ describe("running a command in a terminal the person types into", () => {
         },
       }),
     );
-    expect(outcome).toEqual({ code: "unavailable", message: "the command timed out after 2 s and was stopped" });
+    expect(outcome).toEqual({ code: "unavailable", message: "the command timed out after 2 s and was stopped. The person did not answer in the terminal. Ask them in chat instead of opening the terminal again." });
     expect(fake.panes.get("maru-exec:@1")?.killed).toBe(true);
   });
 });

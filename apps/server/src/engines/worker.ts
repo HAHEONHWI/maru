@@ -19,6 +19,7 @@ export interface WorkerEngine extends EngineBinary {
   readonly versionArgs: readonly string[];
   readonly signInArgs: readonly string[] | null;
   readonly signInField?: string;
+  readonly identityField?: string;
   readonly transcript: "jsonl" | "live" | "none";
   readonly modelFlag?: string;
   readonly prompts?: readonly EnginePrompt[];
@@ -44,6 +45,7 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
     installDirs: ["~/.claude/local"],
     versionArgs: ["--version"],
     signInArgs: ["auth", "status"],
+    identityField: "email",
     transcript: "jsonl",
     modelFlag: "--model",
     prompts: [
@@ -230,7 +232,18 @@ export async function readSignInDetail(
   const result = await run(engine, args);
   if (result.code === null) return { state: "unknown", identity: null };
   if (engine.signInField !== undefined) return { state: signInFieldOf(result.stdout, engine.signInField), identity: null };
-  return { state: result.code === 0 ? "signed-in" : "signed-out", identity: null };
+  const state = result.code === 0 ? "signed-in" : "signed-out";
+  return { state, identity: state === "signed-in" ? identityOf(result.stdout, engine.identityField) : null };
+}
+
+function identityOf(stdout: string, name: string | undefined): string | null {
+  if (name === undefined) return null;
+  try {
+    const value = field(JSON.parse(stdout), name);
+    return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 export function signInFieldOf(stdout: string, name: string): "signed-in" | "signed-out" | "unknown" {

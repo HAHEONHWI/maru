@@ -15,6 +15,8 @@ export type UsageAgentView = {
   readonly device: string
   readonly devices?: readonly string[]
   readonly account?: string
+  readonly name?: string
+  readonly unlisted?: boolean
   readonly offline?: boolean
   readonly refreshing?: boolean
   readonly plan: string | null

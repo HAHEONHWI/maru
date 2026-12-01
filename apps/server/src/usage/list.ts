@@ -27,11 +27,13 @@ type Slot = {
   readAt: number;
   failures: number;
   online: boolean | null;
+  identity: string | null;
 };
 
 type Row = {
   readonly device: string;
   readonly identity: string | null;
+  readonly account?: string;
   readonly reading: AgentReading;
   readonly checkedAt: string;
   readonly offline: boolean;
@@ -74,6 +76,7 @@ class UsageMonitor {
         readAt: 0,
         failures: 0,
         online: seatOnline(seat, this.#services),
+        identity: null,
       });
     }
     this.#plan = plan;
@@ -150,6 +153,7 @@ class UsageMonitor {
   #apply(slot: Slot, result: SeatResult): void {
     const now = this.#clock();
     slot.readAt = now;
+    if (result.identity !== undefined) slot.identity = result.identity;
     if (result.offline || result.reading === null) {
       slot.offline = result.offline;
       slot.dueAt = now + READ_EVERY_MS;
@@ -193,15 +197,18 @@ class UsageMonitor {
     const rows = entry.seats.flatMap((seat): Row[] => {
       const slot = this.#slots.get(seat.key);
       if (slot === undefined) return [];
+      const identity = seat.account === null ? seat.identity : slot.identity;
+      const account = seat.account === null ? {} : { account: seat.account.label };
       const refreshing = slot.running !== null || slot.reading === null;
       if (slot.reading === null) {
         const reading = absent(slot.offline ? DEVICE_OFFLINE : null);
-        return [{ device: seat.device, identity: seat.identity, reading, checkedAt, offline: slot.offline, refreshing: refreshing && !slot.offline }];
+        return [{ device: seat.device, identity, ...account, reading, checkedAt, offline: slot.offline, refreshing: refreshing && !slot.offline }];
       }
       return [
         {
           device: seat.device,
-          identity: seat.identity,
+          identity,
+          ...account,
           reading: slot.reading,
           checkedAt: slot.checkedAt ?? checkedAt,
           offline: slot.offline,
@@ -215,7 +222,10 @@ class UsageMonitor {
       if (first === undefined) return [];
       return [toAgent(entry.agent, { ...first, identity: null }, [])];
     }
-    return merge(installed).map((group) => toAgent(entry.agent, group.row, group.devices));
+    const named = installed.filter((row) => row.account !== undefined);
+    const devices = installed.filter((row) => row.account === undefined);
+    if (named.length === 0) return merge(devices).map((group) => toAgent(entry.agent, group.row, group.devices));
+    return joinAccounts(entry.agent, named, merge(devices));
   }
 
   #clock(): number {
@@ -301,6 +311,27 @@ function merge(rows: readonly Row[]): Array<{ readonly row: Row; readonly device
   });
 }
 
+function joinAccounts(
+  agent: UsageAgentName,
+  accounts: readonly Row[],
+  groups: ReadonlyArray<{ readonly row: Row; readonly devices: readonly string[] }>,
+): UsageAgent[] {
+  const claimed = new Set<number>();
+  const joined = accounts.map((row) => {
+    const key = row.identity?.trim().toLowerCase() ?? "";
+    const matches = groups.flatMap((group, index) =>
+      key.length > 0 && group.row.identity?.trim().toLowerCase() === key ? [{ group, index }] : [],
+    );
+    for (const match of matches) claimed.add(match.index);
+    const devices = [...new Set([row.device, ...matches.flatMap((match) => match.group.devices)])];
+    const fallback = matches.find((match) => row.reading.limits.length === 0 && match.group.row.reading.limits.length > 0);
+    const shown = fallback === undefined ? row : { ...row, reading: fallback.group.row.reading, checkedAt: fallback.group.row.checkedAt };
+    return toAgent(agent, shown, devices);
+  });
+  const rest = groups.flatMap((group, index) => (claimed.has(index) || group.row.identity === null ? [] : [{ ...toAgent(agent, group.row, group.devices), unlisted: true as const }]));
+  return [...joined, ...rest];
+}
+
 function toAgent(agent: UsageAgentName, row: Row, devices: readonly string[]): UsageAgent {
   return {
     agent,
@@ -311,6 +342,7 @@ function toAgent(agent: UsageAgentName, row: Row, devices: readonly string[]): U
     checkedAt: row.checkedAt,
     ...(devices.length > 1 ? { devices: [...devices] } : {}),
     ...(row.identity === null ? {} : { account: row.identity }),
+    ...(row.account === undefined ? {} : { name: row.account }),
     ...(row.offline ? { offline: true } : {}),
     ...(row.refreshing ? { refreshing: true } : {}),
   };

@@ -84,6 +84,7 @@ test("every state has a unique id and a known scenario", () => {
         "group",
         "server",
         "server-settings",
+        "terminal-wait",
         "refused",
         "imported",
         "install-running",

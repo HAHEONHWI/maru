@@ -238,6 +238,7 @@ export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersAp
       pushAll()
       return { ok: true }
     },
+    skipExec: async () => ({ ok: true }),
     steer: async (input) => {
       if (!input.text.trim()) return { ok: false, error: 'Steer needs a message.' }
       rows = rows.map((worker) =>
