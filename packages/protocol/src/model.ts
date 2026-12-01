@@ -315,7 +315,7 @@ const secretTargetText = string({
   min: 1,
   max: SECRET_TARGET_MAX,
   pattern: /^(account|connector):\S+$/,
-  message: "must be account:<id>[:<provider>] or connector:<connector>/<label>:<field>",
+  message: "must be account:<id>, account:<provider>/<id>, or connector:<connector>/<label>:<field>",
 });
 
 export const secretOutcome = tagged("by", {

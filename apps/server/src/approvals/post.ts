@@ -4,6 +4,7 @@ import { basename, isAbsolute, resolve } from "node:path";
 import { ATTACHMENT_MAX_BYTES, CHOICE_KEYS, type Attachment, type Choice, type ChoiceRequest, type Params, type Result } from "@chaeyn/maru-protocol";
 import { choiceText } from "../conversations/choice.js";
 import { insertMessage } from "../conversations/messages.js";
+import { postSecret } from "../conversations/secret-card.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { botFolder, contained } from "../permissions/paths.js";
@@ -30,6 +31,7 @@ export async function postConversation(
   if (params.post === "quiet") return quiet(services, caller, params.id, conversationId);
   if (params.post === "ask") return ask(services, caller, params, conversationId);
   if (params.post === "run") return postRun(services, caller, params, conversationId);
+  if (params.post === "secret") return postSecret(services, caller, params, conversationId);
   if (params.post === "progress") return progressLine(services, caller, params.id, params.text);
 
   const storedFile = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
