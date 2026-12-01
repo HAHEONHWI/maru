@@ -91,7 +91,7 @@ The chat input leaves placeholder text unselectable when empty and keeps typed t
 
 Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px.
 
-The collapsed sidebar draws on the workspace surface and blends to the expanded sidebar surface with the width transition. On macOS the collapsed title bar limits window dragging to a blank strip clear of the leading controls. In the collapsed layout the workspace frame starts below the title bar and uses a half-pixel stroke. The expanded frame meets the top edge with its standard hairline and rounded corners. Footer action glyphs use 16px and the account control stays at the bottom.
+The collapsed sidebar draws on the workspace surface and blends to the expanded sidebar surface with the width transition. On macOS the collapsed title bar limits window dragging to a blank strip clear of the leading controls. The workspace frame uses a low-contrast half-pixel stroke. In the collapsed layout the frame starts below the title bar. The expanded frame meets the top edge with rounded corners. Footer action glyphs use 16px and the account control stays at the bottom.
 
 `--size-titlebar` is 52px and `--size-topbar` points at it. `--size-titlebar-compact` is 44px. The bar still uses 52px; nothing switches to 44px until a compact mode is specified. `--chat-min-width` points at `--pane-min-width` (no separate number was given). `--palette-radius` points at `--radius-2xl` and `--palette-inset` points at `--space-2`. `--list-item-radius` points at `--radius-base`.
 

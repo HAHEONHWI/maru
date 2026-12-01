@@ -25,7 +25,7 @@
   z-index: 3;
   inset: 0;
   inset-inline-start: var(--sidebar-track-width);
-  border: var(--hairline) solid var(--border-secondary-translucent);
+  border: calc(var(--hairline) / 2) solid var(--border-tertiary-translucent);
   border-radius: var(--radius-3xl);
   box-shadow: 0 0 0 var(--radius-3xl) var(--sidebar-surface);
   clip-path: inset(0);
@@ -34,8 +34,6 @@
 }
 
 .assistant[data-sidebar='collapsed']:not([data-popout])::before {
-  border-width: calc(var(--hairline) / 2);
-  border-color: var(--border-tertiary-translucent);
   clip-path: inset(var(--size-topbar) 0 0);
 }
 
