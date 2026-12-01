@@ -8,6 +8,8 @@ export interface PlaceDevice {
   readonly engineProblem?: string | null;
   readonly workspace?: boolean;
   readonly loadPerCore?: number | null;
+  readonly activeWorkers?: number;
+  readonly workerLimit?: number | null;
 }
 
 export interface PlaceInput {
@@ -58,8 +60,13 @@ export function problemOf(device: PlaceDevice, input: Pick<PlaceInput, "memoryFl
   if (device.online === false) return `the device ${label} is offline`;
   if (device.engineProblem !== undefined && device.engineProblem !== null) return device.engineProblem;
   const floor = input.memoryFloor;
-  if (!device.primary && device.freeMemory !== null && floor !== undefined && floor !== null && device.freeMemory < floor) {
+  if (device.freeMemory !== null && floor !== undefined && floor !== null && device.freeMemory < floor) {
     return `the device ${label} has too little free memory`;
+  }
+  const limit = device.workerLimit;
+  const active = device.activeWorkers ?? 0;
+  if (limit !== undefined && limit !== null && active >= limit) {
+    return `the device ${label} is already running ${String(active)} Workers`;
   }
   return null;
 }

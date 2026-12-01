@@ -335,6 +335,8 @@ describe("automatic placement from real data", () => {
       online: true,
       engineProblem: null,
       loadPerCore: 0.125,
+      activeWorkers: 0,
+      workerLimit: 4,
     });
     expect(online.devices.find((device) => device.id === world.primary)).toMatchObject({
       primary: true,
