@@ -6,7 +6,7 @@ import type { Agent } from '../../shared/assistant'
 import type { MemoryItemSummary } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar } from './Avatar'
+import { AgentAvatar, Avatar } from './Avatar'
 import { botComputerStore, isComputerActive, useBotComputerStore } from './botComputerModel'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
@@ -157,7 +157,7 @@ export function BotInfoRail({
     >
       <header className="bot-info-rail-header">
         <IconButton label={t('sidebar.info.close')} icon="close" iconSize={14} onClick={onClose} />
-        <AgentAvatar id={agent.id} name={agent.name} size="lg" />
+        <Avatar appearance={appearance} size="xl" animated />
         <h2 id="bot-info-rail-name">{appearance.displayName}</h2>
         {agent.title && <p className="bot-info-title">{agent.title}</p>}
       </header>

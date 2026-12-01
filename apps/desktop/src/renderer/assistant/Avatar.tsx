@@ -1,6 +1,6 @@
 import type { AvatarId, ResolvedAgentAppearance } from '../../shared/agent-appearance'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatarIcon } from './avatars'
+import { AgentAvatarIcon, AnimatedAgentAvatarIcon } from './avatars'
 import { useT } from '../i18n'
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
@@ -8,13 +8,19 @@ type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 export function Avatar({
   appearance,
   size,
+  animated = false,
 }: {
   appearance: ResolvedAgentAppearance
   size: AvatarSize
+  animated?: boolean
 }) {
   return (
     <span className="avatar" data-size={size} data-glyph="icon" aria-hidden="true">
-      <AgentAvatarIcon id={appearance.avatarId} colorSlot={appearance.colorSlot} />
+      {animated ? (
+        <AnimatedAgentAvatarIcon id={appearance.avatarId} colorSlot={appearance.colorSlot} />
+      ) : (
+        <AgentAvatarIcon id={appearance.avatarId} colorSlot={appearance.colorSlot} />
+      )}
     </span>
   )
 }

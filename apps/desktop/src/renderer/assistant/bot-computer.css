@@ -328,3 +328,67 @@
     width: min(calc(var(--right-rail-width) - var(--space-6)), 85%);
   }
 }
+
+.avatar-character-shadow {
+  filter: drop-shadow(0 3px 4px rgb(24 44 68 / 0.12));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .avatar-character-body {
+    transform-box: fill-box;
+    transform-origin: center 72%;
+    animation: avatar-character-breathe 4.8s ease-in-out infinite;
+  }
+
+  .avatar-character-gaze {
+    animation: avatar-character-glance 9.3s ease-in-out infinite;
+  }
+
+  .avatar-character-eye {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: avatar-character-blink 7.4s ease-in-out infinite;
+  }
+}
+
+@keyframes avatar-character-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.015, 0.984);
+  }
+  50% {
+    transform: translateY(-3px) rotate(-1.5deg) scale(0.992, 1.018);
+  }
+}
+
+@keyframes avatar-character-glance {
+  0%,
+  16%,
+  48%,
+  100% {
+    transform: translate(0, 0);
+  }
+  24%,
+  33% {
+    transform: translate(2.3px, -1px);
+  }
+  64%,
+  75% {
+    transform: translate(-2px, 0.8px);
+  }
+}
+
+@keyframes avatar-character-blink {
+  0%,
+  27%,
+  31%,
+  69%,
+  73%,
+  100% {
+    transform: scaleY(1);
+  }
+  29%,
+  71% {
+    transform: scaleY(0.08);
+  }
+}
