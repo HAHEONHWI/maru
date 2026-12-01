@@ -40,7 +40,7 @@ export function ComposerUsageRing({
           aria-label={`${label}. ${t('composer.usage.open')}`}
           onClick={() => requestOpenSettings('usage')}
         >
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
             <circle className="composer-usage-track" cx="8" cy="8" r={RADIUS} />
             <circle
               className="composer-usage-value"
