@@ -76,10 +76,19 @@ function Panel() {
   const focusedPane = findPane(workspace.tree, workspace.maximizedPaneId ?? workspace.focusedPaneId)
   const railAgent =
     focusedPane?.kind === 'chat' && state.view?.kind === 'agent' ? selectCurrentAgent(state) : null
-  const [botRailOpen, setBotRailOpen] = useState(
+  const [wideWindow, setWideWindow] = useState(
     () => window.matchMedia?.('(min-width: 900px)').matches ?? false,
   )
-  const railOpen = botRailOpen && railAgent !== null
+  const [botRailPreference, setBotRailPreference] = useState<boolean | null>(null)
+  const railOpen = (botRailPreference ?? wideWindow) && railAgent !== null
+
+  useEffect(() => {
+    const query = window.matchMedia?.('(min-width: 900px)')
+    if (!query) return
+    const onChange = () => setWideWindow(query.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
 
   const toggleSidebar = () => setCollapsed((value) => !value)
   const sidebarCollapsed = collapsed
@@ -249,7 +258,7 @@ function Panel() {
           onNewBot={openNewBot}
           onOpenBotInfo={openBotInfo}
           botRailOpen={railOpen}
-          onToggleBotRail={railAgent ? () => setBotRailOpen((value) => !value) : undefined}
+          onToggleBotRail={railAgent ? () => setBotRailPreference(!railOpen) : undefined}
         />
         <ToastHost />
         <ToastHost placement="titlebar" />
@@ -278,7 +287,7 @@ function Panel() {
             <BotInfoRail
               key={railAgent.id}
               agent={railAgent}
-              onClose={() => setBotRailOpen(false)}
+              onClose={() => setBotRailPreference(false)}
               onOpenMemory={() => openSettings('memory', railAgent.id)}
             />
           )}
