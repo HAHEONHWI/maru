@@ -150,11 +150,7 @@ export function BotInfoRail({
   const computerStatus = t(computerActive ? 'work.computer.inUse' : 'sidebar.info.computerIdle')
 
   return (
-    <aside
-      id="bot-info-rail"
-      className="bot-info-rail"
-      aria-labelledby="bot-info-rail-name"
-    >
+    <aside id="bot-info-rail" className="bot-info-rail" aria-labelledby="bot-info-rail-name">
       <header className="bot-info-rail-header">
         <IconButton label={t('sidebar.info.close')} icon="close" iconSize={14} onClick={onClose} />
         <Avatar appearance={appearance} size="xl" animated />
