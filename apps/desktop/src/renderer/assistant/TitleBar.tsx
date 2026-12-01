@@ -139,7 +139,6 @@ export function TitleBar({
         </div>
         <div className="titlebar-section titlebar-end">
           {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
-          <ConversationMenu />
           {onToggleBotRail && (
             <IconButton
               label={t(botRailOpen ? 'sidebar.info.close' : 'sidebar.info.openRail')}
@@ -150,6 +149,7 @@ export function TitleBar({
               onClick={onToggleBotRail}
             />
           )}
+          <ConversationMenu />
         </div>
       </div>
     </header>

@@ -152,7 +152,7 @@ export function BotInfoRail({
   return (
     <aside
       id="bot-info-rail"
-      className="right-rail bot-info-rail"
+      className="bot-info-rail"
       aria-labelledby="bot-info-rail-name"
     >
       <header className="bot-info-rail-header">

@@ -2348,7 +2348,7 @@ export async function enterState(action, arg, mac) {
     );
     bot.click();
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2444,7 +2444,7 @@ export async function enterState(action, arg, mac) {
     );
     bot.click();
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
       await wait(() => document.querySelector(".assistant[data-rail='closed']"), "activity rail hidden");
     }
     await wait(() => document.querySelectorAll(".run-error").length >= 2, "usage limit rows");
@@ -2576,7 +2576,7 @@ export async function enterState(action, arg, mac) {
       document.querySelector(".bot-info .modal-header button").click();
       await wait(() => !document.querySelector(".bot-info"), "bot info closed");
       if (document.querySelector(".assistant[data-rail='open']")) {
-        document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+        document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
         await wait(
           () => document.querySelector(".assistant[data-rail='closed']"),
           "activity rail hidden",
@@ -2637,7 +2637,7 @@ export async function enterState(action, arg, mac) {
       return true;
     }
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2677,7 +2677,7 @@ export async function enterState(action, arg, mac) {
       "five connect cards",
     );
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2707,7 +2707,7 @@ export async function enterState(action, arg, mac) {
       "server worker dock with device chip",
     );
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']")?.click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
@@ -2796,7 +2796,7 @@ export async function enterState(action, arg, mac) {
       "five draft cards",
     );
     if (document.querySelector(".assistant[data-rail='open']")) {
-      document.querySelector(".titlebar button[aria-label='Hide activity']").click();
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']").click();
       await wait(
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
