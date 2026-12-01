@@ -44,6 +44,7 @@ export function findProcesses(dir) {
     const pid = Number(entry);
     if (own.has(pid)) continue;
     const cmd = procText(entry, "cmdline");
+    if (cmd.trim() === "vitest-watchdog") continue;
     if (cmd.includes(dir) || procText(entry, "environ").includes(dir)) found.push({ pid, cmd: cmd.trim().slice(0, 160) });
   }
   return found;
