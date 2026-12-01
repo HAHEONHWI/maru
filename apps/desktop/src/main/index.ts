@@ -84,6 +84,7 @@ import { registerMediaUploadIpc } from './server/media-ipc'
 import { configureArtifacts, registerArtifactScheme } from './artifacts'
 import { registerArtifactIpc } from './artifactIpc'
 import { registerArtifactListIpc } from './artifactListIpc'
+import { registerMediaSizeIpc } from './mediaSizeIpc'
 import { registerUsageIpc } from './usageIpc'
 import { serverMediaRef } from '../shared/local-files'
 import { createMaruServerService, type MaruServerService } from './server/service'
@@ -761,6 +762,12 @@ async function runApp(): Promise<void> {
     onEvent: (listener) => maruServer.onEvent(listener),
   })
   app.on('will-quit', stopUsageIpc)
+  const stopMediaSizeIpc = registerMediaSizeIpc({
+    ipc: ipcMain,
+    getWindow: () => mainWindow,
+    call: () => maruServer.call('media.size', {}),
+  })
+  app.on('will-quit', stopMediaSizeIpc)
   const notificationSettings = createNotificationSettingsStore(
     join(userData, 'notifications.json'),
     (message) => log.warn('notifications', message),

@@ -17,8 +17,6 @@ import { t, useT, type MessageKey } from '../i18n'
 
 const TOOL_WHY: Record<ToolId, MessageKey> = {
   tmux: 'system.setup.why.tmux',
-  'claude-code': 'system.setup.why.engine',
-  cursor: 'system.setup.why.engine',
 }
 
 type Status =

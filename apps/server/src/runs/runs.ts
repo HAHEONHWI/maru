@@ -192,16 +192,23 @@ export function openLocalSource(dataDir: string, env: NodeJS.ProcessEnv): Opened
   };
 }
 
+const sshSources = new WeakMap<NodeJS.ProcessEnv, Map<string, Opened>>();
+
 export function openSource(device: Runnable, dataDir: string, env: NodeJS.ProcessEnv): Opened {
-  if (device.kind === "ssh") {
-    const place = { session: RUN_SESSION, root: SSH_RUNS_ROOT, host: device.sshAlias };
-    const socketDir = join(dataDir, "ssh");
-    return {
-      place,
-      source: createSshSource(place, { socketDir }, createSshExec({ host: device.sshAlias, socketDir }, SSH_TIMEOUT_MS, env)),
-    };
-  }
-  return openLocalSource(dataDir, env);
+  if (device.kind !== "ssh") return openLocalSource(dataDir, env);
+  const opened = sshSources.get(env) ?? new Map<string, Opened>();
+  sshSources.set(env, opened);
+  const key = `${dataDir}\n${device.sshAlias}`;
+  const known = opened.get(key);
+  if (known !== undefined) return known;
+  const place = { session: RUN_SESSION, root: SSH_RUNS_ROOT, host: device.sshAlias };
+  const socketDir = join(dataDir, "ssh");
+  const created = {
+    place,
+    source: createSshSource(place, { socketDir }, createSshExec({ host: device.sshAlias, socketDir }, SSH_TIMEOUT_MS, env)),
+  };
+  opened.set(key, created);
+  return created;
 }
 
 export async function findRecord(source: RunsSource, id: RunId): Promise<RunRecord | null> {

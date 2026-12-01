@@ -220,11 +220,11 @@ export const connectors = defineMessages(
   {
     'connectors.confirm.removeTitle': '{name}을(를) 제거할까요?',
     'connectors.confirm.removeCustom':
-      '이 커넥터의 모든 계정에서 로그아웃하고 키를 Maru Server에서 삭제해요. 봇이 더 이상 이 커넥터를 쓸 수 없어요.',
+      '이 Connector의 모든 계정에서 로그아웃하고 키를 Maru Server에서 삭제해요. 봇이 더 이상 이 Connector를 쓸 수 없어요.',
     'connectors.confirm.removePlugin':
-      '{plugin} 플러그인과 그 커넥터의 모든 계정, 키, 스킬을 제거해요. 봇이 더 이상 쓸 수 없어요.',
+      '{plugin} 플러그인과 그 Connector의 모든 계정, 키, 스킬을 제거해요. 봇이 더 이상 쓸 수 없어요.',
     'connectors.confirm.removePluginWith':
-      '{plugin} 플러그인과 {others}, 그 커넥터의 모든 계정, 키, 스킬을 제거해요. 봇이 더 이상 쓸 수 없어요.',
+      '{plugin} 플러그인과 {others}, 그 Connector의 모든 계정, 키, 스킬을 제거해요. 봇이 더 이상 쓸 수 없어요.',
     'connectors.confirm.signOutTitle': '{address}에서 로그아웃할까요?',
     'connectors.confirm.signOutDefault':
       '인증 정보가 Maru Server에서 삭제돼요. 라벨 없는 호출은 남은 계정 중 가장 오래된 계정으로 옮겨가요.',
@@ -232,13 +232,13 @@ export const connectors = defineMessages(
       '인증 정보가 Maru Server에서 삭제돼요. 다시 쓰려면 로그인하세요.',
     'connectors.signOut': '로그아웃',
     'connectors.signOutFor': '{address} 로그아웃',
-    'connectors.defaultAccountHint': '커넥터 이름만 지정한 호출은 이 계정을 써요.',
+    'connectors.defaultAccountHint': 'Connector 이름만 지정한 호출은 이 계정을 써요.',
     'connectors.otherAccountHint': '{connector}만 지정한 호출은 다른 계정을 써요.',
     'connectors.makeDefaultFor': '{address}을(를) 기본으로 설정',
     'connectors.makeDefault': '기본으로 설정',
     'connectors.notes': '봇에게 주는 메모',
     'connectors.notesHint':
-      '이 계정의 용도를 적어 주세요(예: “회사 작업 공간”). 봇이 이 커넥터를 검색할 때 읽어요.',
+      '이 계정의 용도를 적어 주세요(예: “회사 작업 공간”). 봇이 이 Connector를 검색할 때 읽어요.',
     'connectors.saveNotes': '메모 저장',
     'connectors.tools': '도구',
     'connectors.noTools': '아직 도구 목록이 없어요. 계정을 테스트하면 목록을 불러와요.',
@@ -305,16 +305,16 @@ export const connectors = defineMessages(
     'connectors.noAccount': '아직 계정이 없어요. 봇이 쓸 수 있게 계정을 추가하세요.',
     'connectors.addAccountFor': '{name} 계정 추가',
     'connectors.addAccount': '계정 추가',
-    'connectors.loading': 'Maru Server에서 커넥터를 불러오는 중…',
-    'connectors.listFailed': '커넥터 목록을 불러오지 못했어요: {error}',
+    'connectors.loading': 'Maru Server에서 Connector를 불러오는 중…',
+    'connectors.listFailed': 'Connector 목록을 불러오지 못했어요: {error}',
     'connectors.serverOff': 'Maru Server에 연결되어 있지 않아요.',
-    'connectors.empty': '아직 커넥터가 없어요. 아래 카탈로그에서 설치하거나 직접 추가하세요.',
+    'connectors.empty': '아직 Connector가 없어요. 아래 카탈로그에서 설치하거나 직접 추가하세요.',
     'connectors.lede':
-      '커넥터로 Maru Server 봇이 내 서비스를 쓸 수 있어요. 커넥터는 서버 계정에 속해서 모든 서버 봇이 함께 써요. 로그인은 이 컴퓨터에서 하고, 인증 정보는 Maru Server에 암호화해 보관해요.',
+      'Connector로 Maru Server 봇이 내 서비스를 쓸 수 있어요. Connector는 서버 계정에 속해서 모든 서버 봇이 함께 써요. 로그인은 이 컴퓨터에서 하고, 인증 정보는 Maru Server에 암호화해 보관해요.',
     'connectors.connectApps': '앱 연결',
-    'connectors.title': '커넥터',
+    'connectors.title': 'Connectors',
     'connectors.offlineNotice':
-      'Maru Server에 연결되어 있지 않아요. 커넥터를 바꾸려면 다시 연결하세요.',
+      'Maru Server에 연결되어 있지 않아요. Connector를 바꾸려면 다시 연결하세요.',
     'connectors.auth.oauth': '로그인',
     'connectors.auth.key': '키',
     'connectors.auth.none': '없음',
@@ -331,7 +331,7 @@ export const connectors = defineMessages(
     'connectors.catalogHint':
       'Maru 저장소에서 검토한 플러그인이에요. 설치해도 계정을 추가하기 전에는 아무것도 실행하지 않아요.',
     'connectors.catalogPlaceholder': '메일, 노트, 디자인',
-    'connectors.custom.title': '사용자 지정 커넥터 추가',
+    'connectors.custom.title': '사용자 지정 Connector 추가',
     'connectors.custom.name': '이름',
     'connectors.custom.nameHint': '여기와 봇에게 보여요.',
     'connectors.custom.namePlaceholder': '팀 위키',
@@ -349,15 +349,15 @@ export const connectors = defineMessages(
     'connectors.custom.commandHint':
       '서버 호스트에서 샌드박스 없이 내 권한으로 실행돼요. 추가하기 전에 꼭 확인하세요.',
     'connectors.custom.authHint':
-      '계정이 본인임을 증명하는 방식이에요. 계정은 커넥터를 추가한 뒤에 하나씩 추가해요.',
+      '계정이 본인임을 증명하는 방식이에요. 계정은 Connector를 추가한 뒤에 하나씩 추가해요.',
     'connectors.custom.header': '헤더',
     'connectors.custom.env': '환경 변수',
     'connectors.custom.headerHint': '키가 들어갈 위치예요. 키 값은 계정을 추가할 때 입력해요.',
     'connectors.custom.adding': '추가 중…',
-    'connectors.custom.add': '커넥터 추가',
+    'connectors.custom.add': 'Connector 추가',
     'connectors.card.permission': '권한',
-    'connectors.card.fallbackAddress': '커넥터',
-    'connectors.card.fallbackTitle': '커넥터',
+    'connectors.card.fallbackAddress': 'Connector',
+    'connectors.card.fallbackTitle': 'Connector',
     'connectors.card.ledeInstall':
       '설치되지 않은 플러그인이 필요해요. 연결을 누르면 플러그인을 설치하고 이 컴퓨터에서 로그인해요.',
     'connectors.card.ledeRefused':
@@ -372,7 +372,7 @@ export const connectors = defineMessages(
     'connectors.card.pairFirst': '연결하려면 이 앱을 Maru Server와 페어링하세요.',
     'connectors.card.connectingAddress': '{address} 연결 중…',
     'connectors.card.notOnServer': 'Maru Server에 {address}이(가) 없어요.',
-    'connectors.card.chooseConnector': '{name} 커넥터 선택',
+    'connectors.card.chooseConnector': '{name} Connector 선택',
     'connectors.connecting': '연결 중…',
     'connectors.apps.chip.all': '전체',
     'connectors.apps.chip.thisMac': '이 Mac',
@@ -389,7 +389,7 @@ export const connectors = defineMessages(
     'connectors.apps.allApps': '모든 앱',
     'connectors.apps.recommended': '추천 앱',
     'connectors.apps.empty': '여기에는 연결할 앱이 없어요.',
-    'connectors.apps.noConnector': '이 앱에는 커넥터가 없어요.',
+    'connectors.apps.noConnector': '이 앱에는 Connector가 없어요.',
     'connectors.apps.enterEveryField': '모든 항목을 입력하세요.',
     'connectors.apps.added': '{name} 추가됨',
     'connectors.apps.loading': '앱 불러오는 중…',
@@ -433,6 +433,6 @@ export const connectors = defineMessages(
     'connectors.summary.missingPermission': '권한 없음: {missing}',
     'connectors.summary.refusedPermission': '서비스가 권한을 거부했어요.',
     'connectors.summary.unreachable': '서비스에 연결할 수 없어요.',
-    'connectors.summary.disabled': '커넥터가 꺼져 있는 동안 봇에게 보이지 않아요.',
+    'connectors.summary.disabled': 'Connector가 꺼져 있는 동안 봇에게 보이지 않아요.',
   },
 )

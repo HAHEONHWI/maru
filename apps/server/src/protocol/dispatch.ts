@@ -43,6 +43,7 @@ import { listApprovals, resolveApprovalResult } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
 import { listArtifacts } from "../media/artifact-list.js";
+import { mediaSize } from "../media/size.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
 import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
@@ -504,6 +505,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "backup.status": (services) => backupStatus(services),
   "backup.schedule": (services, _caller, params) => setBackupSchedule(services, params),
   "usage.list": (services, _caller, params) => listUsage(services, params),
+  "media.size": ({ db }) => mediaSize(db),
   "document.move": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).move(params, caller),
   "document.trash": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).trash(params, caller),
   "document.restore": ({ db, now, hub }, caller, params) => documentStore(db, now, hub).restore(params, caller),

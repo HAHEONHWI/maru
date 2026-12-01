@@ -11,7 +11,7 @@ const skip = process.platform === 'win32' ? 'bash script' : false
 
 const TEXT = 'text/plain; charset=utf-8'
 
-function makeBox({ install = true, llms = true } = {}) {
+function makeBox({ install = true, llms = true, aws = '' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'publish-r2-test-'))
   const repo = join(root, 'repo')
   const bin = join(root, 'bin')
@@ -36,7 +36,7 @@ function makeBox({ install = true, llms = true } = {}) {
   if (llms) writeFileSync(join(repo, 'llms.txt'), '# Test\n')
   writeFileSync(
     join(bin, 'aws'),
-    `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`,
+    `#!/bin/sh\n${aws}\nprintf '%s\\n' "$*" >> '${log}'\n`,
   )
   writeFileSync(
     join(bin, 'node'),
@@ -269,6 +269,44 @@ test('the publish logs the objects and bytes it uploaded', { skip }, () => {
     const expected = r.uploads.reduce((sum, line) => sum + statSync(join(box.repo, line.split(' ')[2])).size, 0)
     assert.ok(expected > 0)
     assert.match(r.stdout, new RegExp(`uploaded ${r.uploads.length} objects, ${expected} bytes\\n$`))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('the version folder files upload at the same time', { skip }, () => {
+  const box = makeBox({
+    aws: [
+      'marks="$(dirname "$0")"',
+      'case "$3" in *.dmg) : >"$marks/dmg-started" ;; esac',
+      'case "$4" in',
+      '  */desktop/v*/*.zip)',
+      '    n=0',
+      '    while [ ! -f "$marks/dmg-started" ]; do',
+      '      n=$((n + 1))',
+      '      [ "$n" -gt 50 ] && exit 1',
+      '      sleep 0.1',
+      '    done',
+      '    ;;',
+      'esac',
+    ].join('\n'),
+  })
+  try {
+    const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.ok(under(r.uploads, 'v1.3.0-beta.1').includes('Maru-1.2.3-arm64-mac.zip'), r.uploads.join('\n'))
+  } finally {
+    rmSync(box.root, { recursive: true, force: true })
+  }
+})
+
+test('a failed version folder upload leaves the feed alone', { skip }, () => {
+  const box = makeBox({ aws: 'case "$3" in *.dmg) exit 1 ;; esac' })
+  try {
+    const r = run(box, ['v1.3.0-beta.1', 'mac', 'beta'])
+    assert.notEqual(r.status, 0)
+    assert.match(r.stderr, /failed; the feed was not changed/)
+    assert.deepEqual(under(r.uploads, '0/beta'), [])
   } finally {
     rmSync(box.root, { recursive: true, force: true })
   }

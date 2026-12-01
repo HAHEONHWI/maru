@@ -130,7 +130,7 @@ describe('presentStepSummary', () => {
         tool: 'connector_search',
         input: '{"query":"calendar event lookup"}',
       }).label,
-    ).toBe('커넥터 검색 중')
+    ).toBe('Connector 검색 중')
     expect(
       presentStepSummary({
         ...shell,

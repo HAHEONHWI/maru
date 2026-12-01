@@ -54,7 +54,7 @@
     --work-shimmer-base: color-mix(in srgb, var(--text-secondary) 85%, var(--text-primary));
   }
 
-  .work[data-run='running'] .work-toggle > span:first-child,
+  .work[data-run='running'] .work-toggle-label,
   .step[data-status='running'] > .step-row > .step-title,
   .assistant .step[data-status='running'] > .step-row:hover:not(:disabled) > .step-title,
   .work-live-step[data-status='running'] > .step-title {
@@ -77,7 +77,7 @@
     transition-property: none;
   }
 
-  .work[data-run='running'] .work-toggle > span:first-child,
+  .work[data-run='running'] .work-toggle-label,
   .step[data-status='running'] > .step-row > .step-title,
   .work-live-step[data-status='running'] > .step-title {
     background-image: none;

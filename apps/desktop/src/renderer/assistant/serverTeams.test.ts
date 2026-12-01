@@ -9,14 +9,8 @@ import type {
   SendInput,
 } from '../../shared/assistant'
 import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
-import {
-  BOT_GROUPS_KEY,
-  createBotGroup,
-  followServerTeams,
-  getBotGroup,
-  loadBotGroups,
-  resetBotGroupsCache,
-} from './groups'
+import { followServerTeams, getBotGroup, loadBotGroups, resetBotGroupsCache } from './groups'
+import { seedGroup } from './groupFixture.test-util'
 import { createAssistantStore, selectTimeline, type AssistantState } from './store'
 
 const TEAM_KEY = teamSessionKey('lead', 'desk')
@@ -168,19 +162,8 @@ describe('server team chat', () => {
     expect(bubbles(store.getState()).map(([id]) => id)).toEqual(['s1'])
   })
 
-  it('keeps server teams out of the device team list a device team saves', async () => {
-    const { store } = await openTeam({})
-    expect(store.getState().index.serverTeams).toEqual([team])
-    createBotGroup({ name: 'Front desk', coordinatorId: 'chief', memberIds: ['chief', 'lead'] })
-    const saved = JSON.parse(window.localStorage.getItem(BOT_GROUPS_KEY) ?? '[]') as {
-      id: string
-    }[]
-    expect(saved.map((group) => group.id)).toEqual(['front-desk'])
-    expect(loadBotGroups().map((group) => group.id)).toEqual(['front-desk', 'desk'])
-  })
-
   it('shows a handed-over team once, as the server team with the session key', () => {
-    const stored = createBotGroup({
+    const stored = seedGroup({
       name: 'Ops',
       coordinatorId: 'lead',
       memberIds: ['lead', 'scout'],

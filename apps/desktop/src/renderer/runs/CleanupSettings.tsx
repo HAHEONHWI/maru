@@ -3,19 +3,13 @@ import { useCallback, useEffect, useState } from 'react'
 import type { CleanupItem, CleanupPlan, CleanupSettings } from '../../shared/cleanup'
 import { CLEANUP_DEFAULTS, type CleanupKind } from '../../shared/cleanup'
 import { t, useT, type MessageKey } from '../i18n'
+import { formatBytes } from './formatBytes'
 
 const KIND_LABEL: Record<CleanupKind, MessageKey> = {
   worktree: 'system.cleanup.kind.worktree',
   'run-dir': 'system.cleanup.kind.runDir',
   cache: 'system.cleanup.kind.cache',
   'tmux-window': 'system.cleanup.kind.tmuxWindow',
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`
 }
 
 function refuseLabel(item: CleanupItem): string {

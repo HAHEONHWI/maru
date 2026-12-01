@@ -180,9 +180,34 @@ describe("placeWorker", () => {
         expected: { placed: true, device: "primary", reason: PLACEMENT_REASONS.primary },
       },
       {
-        name: "the primary is not dropped by the memory floor",
+        name: "the primary below the memory floor waits when no other device can run the job",
         input: { devices: [{ ...big, freeMemory: 4 }, { ...primary, freeMemory: 2 }], memoryFloor: 8 },
-        expected: { placed: true, device: "primary", reason: PLACEMENT_REASONS.memory },
+        expected: {
+          placed: false,
+          device: null,
+          reason: "no device can run this job",
+          choices: ["the device big has too little free memory", "the device primary has too little free memory"],
+        },
+      },
+      {
+        name: "a device at its Worker limit is skipped",
+        input: { devices: [{ ...big, activeWorkers: 3, workerLimit: 3 }, { ...small, activeWorkers: 1, workerLimit: 3 }] },
+        expected: { placed: true, device: "small", reason: PLACEMENT_REASONS.memory },
+      },
+      {
+        name: "the primary at its Worker limit waits when it is the only device",
+        input: { devices: [{ ...primary, activeWorkers: 2, workerLimit: 2 }] },
+        expected: {
+          placed: false,
+          device: null,
+          reason: "no device can run this job",
+          choices: ["the device primary is already running 2 Workers"],
+        },
+      },
+      {
+        name: "a pin to a device at its Worker limit still wins",
+        input: { jobDevice: "big", devices: [{ ...big, activeWorkers: 3, workerLimit: 3 }, small] },
+        expected: { placed: true, device: "big", reason: PLACEMENT_REASONS.job },
       },
       {
         name: "the workspace beats more free memory",

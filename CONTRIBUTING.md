@@ -61,8 +61,8 @@ This section and the two below describe what the maintainer does to ship a build
 The release-day order for v0.1.0, and the checklist for every release after it, is [docs/releasing.md](docs/releasing.md).
 
 Releases are cut on demand, usually when a milestone is done or a fix needs to ship.
-To start one, run the `release-please` workflow from the Actions tab (Run workflow) or
-`gh workflow run release-please.yml`. It opens or refreshes the release PR from the
+To start one, run the `release-please` workflow from the Actions tab (Run workflow, enter
+the version or leave it empty) or `gh workflow run release-please.yml [-f version=X.Y.Z]`. It opens or refreshes the release PR from the
 Conventional Commits on `main`; ordinary merges to `main` do not open release PRs.
 Versions stay on the `0.x` line while pre-1.0: `feat` bumps minor, `fix` bumps patch.
 Merging the release PR tags `vX.Y.Z` and updates `CHANGELOG.md`.
@@ -71,7 +71,7 @@ The same PR also bumps workspace `package.json` / `package-lock.json` versions
 `@chaeyn/maru-memory-import` dependency) via
 `extra-files` in `release-please-config.json`, so electron-builder asset names
 match the tag.
-Ship `1.0.0` only by explicit decision (commit footer `Release-As: 1.0.0`).
+Ship `1.0.0` only by explicit decision (run the workflow with version `1.0.0`).
 
 ### Desktop update channels
 

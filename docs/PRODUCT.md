@@ -18,7 +18,7 @@ In this document, "home server" means the always-on machine that runs Maru Serve
 - **Removed:** Discord as a chat, notification, and approval channel, and "New topic" (one bot has one session).
 - **(Added 2026-11-25) Discord profile status.** The desktop app can show a fixed "using Maru" line on the local Discord profile. It is off by default, and it does not send a bot name or a message (spec [0047](specs/0047-discord-rich-presence.md)).
 - **(Added 2026-11-19) Connectors and plugins.** A bot calls external services through connectors (MCP servers) instead of a browser. Plugins (bundles of connectors, skills, and settings) are installed from a catalog. A message that goes to another person stops as a draft card in every permission mode (spec [0028](specs/0028-connectors.md), §7).
-- During the transition (up to spec 0027 phase 4), existing bots kept running on the OpenClaw Gateway, the earlier engine. The body below describes the state **after the transition**.
+- During the transition (up to spec 0027 phase 4), existing bots kept running on the OpenClaw Gateway, the earlier engine. Maru Server replaced it, and the body below describes Maru Server only.
 - OpenClaw mentions in the v0.2–v0.4 summaries below are records of that time and are left as they are.
 
 ## v0.4 change summary
@@ -228,7 +228,7 @@ flowchart LR
 **Decision (2026-11-15):** app traffic goes through **Cloudflare Tunnel + Cloudflare Access**; SSH and administration screens go through **Tailscale**. These are the reference setup. A user may put a different tunnel or VPN in front of the server.
 
 - **Why:** with Tunnel, the server opens an outbound connection to Cloudflare (port 7844), and clients connect to an ordinary HTTPS address. It **keeps working when Tailscale is off on the client or the server**. The official documentation of the two tools describes no conflict between them.
-- **Subdomains (assumption):** `maru.<your domain>` (app web, API, and Maru Server; v0.5: no `gateway.` subdomain) and `ssh.<your domain>` (an optional emergency SSH path for when Tailscale is down).
+- **Subdomains (assumption):** `maru.<your domain>` (app web, API, and Maru Server; the earlier `gateway.` subdomain was dropped in v0.5) and `ssh.<your domain>` (an optional emergency SSH path for when Tailscale is down).
 - **Authentication:** browsers use Access email sign-in. iOS and Desktop use a per-device **service token** (kept only in the Keychain or the Electron main process, and revoked one by one if a device is lost). Access's strict service token mode is on. The server verifies the `Cf-Access-Jwt-Assertion` JWT, and **Maru Server's device-signature authentication stays on as well** (a double lock; v0.5: a public key per device instead of a shared token).
 - **Server-side rules:** Maru Server binds only to `127.0.0.1` and a Unix socket, and is exposed only through the Tunnel. The server does not use an exit node. Funnel is not used. One WAF/rate-limit rule on the server host name.
 - **Remote terminal:** opened only as a WebSocket behind Access, and every session start is written to the audit log.
@@ -288,7 +288,7 @@ Legend: ● supported · ◐ reduced support · ○ not supported · (Mn) milest
 
 ### Transition
 
-Each phase ships a working app (spec 0027 §5): 0 server skeleton, CLI, protocol → 1 chat with one bot (own loop; API key → subscription account → model list, with fallback; then connectors and plugins) → 2 Workers and agent engines → 3 routines and briefings → 4 import, switch-over, and deletion of OpenClaw code → 5 device joining and automatic placement. Until phase 4, existing bots stayed on the Gateway, the earlier engine, and OpenClaw was used unmodified during that time.
+Each phase ships a working app (spec 0027 §5): 0 server skeleton, CLI, protocol → 1 chat with one bot (own loop; API key → subscription account → model list, with fallback; then connectors and plugins) → 2 Workers and agent engines → 3 routines and briefings → 4 import, switch-over, and deletion of OpenClaw code → 5 device joining and automatic placement. Until phase 4, existing bots stayed on the OpenClaw Gateway, the earlier engine, and OpenClaw was used unmodified during that time. Phase 4 replaced the Gateway with Maru Server and deleted the OpenClaw code.
 
 ---
 
@@ -411,7 +411,7 @@ The project is run **as a public project** from the first commit, so that nothin
 | PRs | PR template (what, why, verification, screenshots), **merge commit** (the branch commits stay on main as they are; no squash or rebase), PR title in Conventional Commit form |
 | CI | Pull requests, forks included, run `PR checks` (`npm run check` with changed tests) on a GitHub-hosted runner. The full `check` (shellcheck, actionlint, markdownlint, notices, lint, typecheck, full tests, build) runs on the self-hosted runner on pushes to `main` and tags, and on same-repository pull requests while the repository is private. Contributors also paste their local `npm run check` result in the PR |
 | Releases | release-please automates CHANGELOG, version, and tag |
-| Dependencies | Dependabot (npm, GitHub Actions) weekly updates. Manual bumps of the OpenClaw packages end when the transition is finished (v0.5, §7) |
+| Dependencies | Dependabot (npm, GitHub Actions) weekly updates. Manual bumps of the OpenClaw packages ended with the transition (v0.5, §7)           |
 | Documents | `docs/specs/` (feature spec first), `docs/adr/` (decision records; decisions in this document are moved into ADRs), `AGENTS.md` (rules for AI coding agents) |
 | Personal data | Never commit real names, emails, phone numbers, addresses, account IDs, tokens/keys, IPs or host names of personal machines, chat or assistant exports, memory/profile files, or screenshots of the real app in use. Private material stays in a private folder outside the repository, and tests use synthetic data only. The detailed rules are in `AGENTS.md` |
 | Community files | `LICENSE` (Apache-2.0), `NOTICE`, `README`, `CONTRIBUTING`, `CODE_OF_CONDUCT` (Contributor Covenant), `SECURITY`, `CODEOWNERS` |
@@ -439,7 +439,7 @@ Xcode Cloud is not used for the Electron desktop app. Xcode Cloud is for Xcode p
 | One-line install | One command installs the server side (Maru Server, v0.5) and the desktop app. An `INSTALL_FOR_AGENTS.md` that an agent can read to carry out the install is also provided (planned) | Public alpha (P) |
 | First run with no setup | On first run, finding Maru Server, pairing, and the default assistant all complete automatically (v0.5). Settings files are kept in a human-readable format so they can be read and edited later | Public alpha (P) |
 | Skill and routine packs (v0.5) | Assistant presets (morning briefing, mail and calendar triage, and so on) are standard Agent Skills (`SKILL.md`) folders, so an agent CLI that reads skills can use them without Maru. The built-in skills are `maru` and `maru-jobs`; the briefing and mail-send skills are the optional plugins `plugins/maru-brief/` and `plugins/maru-mail-send/`, installed with `maru plugin install --folder <path>`. The plan to publish on ClawHub was dropped | After M1 |
-| Server and protocol packages (v0.5) | Maru Server (the `maru` CLI) and the protocol type package are published so other clients can connect (names: §12-5). The plan to publish `packages/openclaw-bridge` was dropped, and the package is removed in transition phase 4 | Public alpha (P) |
+| Server and protocol packages (v0.5) | Maru Server (the `maru` CLI) and the protocol type package are published so other clients can connect (names: §12-5). The plan to publish `packages/openclaw-bridge` was dropped, and the package was removed in transition phase 4 | Public alpha (P) |
 | Korean + English README | The front-page document is kept in both languages | Public alpha (P) |
 | Demo GIF | A short GIF in the README shows the live work view (Working-for trace, subagents, live terminal). It is recorded with synthetic data; no real account or conversation is used | Public alpha (P) |
 | Frequent public releases | Small, frequent releases on the release-please `0.x` line (assumption: at least once a week) | From the public alpha onward |
