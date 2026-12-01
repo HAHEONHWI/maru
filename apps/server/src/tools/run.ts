@@ -169,6 +169,7 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
       classified.args,
       botFolder(env.dataDir, call.botId),
       readBot(env.db, call.botId)?.name,
+      call.conversationId,
     );
     return outcome(result.status, result.summary, result.text, result.connect);
   }

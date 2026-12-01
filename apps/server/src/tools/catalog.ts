@@ -102,7 +102,11 @@ export const MODEL_TOOLS: readonly ModelTool[] = [
       properties: {
         connection: { type: "string", description: "Connector id, or connector/label." },
         tool: { type: "string", description: "Tool name on that connection." },
-        arguments: { type: "object", description: "Arguments for that tool." },
+        arguments: {
+          type: "object",
+          description:
+            "Arguments for that tool. An argument that takes file content can be {\"$file\": \"<path in your folder, or a media id>\"}; Maru sends the file as base64, up to 20 MB.",
+        },
       },
       required: ["connection", "tool", "arguments"],
     },
