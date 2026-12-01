@@ -4,7 +4,16 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ENGINES, detectClaudeCli, engineRunner } from "../engines/index.js";
 import type { Runner } from "../engines/index.js";
-import { checkEngines, doctorExitCode, engineCheck, engineDetail, formatDoctor, readEngineFacts } from "./doctor.js";
+import {
+  PROCESS_SCRIPT,
+  checkEngines,
+  checkSshHosts,
+  doctorExitCode,
+  engineCheck,
+  engineDetail,
+  formatDoctor,
+  readEngineFacts,
+} from "./doctor.js";
 
 const LAUNCHERS = ["claude", "codex", "cursor", "copilot", "auggie", "kiro", "grok", "antigravity"] as const;
 
@@ -92,5 +101,36 @@ describe("engine checks in maru doctor", () => {
       "contract broken: no launcher; no permission mode",
     );
     expect(engineDetail(ENGINES.cursor, facts)).toBe("Cursor CLI is not installed; modes guarded; capabilities steer, stop, rerun, transcript");
+  });
+});
+
+describe("ssh host checks in maru doctor", () => {
+  it("flags an ssh host whose process count shows zombies piling up, in plain words", async () => {
+    const answers: Readonly<Record<string, string>> = { "test-box": "789610\n", "small-box": "412\n" };
+    const scripts: string[] = [];
+    const checks = await checkSshHosts(
+      [
+        { name: "Box", alias: "test-box" },
+        { name: "Small", alias: "small-box" },
+        { name: "Gone", alias: "gone-box" },
+      ],
+      (host, script) => {
+        scripts.push(script);
+        const stdout = answers[host];
+        return Promise.resolve(stdout === undefined ? { ok: false, problem: "unreachable: Could not reach gone-box." } : { ok: true, stdout, stderr: "" });
+      },
+    );
+
+    expect(scripts).toEqual([PROCESS_SCRIPT, PROCESS_SCRIPT, PROCESS_SCRIPT]);
+    expect(checks).toEqual([
+      {
+        name: "ssh Box",
+        ok: false,
+        detail:
+          "test-box runs 789610 processes. Its container probably has no init process, so every finished process stays behind as a zombie. Restart the container with docker run --init, or run tini as its first process.",
+      },
+      { name: "ssh Small", ok: true, detail: "small-box runs 412 processes" },
+      { name: "ssh Gone", ok: false, detail: "could not check gone-box: unreachable: Could not reach gone-box." },
+    ]);
   });
 });

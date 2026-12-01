@@ -73,6 +73,7 @@ const LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun", "te
 const PROGRESS_MAX = 2000;
 const FOLLOW_UP_FILE = ".follow_up";
 const WATCH_INTERVAL_MS = 2_000;
+const FINISHED_WATCH_INTERVAL_MS = 30_000;
 const SCREEN_INTERVAL_MS = 6_000;
 const SCREEN_LINES = 40;
 const NO_MODEL_ON_JOINED = "A model can be chosen only for a Worker on the primary or an ssh device.";
@@ -106,6 +107,7 @@ interface SeenScreen {
 
 const screens = new WeakMap<DatabaseSync, Map<string, SeenScreen>>();
 const resumes = new WeakMap<DatabaseSync, Map<string, boolean>>();
+const finishedWatches = new WeakMap<DatabaseSync, Map<string, number>>();
 
 export interface LocalCapacity {
   readonly freeMemory: number;
@@ -842,11 +844,29 @@ async function dropWindow(host: WorkerHost, worker: Worker): Promise<void> {
 
 async function watchAll(host: WorkerHost): Promise<void> {
   try {
-    await Promise.all(listWatchedWorkerIds(host.db).map((id) => watchOne(host, id)));
+    await Promise.all(dueWorkerIds(host).map((id) => watchOne(host, id)));
   } catch {
     return;
   }
   await pullJoinedWorkerEvents(host);
+}
+
+function dueWorkerIds(host: WorkerHost): string[] {
+  const now = host.now().getTime();
+  const before = finishedWatches.get(host.db) ?? new Map<string, number>();
+  const after = new Map<string, number>();
+  finishedWatches.set(host.db, after);
+  return listWatchedWorkerIds(host.db).filter((id) => {
+    const worker = readWorker(host.db, id);
+    if (worker === null || worker.stopRequested || !FINISHED_WORKER_STATUSES.has(worker.status)) return true;
+    const last = before.get(id);
+    if (last !== undefined && now - last < FINISHED_WATCH_INTERVAL_MS) {
+      after.set(id, last);
+      return false;
+    }
+    after.set(id, now);
+    return true;
+  });
 }
 
 async function pullJoinedWorkerEvents(host: WorkerHost): Promise<void> {
