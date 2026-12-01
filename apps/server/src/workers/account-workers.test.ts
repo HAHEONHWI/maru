@@ -164,6 +164,7 @@ describe("a Claude Worker on a chosen account", () => {
 
     const started = await callMethod(socket, "worker.start", { ...BARE, id: "wrk-limit", folder: world.work });
     expect(started).toMatchObject({ status: "running", account: "claude-b" });
+    await until(() => lines(join(world.home, "started")), (seen) => seen.length === 1, "the Worker to start");
     expect(lines(join(world.home, "started"))).toEqual([folderB]);
 
     await until(() => lines(join(world.home, "resumed")), (seen) => seen.length === 1, "the Worker to move to the other account");
