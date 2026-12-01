@@ -7,16 +7,17 @@ import { registerWorkersIpc } from '../assistant/workersIpc'
 import { connectMaruServer } from './client'
 import { FakeMaruServer, testWorker } from './fake-server'
 import { createServerWorkers, toWorkerView } from './workers'
-import type { Device } from '@chaeyn/maru-protocol'
+import { METHOD_NAMES, type Device } from '@chaeyn/maru-protocol'
 
 const cleanups: (() => Promise<void> | void)[] = []
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-async function setup() {
+async function setup(features: readonly string[] | null = null) {
   const server = await FakeMaruServer.start()
   cleanups.push(() => server.close())
+  server.features = features
   server.createBot('chief', 'Chief')
   server.createBot('writer', 'Writer')
   server.setWorker(testWorker('fix', 'chief', { title: 'Fix login test' }))
@@ -212,6 +213,60 @@ describe('Workers from Maru Server', () => {
         )
         .map((request) => request.method),
     ).toEqual(['worker.steer', 'worker.stop', 'worker.rerun'])
+  })
+
+  it('moves a Claude Worker to another account and lists the Claude accounts to pick from', async () => {
+    const h = await setup()
+    h.server.setAccount({
+      kind: 'subscription',
+      id: 'claude-a',
+      label: 'Claude',
+      engine: 'claude',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+    })
+    h.server.setAccount({
+      kind: 'subscription',
+      id: 'claude-b',
+      label: 'Claude 2',
+      engine: 'claude',
+      status: 'signed-out',
+      skipUntil: null,
+      error: null,
+    })
+    h.server.setWorker(testWorker('claude-run', 'chief', { engine: 'claude', account: 'claude-a' }))
+    const chief = h.watch('chief')
+    await vi.waitFor(() =>
+      expect(chief.last().find((w) => w.id === 'claude-run')?.account).toBe('claude-a'),
+    )
+    const options = await h.api.startOptions?.()
+    expect(options?.accounts).toEqual([
+      { id: 'claude-a', label: 'Claude', signedIn: true },
+      { id: 'claude-b', label: 'Claude 2', signedIn: false },
+    ])
+    await expect(
+      h.api.switchAccount?.({ agentId: 'chief', workerId: 'claude-run', account: 'claude-b' }),
+    ).resolves.toEqual({ ok: true })
+    await vi.waitFor(() =>
+      expect(chief.last().find((w) => w.id === 'claude-run')?.account).toBe('claude-b'),
+    )
+    expect(
+      h.server.requests
+        .filter((request) => request.method === 'worker.switch')
+        .map((request) => request.params),
+    ).toEqual([{ id: 'claude-run', key: expect.any(String), account: 'claude-b' }])
+  })
+
+  it('tells the person to update a server that cannot switch accounts, without calling it', async () => {
+    const h = await setup(METHOD_NAMES.filter((method) => method !== 'worker.switch'))
+    h.server.setWorker(testWorker('claude-run', 'chief', { engine: 'claude', account: 'claude-a' }))
+    const chief = h.watch('chief')
+    await vi.waitFor(() => expect(chief.last()).toHaveLength(2))
+    await expect(
+      h.api.switchAccount?.({ agentId: 'chief', workerId: 'claude-run', account: 'claude-b' }),
+    ).resolves.toEqual({ ok: false, error: 'This needs a newer Maru Server. Update Maru Server.' })
+    expect(h.server.requests.some((request) => request.method === 'worker.switch')).toBe(false)
   })
 
   it("returns the server error and refuses another bot's Worker", async () => {

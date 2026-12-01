@@ -26,6 +26,7 @@ export type WorkerView = BaseWorkerView & {
   readonly transcriptConversation?: string
   readonly liveDraft?: string
   readonly codexSignIn?: boolean
+  readonly account?: string
 }
 
 export type JobView = WorkerView
@@ -95,9 +96,16 @@ export type WorkerDeviceOption = {
   readonly kind: 'primary' | 'ssh'
 }
 
+export type WorkerAccountOption = {
+  readonly id: string
+  readonly label: string
+  readonly signedIn: boolean
+}
+
 export type WorkerStartOptions = {
   readonly devices: readonly WorkerDeviceOption[]
   readonly engines: readonly WorkerEngineOption[]
+  readonly accounts: readonly WorkerAccountOption[]
   readonly defaultDevice: string | null
   readonly defaultFolder: string | null
 }
@@ -109,6 +117,13 @@ export type WorkersStartInput = {
   readonly engine: string
   readonly device?: string
   readonly folder?: string
+  readonly account?: string
+}
+
+export type WorkersSwitchInput = {
+  readonly agentId: string
+  readonly workerId: string
+  readonly account: string
 }
 
 export type WorkersStartResult =
@@ -159,6 +174,7 @@ export interface WorkersApi {
   takeControl(input: WorkersTakeControlInput): Promise<WorkersTakeControlResult>
   release(input: WorkersReleaseInput): Promise<WorkersControlResult>
   rerun(input: WorkersStopInput): Promise<WorkersControlResult>
+  switchAccount?(input: WorkersSwitchInput): Promise<WorkersControlResult>
   skipExec?(execId: string): Promise<WorkersControlResult>
   start?(input: WorkersStartInput): Promise<WorkersStartResult>
   startOptions?(): Promise<WorkerStartOptions>
@@ -182,6 +198,7 @@ export const WORKERS_CHANNELS = {
   takeControl: 'workers:take-control',
   release: 'workers:release',
   rerun: 'workers:rerun',
+  switchAccount: 'workers:switch-account',
   skipExec: 'workers:skip-exec',
   start: 'workers:start',
   startOptions: 'workers:start-options',

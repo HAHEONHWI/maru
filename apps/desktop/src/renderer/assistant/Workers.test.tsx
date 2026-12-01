@@ -234,6 +234,7 @@ const defaultServerStartOptions: WorkerStartOptions = {
     { id: 'codex', label: 'Codex', status: 'signed-out', reason: 'Signed out on Maru Server' },
     { id: 'cursor', label: 'Cursor CLI', status: 'unavailable', reason: 'Not installed' },
   ],
+  accounts: [],
   defaultDevice: 'dev-primary',
   defaultFolder: '~/work',
 }
@@ -951,6 +952,45 @@ describe('Workers of a Maru Server bot', () => {
     expect(within(pane()).getByText('pinned for this job')).toBeTruthy()
   })
 
+  it('starts a Claude Worker on a chosen account, which keeps it on the primary', async () => {
+    const { workers } = await renderApp([fresh], serverIndex, {
+      startOptions: {
+        ...defaultServerStartOptions,
+        accounts: [
+          { id: 'claude-a', label: 'Claude', signedIn: true },
+          { id: 'claude-b', label: 'Claude 2', signedIn: true },
+          { id: 'claude-c', label: 'Claude 3', signedIn: false },
+        ],
+      },
+    })
+    fireEvent.click(within(dock()).getByRole('button', { name: '1 Worker finished' }))
+    fireEvent.click(within(pane()).getByRole('button', { name: 'New Worker' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'New Worker' })
+    const accounts = within(dialog).getByRole('radiogroup', { name: 'Claude account' })
+    expect(within(accounts).getByRole('radio', { name: /Claude 3/ })).toHaveProperty(
+      'disabled',
+      true,
+    )
+    fireEvent.click(within(dialog).getByRole('radio', { name: /GPU box/ }))
+    fireEvent.click(within(accounts).getByRole('radio', { name: /Claude 2/ }))
+    expect(within(dialog).getByRole('radio', { name: /GPU box/ })).toHaveProperty('disabled', true)
+    fireEvent.change(within(dialog).getByLabelText('Prompt'), {
+      target: { value: 'Run the integration tests' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start Worker' }))
+
+    await waitFor(() =>
+      expect(workers.api.start).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        prompt: 'Run the integration tests',
+        engine: 'claude',
+        folder: '~/work',
+        account: 'claude-b',
+      }),
+    )
+  })
+
   it('disables starting when every engine from the server is signed out or unavailable', async () => {
     await renderApp([fresh], serverIndex, {
       startOptions: {
@@ -959,6 +999,7 @@ describe('Workers of a Maru Server bot', () => {
           { id: 'claude', label: 'Claude Code', status: 'signed-out', reason: 'Signed out' },
           { id: 'codex', label: 'Codex', status: 'unavailable', reason: 'Not installed' },
         ],
+        accounts: [],
         defaultDevice: 'dev-primary',
         defaultFolder: null,
       },

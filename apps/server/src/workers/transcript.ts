@@ -23,6 +23,7 @@ import { openSource } from "../runs/runs.js";
 import { armRemoteTail, closeRemoteTail, closeRemoteTails, findRemoteTranscript } from "./ssh-transcript.js";
 import { claimStreamedAssistant, finishClaimedTurn } from "./stream.js";
 import { armTranscriptWatch, closeTranscriptWatch, serializeFollow } from "./transcript-watch.js";
+import { workerAccountEnv } from "./worker-account.js";
 import { readWorker } from "./workers.js";
 
 const HEAD_BYTES = 1024 * 1024;
@@ -140,7 +141,7 @@ async function followOnce(host: TranscriptHost, worker: Worker, locate: () => Pr
     await followRemote(host, worker, device, follower, locate);
     return;
   }
-  const place = transcriptPlace(worker.engine, host.runEnv);
+  const place = transcriptPlace(worker.engine, { ...host.runEnv, ...workerAccountEnv(worker) });
   if (place === null) return;
   const known = followOf(host.db, worker, worker.tmux);
   const follow = known.path === null ? await locateTranscript(known, place, follower, locate) : known;
@@ -196,6 +197,18 @@ function applyAppended(host: LoopHost, workerId: string, follower: TranscriptFol
 
 export function transcriptTurnEnded(db: DatabaseSync, workerId: string): boolean {
   return follows.get(db)?.get(workerId)?.state.turnEnded === true;
+}
+
+export type TranscriptFollow = Follow;
+
+export function knownTranscript(db: DatabaseSync, workerId: string, run: string): TranscriptFollow | null {
+  const current = follows.get(db)?.get(workerId);
+  return current === undefined || current.run !== run || current.path === null ? null : current;
+}
+
+export function moveTranscript(db: DatabaseSync, workerId: string, run: string, path: string, from: TranscriptFollow | null, size: number): void {
+  closeTranscriptWatch(db, workerId);
+  remember(db, workerId, from === null ? { run, path, misses: 0, offset: size, state: EMPTY_TRANSCRIPT, ids: [] } : { ...from, run, path });
 }
 
 export function forgetTranscript(db: DatabaseSync, workerId: string): void {

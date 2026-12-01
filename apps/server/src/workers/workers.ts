@@ -28,7 +28,7 @@ const dismissKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const COLUMNS = `id, bot_id, conversation_id, turn_id, kind, engine, prompt, status, title, progress, activity,
   stop_requested, seen, device_id, folder, placement_reason, tmux_target, transcript_conversation_id,
-  capabilities, links, started_at, updated_at, model`;
+  capabilities, links, started_at, updated_at, model, account`;
 
 const ENDED = new Set(["done", "failed", "cancelled"]);
 export const FINISHED_WORKER_STATUSES: ReadonlySet<string> = new Set(["done", "failed", "cancelled", "stale"]);
@@ -113,6 +113,15 @@ export function settleWorker(host: LoopHost, id: string, patch: WorkerPatch): Wo
   });
   beginWorkerTurn(host, begun.start);
   return begun.worker;
+}
+
+export function setWorkerAccount(host: LoopHost, id: string, account: string): Worker {
+  const now = host.now().toISOString();
+  return withTransaction(host.db, () => {
+    host.db.prepare("UPDATE workers SET account = ?, updated_at = ? WHERE id = ?").run(account, now, id);
+    appendEvent(host.db, { type: "worker", ref: id, createdAt: now });
+    return readRequired(host.db, id);
+  });
 }
 
 export function listWatchedWorkerIds(db: DatabaseSync): string[] {
@@ -260,8 +269,8 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
     `INSERT INTO workers (
       id, bot_id, conversation_id, turn_id, kind, engine, prompt, status, title, progress, activity,
       stop_requested, seen, device_id, folder, placement_reason, tmux_target, transcript_conversation_id,
-      capabilities, links, inbox, started_at, updated_at, model, env
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', ?, ?, ?, ?)`,
+      capabilities, links, inbox, started_at, updated_at, model, env, account
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, '[]', ?, ?, ?, ?, ?)`,
   ).run(
     params.id,
     owner.botId,
@@ -279,6 +288,7 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
     now,
     params.model ?? null,
     params.env === undefined || params.env.length === 0 ? null : JSON.stringify(params.env),
+    params.account ?? null,
   );
   const worker = readRequired(db, params.id);
   writeStartedStep(db, worker, owner.turnId, now);
@@ -522,6 +532,7 @@ function toWorker(row: Row): Worker {
     startedAt: text(row, "started_at"),
     updatedAt: text(row, "updated_at"),
     ...(textOrNull(row, "model") === null ? {} : { model: textOrNull(row, "model") }),
+    ...(textOrNull(row, "account") === null ? {} : { account: textOrNull(row, "account") }),
   });
 }
 

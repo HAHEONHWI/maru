@@ -2867,6 +2867,13 @@ export class FakeMaruServer {
           result: worker.seen ? worker : this.updateWorker(id, { seen: true }),
         }
       }
+      case 'worker.switch': {
+        const { id, account } = request.params
+        const worker = this.#workers.get(id)
+        if (!worker) return fail('not_found', 'no such worker')
+        if (worker.account === account) return fail('conflict', 'this Worker already runs on it')
+        return { ok: true, result: this.updateWorker(id, { account, status: 'running' }) }
+      }
       case 'agent.list': {
         const device = request.params.device
         const agents =

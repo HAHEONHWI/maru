@@ -178,9 +178,11 @@ const TRUST_CLAUDE_JS = [
   'fs.writeFileSync(temp,JSON.stringify(config,null,2),{mode});fs.renameSync(temp,file)',
 ].join('')
 
-export function trustFolderScript(engine: LaunchEngine): string {
+export function trustFolderScript(engine: LaunchEngine, env: Readonly<Record<string, string>> = {}): string {
   if (engine !== 'claude-code') return ''
-  return `command -v node >/dev/null 2>&1 && node -e ${shellQuote(TRUST_CLAUDE_JS)} "$(pwd -P)" >/dev/null 2>&1 || true
+  const folder = env['CLAUDE_CONFIG_DIR']
+  const config = folder === undefined ? '' : `CLAUDE_CONFIG_DIR=${shellQuote(folder)} `
+  return `command -v node >/dev/null 2>&1 && ${config}node -e ${shellQuote(TRUST_CLAUDE_JS)} "$(pwd -P)" >/dev/null 2>&1 || true
 `
 }
 
@@ -196,7 +198,7 @@ ${plan.bin === undefined ? findBin('cli', LAUNCH_ENGINES[plan.engine].bins) : gi
 command -v tmux >/dev/null 2>&1 || { echo 'E no-tmux'; exit 0; }
 cd ${shellPath(plan.folder)} 2>/dev/null || { echo 'E no-folder'; exit 0; }
 folder=$(pwd)
-${trustFolderScript(plan.engine)}mkdir -p ${shellPath(plan.place.root)} 2>/dev/null && cd ${shellPath(plan.place.root)} || { echo 'E no-root'; exit 0; }
+${trustFolderScript(plan.engine, plan.env)}mkdir -p ${shellPath(plan.place.root)} 2>/dev/null && cd ${shellPath(plan.place.root)} || { echo 'E no-root'; exit 0; }
 root=$(pwd)
 base=${shellQuote(plan.key)}
 key=$base

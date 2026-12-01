@@ -882,6 +882,16 @@ export const STATES = [
     enter: ["server-workers", "start"],
   },
   {
+    id: "worker-start-account",
+    scenario: "server",
+    enter: ["server-workers", "start-account"],
+  },
+  {
+    id: "worker-switch-account",
+    scenario: "server",
+    enter: ["server-workers", "switch-account"],
+  },
+  {
     id: "worker-transcript-stream",
     scenario: "server",
     enter: ["server-workers", "stream"],
@@ -2798,7 +2808,7 @@ export async function enterState(action, arg, mac) {
         "worker detail pane with device chip",
       );
     }
-    if (arg === "start") {
+    if (arg === "start" || arg === "start-account") {
       const summary = await wait(
         () => document.querySelector(".worker-dock .worker-dock-summary"),
         "finished worker summary",
@@ -2813,6 +2823,57 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".worker-start-dialog .worker-choice-group"),
         "New Worker dialog options",
       );
+      if (arg === "start-account") {
+        const choice = await wait(
+          () =>
+            [...document.querySelectorAll(".worker-start-dialog .worker-choice")].find(
+              (button) => (button.textContent || "").includes("Claude 2"),
+            ),
+          "Claude 2 account choice",
+        );
+        choice.click();
+        await wait(
+          () => choice.getAttribute("data-state") === "checked",
+          "Claude 2 account chosen",
+        );
+      }
+    }
+    if (arg === "switch-account") {
+      const summary = await wait(
+        () => document.querySelector(".worker-dock .worker-dock-summary"),
+        "finished worker summary",
+      );
+      summary.click();
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".worker-row")].find((button) =>
+            (button.textContent || "").includes("Audit container logs"),
+          ),
+        "Claude worker row",
+      );
+      row.click();
+      const actions = await wait(
+        () => document.querySelector(".worker-pane button[aria-label='Worker actions']"),
+        "Worker actions button",
+      );
+      actions.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      const sub = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find((item) =>
+            (item.textContent || "").includes("Switch account"),
+          ),
+        "Switch account item",
+      );
+      sub.focus();
+      sub.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find((item) =>
+            (item.textContent || "").includes("Claude 2"),
+          ),
+        "Claude 2 in the account menu",
+      );
+      return true;
     }
     if (arg === "codex-sign-in" || arg === "codex-signing-in") {
       const row = await wait(

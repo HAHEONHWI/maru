@@ -90,7 +90,17 @@ describe("maru worker", () => {
       command: "worker",
       worker: { action: "finish", id: "wrk-1", status: "done" },
     });
-    expect(() => parseArgs(["worker"])).toThrow("usage: maru worker ls | start | update | finish | inbox | steer | stop | rerun | dismiss");
+    expect(parseArgs(["worker", "start", "--title", "T", "--kind", "local-agent", "--prompt", "p", "--engine", "claude", "--account", "claude-2"])).toEqual({
+      command: "worker",
+      worker: { action: "start", title: "T", kind: "local-agent", prompt: "p", engine: "claude", account: "claude-2" },
+    });
+    expect(parseArgs(["worker", "switch", "--id", "wrk-1", "--account", "claude-2"])).toEqual({
+      command: "worker",
+      worker: { action: "switch", id: "wrk-1", account: "claude-2" },
+    });
+    expect(() => parseArgs(["worker", "switch", "--id", "wrk-1"])).toThrow("usage: maru worker switch --id <id> --account <id>");
+    expect(() => parseArgs(["worker", "update", "--id", "wrk-1", "--account", "claude-2"])).toThrow("usage: maru worker update --id <id>");
+    expect(() => parseArgs(["worker"])).toThrow("usage: maru worker ls | start | update | finish | inbox | steer | stop | rerun | dismiss | switch");
     expect(() => parseArgs(["worker", "start", "--title", "T"])).toThrow("worker start needs --title, --kind, and --prompt");
     expect(() => parseArgs(["worker", "start", "--title", "T", "--kind", "cron", "--prompt", "p"])).toThrow(/--kind must be/);
     expect(() => parseArgs(["worker", "finish", "--id", "wrk-1", "--status", "stale"])).toThrow("--status must be done, failed, or cancelled");
@@ -100,6 +110,7 @@ describe("maru worker", () => {
     expect(help.exitCode).toBe(0);
     expect(help.stdout).toContain("worker ls");
     expect(help.stdout).toContain("worker dismiss");
+    expect(help.stdout).toContain("worker switch --id <id> --account <id>");
     expect(help.stdout).toContain("adapter key set");
     const usage = await run(["worker", "start", "--title", "T"]);
     expect(usage.exitCode).toBe(2);

@@ -487,6 +487,7 @@ export const METHODS = {
         device: id,
         model: workerModel,
         env: array(envSettingName, { max: 8 }),
+        account: id,
       },
     ),
     result: worker,
@@ -526,6 +527,10 @@ export const METHODS = {
   },
   "worker.dismiss": {
     params: object({ id, key }),
+    result: worker,
+  },
+  "worker.switch": {
+    params: object({ id, key, account: id }),
     result: worker,
   },
 

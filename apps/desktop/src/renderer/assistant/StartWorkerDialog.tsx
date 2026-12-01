@@ -7,6 +7,7 @@ import { botComputerStore } from './botComputerModel'
 import { Icon } from './icons'
 import { IconButton } from './ui'
 import { useT, type MessageKey } from '../i18n'
+import { useServerFeature } from '../update/useServerFeature'
 
 const ENGINE_STATUS_LABEL: Record<Exclude<WorkerEngineOption['status'], 'ready'>, MessageKey> = {
   'signed-out': 'work.start.signedOut',
@@ -39,8 +40,11 @@ function StartWorkerForm({
   const [device, setDevice] = useState('')
   const [chosenEngine, setChosenEngine] = useState('')
   const [folder, setFolder] = useState('')
+  const [account, setAccount] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const accountFeature = useServerFeature('worker.switch')
   const ids = {
+    account: useId(),
     prompt: useId(),
     title: useId(),
     device: useId(),
@@ -80,6 +84,19 @@ function StartWorkerForm({
   const selectedEngine = readyEngines.some((candidate) => candidate.id === chosenEngine)
     ? chosenEngine
     : (readyEngines[0]?.id ?? '')
+  const accounts =
+    options &&
+    accountFeature.kind === 'ready' &&
+    selectedEngine === 'claude' &&
+    options.accounts.length > 1
+      ? options.accounts
+      : []
+  const chosenAccount = accounts.some((candidate) => candidate.id === account) ? account : ''
+  const primaryOnly = chosenAccount !== ''
+  const chosenDevice =
+    primaryOnly && options?.devices.find((candidate) => candidate.id === device)?.kind !== 'primary'
+      ? ''
+      : device
   const canSubmit =
     Boolean(api?.start) &&
     !busy &&
@@ -97,8 +114,9 @@ function StartWorkerForm({
       prompt: prompt.trim(),
       engine: selectedEngine,
       ...(title.trim() ? { title: title.trim() } : {}),
-      ...(device ? { device } : {}),
+      ...(chosenDevice ? { device: chosenDevice } : {}),
       ...(folder.trim() ? { folder: folder.trim() } : {}),
+      ...(chosenAccount ? { account: chosenAccount } : {}),
     })
     onBusyChange(false)
     if (!result.ok) {
@@ -168,7 +186,7 @@ function StartWorkerForm({
             <RadioGroup.Root
               className="worker-choice-group"
               aria-labelledby={ids.device}
-              value={device}
+              value={chosenDevice}
               onValueChange={setDevice}
             >
               <RadioGroup.Item value="" className="worker-choice" disabled={busy}>
@@ -183,7 +201,7 @@ function StartWorkerForm({
                   key={candidate.id}
                   value={candidate.id}
                   className="worker-choice"
-                  disabled={busy}
+                  disabled={busy || (primaryOnly && candidate.kind !== 'primary')}
                 >
                   <span className="worker-choice-main">
                     <Icon name="computer" size={12} />
@@ -235,6 +253,43 @@ function StartWorkerForm({
               </p>
             ) : null}
           </div>
+
+          {accounts.length > 0 ? (
+            <div className="worker-start-field">
+              <span id={ids.account} className="worker-start-label">
+                {t('work.start.account')}
+              </span>
+              <RadioGroup.Root
+                className="worker-choice-group"
+                aria-labelledby={ids.account}
+                value={chosenAccount}
+                onValueChange={setAccount}
+              >
+                <RadioGroup.Item value="" className="worker-choice" disabled={busy}>
+                  <span className="worker-choice-main">
+                    <span className="worker-choice-label">{t('work.start.automatic')}</span>
+                  </span>
+                  <span className="worker-choice-note">{t('work.start.accountShared')}</span>
+                </RadioGroup.Item>
+                {accounts.map((candidate) => (
+                  <RadioGroup.Item
+                    key={candidate.id}
+                    value={candidate.id}
+                    className="worker-choice"
+                    data-status={candidate.signedIn ? 'ready' : 'signed-out'}
+                    disabled={busy || !candidate.signedIn}
+                  >
+                    <span className="worker-choice-main">
+                      <span className="worker-choice-label">{candidate.label}</span>
+                    </span>
+                    <span className="worker-choice-note">
+                      {candidate.signedIn ? t('work.start.accountNote') : t('work.start.signedOut')}
+                    </span>
+                  </RadioGroup.Item>
+                ))}
+              </RadioGroup.Root>
+            </div>
+          ) : null}
 
           <div className="worker-start-field">
             <label htmlFor={ids.folder} className="worker-start-label">

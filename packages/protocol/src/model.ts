@@ -1185,7 +1185,7 @@ export const worker = object(
   startedAt: timestamp,
   updatedAt: timestamp,
   },
-  { model: workerModel },
+  { model: workerModel, account: id },
 );
 export type Worker = Infer<typeof worker>;
 

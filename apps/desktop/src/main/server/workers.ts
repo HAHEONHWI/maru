@@ -9,6 +9,7 @@ import type {
   Worker,
 } from '@chaeyn/maru-protocol'
 import type {
+  WorkerAccountOption,
   WorkerCapability,
   WorkerDeviceOption,
   WorkerEngineOption,
@@ -54,6 +55,7 @@ export type ServerWorkers = {
   steer(input: Target & { text: string }): Promise<WorkersControlResult>
   stop(input: Target): Promise<WorkersControlResult>
   rerun(input: Target): Promise<WorkersControlResult>
+  switchAccount(input: Target & { account: string }): Promise<WorkersControlResult>
   dismiss(input: Target): Promise<WorkersControlResult>
   skipExec(execId: string): Promise<WorkersControlResult>
   takeControl(input: Target): Promise<WorkersTakeControlResult>
@@ -150,6 +152,7 @@ export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Devic
     ...(worker.placement ? { placement: worker.placement } : {}),
     ...(awaitsCodexSignIn(worker, device) ? { codexSignIn: true } : {}),
     ...(worker.transcript ? { transcriptConversation: worker.transcript } : {}),
+    ...(worker.account ? { account: worker.account } : {}),
     agentId: worker.bot,
     source: 'record',
     stale: worker.status === 'stale',
@@ -183,6 +186,16 @@ function runnableDevices(devices: ReadonlyMap<string, Device>): WorkerDeviceOpti
       id: device.id,
       name: device.name,
       kind: device.kind as 'primary' | 'ssh',
+    }))
+}
+
+function claudeAccounts(accounts: readonly Account[]): WorkerAccountOption[] {
+  return accounts
+    .filter((account) => account.kind === 'subscription' && account.engine === 'claude')
+    .map((account) => ({
+      id: account.id,
+      label: account.label,
+      signedIn: account.status === 'signed-in' || account.status === 'usage-limit-reached',
     }))
 }
 
@@ -376,6 +389,7 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
           engine,
           ...(device ? { device } : {}),
           ...(folder ? { folder } : {}),
+          ...(input.account ? { account: input.account } : {}),
         })
         upsert(created)
         return { ok: true, worker: toWorkerView(created, devices) }
@@ -393,6 +407,7 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
             status: 'unavailable',
             reason: 'Maru Server is offline',
           })),
+          accounts: [],
           defaultDevice: null,
           defaultFolder: null,
         }
@@ -411,6 +426,7 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
       return {
         devices: runnableDevices(devices),
         engines: engineOptionsFromAccounts(accountList?.accounts ?? []),
+        accounts: claudeAccounts(accountList?.accounts ?? []),
         defaultDevice: serverSettings?.device ?? null,
         defaultFolder: serverSettings?.folder ?? null,
       }
@@ -424,6 +440,16 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
     rerun: (input) =>
       act(input, async (worker) =>
         upsert(await deps.call('worker.rerun', { id: worker.id, key: newId() })),
+      ),
+    switchAccount: (input) =>
+      act(input, async (worker) =>
+        upsert(
+          await deps.call('worker.switch', {
+            id: worker.id,
+            key: newId(),
+            account: input.account,
+          }),
+        ),
       ),
     dismiss: (input) =>
       act(input, async (worker) =>
