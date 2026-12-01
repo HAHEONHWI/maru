@@ -19,7 +19,7 @@ Each agent shows a friendly avatar icon and color instead of an emoji on a dark 
 
 | In                                                               | Out                                                |
 | ---------------------------------------------------------------- | -------------------------------------------------- |
-| Original ~16 SVG avatar faces and ~10 color tokens               | Syncing appearance to the Gateway or other devices |
+| Twelve SVG avatar shapes and eleven color choices               | Syncing appearance to the Gateway or other devices |
 | Local overrides in main-process `agent-appearance.json`          | Creating or deleting agents                        |
 | Edit agent dialog (avatar, color, display name)                  | Editing Gateway emoji or workspace files           |
 | Context menu / right-click on a tile; edit from the agent header | Custom image uploads                               |
@@ -33,7 +33,7 @@ Per-agent override (optional fields):
 ```ts
 type AgentAppearanceOverride = {
   avatarId?: AvatarId;
-  colorSlot?: number; // 1..10
+  colorSlot?: number; // 1..11
   displayName?: string; // trimmed; empty clears the override
 };
 ```
@@ -42,7 +42,7 @@ File: `userData/agent-appearance.json` → `{ "agents": { "<agentId>": AgentAppe
 
 Resolved appearance for display:
 
-- `avatarId` and `colorSlot` from the override, else a stable hash of the agent id.
+- `avatarId` and `colorSlot` from the override, else a stable hash of the agent id. Defaults use the original ten color slots. Orange (`#EE7C37`, slot 11) is an explicit choice.
 - `displayName` from the override when non-empty, else the agent name.
 
 The roster `emoji` field is no longer shown on agent avatars.
