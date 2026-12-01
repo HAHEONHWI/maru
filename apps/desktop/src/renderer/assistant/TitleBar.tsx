@@ -120,6 +120,8 @@ export function TitleBar({
           label={collapsed ? t('sidebar.expandSidebar') : t('sidebar.collapseSidebar')}
           icon="sidebar"
           iconSize={14}
+          aria-controls="assistant-sidebar"
+          aria-expanded={!collapsed}
           onClick={onToggleCollapsed}
         />
         <IconButton label={searchLabel} icon="search" iconSize={14} onClick={onSearch} />

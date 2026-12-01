@@ -32,10 +32,10 @@ Let the user drag the inner edge of the left sidebar to set its width, keep that
 | Panel | CSS token (default) | Min | Max | Storage key |
 | --- | --- | --- | --- | --- |
 | Sidebar (expanded) | `--sidebar-width` (`272px`) | `160px` | `420px` | `maru.sidebar-width` |
-| Sidebar (rail) | `--sidebar-rail-width` (`64px`) | fixed | fixed | (collapse flag; expanded width stays in `maru.sidebar-width`) |
+| Sidebar (rail) | `--sidebar-rail-width` (`56px`) | fixed | fixed | (collapse flag; expanded width stays in `maru.sidebar-width`) |
 | Activity panel | removed (#912); `--right-rail-width` stays `320px` | — | — | — |
 
-Collapsed sidebar uses `--sidebar-rail-width`. Dragging or arrowing the sidebar separator below the expanded minimum (`160px`) snaps to the rail instead of clamping. The separator stays mounted on the rail's trailing edge and measures drags from the rail width, so dragging right past `160px` reopens the sidebar at the pointer and a shorter drag leaves it collapsed. ArrowRight on the rail opens it at `160px`. The window never mounts a right sidebar, including when older state saved one open.
+Collapsed sidebar uses `--sidebar-rail-width`. Dragging or arrowing the sidebar separator below the expanded minimum (`160px`) snaps to the rail instead of clamping. The rail has fixed width. The resize separator is available while expanded, and the title-bar toggle restores the last expanded width. The window never mounts a right sidebar, including when older state saved one open.
 
 ### Roster layout steps (sidebar width)
 

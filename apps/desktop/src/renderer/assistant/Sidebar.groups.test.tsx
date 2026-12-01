@@ -97,8 +97,6 @@ async function renderSidebar(
       <UiProvider container={document.body}>
         <Sidebar
           collapsed={options.collapsed ?? false}
-          onToggleCollapsed={() => {}}
-          onNewBot={() => {}}
           onOpenSettings={() => {}}
           width={272}
           widthMin={SIDEBAR_WIDTH.min}

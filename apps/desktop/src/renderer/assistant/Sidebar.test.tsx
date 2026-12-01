@@ -17,7 +17,7 @@ import {
   resetPinnedAgentsCache,
   savePinnedAgents,
 } from './pinnedAgents'
-import { pinnedColumns, rosterLayout, SIDEBAR_RAIL_WIDTH } from './rosterLayout'
+import { pinnedColumns, rosterLayout } from './rosterLayout'
 import { appearanceStore } from './settings'
 import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
@@ -107,7 +107,6 @@ async function renderSidebar(
   options: {
     width?: number
     collapsed?: boolean
-    onToggleCollapsed?: () => void
     onCollapseToRail?: () => void
     onWidthChange?: (width: number) => void
     index?: AssistantIndex
@@ -116,7 +115,6 @@ async function renderSidebar(
   const {
     width = 272,
     collapsed = false,
-    onToggleCollapsed = () => {},
     onCollapseToRail = () => {},
     onWidthChange = () => {},
   } = options
@@ -140,8 +138,6 @@ async function renderSidebar(
       <UiProvider container={document.body}>
         <Sidebar
           collapsed={collapsed}
-          onToggleCollapsed={onToggleCollapsed}
-          onNewBot={() => {}}
           onOpenSettings={() => {}}
           width={width}
           widthMin={SIDEBAR_WIDTH.min}
@@ -451,8 +447,8 @@ describe('Sidebar roster', () => {
     expect(sidebar.getAttribute('data-roster-layout')).toBe('rail')
     expect(screen.queryByText('Briefings')).toBeNull()
     expect(screen.queryByText('Found three sources on the topic.')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'New bot' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Expand sidebar' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'New bot' })).toBeNull()
     expect(screen.getByRole('button', { name: 'New team' })).toBeTruthy()
     expect(screen.getByRole('separator', { name: '' })).toBeTruthy()
 
@@ -483,25 +479,9 @@ describe('Sidebar roster', () => {
     expect(onCollapseToRail).toHaveBeenCalledTimes(1)
   })
 
-  it('reopens from the rail when the edge is dragged past the min width', async () => {
-    const onWidthChange = vi.fn()
-    await renderSidebar({ collapsed: true, width: 300, onWidthChange })
-    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
-    Object.assign(handle, {
-      setPointerCapture: () => undefined,
-      hasPointerCapture: () => false,
-    })
-    const drag = (toX: number) => {
-      fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: SIDEBAR_RAIL_WIDTH })
-      fireEvent.pointerMove(handle, { pointerId: 1, clientX: toX })
-      fireEvent.pointerUp(handle, { pointerId: 1, clientX: toX })
-    }
-
-    drag(SIDEBAR_RAIL_WIDTH + 80)
-    expect(onWidthChange, 'short drag stays on the rail').not.toHaveBeenCalled()
-
-    drag(SIDEBAR_RAIL_WIDTH + 120)
-    expect(onWidthChange).toHaveBeenCalledWith(SIDEBAR_RAIL_WIDTH + 120)
+  it('omits the resize handle in the collapsed rail', async () => {
+    await renderSidebar({ collapsed: true, width: 300 })
+    expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull()
   })
 
   it('reorders unpinned bots by drag and restores the saved order across reload', async () => {
@@ -597,11 +577,10 @@ describe('Sidebar roster', () => {
     expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
   })
 
-  it('rail expand control calls the sidebar toggle', async () => {
-    const onToggleCollapsed = vi.fn()
-    await renderSidebar({ collapsed: true, onToggleCollapsed })
-    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
-    expect(onToggleCollapsed).toHaveBeenCalledTimes(1)
+  it('opens team creation from the rail footer', async () => {
+    await renderSidebar({ collapsed: true })
+    fireEvent.click(screen.getByRole('button', { name: 'New team' }))
+    expect(await screen.findByRole('dialog', { name: 'New team' })).toBeTruthy()
   })
 
   it('hides bots under a collapsible Hidden bots row', async () => {

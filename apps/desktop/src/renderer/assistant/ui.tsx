@@ -1,5 +1,5 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
-import type { ComponentProps, ReactElement, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from 'react'
 import { PortalContainer, usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
 
@@ -24,19 +24,35 @@ type Side = 'top' | 'right' | 'bottom' | 'left'
 export function Hint({
   label,
   side = 'bottom',
+  railExtension,
   children,
 }: {
   label: string
   side?: Side
+  railExtension?: { selectedColor?: string }
   children: ReactElement
 }) {
   const container = usePortalContainer()
+  const selectedColor = railExtension?.selectedColor
   return (
-    <Tooltip.Root>
+    <Tooltip.Root
+      delayDuration={railExtension ? 0 : undefined}
+      disableHoverableContent={railExtension ? true : undefined}
+    >
       <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
       <Tooltip.Portal container={container}>
-        <Tooltip.Content className="tooltip" side={side} sideOffset={6} collisionPadding={8}>
-          {label}
+        <Tooltip.Content
+          className="tooltip"
+          data-rail-extension={railExtension ? '' : undefined}
+          data-selected={selectedColor ? true : undefined}
+          style={
+            selectedColor ? ({ '--rail-bot-color': selectedColor } as CSSProperties) : undefined
+          }
+          side={side}
+          sideOffset={railExtension ? -1 : 6}
+          collisionPadding={8}
+        >
+          {railExtension ? <span className="bot-rail-hint-label">{label}</span> : label}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>

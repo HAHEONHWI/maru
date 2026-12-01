@@ -6,8 +6,6 @@ export const ROSTER_MEDIUM_MIN = SIDEBAR_WIDTH.min
 
 export const ROSTER_MEDIUM_TWO_COL_MIN = 230
 
-export const SIDEBAR_RAIL_WIDTH = 64
-
 export type RosterLayout = 'wide' | 'medium' | 'rail'
 
 export function rosterLayout(width: number, collapsed: boolean): RosterLayout {
