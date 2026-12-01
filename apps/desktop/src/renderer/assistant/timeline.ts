@@ -647,12 +647,10 @@ export function buildTimeline(input: {
   draft: Run | null
   subagents: Subagent[]
   now: number
-  atHistoryStart?: boolean
   group?: GroupThread | null
 }): TimelineItem[] {
   if (input.group) return buildGroupTimeline({ ...input, group: input.group })
   const { entries } = input
-  const atHistoryStart = input.atHistoryStart || entries[0]?.message.seq === 1
   const items: TimelineItem[] = []
   const turns = new Turns(entries)
   const runUnits = [...input.runs]
@@ -738,14 +736,7 @@ export function buildTimeline(input: {
     if (message.id === input.firstUnreadId) {
       items.push({ kind: 'new-divider', key: `new-${message.id}` })
     }
-    const botSpeaksFirst =
-      atHistoryStart &&
-      previous === undefined &&
-      message.role === 'assistant' &&
-      message.serverTurnId !== undefined &&
-      !message.failure &&
-      !message.progressNote
-    if (!botSpeaksFirst && needsDayStamp(previous?.timestamp, message.timestamp)) {
+    if (needsDayStamp(previous?.timestamp, message.timestamp)) {
       items.push({
         kind: 'day-stamp',
         key: `stamp-${message.id}`,

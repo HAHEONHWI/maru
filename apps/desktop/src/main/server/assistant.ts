@@ -527,8 +527,15 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     waitingRows.set(row.turn, row)
     return { ...message, queuePosition: turn.position }
   }
-  const draw = (rows: readonly ServerMessage[], turns: readonly Turn[] = []): Message[] => {
+  const draw = (
+    rows: readonly ServerMessage[],
+    turns: readonly Turn[] = [],
+    atHistoryStart = false,
+  ): Message[] => {
     const turnsById = new Map(turns.map((turn) => [turn.id, turn]))
+    const firstMessage = atHistoryStart
+      ? rows.find((row) => !row.replaced && row.kind !== 'step')
+      : undefined
     for (const row of rows) {
       remember(row)
       if (routineStep(row)) keepStep(row)
@@ -546,7 +553,9 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           row.post === 'reply' &&
           state === 'done' &&
           turn?.endedAt &&
-          (turn.trigger === 'user' || turn.trigger === 'retry')
+          (turn.trigger === 'user' ||
+            turn.trigger === 'retry' ||
+            (turn.trigger === 'wake' && row === firstMessage))
         if (turn && state && (message.role === 'tool' || timedReply)) {
           message.workTurn = {
             id: turn.id,
@@ -684,7 +693,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     through.set(conversationId, Math.max(through.get(conversationId) ?? 0, page.eventSeq))
     loaded.set(conversationId, { oldest: page.messages[0]?.seq ?? null, more: page.more })
     return {
-      messages: withDrafts(draw(rows, page.turns), conversationId),
+      messages: withDrafts(draw(rows, page.turns, !page.more), conversationId),
       hasMore: page.more,
     }
   }
@@ -886,7 +895,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       const page = await deps.call('conversation.read', { conversation: id, before: paging.oldest })
       for (const turn of page.turns) noteTurn(turn)
       loaded.set(id, { oldest: page.messages[0]?.seq ?? paging.oldest, more: page.more })
-      return { messages: draw(page.messages, page.turns), hasMore: page.more }
+      return { messages: draw(page.messages, page.turns, !page.more), hasMore: page.more }
     },
     async send(input) {
       try {

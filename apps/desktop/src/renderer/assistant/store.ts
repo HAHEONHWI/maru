@@ -1216,7 +1216,6 @@ function timelineFor(
     draft: selectActiveRun(state, sessionKey),
     subagents: selectSubagents(state, sessionKey),
     now,
-    atHistoryStart: state.historyPaging[sessionKey]?.older === 'start',
     group: null,
   })
 }
@@ -1257,6 +1256,7 @@ export function selectTimeline(state: AssistantState, now: number): Conversation
       routineRuns: openMainAgent(state) ? collectRoutineRuns(state, view.agentId) : [],
       localEvents: state.localEvents.filter((event) => event.agentId === view.agentId),
       now,
+      atHistoryStart: state.historyPaging[session.key]?.older === 'start',
     }),
     exchangeNames(state.index.agents, view.agentId),
   )
