@@ -34,6 +34,7 @@ export type WorkerArgs =
       readonly links?: WorkerLinks;
       readonly adapter?: WorkerAdapter;
       readonly env?: readonly string[];
+      readonly account?: string;
     }
   | {
       readonly action: "update";
@@ -49,14 +50,15 @@ export type WorkerArgs =
   | { readonly action: "steer"; readonly id: string; readonly text: string }
   | { readonly action: "stop"; readonly id: string }
   | { readonly action: "rerun"; readonly id: string }
-  | { readonly action: "dismiss"; readonly id: string };
+  | { readonly action: "dismiss"; readonly id: string }
+  | { readonly action: "switch"; readonly id: string; readonly account: string };
 
 export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
   worker start --title <title> --kind <kind> --prompt <text>
                                        [--id <id>] [--bot <id>] [--conversation <id>]
                                        [--engine <name>] [--model <id>] [--folder <path>] [--device <id or name>]
                                        [--status <status>]
-                                       [--env <NAME>]…
+                                       [--env <NAME>]… [--account <id>]
                                        [--url <url>] [--pr <url>] [--log <path>]
                                        [--adapter cursor-cloud|github] [--adapter-arg <key=value>]…
   worker update --id <id> [--status <status>] [--title <title>] [--progress <text>] [--activity <text>]
@@ -67,6 +69,7 @@ export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
   worker stop --id <id>
   worker rerun --id <id>
   worker dismiss --id <id>
+  worker switch --id <id> --account <id>
 `;
 
 type Bag = {
@@ -90,6 +93,7 @@ type Bag = {
   adapter?: string;
   adapterArgs?: string[];
   env?: string[];
+  account?: string;
   positionals: string[];
 };
 
@@ -104,7 +108,8 @@ export function parseWorkerArgs(argv: readonly string[]): WorkerArgs {
   if (action === "stop") return { action, id: onlyId(rest, "usage: maru worker stop --id <id>") };
   if (action === "rerun") return { action, id: onlyId(rest, "usage: maru worker rerun --id <id>") };
   if (action === "dismiss") return { action, id: onlyId(rest, "usage: maru worker dismiss --id <id>") };
-  throw new UsageError("usage: maru worker ls | start | update | finish | inbox | steer | stop | rerun | dismiss");
+  if (action === "switch") return parseSwitch(rest);
+  throw new UsageError("usage: maru worker ls | start | update | finish | inbox | steer | stop | rerun | dismiss | switch");
 }
 
 export async function runWorker(args: WorkerArgs, socketPath: string, options: RunOptions): Promise<CliResult> {
@@ -143,6 +148,7 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
           ...(args.links === undefined ? {} : { links: args.links }),
           ...(args.adapter === undefined ? {} : { adapter: args.adapter }),
           ...(args.env === undefined ? {} : { env: [...args.env] }),
+          ...(args.account === undefined ? {} : { account: args.account }),
         },
         undefined,
         env,
@@ -198,6 +204,13 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
       const dismissed = await callMethod(socketPath, "worker.dismiss", { id: args.id, key: randomUUID() }, undefined, env);
       return { exitCode: 0, stdout: `dismissed ${dismissed.id}\n`, stderr: "" };
     }
+    case "switch": {
+      const moved = await callMethod(socketPath, "worker.switch", { id: args.id, key: randomUUID(), account: args.account }, undefined, env);
+      if (moved.status === "failed") {
+        return { exitCode: 1, stdout: "", stderr: `worker ${moved.id} failed on ${args.account}: ${moved.progress ?? "unknown reason"}\n` };
+      }
+      return { exitCode: 0, stdout: `switched ${moved.id} to ${args.account}\n`, stderr: "" };
+    }
   }
 }
 
@@ -237,12 +250,13 @@ function parseStart(argv: readonly string[]): WorkerArgs {
     ...(links === undefined ? {} : { links }),
     ...(bag.adapter === undefined ? {} : { adapter: adapterOf(bag) }),
     ...(bag.env === undefined ? {} : { env: bag.env }),
+    ...(bag.account === undefined ? {} : { account: bag.account }),
   };
 }
 
 function parseUpdate(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.model !== undefined || bag.folder !== undefined || bag.device !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined || bag.env !== undefined) {
+  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.model !== undefined || bag.folder !== undefined || bag.device !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined || bag.env !== undefined || bag.account !== undefined) {
     throw new UsageError("usage: maru worker update --id <id>");
   }
   if (bag.id === undefined) throw new UsageError("usage: maru worker update --id <id>");
@@ -275,6 +289,15 @@ function parseSteer(argv: readonly string[]): WorkerArgs {
   return { action: "steer", id: bag.id, text };
 }
 
+function parseSwitch(argv: readonly string[]): WorkerArgs {
+  const bag = parseFlags(argv);
+  const usage = "usage: maru worker switch --id <id> --account <id>";
+  if (bag.positionals.length > 0 || extra(bag, ["id", "account"]) || bag.id === undefined || bag.account === undefined) {
+    throw new UsageError(usage);
+  }
+  return { action: "switch", id: bag.id, account: bag.account };
+}
+
 function onlyId(argv: readonly string[], usage: string): string {
   const bag = parseFlags(argv);
   if (bag.positionals.length > 0 || extra(bag, ["id"]) || bag.id === undefined) throw new UsageError(usage);
@@ -303,6 +326,7 @@ function extra(bag: Bag, allowed: readonly (keyof Bag)[]): boolean {
     "adapter",
     "adapterArgs",
     "env",
+    "account",
   ];
   return keys.some((key) => !allowed.includes(key) && bag[key] !== undefined);
 }
@@ -388,7 +412,7 @@ function parseFlags(argv: readonly string[]): Bag {
 }
 
 function flagValue(token: string): { flag: string; inline: string | null } | null {
-  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--model", "--folder", "--device", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log", "--adapter", "--adapter-arg", "--env"];
+  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--model", "--folder", "--device", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log", "--adapter", "--adapter-arg", "--env", "--account"];
   for (const flag of known) {
     if (token === flag) return { flag, inline: null };
     const prefix = `${flag}=`;
@@ -441,6 +465,7 @@ function assign(bag: Bag, flag: string, value: string): void {
   else if (flag === "--adapter") bag.adapter = single(bag.adapter, flag, value);
   else if (flag === "--adapter-arg") bag.adapterArgs = [...(bag.adapterArgs ?? []), value];
   else if (flag === "--env") bag.env = [...(bag.env ?? []), value];
+  else if (flag === "--account") bag.account = single(bag.account, flag, value);
   else throw new UsageError(`unknown option ${flag}`);
 }
 

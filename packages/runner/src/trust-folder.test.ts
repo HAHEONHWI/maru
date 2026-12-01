@@ -58,6 +58,19 @@ describe('trusting the run folder for Claude Code', () => {
     expect(readFileSync(file, 'utf8')).toBe('{ not json')
   })
 
+  it('writes to the Claude Code folder the run is launched with', () => {
+    const shared = world()
+    const account = world()
+    execFileSync('sh', ['-c', trustFolderScript('claude-code', { CLAUDE_CONFIG_DIR: account.config })], {
+      cwd: shared.folder,
+      env: { ...process.env, CLAUDE_CONFIG_DIR: shared.config },
+    })
+    expect(JSON.parse(readFileSync(account.file, 'utf8'))).toEqual({
+      projects: { [shared.folder]: { hasTrustDialogAccepted: true } },
+    })
+    expect(() => readFileSync(shared.file, 'utf8')).toThrow()
+  })
+
   it('touches nothing for another engine', () => {
     expect(trustFolderScript('cursor')).toBe('')
     expect(trustFolderScript('codex')).toBe('')

@@ -43,6 +43,7 @@ import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerAcpOnJoined, s
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
 import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
+import { ACCOUNT_ON_PRIMARY, claudeAccountFor, workerAccountEnv } from "./worker-account.js";
 import { claudeWatch, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { syncJoinedStreamPull } from "./stream-pull.js";
@@ -78,6 +79,7 @@ const FINISHED_WATCH_INTERVAL_MS = 30_000;
 const SCREEN_INTERVAL_MS = 6_000;
 const SCREEN_LINES = 40;
 const NO_MODEL_ON_JOINED = "A model can be chosen only for a Worker on the primary or an ssh device.";
+const RESUME_PROMPT = "You now run on another Claude account. Continue the task where you left off.";
 const STOP_POLL_MS = 100;
 const TERMINAL_GONE = "the worker's terminal is gone";
 const HOME_FOLDER = "~";
@@ -156,7 +158,7 @@ export interface ScreenReading {
   readonly answered: boolean;
 }
 
-interface OpenRun {
+export interface OpenRun {
   readonly source: RunsSource;
   readonly target: TmuxTarget;
   readonly id: RunId;
@@ -182,6 +184,7 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   }
   if (fresh && params.model !== undefined) assertTakesModel(params.engine);
   if (fresh && params.env !== undefined && params.env.length > 0) assertTakesEnv(host.db, caller, params);
+  if (fresh && params.account !== undefined) assertTakesAccount(host.db, params, launching);
   const start = launching && fresh ? await placeStart(host, caller, params) : null;
   const worker = startWorker(host, caller, params);
   if (start === null) return worker;
@@ -218,7 +221,8 @@ async function placeStart(
   const folder = params.folder ?? settings.folder ?? HOME_FOLDER;
   await refreshSshCapacity(host.db, host.now, host.probeCapacity ?? sshCapacityProbe(host.dataDir, host.runEnv));
   const bot = caller.kind === "bot" ? caller.botId : (params.bot ?? "");
-  const placement = placeWorker(placeInputOf(host, bot, folder, params.device ?? null, settings.device, params.engine ?? null));
+  const jobDevice = params.device ?? (params.account === undefined ? null : primaryDeviceId(host.db));
+  const placement = placeWorker(placeInputOf(host, bot, folder, jobDevice, settings.device, params.engine ?? null));
   if (params.device !== undefined && !placement.placed) throw new MethodError("conflict", waitingProgressOf(placement));
   return { folder, placement };
 }
@@ -234,6 +238,20 @@ function assertTakesEnv(db: DatabaseSync, caller: Caller, params: Params<"worker
     throw new MethodError("invalid_params", "--env goes only to a terminal or local-agent Worker that Maru launches");
   }
   assertLendable(db, params.env ?? [], caller.kind === "bot" ? { botId: caller.botId } : null);
+}
+
+function assertTakesAccount(db: DatabaseSync, params: Params<"worker.start">, launching: boolean): void {
+  if (!launching || isAcpWorker({ engine: params.engine ?? null })) {
+    throw new MethodError("invalid_params", "an account goes only to a Claude Code Worker that Maru launches");
+  }
+  claudeAccountFor(db, params.engine, params.account ?? "");
+  if (params.device !== undefined && readDevice(db, params.device)?.kind !== "primary") {
+    throw new MethodError("invalid_params", ACCOUNT_ON_PRIMARY);
+  }
+}
+
+function primaryDeviceId(db: DatabaseSync): string | null {
+  return listDevices(db).find((device) => device.kind === "primary")?.id ?? null;
 }
 
 function assertTakesModel(engine: string | undefined): void {
@@ -358,13 +376,13 @@ export function launchesOnStart(
   return hasLauncher(params.engine);
 }
 
-export async function launchWorker(host: WorkerHost, id: string, place: WorkerPlace): Promise<Worker> {
+export async function launchWorker(host: WorkerHost, id: string, place: WorkerPlace, resume?: string): Promise<Worker> {
   const worker = readWorker(host.db, id);
   if (worker === null) throw new MethodError("not_found", `no worker ${id}`);
   if (isAcpWorker(worker)) return launchAcpWorker(host, worker, place);
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
-  const env = await readLent(host.db, host.secrets, lentNamesOf(host.db, id));
+  const env = { ...(await readLent(host.db, host.secrets, lentNamesOf(host.db, id))), ...workerAccountEnv(worker) };
   await agentsReady(host);
   const signIn = await codexSignInNeeded(host, device, worker.engine);
   if (signIn !== null) {
@@ -390,11 +408,14 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const opened = openSource(device, host.dataDir, host.runEnv);
   const known = engineOf(worker.engine);
   const model = resolveWorkerModel(host.db, worker.model);
-  const args = known === null ? [] : [...fullAccessArgs(known), ...modelArgs(known, model)];
+  const args = [
+    ...(known === null ? [] : [...fullAccessArgs(known), ...modelArgs(known, model)]),
+    ...(resume === undefined ? [] : ["--resume", resume]),
+  ];
   const input = {
     engine,
     folder: place.folder,
-    prompt: worker.prompt,
+    prompt: resume === undefined ? worker.prompt : RESUME_PROMPT,
     notify: false,
     ...(Object.keys(env).length === 0 ? {} : { env }),
     ...(local.bin === undefined ? {} : { bin: local.bin }),
@@ -802,7 +823,7 @@ export function parseWorkerTarget(tmux: string): { readonly target: TmuxTarget; 
   return target === null ? null : { target, id };
 }
 
-function openRun(host: WorkerHost, worker: Worker): OpenRun | null {
+export function openRun(host: WorkerHost, worker: Worker): OpenRun | null {
   if (worker.tmux === null || worker.device === null) return null;
   const parsed = parseWorkerTarget(worker.tmux);
   if (parsed === null) return null;
@@ -971,7 +992,7 @@ function screensOf(db: DatabaseSync): Map<string, SeenScreen> {
   return map;
 }
 
-async function workerRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
+export async function workerRun(host: WorkerHost, worker: Worker): Promise<TranscriptRun | null> {
   const kind = worker.device === null ? null : readDevice(host.db, worker.device)?.kind;
   if (kind !== "primary" && kind !== "ssh") return null;
   const run = openRun(host, worker);

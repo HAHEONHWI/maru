@@ -45,6 +45,7 @@ const WORKER_METHODS: ReadonlySet<string> = new Set([
   "worker.stop",
   "worker.rerun",
   "worker.dismiss",
+  "worker.switch",
 ]);
 
 const DESKTOP_METHODS: ReadonlySet<string> = new Set([

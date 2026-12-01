@@ -21,6 +21,7 @@ import {
   updateWorker,
 } from "../workers/workers.js";
 import { rerunWorkerNow, startWorkerNow, steerWorkerNow, stopBotWorkers, stopWorkerNow } from "../workers/launch.js";
+import { switchWorkerAccount } from "../workers/switch.js";
 import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
@@ -442,6 +443,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return worker;
   },
   "worker.dismiss": (services, caller, params) => dismissWorker(services, caller, params),
+  "worker.switch": (services, caller, params) => switchWorkerAccount(services, caller, params),
   "adapter.key.set": (services, _caller, params) => setAdapterKey(services, params.name, params.apiKey),
   "approval.list": (services) => ({ approvals: listApprovals(services.db, services.hub, services.now().toISOString()) }),
   "approval.resolve": async (services, caller, params) => {

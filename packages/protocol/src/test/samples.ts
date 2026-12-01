@@ -1084,6 +1084,7 @@ export const METHOD_SAMPLES: MethodSamples = {
   "worker.stop": { params: [{ id: "worker-1", key: "k-w5" }], result: [{}] },
   "worker.rerun": { params: [{ id: "worker-1", key: "k-w6" }], result: [sampleWorker] },
   "worker.dismiss": { params: [{ id: "worker-1", key: "k-w7" }], result: [sampleWorker] },
+  "worker.switch": { params: [{ id: "worker-1", key: "k-w8", account: "claude-2" }], result: [sampleWorker] },
   "adapter.key.set": {
     params: [
       { name: "cursor-cloud", apiKey: "test-not-a-key" },

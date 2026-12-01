@@ -1383,6 +1383,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "device_version",
     sql: "ALTER TABLE devices ADD COLUMN version TEXT;",
   },
+  {
+    version: 48,
+    name: "worker_account",
+    sql: "ALTER TABLE workers ADD COLUMN account TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);
