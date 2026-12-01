@@ -163,6 +163,25 @@ describe('a Maru Server bot’s messages', () => {
     expect(within(messageEl(log, 'reply-turn-q-1')).getByRole('toolbar')).toBeTruthy()
   })
 
+  it('shows a message kind from a newer server as a muted update row', async () => {
+    const { log } = await serverPanel((server) => {
+      server.userMessage(CONVERSATION, 'q-1', 'Lunch?')
+      server.addRow({
+        id: 'poll-1',
+        kind: 'poll',
+        conversation: CONVERSATION,
+        turn: 'turn-q-1',
+        text: 'Pizza or noodles?',
+        options: ['Pizza', 'Noodles'],
+      } as unknown as Parameters<FakeMaruServer['addRow']>[0])
+      server.reply('turn-q-1', 'Vote above.')
+    }, 'Vote above.')
+    const row = within(log).getByText('This needs a newer Maru app. Update Maru.')
+    expect(row.className).toBe('system-line')
+    expect(within(log).queryByText('Pizza or noodles?')).toBeNull()
+    expect(within(log).getByText('Lunch?')).toBeTruthy()
+  })
+
   it('edits and resends the last message through conversation.edit', async () => {
     const { server, log, composer } = await serverPanel()
     fireEvent.keyDown(messageEl(log, 'q-2'), { key: 'e' })

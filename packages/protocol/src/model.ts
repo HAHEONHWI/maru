@@ -385,8 +385,12 @@ export const message = tagged("kind", {
     },
     { exchange },
   ),
-});
+}, object({ kind: string({ min: 1, max: 100 }), ...messageCommon }));
 export type Message = Infer<typeof message>;
+
+export function isNewerMessage(row: Message): boolean {
+  return !Object.hasOwn(message.variants, row.kind);
+}
 
 export const TURN_TRIGGERS = ["user", "worker", "bot", "routine", "retry", "connect", "wake", "resume"] as const;
 export const TURN_STATES = ["queued", "running", "done", "error", "stopped", "interrupted"] as const;

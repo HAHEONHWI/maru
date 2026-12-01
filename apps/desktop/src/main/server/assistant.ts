@@ -14,6 +14,7 @@ import type {
   Result,
   Turn,
 } from '@chaeyn/maru-protocol'
+import { featureMissingText, isNewerMessage } from '@chaeyn/maru-protocol'
 import {
   mainSessionKey,
   type AssistantPush,
@@ -133,6 +134,19 @@ export function toMessage(
   quote: (id: string) => ReplyRef = (id) => ({ id, text: '', sender: null }),
 ): Message | null {
   if (row.replaced) return null
+  if (isNewerMessage(row)) {
+    return {
+      id: row.id,
+      seq: row.seq,
+      timestamp: time(row.createdAt),
+      role: 'system',
+      text: featureMissingText({ side: 'app', feature: row.kind }),
+      attachments: [],
+      error: false,
+      tool: null,
+      newer: true,
+    }
+  }
   const base = {
     id: row.id,
     seq: row.seq,

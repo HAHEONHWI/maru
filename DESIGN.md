@@ -966,6 +966,8 @@ The composer model menu uses one **Default** radio row with **Recommended model*
 
 `UpdateNeeded` (`renderer/update/UpdateNeeded.tsx`) is the one notice for a feature that a peer is too old to have (spec [0048](docs/specs/0048-joint-update.md#feature-lists)). It is a secondary-text sentence that names the side to update: "This needs a newer Maru Server. Update Maru Server.", "This needs a newer Maru app. Update Maru.", or "This needs a newer Maru on <device>. Update Maru there." For the server it adds a primary **Update Maru Server** text button, which runs the same server update as the sidebar update button and shows a failure as an error status line under it. A feature shows it in place of its content and never shows the raw `unknown method` text.
 
+A chat message of a kind this app does not know (sent by a newer server) is a centered `system-line` in secondary text: "This needs a newer Maru app. Update Maru." It has no actions and does not hide the messages around it.
+
 ### Chat work introduction
 
 When a 1:1 user turn starts a tool without an opening report, the work trace shows a localized introduction with the first tool. Existing reports and tool narration take precedence.

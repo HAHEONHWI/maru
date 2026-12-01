@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FeatureMissingError, featureMissingText, supports } from "./features.js";
 import { METHODS } from "./methods.js";
+import { isNewerMessage, message } from "./model.js";
 import { parse } from "./schema.js";
 
 describe("features", () => {
@@ -25,5 +26,26 @@ describe("features", () => {
     expect(parse(schema, { version: "0.2.0", minDesktop: "0.1.0" }).ok).toBe(true);
     expect(parse(schema, { version: "0.2.0", minDesktop: "0.1.0", features: ["vault.call"], events: ["message"] }).ok).toBe(true);
     expect(parse(schema, { version: "0.2.0", minDesktop: "0.1.0", features: [""] }).ok).toBe(false);
+  });
+
+  it("keeps a message of a kind this build does not know only when reading a newer peer", () => {
+    const row = {
+      kind: "poll",
+      id: "m1",
+      conversation: "c1",
+      seq: 4,
+      turn: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      replaced: false,
+      question: "Lunch?",
+    };
+    const open = parse(message, row, "open");
+    expect(open.ok).toBe(true);
+    if (open.ok) expect(isNewerMessage(open.value)).toBe(true);
+    expect(parse(message, row).ok).toBe(false);
+    expect(parse(message, { ...row, seq: "4" }, "open").ok).toBe(false);
+    const { question: _question, ...common } = row;
+    const known = parse(message, { ...common, kind: "card", text: "done", routine: null }, "open");
+    expect(known.ok && isNewerMessage(known.value)).toBe(false);
   });
 });
