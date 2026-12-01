@@ -43,12 +43,20 @@ import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerAcpOnJoined, s
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
 import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
-import { ACCOUNT_ON_PRIMARY, claudeAccountFor, workerAccountEnv } from "./worker-account.js";
+import { continueOnLimit } from "./switch.js";
+import { ACCOUNT_ON_PRIMARY, claudeAccountFor, claudeAccounts, roomiestClaudeAccount, workerAccountEnv } from "./worker-account.js";
 import { claudeWatch, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { syncJoinedStreamPull } from "./stream-pull.js";
 import { startPaneStream } from "./pane-stream.js";
-import { closeTranscriptFollows, followWorkerTranscript, forgetTranscript, transcriptTurnEnded, type TranscriptRun } from "./transcript.js";
+import {
+  closeTranscriptFollows,
+  followWorkerTranscript,
+  forgetTranscript,
+  takeTranscriptLimit,
+  transcriptTurnEnded,
+  type TranscriptRun,
+} from "./transcript.js";
 import {
   FINISHED_WORKER_STATUSES,
   listWatchedWorkerIds,
@@ -57,6 +65,7 @@ import {
   remember,
   requireCapability,
   rerunWorker,
+  setWorkerAccount,
   settleWorker,
   startWorker,
   steerWorker,
@@ -201,6 +210,7 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
     host.hub.flush();
     return waiting;
   }
+  pickAccount(host, worker, placement.device);
   try {
     return await launchWorker(host, worker.id, { device: placement.device, folder, reason: placement.reason });
   } catch (error) {
@@ -248,6 +258,13 @@ function assertTakesAccount(db: DatabaseSync, params: Params<"worker.start">, la
   if (params.device !== undefined && readDevice(db, params.device)?.kind !== "primary") {
     throw new MethodError("invalid_params", ACCOUNT_ON_PRIMARY);
   }
+}
+
+function pickAccount(host: WorkerHost, worker: Worker, device: string): void {
+  if (worker.account !== undefined || workerEngineName(worker.engine) !== "claude" || isAcpWorker(worker)) return;
+  if (readDevice(host.db, device)?.kind !== "primary" || claudeAccounts(host.db).length < 2) return;
+  const picked = roomiestClaudeAccount(host.db, host.now(), null);
+  if (picked !== null) setWorkerAccount(host, worker.id, picked.id);
 }
 
 function primaryDeviceId(db: DatabaseSync): string | null {
@@ -918,6 +935,8 @@ async function pullJoinedWorkerEvents(host: WorkerHost): Promise<void> {
 async function watchOne(host: WorkerHost, id: string): Promise<void> {
   try {
     await followClaudeTurn(host, id);
+    const limit = takeTranscriptLimit(host.db, id);
+    if (limit !== null && (await continueOnLimit(host, id, limit))) return;
     const worker = await checkWorker(host, id);
     if (worker === null) return;
     if (worker.stopRequested && worker.capabilities.includes("stop")) beginStop(host, id);

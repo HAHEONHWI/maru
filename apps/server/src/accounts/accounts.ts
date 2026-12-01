@@ -374,7 +374,7 @@ function recordFailure(db: DatabaseSync, id: string, kind: string, failure: Fail
   recordStatus(db, id, undefined, message, now);
 }
 
-function usageLimitUntil(now: string): string {
+export function usageLimitUntil(now: string): string {
   return new Date(Date.parse(now) + USAGE_LIMIT_MS).toISOString();
 }
 

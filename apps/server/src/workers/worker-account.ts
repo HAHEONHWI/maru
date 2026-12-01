@@ -1,9 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Account, Worker } from "@chaeyn/maru-protocol";
-import { readAccount } from "../accounts/accounts.js";
-import { claudeAccountEnv } from "../accounts/claude-homes.js";
+import { listAccounts, readAccount } from "../accounts/accounts.js";
+import { claudeAccountEnv, hasClaudeHome } from "../accounts/claude-homes.js";
+import { readAccountUsage } from "../accounts/usage.js";
 import { workerEngineName } from "../engines/followers.js";
 import { MethodError } from "../protocol/errors.js";
+import { claudeLimitFromUsage, claudeUsageLeft } from "../providers/agent/usage.js";
 
 export type ClaudeAccount = Extract<Account, { kind: "subscription" }> & { readonly engine: "claude" };
 
@@ -23,4 +25,27 @@ export function claudeAccountFor(db: DatabaseSync, engine: string | null | undef
     throw new MethodError("invalid_params", `${account.label} is not a Claude subscription`);
   }
   return { ...account, engine: "claude" };
+}
+
+export function claudeAccounts(db: DatabaseSync): ClaudeAccount[] {
+  return listAccounts(db).accounts.flatMap((account) =>
+    account.kind === "subscription" && account.engine === "claude" ? [{ ...account, engine: "claude" as const }] : [],
+  );
+}
+
+export function workerClaudeAccount(db: DatabaseSync, worker: Pick<Worker, "account">): ClaudeAccount | null {
+  const accounts = claudeAccounts(db);
+  if (worker.account !== undefined) return accounts.find((account) => account.id === worker.account) ?? null;
+  return accounts.find((account) => !hasClaudeHome(account.id)) ?? null;
+}
+
+export function roomiestClaudeAccount(db: DatabaseSync, now: Date, except: string | null): ClaudeAccount | null {
+  const ranked = claudeAccounts(db).flatMap((account) => {
+    if (account.id === except || account.status !== "signed-in") return [];
+    const usage = readAccountUsage(db, account.id, now);
+    if (claudeLimitFromUsage(usage, now) !== null) return [];
+    return [{ account, left: claudeUsageLeft(usage) ?? -1 }];
+  });
+  ranked.sort((a, b) => b.left - a.left);
+  return ranked[0]?.account ?? null;
 }
