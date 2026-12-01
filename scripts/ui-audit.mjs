@@ -325,6 +325,20 @@ export const STATES = [
     enter: null,
   },
   {
+    id: "sidebar-update-hint-one",
+    scenario: "update-ready",
+    enter: null,
+    hover: ".sidebar-footer-update",
+    tooltip: true,
+  },
+  {
+    id: "sidebar-update-hint-several",
+    scenario: "update-several",
+    enter: null,
+    hover: ".sidebar-footer-update",
+    tooltip: true,
+  },
+  {
     id: "sidebar-update-restarting",
     scenario: "update-ready",
     enter: ["update-restart"],
@@ -1000,6 +1014,7 @@ export const SCENARIOS = {
     messages: 0,
     query: { fakeUpdate: "server-behind" },
   },
+  "update-several": { messages: 0, query: { fakeUpdate: "several" } },
   "media-size": { messages: 0, query: { fakeMediaSize: "large" } },
   "media-size-empty": { messages: 0, query: { fakeMediaSize: "empty" } },
   "media-size-error": { messages: 0, query: { fakeMediaSize: "error" } },
@@ -4091,6 +4106,20 @@ export function untranslated() {
   return [...seen].slice(0, 80);
 }
 
+function tooltipShown() {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const poll = () => {
+      if (document.querySelector(".tooltip") || Date.now() - started > 3000) {
+        setTimeout(resolve, 200);
+        return;
+      }
+      setTimeout(poll, 50);
+    };
+    poll();
+  });
+}
+
 function settle() {
   return new Promise((resolve) =>
     requestAnimationFrame(() =>
@@ -4474,6 +4503,7 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
                 y: point.y,
               });
               await cdp.evaluate(settle);
+              if (state.tooltip) await cdp.evaluate(tooltipShown);
             }
           }
           if (lang !== "en" && !state.localizedEntry) {

@@ -15,6 +15,23 @@ export function maruServerPeer(
       })
       return result.version
     },
+    async devices() {
+      if (server.view().status.kind !== 'connected') return []
+      const { devices } = await server.call('device.list', {})
+      return devices.flatMap((device) =>
+        device.kind === 'joined' && !device.revoked && device.version !== undefined
+          ? [
+              {
+                id: device.id,
+                name: device.name,
+                version: device.version,
+                online: device.state === 'online',
+                lastSeenAt: device.lastSeenAt,
+              },
+            ]
+          : [],
+      )
+    },
     async update(version) {
       await server.call('server.update', { version })
     },

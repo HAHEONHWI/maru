@@ -795,6 +795,25 @@ export const METHOD_SAMPLES: MethodSamples = {
         post: "secret",
         secret: { label: "Anthropic API key", reason: "To answer with Claude", target: "account:anthropic/acct-1" },
       },
+      {
+        id: "msg-secret-device",
+        text: "",
+        key: "k-secret-device",
+        post: "secret",
+        secret: {
+          label: "Tool key",
+          reason: "The CLI reads it from a file",
+          target: "device:test-box:~/.config/test-tool/key",
+          check: "anthropic-key",
+        },
+      },
+      {
+        id: "msg-secret-env",
+        text: "",
+        key: "k-secret-env",
+        post: "secret",
+        secret: { label: "Registry token", reason: "A Worker publishes with it", target: "env:TEST_TOKEN" },
+      },
     ],
     result: [{ message: "msg-post" }, { message: null }],
   },
@@ -1013,6 +1032,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [
       { id: "worker-1", title: "Review", kind: "cloud-agent", prompt: "Review the change" },
       { id: "worker-3", title: "Review", kind: "local-agent", prompt: "Review the change", engine: "codex", model: "model-a" },
+      { id: "worker-4", title: "Review", kind: "local-agent", prompt: "Review the change", engine: "codex", env: ["TEST_TOKEN"] },
       {
         id: "worker-2",
         title: "Review",

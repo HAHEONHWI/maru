@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   UPDATER_CHECK_INTERVAL_MS,
   UPDATER_DEFAULTS,
+  type UpdateDevice,
   type UpdateEligibility,
 } from '../../shared/updater'
 import type { JointClock, ServerPeer } from './joint'
@@ -234,12 +235,17 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function fakePeer(version: string | null, fail?: string): ServerPeer & { calls: string[] } {
+function fakePeer(
+  version: string | null,
+  fail?: string,
+  devices: readonly UpdateDevice[] = [],
+): ServerPeer & { calls: string[] } {
   let current = version
   const calls: string[] = []
   return {
     calls,
     version: async () => current,
+    devices: async () => devices,
     update: async (target) => {
       calls.push(target)
       if (fail) throw new Error(fail)
@@ -350,7 +356,11 @@ describe('joint update', () => {
   })
 
   it('stops when the server does not come back on the new version', async () => {
-    const peer: ServerPeer = { version: async () => '0.3.0', update: async () => undefined }
+    const peer: ServerPeer = {
+      version: async () => '0.3.0',
+      devices: async () => [],
+      update: async () => undefined,
+    }
     const { auto, service } = readyService(peer)
     await service.check()
 
@@ -361,6 +371,20 @@ describe('joint update', () => {
       'did not come back on 0.4.0, so it keeps 0.3.0',
     )
     expect(auto.quitAndInstall).not.toHaveBeenCalled()
+  })
+
+  it('keeps the devices the server reports in the snapshot', async () => {
+    const device: UpdateDevice = {
+      id: 'd1',
+      name: 'Test Mac',
+      version: '0.3.0',
+      online: false,
+      lastSeenAt: '2026-01-01T10:00:00.000Z',
+    }
+    const peer = fakePeer('0.3.0', undefined, [device])
+    const { service } = readyService(peer)
+    await service.check()
+    expect(service.snapshot().devices).toEqual([device])
   })
 
   it('restarts the app alone when no server answers or it is already current', async () => {

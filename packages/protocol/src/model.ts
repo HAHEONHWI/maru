@@ -1,3 +1,4 @@
+import { RELEASE_VERSION_PATTERN } from "./release-line.js";
 import {
   array,
   boolean,
@@ -314,9 +315,22 @@ const secretReasonText = string({ min: 1, max: SECRET_REASON_MAX });
 const secretTargetText = string({
   min: 1,
   max: SECRET_TARGET_MAX,
-  pattern: /^(account|connector):\S+$/,
-  message: "must be account:<id>, account:<provider>/<id>, or connector:<connector>/<label>:<field>",
+  pattern: /^(account|connector|device|env):\S+$/,
+  message:
+    "must be account:<id>, account:<provider>/<id>, connector:<connector>/<label>:<field>, device:<device>:<path>, or env:<NAME>",
 });
+
+export const ENV_SETTING_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const envSettingName = string({
+  min: 1,
+  max: 64,
+  pattern: ENV_SETTING_NAME_PATTERN,
+  message: "must be an upper-case environment variable name such as GH_TOKEN",
+});
+
+export const SECRET_CHECKS = ["anthropic-key", "openai-key", "google-key", "xai-key", "openrouter-key"] as const;
+export type SecretCheck = (typeof SECRET_CHECKS)[number];
+const secretCheckKind = oneOf(SECRET_CHECKS);
 
 export const secretOutcome = tagged("by", {
   saved: object({ last4: string({ min: 0, max: 4 }) }),
@@ -327,11 +341,14 @@ export type SecretOutcome = Infer<typeof secretOutcome>;
 
 export const secretCard = object(
   { label: secretLabelText, reason: secretReasonText, target: secretTargetText, expiresAt: timestamp },
-  { outcome: secretOutcome },
+  { outcome: secretOutcome, check: secretCheckKind },
 );
 export type SecretCard = Infer<typeof secretCard>;
 
-export const secretRequest = object({ label: secretLabelText, reason: secretReasonText, target: secretTargetText });
+export const secretRequest = object(
+  { label: secretLabelText, reason: secretReasonText, target: secretTargetText },
+  { check: secretCheckKind },
+);
 export type SecretRequest = Infer<typeof secretRequest>;
 
 export const exchange = object({
@@ -572,6 +589,15 @@ export const settings = object(
 );
 export type Settings = Infer<typeof settings>;
 
+export const releaseVersion = string({
+  min: 5,
+  max: 80,
+  pattern: RELEASE_VERSION_PATTERN,
+  message: "must be a release version",
+});
+
+const deviceOptional = { version: releaseVersion };
+
 export const DEVICE_KINDS = ["primary", "joined", "ssh", "client"] as const;
 
 const sshHost = string({ min: 1, max: 1024 });
@@ -583,6 +609,8 @@ const deviceFields = {
   lastSeenAt: nullable(timestamp),
   revoked: boolean,
 };
+
+
 
 export const DEVICE_STATES = ["online", "offline"] as const;
 
@@ -600,10 +628,10 @@ export type DeviceCapacity = Infer<typeof deviceCapacity>;
 const deviceStatus = { state: oneOf(DEVICE_STATES), capacity: deviceCapacity };
 
 export const device = tagged("kind", {
-  primary: object(deviceFields, deviceStatus),
-  joined: object(deviceFields, deviceStatus),
-  client: object(deviceFields, deviceStatus),
-  ssh: object({ ...deviceFields, sshAlias: sshHost }, deviceStatus),
+  primary: object(deviceFields, { ...deviceStatus, ...deviceOptional }),
+  joined: object(deviceFields, { ...deviceStatus, ...deviceOptional }),
+  client: object(deviceFields, { ...deviceStatus, ...deviceOptional }),
+  ssh: object({ ...deviceFields, sshAlias: sshHost }, { ...deviceStatus, ...deviceOptional }),
 });
 export type Device = Infer<typeof device>;
 export type DeviceState = (typeof DEVICE_STATES)[number];

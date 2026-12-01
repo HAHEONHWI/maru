@@ -70,6 +70,22 @@ The updater snapshot carries `server`, the paired server's release version or nu
 
 When a server read shows the app behind (on connect or reconnect), the desktop starts an update check at once instead of waiting for the 30-minute timer, unless automatic checks are off. A failure brings the icon back and shows the reason in the button's dialog. The button stays hidden while a forced update owns the screen, and `minSupported` still forces as in spec 0045.
 
+## Update hint
+
+Issue: #1182. The sidebar button stays one control. Hovering or focusing it shows one row for every device that is behind, and its `aria-label` names the same rows.
+
+| Row | Installed | Offered | Source |
+|---|---|---|---|
+| This app | the app's version | the update the app knows, or the server's version when the server is ahead | the updater snapshot |
+| Main server | `server` in the snapshot | the newest of the app, its update, and the server | `app.version` |
+| A joined device | the version it reports | the same target | `device.list` |
+
+A joined device sends its version with `features.report` (`version`, optional) after every `hello`. The primary stores it on the device row, so an offline device keeps its last known version, and `device.list` returns it as the optional `version` of a device. The main server's own row reports the server's version. A device without a version (built before #1182) is not listed.
+
+The desktop reads the list with `device.list` each time it reads the server version and keeps joined, unrevoked devices with a version in the snapshot as `devices`. The rows come from `sidebarUpdate(snapshot)`, a list ordered app, server, joined devices.
+
+Each row has one state: ready to update, downloading with the percent, updating, waiting for the device to update itself (a joined device, with its last seen time), or failed with the reason (shown on the row the click started). An offline device shows "Offline" and its last seen time. One press keeps the order of this spec: the server first, then the app. Joined devices update themselves, so they are listed but never started from the button. When only joined devices are behind, the button is shown with `aria-disabled` and a press does nothing. A forced update hides the button and the list.
+
 ## Feature lists
 
 Issue: #1184. The app, the server, and joined devices update at different times, and two builds can share a version string. A release floor blocks the whole app, so a single missing method is handled by feature lists instead. A feature is a protocol method, an event kind, or a device request. The lists are generated from the tables that run them, so nobody maintains them by hand.
@@ -94,4 +110,4 @@ Issue: #1184. The app, the server, and joined devices update at different times,
 - Server: `startReleaseCheck` with fake timers (start, 30 minutes, stop, failed read). `createSelfUpdate` with a fake installer (success, already current, failed install leaves no restart, downgrade, no install, no service, busy). The restart helper with a fake `curl` (success drops `app.previous`, timeout puts it back). `server.update` dispatch: a paired app and the CLI run it, a bot and a joined computer are refused.
 - Installer: `MARU_SERVER_KEEP_PREVIOUS=1` keeps `app.previous`.
 - Feature lists: the server's `app.version` answer lists its handlers and events; `features.report` is refused for anyone but a joined device; the primary refuses a device request the device did not list, by device name, without sending it, and maps `unknown_method` from a device with no list to the same sentence. The desktop client refuses a method the server does not list without sending it and maps `unknown_method` from a server with no list to `FeatureMissingError`; the Notes pane shows one update-needed notice and no raw error. The client reports its events only to a server that lists `features.report`, and the server then sends it no other event kind. The Notes pane does not call a server whose list lacks `vault.call`. A message of an unknown kind becomes the muted line and the rest of the conversation still loads.
-- Desktop: the updater checks on start, every 30 minutes, and on wake (fake timers). The joint update calls the server first, then `quitAndInstall`. A fake server failure and a server that never returns both leave `quitAndInstall` uncalled. A server that is behind updates from the sidebar button. A server that is ahead starts a check at once. The button appears for a mismatch either way, shows the failure reason in its dialog, and stays hidden when versions match or an update is forced.
+- Desktop: the updater checks on start, every 30 minutes, and on wake (fake timers). The joint update calls the server first, then `quitAndInstall`. A fake server failure and a server that never returns both leave `quitAndInstall` uncalled. A server that is behind updates from the sidebar button. The hint lists the app, the server, and joined devices that are behind, with an offline device and a failure reason, and lists nothing for a forced update (`sidebar-update.test.ts`). A joined device reports its version after `hello`, and `device.list` keeps it while the device is offline. A server that is ahead starts a check at once. The button appears for a mismatch either way, shows the failure reason in its dialog, and stays hidden when versions match or an update is forced.

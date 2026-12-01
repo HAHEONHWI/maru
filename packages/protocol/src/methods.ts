@@ -20,6 +20,7 @@ import {
   runRequest,
   SECRET_VALUE_MAX,
   secretCard,
+  envSettingName,
   secretRequest,
   catalogPlugin,
   connection,
@@ -109,22 +110,15 @@ import {
   collectionRow,
   collectionSort,
   usageList,
+  releaseVersion,
 } from "./model.js";
 import { DESKTOP_METHODS } from "./desktop-methods.js";
 import { DEVICE_WORK_METHODS } from "./device-work.js";
 import { execParams, execResult } from "./exec.js";
-import { RELEASE_VERSION_PATTERN } from "./release-line.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
 const empty = object({});
 const watermark = { eventSeq: seq };
-const releaseVersion = string({
-  min: 5,
-  max: 80,
-  pattern: RELEASE_VERSION_PATTERN,
-  message: "must be a release version",
-});
-
 const documentRevision = object({
   id,
   author: string({ min: 1, max: 200 }),
@@ -492,6 +486,7 @@ export const METHODS = {
         folder: filePath,
         device: id,
         model: workerModel,
+        env: array(envSettingName, { max: 8 }),
       },
     ),
     result: worker,
@@ -734,7 +729,7 @@ export const METHODS = {
     result: empty,
   },
   "features.report": {
-    params: object({}, { deviceRequests: featureList, events: featureList }),
+    params: object({}, { deviceRequests: featureList, events: featureList, version: releaseVersion }),
     result: empty,
   },
   "device.exec": {

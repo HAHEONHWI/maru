@@ -24,7 +24,7 @@ export interface ShellRun {
 }
 
 export interface ExecHost {
-  run(script: string, timeoutMs: number, signal?: AbortSignal): Promise<ShellRun>;
+  run(script: string, timeoutMs: number, signal?: AbortSignal, input?: string): Promise<ShellRun>;
   readonly tmux: Tmux;
   paneCommand(script: string): readonly string[];
 }
@@ -47,7 +47,8 @@ export async function localHost(env: NodeJS.ProcessEnv): Promise<ExecHost> {
   const path = await loginPathOf(env);
   const runEnv = { ...env, PATH: path };
   return {
-    run: (script, timeoutMs, signal) => runChild(spawn("/bin/sh", ["-c", script], childOptions(runEnv)), timeoutMs, signal),
+    run: (script, timeoutMs, signal, input) =>
+      runChild(spawn("/bin/sh", ["-c", script], childOptions(runEnv, input)), timeoutMs, signal, input),
     tmux: createTmux(env),
     paneCommand: (script) => ["/usr/bin/env", `PATH=${path}`, "/bin/sh", "-c", script],
   };
@@ -57,9 +58,9 @@ export function sshHost(alias: string, dataDir: string, env: NodeJS.ProcessEnv):
   const target: SshTarget = { host: alias, socketDir: join(dataDir, "ssh") };
   const remote = (script: string): string => `exec "\${SHELL:-/bin/sh}" -lc ${shellQuote(script)}`;
   return {
-    run: async (script, timeoutMs, signal) => {
-      const child = spawn("ssh", [...sshOptions(target), alias, remote(script)], childOptions(env));
-      const ran = await runChild(child, timeoutMs, signal);
+    run: async (script, timeoutMs, signal, input) => {
+      const child = spawn("ssh", [...sshOptions(target), alias, remote(script)], childOptions(env, input));
+      const ran = await runChild(child, timeoutMs, signal, input);
       if (!ran.timedOut && ran.code === SSH_FAILED) {
         throw new MethodError("unavailable", describeSshFailure(alias, ran.code, ran.stderr).slice(0, 2000));
       }
@@ -70,12 +71,16 @@ export function sshHost(alias: string, dataDir: string, env: NodeJS.ProcessEnv):
   };
 }
 
-function childOptions(env: NodeJS.ProcessEnv): Parameters<typeof spawn>[2] {
-  return { env, stdio: ["ignore", "pipe", "pipe"], detached: true };
+function childOptions(env: NodeJS.ProcessEnv, input?: string): Parameters<typeof spawn>[2] {
+  return { env, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true };
 }
 
-function runChild(child: ChildProcess, timeoutMs: number, signal?: AbortSignal): Promise<ShellRun> {
+function runChild(child: ChildProcess, timeoutMs: number, signal?: AbortSignal, input?: string): Promise<ShellRun> {
   return new Promise((resolve, reject) => {
+    if (input !== undefined) {
+      child.stdin?.on("error", () => undefined);
+      child.stdin?.end(input);
+    }
     let stdout = "";
     let stderr = "";
     let timedOut = false;

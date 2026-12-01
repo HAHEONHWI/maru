@@ -126,6 +126,7 @@ test("every state has a unique id and a known scenario", () => {
         "update-ready",
         "update-downloading",
         "update-server-behind",
+        "update-several",
         "uuid-bots",
         "memory-empty",
         "memory-many",
@@ -193,6 +194,16 @@ test("every state has a unique id and a known scenario", () => {
     SCENARIOS["update-server-behind"]?.query?.fakeUpdate,
     "server-behind",
   );
+  for (const [id, scenario, kind] of [
+    ["sidebar-update-hint-one", "update-ready", "ready"],
+    ["sidebar-update-hint-several", "update-several", "several"],
+  ]) {
+    const hint = STATES.find((state) => state.id === id);
+    assert.equal(hint?.scenario, scenario, id);
+    assert.equal(hint?.hover, ".sidebar-footer-update", id);
+    assert.equal(hint?.tooltip, true, id);
+    assert.equal(SCENARIOS[scenario]?.query?.fakeUpdate, kind, id);
+  }
   const restarting = STATES.find(
     (state) => state.id === "sidebar-update-restarting",
   );

@@ -33,6 +33,7 @@ export type WorkerArgs =
       readonly status?: Status;
       readonly links?: WorkerLinks;
       readonly adapter?: WorkerAdapter;
+      readonly env?: readonly string[];
     }
   | {
       readonly action: "update";
@@ -55,6 +56,7 @@ export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
                                        [--id <id>] [--bot <id>] [--conversation <id>]
                                        [--engine <name>] [--model <id>] [--folder <path>] [--device <id or name>]
                                        [--status <status>]
+                                       [--env <NAME>]…
                                        [--url <url>] [--pr <url>] [--log <path>]
                                        [--adapter cursor-cloud|github] [--adapter-arg <key=value>]…
   worker update --id <id> [--status <status>] [--title <title>] [--progress <text>] [--activity <text>]
@@ -87,6 +89,7 @@ type Bag = {
   log?: string;
   adapter?: string;
   adapterArgs?: string[];
+  env?: string[];
   positionals: string[];
 };
 
@@ -139,6 +142,7 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
           ...(args.status === undefined ? {} : { status: args.status }),
           ...(args.links === undefined ? {} : { links: args.links }),
           ...(args.adapter === undefined ? {} : { adapter: args.adapter }),
+          ...(args.env === undefined ? {} : { env: [...args.env] }),
         },
         undefined,
         env,
@@ -232,12 +236,13 @@ function parseStart(argv: readonly string[]): WorkerArgs {
     ...(bag.status === undefined ? {} : { status: bag.status }),
     ...(links === undefined ? {} : { links }),
     ...(bag.adapter === undefined ? {} : { adapter: adapterOf(bag) }),
+    ...(bag.env === undefined ? {} : { env: bag.env }),
   };
 }
 
 function parseUpdate(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.model !== undefined || bag.folder !== undefined || bag.device !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined) {
+  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.model !== undefined || bag.folder !== undefined || bag.device !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined || bag.env !== undefined) {
     throw new UsageError("usage: maru worker update --id <id>");
   }
   if (bag.id === undefined) throw new UsageError("usage: maru worker update --id <id>");
@@ -297,6 +302,7 @@ function extra(bag: Bag, allowed: readonly (keyof Bag)[]): boolean {
     "log",
     "adapter",
     "adapterArgs",
+    "env",
   ];
   return keys.some((key) => !allowed.includes(key) && bag[key] !== undefined);
 }
@@ -382,7 +388,7 @@ function parseFlags(argv: readonly string[]): Bag {
 }
 
 function flagValue(token: string): { flag: string; inline: string | null } | null {
-  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--model", "--folder", "--device", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log", "--adapter", "--adapter-arg"];
+  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--model", "--folder", "--device", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log", "--adapter", "--adapter-arg", "--env"];
   for (const flag of known) {
     if (token === flag) return { flag, inline: null };
     const prefix = `${flag}=`;
@@ -434,6 +440,7 @@ function assign(bag: Bag, flag: string, value: string): void {
   else if (flag === "--log") bag.log = single(bag.log, flag, value);
   else if (flag === "--adapter") bag.adapter = single(bag.adapter, flag, value);
   else if (flag === "--adapter-arg") bag.adapterArgs = [...(bag.adapterArgs ?? []), value];
+  else if (flag === "--env") bag.env = [...(bag.env ?? []), value];
   else throw new UsageError(`unknown option ${flag}`);
 }
 
