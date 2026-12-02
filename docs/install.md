@@ -77,7 +77,7 @@ To pair by hand instead, run `maru device pair "My Mac"` on the server. It print
 
 ## 6. Stay up to date
 
-In **Settings → General → Updates**, set **Channel** to **Beta**. The app then updates itself from the Beta feed.
+In **Settings → Updates**, set **Channel** to **Beta**. The app then updates itself from the Beta feed.
 
 To update the server, pull the source and run the step 4 command again:
 

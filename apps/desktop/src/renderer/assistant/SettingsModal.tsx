@@ -1,9 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import type { MaruBridge } from '../../shared/bridge'
-import { isBetaBuild } from '../../shared/updater'
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 import { CleanupSettings } from '../runs/CleanupSettings'
 import { MediaSizeSettings } from '../runs/MediaSizeSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
@@ -12,15 +10,15 @@ import { Icon, type IconName } from './icons'
 import { MacComputerSettings } from './MacComputerSettings'
 import { SetupCheckSettings } from './SetupCheckSettings'
 import {
-  ACCENTS,
   appearanceStore,
-  isHexColor,
+  resolveTheme,
   type ThemePreference,
   type WindowMaterial,
 } from './settings'
 import type { SettingsSection } from './Sidebar'
 import { useAssistantState, usePortalContainer } from './context'
 import { revealSelectedTab } from './settingsTabStrip'
+import { SettingsSegmented } from './SettingsSegmented'
 import { ServerDefaults } from './ServerDefaults'
 import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
@@ -44,6 +42,7 @@ import {
   useT,
   type LanguagePreference,
   type MessageKey,
+  type T,
 } from '../i18n'
 
 const THEMES: { id: ThemePreference; label: MessageKey }[] = [
@@ -63,56 +62,131 @@ const LANGUAGES: { id: LanguagePreference; label: MessageKey }[] = [
   { id: 'ko', label: 'settings.language.ko' },
 ]
 
-const ACCENT_NAMES: Record<(typeof ACCENTS)[number]['name'], MessageKey> = {
-  Sky: 'settings.accent.sky',
-  White: 'settings.accent.white',
-  Red: 'settings.accent.red',
-  Orange: 'settings.accent.orange',
-  Yellow: 'settings.accent.yellow',
-  Green: 'settings.accent.green',
-  Blue: 'settings.accent.blue',
-  Purple: 'settings.accent.purple',
-  Pink: 'settings.accent.pink',
-}
-
-const SECTIONS: {
+type NavigationItem = {
   id: SettingsSection
   label: MessageKey
   icon: IconName
-}[] = [
-  { id: 'general', label: 'settings.section.general', icon: 'settings' },
-  { id: 'notifications', label: 'settings.section.notifications', icon: 'inbox' },
-  { id: 'connection', label: 'settings.section.connection', icon: 'globe' },
-  { id: 'account', label: 'settings.section.models', icon: 'bolt' },
-  { id: 'memory', label: 'settings.section.memory', icon: 'file' },
-  { id: 'notes', label: 'notes.settings.section', icon: 'folder' },
-  { id: 'workspaces', label: 'settings.section.workspaces', icon: 'terminal' },
-  { id: 'devices', label: 'settings.section.devices', icon: 'computer' },
-  { id: 'import', label: 'settings.section.import', icon: 'download' },
-  { id: 'connectors', label: 'settings.section.connectors', icon: 'share' },
-  { id: 'setup', label: 'settings.section.setup', icon: 'shield' },
-  { id: 'cleanup', label: 'settings.section.cleanup', icon: 'tool' },
-  { id: 'usage', label: 'settings.section.usage', icon: 'usage' },
-]
-
-function isSection(value: string): value is SettingsSection {
-  return value === 'computer' || SECTIONS.some((section) => section.id === value)
+  keywords?: readonly MessageKey[]
 }
 
-function withComputer(
-  sections: { id: SettingsSection; label: MessageKey; icon: IconName }[],
-  platform: string | undefined,
-) {
-  if (platform !== 'darwin') return sections
-  const computer = {
-    id: 'computer' as const,
-    label: 'settings.section.computer' as const,
-    icon: 'computer' as const,
+const ADVANCED_LABEL = 'settings.group.advanced' as const
+const ADVANCED_COLLAPSED_KEY = 'maru.settings.advanced-collapsed'
+
+function readAdvancedOpen(): boolean {
+  try {
+    return window.localStorage.getItem(ADVANCED_COLLAPSED_KEY) !== '1'
+  } catch {
+    return true
   }
-  const at = sections.findIndex((section) => section.id === 'devices')
-  const next = sections.slice()
-  next.splice(at < 0 ? next.length : at + 1, 0, computer)
-  return next
+}
+
+function writeAdvancedOpen(open: boolean): void {
+  try {
+    if (open) window.localStorage.removeItem(ADVANCED_COLLAPSED_KEY)
+    else window.localStorage.setItem(ADVANCED_COLLAPSED_KEY, '1')
+  } catch {
+    return
+  }
+}
+
+const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
+  {
+    label: 'settings.group.app',
+    items: [
+      {
+        id: 'general',
+        label: 'settings.section.general',
+        icon: 'settings',
+        keywords: [
+          'settings.language',
+          'settings.theme',
+          'settings.transparency',
+          'system.defaults.title',
+          'system.discord.show',
+        ],
+      },
+      {
+        id: 'notifications',
+        label: 'settings.section.notifications',
+        icon: 'bell',
+        keywords: [
+          'notifications.show',
+          'notifications.sound',
+          'notifications.preview',
+          'notifications.muteBots',
+        ],
+      },
+      {
+        id: 'updates',
+        label: 'settings.section.updates',
+        icon: 'cloudDownload',
+        keywords: [
+          'settings.version',
+          'system.updates.channel',
+          'system.updates.auto',
+          'system.updates.channel.beta',
+        ],
+      },
+    ],
+  },
+  {
+    label: 'settings.group.bots',
+    items: [
+      { id: 'account', label: 'settings.section.models', icon: 'bolt' },
+      { id: 'usage', label: 'settings.section.usage', icon: 'usage' },
+      { id: 'memory', label: 'settings.section.memory', icon: 'file' },
+      {
+        id: 'notes',
+        label: 'notes.settings.section',
+        icon: 'folder',
+        keywords: ['notes.settings.vault'],
+      },
+    ],
+  },
+  {
+    label: 'settings.group.connections',
+    items: [
+      { id: 'connection', label: 'settings.section.connection', icon: 'globe' },
+      { id: 'devices', label: 'settings.section.devices', icon: 'computer' },
+      { id: 'connectors', label: 'settings.section.connectors', icon: 'share' },
+    ],
+  },
+  {
+    label: ADVANCED_LABEL,
+    items: [
+      { id: 'workspaces', label: 'settings.section.workspaces', icon: 'terminal' },
+      { id: 'import', label: 'settings.section.import', icon: 'download' },
+      {
+        id: 'computer',
+        label: 'settings.section.computer',
+        icon: 'eye',
+        keywords: ['system.mac.accessibility', 'system.mac.screenRecording'],
+      },
+      { id: 'setup', label: 'settings.section.setup', icon: 'shield' },
+      { id: 'cleanup', label: 'settings.section.cleanup', icon: 'tool' },
+    ],
+  },
+]
+
+const compactSettings = '(max-width: 760px)'
+
+function subscribeToSettingsWidth(listener: () => void) {
+  const query = window.matchMedia?.(compactSettings)
+  query?.addEventListener('change', listener)
+  return () => query?.removeEventListener('change', listener)
+}
+
+function isCompactSettings() {
+  return window.matchMedia?.(compactSettings)?.matches ?? false
+}
+
+function searchText(value: string) {
+  return value.normalize('NFKC').toLocaleLowerCase().trim()
+}
+
+function matchesSearch(item: NavigationItem, terms: string[], t: T) {
+  const labels = [item.label, ...(item.keywords ?? [])].map((key) => searchText(t(key)))
+  return terms.every((term) => labels.some((label) => label.includes(term)))
 }
 
 function isTheme(value: string): value is ThemePreference {
@@ -131,125 +205,48 @@ export function LanguagePicker() {
   const t = useT()
   const preference = useLanguagePreference()
   return (
-    <RadioGroup.Root
-      className="segmented"
-      aria-label={t('settings.language')}
-      orientation="horizontal"
+    <SettingsSegmented
+      label={t('settings.language')}
       value={preference}
+      choices={LANGUAGES.map(({ id, label }) => ({
+        id,
+        label: t(label),
+        lang: id === 'system' ? undefined : id,
+      }))}
       onValueChange={(value) => {
         if (isLanguageChoice(value)) languageStore.set(value)
       }}
-    >
-      {LANGUAGES.map((language) => (
-        <RadioGroup.Item
-          key={language.id}
-          value={language.id}
-          className="segment"
-          lang={language.id === 'system' ? undefined : language.id}
-        >
-          {t(language.label)}
-        </RadioGroup.Item>
-      ))}
-    </RadioGroup.Root>
+    />
   )
 }
 
-function AccentPicker() {
+function General() {
   const t = useT()
   const appearance = useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get)
-  const [draft, setDraft] = useState(appearance.accent)
-  const current = appearance.accent.toLowerCase()
-  return (
-    <div className="accent-picker">
-      <RadioGroup.Root
-        className="swatches"
-        aria-label={t('settings.accentColor')}
-        orientation="horizontal"
-        value={ACCENTS.some((accent) => accent.value === current) ? current : ''}
-        onValueChange={(accent) => {
-          setDraft(accent)
-          appearanceStore.set({ ...appearance, accent })
-        }}
-      >
-        {ACCENTS.map((accent) => (
-          <RadioGroup.Item
-            key={accent.value}
-            value={accent.value}
-            className="swatch"
-            aria-label={t(ACCENT_NAMES[accent.name])}
-            style={{ background: accent.value }}
-          />
-        ))}
-      </RadioGroup.Root>
-      <input
-        className="hex-input"
-        aria-label={t('settings.customAccent')}
-        spellCheck={false}
-        maxLength={7}
-        value={draft}
-        aria-invalid={!isHexColor(draft)}
-        onChange={(event) => {
-          const value = event.target.value.trim()
-          setDraft(value)
-          if (isHexColor(value)) appearanceStore.set({ ...appearance, accent: value.toLowerCase() })
-        }}
-      />
-    </div>
-  )
-}
+  const themeChange = useRef(0)
 
-function AboutBuildLabel({ versions }: { versions: MaruBridge['versions'] | null }) {
-  const t = useT()
-  const [appVersion, setAppVersion] = useState<string | null>(null)
-
-  useEffect(() => {
-    const api = window.maru?.updater
-    if (!api) return
-    let live = true
-    void api.get().then((snapshot) => {
-      if (live) setAppVersion(snapshot.currentVersion)
-    })
-    const stop = api.onChange((snapshot) => {
-      if (live) setAppVersion(snapshot.currentVersion)
-    })
-    return () => {
-      live = false
-      stop()
+  function changeTheme(theme: string) {
+    if (!isTheme(theme)) return
+    const change = ++themeChange.current
+    const update = () => {
+      if (change === themeChange.current) appearanceStore.set({ ...appearanceStore.get(), theme })
     }
-  }, [])
+    if (
+      typeof document.startViewTransition !== 'function' ||
+      resolveTheme(appearanceStore.get().theme) === resolveTheme(theme) ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)').matches
+    ) {
+      update()
+      return
+    }
 
-  const betaBuild = appVersion !== null && isBetaBuild(appVersion)
-  const versionDescription = betaBuild
-    ? t('settings.version.beta')
-    : t('settings.version.installed')
-  const versionLabel = appVersion
-    ? betaBuild
-      ? t('settings.version.betaLabel', { version: appVersion })
-      : appVersion
-    : t('settings.browserPreview')
+    const transition = document.startViewTransition({
+      types: ['settings-theme'],
+      update: () => flushSync(update),
+    })
+    void transition.ready.catch(() => undefined)
+  }
 
-  return (
-    <Group title={t('settings.about')}>
-      <Row label={t('settings.version')} description={versionDescription}>
-        <span className="settings-value">{versionLabel}</span>
-      </Row>
-      <Row label={t('settings.copyright')} description={t('settings.copyrightDescription')}>
-        <span className="settings-value">Geunyoung Chae (chaeyn)</span>
-      </Row>
-      <Row label={t('settings.runtime')} description={t('settings.runtimeDescription')}>
-        <span className="settings-value">
-          {versions
-            ? `Electron ${versions.electron} · Chrome ${versions.chrome}`
-            : t('settings.browserPreview')}
-        </span>
-      </Row>
-    </Group>
-  )
-}
-
-function General({ versions }: { versions: MaruBridge['versions'] | null }) {
-  const t = useT()
-  const appearance = useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get)
   return (
     <>
       <Group title={t('settings.appearance')}>
@@ -257,59 +254,33 @@ function General({ versions }: { versions: MaruBridge['versions'] | null }) {
           <LanguagePicker />
         </Row>
         <Row label={t('settings.theme')} description={t('settings.themeDescription')}>
-          <RadioGroup.Root
-            className="segmented"
-            aria-label={t('settings.theme')}
-            orientation="horizontal"
+          <SettingsSegmented
+            label={t('settings.theme')}
             value={appearance.theme}
-            onValueChange={(theme) => {
-              if (isTheme(theme)) appearanceStore.set({ ...appearance, theme })
-            }}
-          >
-            {THEMES.map((theme) => (
-              <RadioGroup.Item key={theme.id} value={theme.id} className="segment">
-                {t(theme.label)}
-              </RadioGroup.Item>
-            ))}
-          </RadioGroup.Root>
+            choices={THEMES.map(({ id, label }) => ({ id, label: t(label) }))}
+            onValueChange={changeTheme}
+          />
         </Row>
         <Row label={t('settings.transparency')} description={t('settings.transparencyDescription')}>
-          <RadioGroup.Root
-            className="segmented"
-            aria-label={t('settings.transparency')}
-            orientation="horizontal"
+          <SettingsSegmented
+            label={t('settings.transparency')}
             value={appearance.material}
+            choices={MATERIALS.map(({ id, label }) => ({ id, label: t(label) }))}
             onValueChange={(material) => {
               if (isMaterial(material)) appearanceStore.set({ ...appearance, material })
             }}
-          >
-            {MATERIALS.map((material) => (
-              <RadioGroup.Item key={material.id} value={material.id} className="segment">
-                {t(material.label)}
-              </RadioGroup.Item>
-            ))}
-          </RadioGroup.Root>
-        </Row>
-        <Row label={t('settings.accent')} description={t('settings.accentDescription')}>
-          <AccentPicker />
+          />
         </Row>
       </Group>
       <ServerDefaults />
       <DiscordPresenceSettings />
-      <UpdateSettings />
-      <AboutBuildLabel versions={versions} />
     </>
   )
-}
-
-function Usage() {
-  return <UsageSettings />
 }
 
 type Props = {
   section: SettingsSection
   memoryAgentId?: string | undefined
-  versions: MaruBridge['versions'] | null
   connection: ConnectionApi | null
   onSectionChange(section: SettingsSection): void
   onClose(): void
@@ -318,7 +289,6 @@ type Props = {
 export function SettingsModal({
   section,
   memoryAgentId,
-  versions,
   connection,
   onSectionChange,
   onClose,
@@ -326,25 +296,60 @@ export function SettingsModal({
   const t = useT()
   const container = usePortalContainer()
   const tabsRef = useRef<HTMLDivElement>(null)
+  const advancedToggleRef = useRef<HTMLButtonElement>(null)
   const devices = useServerDevices()
   const serverPaired = devices.state !== 'off'
   const connectorsApi = useServerConnectorsApi()
   const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
   const agents = useAssistantState().index.agents
-  const sections = withComputer(
-    SECTIONS.filter(
-      (candidate) =>
-        ((candidate.id !== 'devices' && candidate.id !== 'import') || serverPaired) &&
-        (candidate.id !== 'connectors' || connectorsShown),
-    ),
-    window.maru?.platform,
-  )
-  const shown = sections.some((candidate) => candidate.id === section) ? section : 'general'
+  const [query, setQuery] = useState('')
+  const [advancedOpen, setAdvancedOpen] = useState(readAdvancedOpen)
+  const compact = useSyncExternalStore(subscribeToSettingsWidth, isCompactSettings)
+  const groups = NAVIGATION.map(({ label, items }) => ({
+    label,
+    items: items.filter(({ id }) => {
+      if (id === 'computer') return window.maru?.platform === 'darwin'
+      if (id === 'devices' || id === 'import') return serverPaired
+      if (id === 'connectors') return connectorsShown
+      return true
+    }),
+  }))
+  const sections = groups.flatMap(({ items }) => items)
+  const shown = sections.some(({ id }) => id === section) ? section : 'general'
+  const terms = searchText(query).split(/\s+/).filter(Boolean)
+  const searching = terms.length > 0
+  const matchingGroups = groups
+    .map(({ label, items }) => ({
+      label,
+      items: searching
+        ? items.filter((item) => matchesSearch(item, terms, t))
+        : label === ADVANCED_LABEL && !advancedOpen
+          ? items.filter(({ id }) => id === shown)
+          : items,
+    }))
+    .filter(({ items }) => items.length > 0)
+
+  function selectSection(value: string) {
+    const next = sections.find(({ id }) => id === value)
+    if (!next) return
+    setQuery('')
+    onSectionChange(next.id)
+  }
+
   useLayoutEffect(() => {
     const list = tabsRef.current
     if (!list) return
-    const reveal = () => revealSelectedTab(list)
-    reveal()
+    const reveal = () => {
+      if (!list.contains(document.activeElement)) revealSelectedTab(list)
+    }
+    revealSelectedTab(list)
+    if (advancedOpen && document.activeElement === advancedToggleRef.current) {
+      const group = list.querySelector('[data-advanced]')
+      const tab =
+        group?.querySelector<HTMLElement>('[aria-selected="true"]') ??
+        group?.querySelector<HTMLElement>('[role="tab"]')
+      tab?.focus()
+    }
     window.addEventListener('resize', reveal)
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal)
     observer?.observe(list)
@@ -352,74 +357,164 @@ export function SettingsModal({
       window.removeEventListener('resize', reveal)
       observer?.disconnect()
     }
-  }, [shown])
+  }, [advancedOpen, compact, shown, query, sections.length, t])
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
-          <Dialog.Content className="modal" aria-describedby={undefined}>
+          <Dialog.Content
+            className="modal"
+            aria-describedby={undefined}
+            onOpenAutoFocus={(event) => {
+              if (!(event.currentTarget instanceof HTMLElement)) return
+              event.preventDefault()
+              event.currentTarget.focus({ preventScroll: true })
+            }}
+            onEscapeKeyDown={(event) => {
+              if (!query) return
+              event.preventDefault()
+              setQuery('')
+            }}
+          >
             <Tabs.Root
               className="modal-tabs"
-              orientation="vertical"
+              orientation={compact ? 'horizontal' : 'vertical'}
+              activationMode="manual"
               value={shown}
-              onValueChange={(value) => isSection(value) && onSectionChange(value)}
+              onValueChange={selectSection}
             >
               <div className="modal-nav">
-                <Dialog.Title className="modal-nav-title">{t('settings.title')}</Dialog.Title>
-                <Tabs.List
-                  ref={tabsRef}
-                  className="modal-nav-list"
-                  aria-label={t('settings.sections')}
-                >
-                  {sections.map((candidate) => (
-                    <Tabs.Trigger
-                      key={candidate.id}
-                      value={candidate.id}
-                      className="modal-nav-item"
+                <div className="modal-nav-header">
+                  <Dialog.Title className="modal-nav-title">{t('settings.title')}</Dialog.Title>
+                  <Dialog.Close asChild>
+                    <IconButton
+                      label={t('settings.closeSettings')}
+                      icon="close"
+                      iconSize={16}
+                      className="icon-button modal-close"
+                    />
+                  </Dialog.Close>
+                </div>
+                <label className="modal-search">
+                  <Icon name="search" size={16} />
+                  <input
+                    className="modal-search-input"
+                    type="search"
+                    aria-label={t('settings.search')}
+                    placeholder={t('settings.search')}
+                    value={query}
+                    onChange={(event) => setQuery(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                      const match = matchingGroups[0]?.items[0]
+                      if (!match || !searching) return
+                      event.preventDefault()
+                      tabsRef.current?.querySelector<HTMLElement>('[role="tab"]')?.focus()
+                      selectSection(match.id)
+                    }}
+                  />
+                </label>
+                {(matchingGroups.length > 0 || !searching) && (
+                  <div className="modal-nav-options">
+                    <Tabs.List
+                      ref={tabsRef}
+                      className="modal-nav-list"
+                      aria-label={t('settings.sections')}
                     >
-                      <Icon name={candidate.icon} />
-                      {t(candidate.label)}
-                    </Tabs.Trigger>
-                  ))}
-                </Tabs.List>
+                      {matchingGroups.map(({ label, items }) => (
+                        <div
+                          key={label}
+                          className="modal-nav-group"
+                          data-advanced={label === ADVANCED_LABEL || undefined}
+                          role="group"
+                          aria-label={t(label)}
+                        >
+                          {label !== ADVANCED_LABEL && (
+                            <p className="modal-nav-group-label" aria-hidden="true">
+                              {t(label)}
+                            </p>
+                          )}
+                          {items.map((item) => (
+                            <Tabs.Trigger
+                              key={item.id}
+                              value={item.id}
+                              className="modal-nav-item"
+                              onClick={() => {
+                                if (item.id === shown) setQuery('')
+                              }}
+                            >
+                              <Icon name={item.icon} size={16} />
+                              <span>{t(item.label)}</span>
+                            </Tabs.Trigger>
+                          ))}
+                        </div>
+                      ))}
+                    </Tabs.List>
+                    {!searching && (
+                      <button
+                        type="button"
+                        ref={advancedToggleRef}
+                        className="modal-nav-item modal-advanced-toggle"
+                        aria-expanded={advancedOpen}
+                        onClick={() => {
+                          writeAdvancedOpen(!advancedOpen)
+                          setAdvancedOpen(!advancedOpen)
+                        }}
+                      >
+                        <span>{t(ADVANCED_LABEL)}</span>
+                        <Icon name={advancedOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+                      </button>
+                    )}
+                  </div>
+                )}
+                {matchingGroups.length === 0 && (
+                  <p className="modal-nav-empty" role="status">
+                    {t('settings.searchEmpty')}
+                  </p>
+                )}
               </div>
               {sections.map((candidate) => (
-                <Tabs.Content key={candidate.id} value={candidate.id} className="modal-body">
+                <Tabs.Content
+                  key={candidate.id}
+                  value={candidate.id}
+                  className="modal-body"
+                  aria-label={t(candidate.label)}
+                >
                   <header className="modal-header">
-                    <h3 className="modal-title">{t(candidate.label)}</h3>
-                    <Dialog.Close asChild>
-                      <IconButton label={t('settings.closeSettings')} icon="close" iconSize={16} />
-                    </Dialog.Close>
+                    <h2 className="modal-title">{t(candidate.label)}</h2>
                   </header>
-                  {candidate.id === 'general' && <General versions={versions} />}
-                  {candidate.id === 'notifications' && <NotificationsSettings />}
-                  {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
-                  {candidate.id === 'account' && (
-                    <AccountSettings onOpenConnection={() => onSectionChange('connection')} />
-                  )}
-                  {candidate.id === 'memory' && <MemorySettings initialAgentId={memoryAgentId} />}
-                  {candidate.id === 'notes' && <NotesSettings />}
-                  {candidate.id === 'workspaces' && <WorkspacesSettings />}
-                  {candidate.id === 'devices' && (
-                    <DevicesSettings connection={connection?.maruServer ?? null} />
-                  )}
-                  {candidate.id === 'import' && (
-                    <ImportSettings
-                      api={importApi()}
-                      bots={agents.map((agent) => ({ id: agent.id, name: agent.name }))}
-                      devices={devices}
-                    />
-                  )}
-                  {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
-                  {candidate.id === 'setup' && <SetupCheckSettings />}
-                  {candidate.id === 'computer' && <MacComputerSettings />}
-                  {candidate.id === 'cleanup' && (
-                    <>
-                      <MediaSizeSettings />
-                      <CleanupSettings />
-                    </>
-                  )}
-                  {candidate.id === 'usage' && <Usage />}
+                  <div className="modal-settings-groups">
+                    {candidate.id === 'general' && <General />}
+                    {candidate.id === 'notifications' && <NotificationsSettings />}
+                    {candidate.id === 'connection' && <ConnectionSettings api={connection} />}
+                    {candidate.id === 'account' && (
+                      <AccountSettings onOpenConnection={() => selectSection('connection')} />
+                    )}
+                    {candidate.id === 'memory' && <MemorySettings initialAgentId={memoryAgentId} />}
+                    {candidate.id === 'notes' && <NotesSettings />}
+                    {candidate.id === 'workspaces' && <WorkspacesSettings />}
+                    {candidate.id === 'devices' && (
+                      <DevicesSettings connection={connection?.maruServer ?? null} />
+                    )}
+                    {candidate.id === 'import' && (
+                      <ImportSettings
+                        api={importApi()}
+                        bots={agents.map((agent) => ({ id: agent.id, name: agent.name }))}
+                        devices={devices}
+                      />
+                    )}
+                    {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
+                    {candidate.id === 'setup' && <SetupCheckSettings />}
+                    {candidate.id === 'computer' && <MacComputerSettings />}
+                    {candidate.id === 'cleanup' && (
+                      <>
+                        <MediaSizeSettings />
+                        <CleanupSettings />
+                      </>
+                    )}
+                    {candidate.id === 'usage' && <UsageSettings />}
+                    {candidate.id === 'updates' && <UpdateSettings />}
+                  </div>
                 </Tabs.Content>
               ))}
             </Tabs.Root>

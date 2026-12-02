@@ -1,7 +1,7 @@
 import type { HandoffDefault } from '@chaeyn/maru-protocol'
 import {
-  AVATAR_COLORS,
   avatarColor,
+  colorSlotOf,
   DISPLAY_NAME_MAX,
   isColorSlot,
   parseAvatarId,
@@ -62,12 +62,6 @@ export type ServerSettingsApi = {
   readProfile(): Promise<ServerProfileResult>
   writeProfile(input: ServerProfileWrite): Promise<ServerProfileResult>
   onChange(listener: (snapshot: ServerSettingsSnapshot) => void): () => void
-}
-
-export function colorSlotOf(color: string | undefined): number | undefined {
-  if (color === undefined) return undefined
-  const at = AVATAR_COLORS.findIndex((entry) => entry.body.toLowerCase() === color.toLowerCase())
-  return at < 0 ? undefined : at + 1
 }
 
 export function serverBotAppearance(appearance: {

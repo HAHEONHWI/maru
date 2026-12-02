@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { PaneNode } from '../../shared/workspace-layout'
-import { useAssistant } from '../assistant/context'
+import { useAgentAppearanceSync, useBotAccent } from '../assistant/agentAppearance'
+import { useAssistant, useAssistantState } from '../assistant/context'
+import { selectCurrentAgent } from '../assistant/store'
 import { PaneBody, PaneWindowProvider } from './PaneBodies'
 import { focusPaneContent } from './focusPaneContent'
 import { matchPaneKey, paneAriaKeyshortcuts, isShortcutBlockedTarget } from './workspaceKeys'
@@ -28,6 +30,9 @@ export function PopoutWindow({
   const t = useT()
   const [pane, setPane] = useState<PaneNode | null>(null)
   const [error, setError] = useState<MessageKey | null>(null)
+  const agent = selectCurrentAgent(useAssistantState())
+  useAgentAppearanceSync(pane?.kind === 'chat')
+  useBotAccent(pane?.kind === 'chat' ? agent : null)
 
   useEffect(() => {
     let cancelled = false

@@ -1,10 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useRef, type ReactNode } from 'react'
 import {
-  AVATAR_COLOR_COUNT,
+  AVATAR_COLORS,
   AVATAR_IDS,
   AVATAR_LABELS,
-  avatarColor,
   DISPLAY_NAME_MAX,
   type AvatarId,
 } from '../../shared/agent-appearance'
@@ -145,22 +144,19 @@ export function BotFormDialog({
                   aria-label={t('sidebar.color')}
                   disabled={busy}
                 >
-                  {Array.from({ length: AVATAR_COLOR_COUNT }, (_, index) => {
-                    const slot = index + 1
-                    return (
-                      <button
-                        key={slot}
-                        type="button"
-                        className="new-bot-color"
-                        role="radio"
-                        aria-checked={colorSlot === slot}
-                        aria-label={t('sidebar.colorSlot', { slot })}
-                        data-selected={colorSlot === slot || undefined}
-                        style={{ background: avatarColor(slot).body }}
-                        onClick={() => onColorChange(slot)}
-                      />
-                    )
-                  })}
+                  {AVATAR_COLORS.map(({ slot, body, label }) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      className="new-bot-color"
+                      role="radio"
+                      aria-checked={colorSlot === slot}
+                      aria-label={t(label)}
+                      data-selected={colorSlot === slot || undefined}
+                      style={{ background: body }}
+                      onClick={() => onColorChange(slot)}
+                    />
+                  ))}
                 </fieldset>
 
                 {notice}

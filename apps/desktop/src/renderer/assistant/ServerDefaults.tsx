@@ -61,6 +61,7 @@ export function ServerDefaults() {
       <Row label={t('system.defaults.effort')} description={t('system.defaults.effortDescription')}>
         <ChoiceMenu
           name={t('system.defaults.effortName')}
+          compact
           text={
             defaults
               ? defaults.effort
@@ -90,6 +91,7 @@ export function ServerDefaults() {
         >
           <ChoiceMenu
             name={t('system.defaults.locationName')}
+            compact
             icon="computer"
             text={defaults ? serverLocationLabel(locations, defaults.device) : t('common.loading')}
             availability={availability}

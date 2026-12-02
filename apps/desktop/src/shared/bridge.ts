@@ -38,8 +38,11 @@ import type { LanguageApi } from './i18n/ipc'
 import type { WindowFullscreenApi } from './window-fullscreen'
 import type { ResolvedTheme, WindowMaterial } from './window-material'
 
+export const LOCAL_ACCOUNT_NAME_CHANNEL = 'local-account:name'
+
 export interface MaruBridge {
   readonly platform: string
+  readonly localAccountName?: () => Promise<string | null>
   readonly versions: {
     readonly electron: string
     readonly chrome: string

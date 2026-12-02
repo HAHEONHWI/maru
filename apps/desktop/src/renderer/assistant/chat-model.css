@@ -3,10 +3,15 @@
   min-width: 0;
 }
 
+.modal-settings-groups > .settings-group + .chat-model-settings,
+.modal-settings-groups > .chat-model-settings + .settings-lede {
+  margin-block-start: var(--space-6);
+}
+
 .chat-model-split {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: inherit;
   gap: var(--space-1);
   width: 100%;
   min-width: 0;

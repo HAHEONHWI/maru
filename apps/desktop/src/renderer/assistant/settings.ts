@@ -7,45 +7,24 @@ export type { WindowMaterial }
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 
-export type Appearance = { theme: ThemePreference; accent: string; material: WindowMaterial }
-
-export const ACCENTS = [
-  { name: 'Sky', value: '#38bdf8' },
-  { name: 'White', value: '#f4f4f5' },
-  { name: 'Red', value: '#ff5d5d' },
-  { name: 'Orange', value: '#ff9f43' },
-  { name: 'Yellow', value: '#f5c14a' },
-  { name: 'Green', value: '#3fbf7f' },
-  { name: 'Blue', value: '#4c8dff' },
-  { name: 'Purple', value: '#9b7bff' },
-  { name: 'Pink', value: '#f06292' },
-] as const
-
-const DEFAULT_ACCENT = '#38bdf8'
+export type Appearance = { theme: ThemePreference; material: WindowMaterial }
 
 const DEFAULT_APPEARANCE: Appearance = {
   theme: 'system',
-  accent: DEFAULT_ACCENT,
   material: 'solid',
 }
 
 const STORAGE_KEY = 'maru.appearance'
 const RETIRED_KEYS = ['maru.show-test-sessions']
-const HEX = /^#[0-9a-f]{6}$/i
 const DARK_QUERY = '(prefers-color-scheme: dark)'
-
-export function isHexColor(value: string): boolean {
-  return HEX.test(value)
-}
 
 function parseAppearance(raw: string | null): Appearance {
   if (!raw) return DEFAULT_APPEARANCE
   const value: unknown = JSON.parse(raw)
   if (typeof value !== 'object' || value === null) return DEFAULT_APPEARANCE
-  const { theme, accent, material } = value as Record<string, unknown>
+  const { theme, material } = value as Record<string, unknown>
   return {
     theme: theme === 'light' || theme === 'dark' || theme === 'system' ? theme : 'system',
-    accent: typeof accent === 'string' && isHexColor(accent) ? accent : DEFAULT_APPEARANCE.accent,
     material: isWindowMaterial(material) ? material : 'solid',
   }
 }
@@ -77,45 +56,18 @@ export function sidebarSurfaceColor(theme: 'dark' | 'light'): string {
   return THEME_SURFACES[theme].sidebar
 }
 
-function contrastOn(hex: string): string {
-  const channel = (offset: number) => {
-    const value = parseInt(hex.slice(offset, offset + 2), 16) / 255
-    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-  }
-  const luminance = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
-  return luminance > 0.4 ? 'var(--ink-dark)' : 'var(--ink-light)'
-}
-
 function apply(appearance: Appearance): void {
   const root = document.documentElement
   const theme = resolveTheme(appearance.theme)
-  const ink = contrastOn(appearance.accent)
   const bg = THEME_SURFACES[theme].bg
   const bgSidebar = sidebarSurfaceColor(theme)
   const chrome = THEME_SURFACES[theme].chrome
-  const transparent = appearance.material === 'transparent'
-  const chromeBg = transparent ? 'transparent' : bg
-  const chromeBar = transparent
-    ? theme === 'dark'
-      ? 'color-mix(in srgb, var(--bg-chrome) 58%, transparent)'
-      : 'color-mix(in srgb, var(--bg-chrome) 62%, transparent)'
-    : chrome
-  const chromeSidebar = transparent
-    ? theme === 'dark'
-      ? 'color-mix(in srgb, var(--bg-sidebar) 72%, transparent)'
-      : 'color-mix(in srgb, var(--bg-sidebar) 74%, transparent)'
-    : bgSidebar
   root.dataset['theme'] = theme
   root.dataset['material'] = appearance.material
-  root.style.setProperty('--accent', appearance.accent)
-  root.style.setProperty('--on-accent', ink)
   root.style.setProperty('--bg', bg)
   root.style.setProperty('--bg-pane', bg)
   root.style.setProperty('--bg-chrome', chrome)
   root.style.setProperty('--bg-sidebar', bgSidebar)
-  root.style.setProperty('--chrome-bg', chromeBg)
-  root.style.setProperty('--chrome-bar', chromeBar)
-  root.style.setProperty('--chrome-sidebar', chromeSidebar)
   void window.maru?.setWindowMaterial(appearance.material, theme)
 }
 

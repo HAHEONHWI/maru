@@ -64,9 +64,9 @@ export function ModelsProviders({ onOpenConnection }: { onOpenConnection?(): voi
     <section className="settings-group" aria-label={t('models.providers.title')}>
       <h4 className="settings-group-title">{t('models.providers.title')}</h4>
       <div className="settings-card models-providers">
-        {loading ? <p className="models-status">{t('models.providers.loading')}</p> : null}
+        {loading ? <p className="settings-empty">{t('models.providers.loading')}</p> : null}
         {!loading && groups.length === 0 && failed.length === 0 ? (
-          <p className="models-status">{t('models.providers.empty')}</p>
+          <p className="settings-empty">{t('models.providers.empty')}</p>
         ) : null}
         <ul>
           {groups.map((group, index) => {
@@ -156,7 +156,9 @@ function ProviderRow({
       <ProviderMark id={providerMarkId(providerKey.replace(/^api:/, ''))} />
       <div>
         <div className="models-name">{title}</div>
-        <div className="models-kind">{kindLine}</div>
+        <div className="models-kind" title={kindLine}>
+          {kindLine}
+        </div>
       </div>
       <span className="models-meter">{shown !== null ? <UsageRing used={shown} /> : null}</span>
       <span className="models-status" title={label}>

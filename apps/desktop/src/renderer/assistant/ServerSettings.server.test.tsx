@@ -188,7 +188,7 @@ describe('Edit agent on Maru Server', () => {
       target: { value: 'Researcher' },
     })
     fireEvent.click(view.getByRole('radio', { name: 'Gem' }))
-    fireEvent.click(view.getByRole('radio', { name: 'Color 2' }))
+    fireEvent.click(view.getByRole('radio', { name: 'Lavender' }))
     await act(async () => {
       fireEvent.click(view.getByRole('button', { name: 'Save' }))
     })
@@ -199,11 +199,11 @@ describe('Edit agent on Maru Server', () => {
       id: 'helper',
       key: expect.any(String),
       name: 'Researcher',
-      appearance: { avatar: 'gem', color: '#8B5CF6' },
+      appearance: { avatar: 'gem', color: '#C7A7F5' },
     })
     expect(server.bots()[0]).toMatchObject({
       name: 'Researcher',
-      appearance: { avatar: 'gem', color: '#8B5CF6' },
+      appearance: { avatar: 'gem', color: '#C7A7F5' },
     })
     expect(clearPrefs).toHaveBeenCalledWith('helper', null)
     expect(server.requests.some((request) => request.method === 'prefs.appearance.set')).toBe(false)

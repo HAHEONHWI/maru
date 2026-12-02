@@ -130,10 +130,11 @@ describe('sidebar footer', () => {
     expect(account.textContent).toBe('YYou')
     expect(account.querySelector('.icon')).toBeNull()
     await act(async () => {
-      fireEvent.pointerDown(account, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+      fireEvent.keyDown(account, { key: 'ArrowDown' })
     })
     expect(await screen.findByRole('menuitem', { name: 'Connection' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeTruthy()
+    const settings = screen.getByRole('menuitem', { name: 'Settings' })
+    expect(settings.getAttribute('aria-keyshortcuts')).toBe('Control+,')
     fireEvent.click(screen.getByRole('menuitem', { name: 'Usage' }))
     expect(onOpenSettings).toHaveBeenCalledWith('usage')
   })

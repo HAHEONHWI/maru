@@ -32,6 +32,7 @@ export function ChoiceMenu({
   value,
   align,
   side = 'top',
+  compact,
   status,
   open,
   onOpen,
@@ -48,6 +49,7 @@ export function ChoiceMenu({
   value: string
   align: 'start' | 'end'
   side?: 'top' | 'bottom'
+  compact?: boolean
   status?: MenuStatus | null
   open?: boolean
   onOpen?: () => void
@@ -97,6 +99,7 @@ export function ChoiceMenu({
       <DropdownMenu.Portal container={container}>
         <DropdownMenu.Content
           className={rows > SCROLL_AFTER ? 'menu menu-scroll' : 'menu'}
+          data-size={compact ? 'compact' : undefined}
           side={side}
           align={align}
           sideOffset={6}

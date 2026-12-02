@@ -79,7 +79,14 @@ export function orderAgents(agents: readonly Agent[], savedOrder: readonly strin
   return ordered
 }
 
-export function reorderIds(ids: readonly string[], fromId: string, toId: string): string[] {
+export type BotDropPosition = 'before' | 'after'
+
+export function reorderIds(
+  ids: readonly string[],
+  fromId: string,
+  toId: string,
+  position: BotDropPosition,
+): string[] {
   if (fromId === toId) return [...ids]
   const fromIndex = ids.indexOf(fromId)
   const toIndex = ids.indexOf(toId)
@@ -87,7 +94,8 @@ export function reorderIds(ids: readonly string[], fromId: string, toId: string)
   const next = [...ids]
   const [moved] = next.splice(fromIndex, 1)
   if (moved === undefined) return [...ids]
-  next.splice(toIndex, 0, moved)
+  const insertionIndex = toIndex + (position === 'after' ? 1 : 0) - (fromIndex < toIndex ? 1 : 0)
+  next.splice(insertionIndex, 0, moved)
   return next
 }
 

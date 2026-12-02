@@ -1,9 +1,9 @@
-import { useMemo, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
 import { documentShortcutLabel } from '../appShortcuts'
 import { searchDocuments } from '../artifacts/commands'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar } from './Avatar'
+import { AgentAvatar, Avatar } from './Avatar'
 import { BotComputerStatus } from './BotComputer'
 import { ConversationMenu } from './ConversationMenu'
 import { shortcutLabel, useAssistant, useAssistantState } from './context'
@@ -12,6 +12,8 @@ import { selectCurrentAgent, type AssistantState } from './store'
 import { resolveTheme, useAppearance } from './settings'
 import { IconButton } from './ui'
 import { useT } from '../i18n'
+import { isSplit } from '../workspace/splitTree'
+import { focusedChatPane, useWorkspaceState } from '../workspace/workspaceStore'
 
 function ContextChip({
   state,
@@ -34,14 +36,15 @@ function ContextChip({
     return (
       <div
         className="context-chip"
-        data-static="true"
+        data-team=""
         aria-label={t('sidebar.titlebar.teamLabel', { name })}
       >
+        {agent && (
+          <span className="bot-avatar-frame">
+            <Avatar appearance={appearance} size="xs" variant="character" />
+          </span>
+        )}
         <span className="context-chip-name">{name}</span>
-        <span className="context-chip-sep" aria-hidden="true">
-          ·
-        </span>
-        <span className="context-chip-session">{t('sidebar.titlebar.team')}</span>
       </div>
     )
   }
@@ -104,17 +107,55 @@ export function TitleBar({
   const t = useT()
   const { platform } = useAssistant()
   const state = useAssistantState()
+  const workspace = useWorkspaceState()
+  const titlebar = useRef<HTMLElement>(null)
+  const chatPaneId = focusedChatPane(
+    workspace.tree,
+    workspace.maximizedPaneId ?? workspace.focusedPaneId,
+  )?.id
+
+  useLayoutEffect(() => {
+    if (collapsed || !isSplit(workspace.tree)) return
+    const bar = titlebar.current
+    const area = bar?.closest('.assistant')?.querySelector(':scope > .assistant-body > .workspace')
+    const chat = chatPaneId
+      ? area?.querySelector(`.workspace-slot[data-pane-id="${CSS.escape(chatPaneId)}"]`)
+      : null
+    if (!bar || !area || !chat || typeof ResizeObserver !== 'function') return
+
+    const updateCenter = () => {
+      const frame = area.getBoundingClientRect()
+      const pane = chat.getBoundingClientRect()
+      if (frame.width === 0 || pane.width === 0 || getComputedStyle(chat).visibility === 'hidden') {
+        bar.style.removeProperty('--titlebar-chat-center-ratio')
+        return
+      }
+      const center = (pane.left + pane.width / 2 - frame.left) / frame.width
+      bar.style.setProperty('--titlebar-chat-center-ratio', center.toFixed(4))
+    }
+    const observer = new ResizeObserver(updateCenter)
+    observer.observe(area)
+    observer.observe(chat)
+    updateCenter()
+    return () => {
+      observer.disconnect()
+      bar.style.removeProperty('--titlebar-chat-center-ratio')
+    }
+  }, [chatPaneId, collapsed, workspace.tree, workspace.focusedPaneId, workspace.maximizedPaneId])
+
   const agent = useMemo(() => selectCurrentAgent(state), [state])
+  const isTeamChat = state.view?.kind === 'group'
   const searchLabel = t('sidebar.titlebar.search', { shortcut: shortcutLabel(platform, 'K') })
   const documentsShortcut = documentShortcutLabel('search-documents', platform)
   const documentsLabel = `${t('sidebar.palette.searchDocuments')} (${documentsShortcut})`
-  const handleNewBot = onNewBot ?? (() => undefined)
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
 
   return (
     <header
+      ref={titlebar}
       className="titlebar"
+      data-team-chat={isTeamChat ? '' : undefined}
       data-theme={resolvedTheme}
       data-material={appearance.material}
       aria-label={t('sidebar.titlebar.toolbar')}
@@ -129,9 +170,24 @@ export function TitleBar({
           onClick={onToggleCollapsed}
         />
         <IconButton label={searchLabel} icon="search" iconSize={14} onClick={onSearch} />
-        <IconButton label={t('sidebar.newBot')} icon="plus" iconSize={14} onClick={handleNewBot} />
+        {onNewBot && (
+          <IconButton
+            className="icon-button titlebar-new-bot"
+            label={t('sidebar.newBot')}
+            icon="plus"
+            iconSize={14}
+            onClick={onNewBot}
+          />
+        )}
       </div>
-      <div className="titlebar-workspace" data-bot-rail={onToggleBotRail ? '' : undefined}>
+      <div
+        className="titlebar-workspace"
+        data-bot-rail={onToggleBotRail ? '' : undefined}
+        data-avatar-gaze-agent={state.view?.kind === 'agent' ? state.view.agentId : undefined}
+      >
+        {isTeamChat && (
+          <span className="titlebar-team-label">{t('sidebar.titlebar.teamChat')}</span>
+        )}
         <div className="titlebar-section titlebar-center">
           <ContextChip
             state={state}
@@ -145,6 +201,7 @@ export function TitleBar({
         </div>
         <div className="titlebar-section titlebar-end">
           {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
+          <ConversationMenu />
           {onToggleBotRail && (
             <IconButton
               label={t(botRailOpen ? 'sidebar.info.close' : 'sidebar.info.openRail')}
@@ -155,10 +212,9 @@ export function TitleBar({
               onClick={onToggleBotRail}
             />
           )}
-          <ConversationMenu />
           <IconButton
             label={documentsLabel}
-            icon="panelRight"
+            icon="fileText"
             iconSize={14}
             onClick={searchDocuments}
           />

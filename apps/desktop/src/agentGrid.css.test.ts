@@ -27,44 +27,35 @@ function hasDecl(body: string, property: string, value: string): boolean {
   return body.includes(`${property}: ${value}`)
 }
 
-describe('pinned agent-grid CSS contracts', () => {
-  it('centres incomplete last rows while keeping equal tile tracks', () => {
-    const grid = blockBody(panelCss, '.agent-grid')
-    expect(hasDecl(grid, 'display', 'flex')).toBe(true)
-    expect(hasDecl(grid, 'flex-wrap', 'wrap')).toBe(true)
-    expect(hasDecl(grid, 'justify-content', 'center')).toBe(true)
-    expect(grid).toContain('--agent-grid-cols: 3')
+describe('sidebar roster CSS contracts', () => {
+  it('lays out pinned bots in one column and truncates long names', () => {
+    const list = blockBody(panelCss, '.bot-list')
+    expect(hasDecl(list, 'display', 'flex')).toBe(true)
+    expect(hasDecl(list, 'flex-direction', 'column')).toBe(true)
 
-    expect(grid).toContain('--agent-grid-track:')
-    expect(grid).toContain(
-      'calc( (100% - (var(--space-1) * (var(--agent-grid-cols) - 1))) / var(--agent-grid-cols) )',
-    )
+    const row = blockBody(panelCss, '.pinned-bot-row')
+    expect(hasDecl(row, 'display', 'flex')).toBe(true)
+    expect(hasDecl(row, 'width', '100%')).toBe(true)
 
-    const cell = blockBody(panelCss, '.agent-grid > .agent-grid-cell')
-    expect(hasDecl(cell, 'flex-grow', '0')).toBe(true)
-    expect(hasDecl(cell, 'flex-shrink', '0')).toBe(true)
-    expect(hasDecl(cell, 'flex-basis', 'var(--agent-grid-track)')).toBe(true)
-    expect(hasDecl(cell, 'width', 'var(--agent-grid-track)')).toBe(true)
-    expect(hasDecl(cell, 'max-width', 'var(--agent-grid-track)')).toBe(true)
-    expect(hasDecl(cell, 'min-width', '0')).toBe(true)
-
-    const tile = blockBody(panelCss, '.agent-grid > .agent-grid-cell > .agent-tile')
-    expect(hasDecl(tile, 'width', '100%')).toBe(true)
-    expect(hasDecl(tile, 'max-width', '100%')).toBe(true)
-    expect(hasDecl(tile, 'min-width', '0')).toBe(true)
-
-    const name = blockBody(panelCss, '.agent-tile-name')
+    const name = blockBody(panelCss, '.pinned-bot-name')
+    expect(hasDecl(name, 'min-width', '0')).toBe(true)
     expect(hasDecl(name, 'overflow', 'hidden')).toBe(true)
     expect(hasDecl(name, 'text-overflow', 'ellipsis')).toBe(true)
-    expect(hasDecl(name, 'width', '100%')).toBe(true)
-    expect(name).toContain('-webkit-line-clamp: 2')
-    expect(name).toContain('color: var(--text-primary)')
-    expect(name).not.toContain('color: var(--text-secondary)')
-    expect(squash(panelCss)).not.toContain('.agent-tile-title')
+    expect(hasDecl(name, 'white-space', 'nowrap')).toBe(true)
   })
 
-  it('keeps the Groups heading sentence case', () => {
-    const heading = blockBody(panelCss, '.groups-heading')
+  it('keeps the Groups heading in sentence case and shows its chevron when closed or when the heading row is hovered', () => {
+    const heading = blockBody(panelCss, '.sidebar-section-toggle')
+    expect(hasDecl(heading, 'width', '100%')).toBe(true)
     expect(heading).not.toContain('text-transform')
+
+    const rest = blockBody(panelCss, '.sidebar-section-toggle > .icon')
+    expect(hasDecl(rest, 'opacity', '0')).toBe(true)
+
+    const visible = blockBody(
+      panelCss,
+      ".sidebar-section-toggle[data-state='closed'] > .icon, .sidebar-section-header:hover > .sidebar-section-toggle > .icon",
+    )
+    expect(hasDecl(visible, 'opacity', '1')).toBe(true)
   })
 })

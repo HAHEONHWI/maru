@@ -1,33 +1,44 @@
 import type { AvatarId, ResolvedAgentAppearance } from '../../shared/agent-appearance'
 import { useResolvedAppearance } from './agentAppearance'
-import { AgentAvatarIcon, AnimatedAgentAvatarIcon } from './avatars'
+import { CharacterAvatarIcon } from './avatars'
 import { useT } from '../i18n'
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+type AvatarVariant = 'character' | 'animated-character'
 
 export function Avatar({
   appearance,
   size,
-  animated = false,
+  variant,
 }: {
   appearance: ResolvedAgentAppearance
   size: AvatarSize
-  animated?: boolean
+  variant?: AvatarVariant
 }) {
   return (
     <span className="avatar" data-size={size} data-glyph="icon" aria-hidden="true">
-      {animated ? (
-        <AnimatedAgentAvatarIcon id={appearance.avatarId} colorSlot={appearance.colorSlot} />
-      ) : (
-        <AgentAvatarIcon id={appearance.avatarId} colorSlot={appearance.colorSlot} />
-      )}
+      <CharacterAvatarIcon
+        id={appearance.avatarId}
+        colorSlot={appearance.colorSlot}
+        animated={variant === 'animated-character'}
+      />
     </span>
   )
 }
 
-export function AgentAvatar({ id, name, size }: { id: string; name: string; size: AvatarSize }) {
+export function AgentAvatar({
+  id,
+  name,
+  size,
+  variant,
+}: {
+  id: string
+  name: string
+  size: AvatarSize
+  variant?: AvatarVariant
+}) {
   const appearance = useResolvedAppearance(id, name)
-  return <Avatar appearance={appearance} size={size} />
+  return <Avatar appearance={appearance} size={size} variant={variant} />
 }
 
 export function AvatarPreview({

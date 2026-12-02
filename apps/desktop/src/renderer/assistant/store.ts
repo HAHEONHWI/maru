@@ -1389,6 +1389,26 @@ export function createAssistantStore(
     })
   }
   const unsent = new Map<string, SendInput>()
+  const pendingModelChanges = new Map<
+    string,
+    { previous: ControlsView | undefined; notice: SettingsChangeNotice }
+  >()
+
+  function recordSettingsNotice(
+    notice: SettingsChangeNotice,
+    beforeMessageIds?: readonly string[],
+  ): void {
+    const id = `settings-${String(state.localEventSeq + 1)}`
+    dispatch({
+      type: 'local-events',
+      events: [
+        {
+          ...settingsChangeEvent(notice, Date.now(), id),
+          ...(beforeMessageIds ? { beforeMessageIds } : {}),
+        },
+      ],
+    })
+  }
 
   async function deliver(
     sessionKey: string,
@@ -1793,18 +1813,25 @@ export function createAssistantStore(
     },
     async patchSession(sessionKey, patch, previous) {
       const result = await api.patchSession(sessionKey, patch)
-      if (result.ok) {
-        const agentId = agentIdFromKey(sessionKey)
-        if (agentId) {
-          const notice = settingsPatchNotice(agentId, patch, result.view, previous)
-          if (notice) {
-            const id = `settings-${String(state.localEventSeq + 1)}`
-            dispatch({
-              type: 'local-events',
-              events: [settingsChangeEvent(notice, Date.now(), id)],
-            })
-          }
-        }
+      const agentId = agentIdFromKey(sessionKey)
+      if (!result.ok || !agentId) return result
+      if (patch.model !== undefined) {
+        const pending = pendingModelChanges.get(sessionKey)
+        const original = pending ? pending.previous : previous
+        const notice = modelPatchNotice(agentId, patch.model, result.view, original)
+        if (notice) pendingModelChanges.set(sessionKey, { previous: original, notice })
+        else pendingModelChanges.delete(sessionKey)
+      }
+      if (patch.permissionMode !== undefined) {
+        const mode = patch.permissionMode
+        const label = mode
+          ? t('chat.settings.permissionSet', { mode: PERMISSION_COPY[mode].label })
+          : t('chat.settings.permissionReset')
+        recordSettingsNotice({
+          agentId,
+          label: t('chat.settings.changed', { change: label }),
+          rawText: label,
+        })
       }
       return result
     },
@@ -1840,6 +1867,11 @@ export function createAssistantStore(
       }
       if (replaceId) dispatch({ type: 'truncate', sessionKey, messageId: replaceId })
       const clientKey = replaceId ? undefined : crypto.randomUUID()
+      const pending = pendingModelChanges.get(sessionKey)
+      if (clientKey && pending) {
+        pendingModelChanges.delete(sessionKey)
+        recordSettingsNotice(pending.notice, [message.id, clientKey])
+      }
       dispatch({ type: 'outbox-add', sessionKey, message, ...(clientKey ? { clientKey } : {}) })
       const delivery = await deliver(sessionKey, message.id, async () => ({
         sessionKey,
@@ -2141,54 +2173,35 @@ function modelChangeName(view: ControlsView, ref: string): ModelChangeName {
   }
 }
 
-function settingsPatchNotice(
+function modelPatchNotice(
   agentId: string,
-  patch: SettingsPatch,
+  model: string | null,
   current: ControlsView,
   previous?: ControlsView,
 ): SettingsChangeNotice | null {
-  const parts: string[] = []
-  const before =
-    patch.model !== undefined && previous
-      ? shownModelRef(previous.settings.model, previous.defaults.model, previous.models)
-      : null
+  const before = previous
+    ? shownModelRef(previous.settings.model, previous.defaults.model, previous.models)
+    : null
   const after = shownModelRef(current.settings.model, current.defaults.model, current.models)
-  if (patch.model !== undefined && (before === null || before !== after)) {
-    const transition =
-      previous && before && after
-        ? { before: modelChangeName(previous, before), after: modelChangeName(current, after) }
-        : null
-    const chosen = patch.model ? modelChangeName(current, patch.model) : null
-    const label = transition
-      ? t('chat.settings.modelChanged', {
-          before: transition.before.name,
-          after: transition.after.name,
-        })
-      : chosen
-        ? t('chat.settings.modelSet', { model: chosen.name })
-        : t('chat.settings.modelReset')
-    if (patch.permissionMode === undefined) {
-      return {
-        agentId,
-        label: `${label}.`,
-        rawText: '',
-        modelChange: transition ?? (chosen ? { after: chosen } : true),
-      }
-    }
-    parts.push(label)
-  }
-  if (patch.permissionMode !== undefined) {
-    const mode = patch.permissionMode
-    parts.push(
-      mode
-        ? t('chat.settings.permissionSet', { mode: PERMISSION_COPY[mode].label })
-        : t('chat.settings.permissionReset'),
-    )
-  }
-  if (parts.length === 0) return null
+  if (before !== null && before === after) return null
+
+  const transition =
+    previous && before && after
+      ? { before: modelChangeName(previous, before), after: modelChangeName(current, after) }
+      : null
+  const chosen = model ? modelChangeName(current, model) : null
+  const label = transition
+    ? t('chat.settings.modelChanged', {
+        before: transition.before.name,
+        after: transition.after.name,
+      })
+    : chosen
+      ? t('chat.settings.modelSet', { model: chosen.name })
+      : t('chat.settings.modelReset')
   return {
     agentId,
-    label: t('chat.settings.changed', { change: parts[0] ?? t('chat.settings.updated') }),
-    rawText: parts.join('. '),
+    label: `${label}.`,
+    rawText: '',
+    modelChange: transition ?? (chosen ? { after: chosen } : true),
   }
 }

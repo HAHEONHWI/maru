@@ -120,6 +120,7 @@
   --lightbox-toolbar-height: 44px;
   --sidebar-width: 272px;
   --sidebar-rail-width: 56px;
+  --right-rail-width: 320px;
   --column-width: 720px;
   --pane-min-width: 240px;
   --pane-min-height: 120px;
@@ -180,7 +181,7 @@
   --ink-dark: #111111;
   --ink-light: #ffffff;
   --accent: #38bdf8;
-  --on-accent: var(--ink-light);
+  --on-accent: var(--ink-dark);
   --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
   --text-selection-fill: color-mix(in srgb, var(--accent) 30%, transparent);
@@ -607,7 +608,7 @@
   --opacity-specular-quaternary: 1%;
   --opacity-text-accent-quaternary: 15%;
   --opacity-text-danger-quaternary: 15%;
-  --accent-text: var(--accent);
+  --accent-text: color-mix(in srgb, var(--accent) 55%, #ffffff);
   --chat-link-text: var(--accent-text);
   --syntax-keyword: #c792ea;
   --syntax-string: #a5d6a7;
@@ -997,7 +998,7 @@
   --opacity-specular-quaternary: 6%;
   --opacity-text-accent-quaternary: 17%;
   --opacity-text-danger-quaternary: 17%;
-  --accent-text: color-mix(in srgb, var(--accent) 60%, #000000);
+  --accent-text: color-mix(in srgb, var(--accent) 50%, #000000);
   --chat-link-text: oklch(from var(--accent) 0.53 c h);
   --syntax-keyword: #8b3fc4;
   --syntax-string: #237a3b;
@@ -1022,15 +1023,13 @@
   --shadow-xl: 0px 8px 14px 0px #0000001a, 0px 2px 4px 0px #0000000f;
 }
 
-:root[data-material='transparent'],
-:root[data-theme='dark'][data-material='transparent'] {
+:root[data-material='transparent'] {
+  --chrome-tint: 82%;
   --chrome-bg: transparent;
-  --chrome-bar: color-mix(in srgb, var(--bg-chrome) 58%, transparent);
-  --chrome-sidebar: color-mix(in srgb, var(--bg-sidebar) 72%, transparent);
+  --chrome-bar: color-mix(in srgb, var(--bg-chrome) var(--chrome-tint), transparent);
+  --chrome-sidebar: color-mix(in srgb, var(--bg-sidebar) var(--chrome-tint), transparent);
 }
 
 :root[data-theme='light'][data-material='transparent'] {
-  --chrome-bg: transparent;
-  --chrome-bar: color-mix(in srgb, var(--bg-chrome) 62%, transparent);
-  --chrome-sidebar: color-mix(in srgb, var(--bg-sidebar) 74%, transparent);
+  --chrome-tint: 80%;
 }

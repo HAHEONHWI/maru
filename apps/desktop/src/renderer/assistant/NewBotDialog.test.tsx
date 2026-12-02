@@ -128,7 +128,7 @@ describe('NewBotDialog', () => {
       target: { value: 'Analyst' },
     })
     fireEvent.click(screen.getByRole('radio', { name: 'Star' }))
-    fireEvent.click(screen.getByRole('radio', { name: 'Color 3' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Mint' }))
     fireEvent.click(createButton())
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
@@ -362,7 +362,7 @@ describe('EditAgentDialog', () => {
     const name = screen.getByRole('textbox', { name: 'Display name' })
     fireEvent.change(name, { target: { value: 'Boss' } })
     fireEvent.click(screen.getByRole('radio', { name: 'Star' }))
-    fireEvent.click(screen.getByRole('radio', { name: 'Color 4' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Yellow' }))
     fireEvent.keyDown(name, { key: 'Enter' })
 
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))

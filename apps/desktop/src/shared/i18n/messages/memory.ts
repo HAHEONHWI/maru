@@ -26,8 +26,7 @@ export const memory = defineMessages(
     'memory.retentionSetDays': 'Episodic retention set to {days}.',
     'memory.retention': 'Retention',
     'memory.episodicRetention': 'Episodic retention',
-    'memory.retentionHint':
-      'Applied by background cleanup after dreaming has had a chance to promote keepers.',
+    'memory.retentionHint': 'Background cleanup applies this after dreaming.',
     'memory.retentionNever': 'Never',
     'memory.retentionDays': { one: '{count} day', other: '{count} days' },
     'memory.cleanupThresholds': 'Cleanup thresholds',
@@ -123,7 +122,7 @@ export const memory = defineMessages(
     'memory.retentionSetDays': '에피소드 보존 기간을 {days}일로 설정했어요.',
     'memory.retention': '보존',
     'memory.episodicRetention': '에피소드 보존 기간',
-    'memory.retentionHint': '드리밍이 남길 항목을 올린 뒤에 백그라운드 정리에서 적용해요.',
+    'memory.retentionHint': '드리밍 이후 백그라운드 정리에 적용해요.',
     'memory.retentionNever': '삭제 안 함',
     'memory.retentionDays': '{count}일',
     'memory.cleanupThresholds': '정리 기준',

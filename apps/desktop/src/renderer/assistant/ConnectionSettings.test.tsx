@@ -128,7 +128,7 @@ describe('Connection settings', () => {
     const maruServer = maruServerApi()
     render(<ConnectionSettings api={{ maruServer }} />)
     const address = await screen.findByRole('textbox', { name: 'Maru Server address' })
-    expect(screen.getByText(/^Off\. Pair a Maru Server/)).toBeTruthy()
+    expect(screen.getByText('Pair a server to see its bots.')).toBeTruthy()
     const pair = screen.getByRole('button', { name: 'Pair' }) as HTMLButtonElement
     expect(pair.disabled).toBe(true)
 
@@ -155,7 +155,7 @@ describe('Connection settings', () => {
     render(<ConnectionSettings api={{ maruServer }} />)
     expect(await screen.findByText(URL)).toBeTruthy()
     expect(screen.getByText('Connected')).toBeTruthy()
-    expect(screen.getByText('Every bot in the sidebar runs on this server.')).toBeTruthy()
+    expect(screen.getByText('Runs the bots in your sidebar.')).toBeTruthy()
     expectNoLegacyRows()
 
     act(() =>

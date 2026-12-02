@@ -8,6 +8,7 @@ import { UiProvider } from './ui'
 
 const dispatch = vi.fn()
 let currentView: unknown = null
+let currentAgent: { id: string; name: string } | null = null
 
 vi.mock('./context', async () => {
   const actual = await vi.importActual<typeof import('./context')>('./context')
@@ -30,12 +31,12 @@ vi.mock('./context', async () => {
 })
 
 vi.mock('./store', () => ({
-  selectCurrentAgent: () => null,
+  selectCurrentAgent: () => currentAgent,
   selectTranscript: () => null,
 }))
 
 vi.mock('./agentAppearance', () => ({
-  useResolvedAppearance: () => ({ displayName: 'Bot' }),
+  useResolvedAppearance: () => ({ displayName: 'Bot', avatarId: 'ball', colorSlot: 0 }),
 }))
 
 describe('TitleBar sidebar toggle', () => {
@@ -43,6 +44,7 @@ describe('TitleBar sidebar toggle', () => {
     cleanup()
     dispatch.mockReset()
     currentView = null
+    currentAgent = null
     window.localStorage.clear()
     resetBotGroupsCache()
   })
@@ -66,20 +68,29 @@ describe('TitleBar sidebar toggle', () => {
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1)
   })
 
-  it('calls onNewBot when the New bot plus control is activated', () => {
+  it('keeps the New bot plus button available in both sidebar layouts', () => {
     const onNewBot = vi.fn()
-    render(
+    const view = (collapsed: boolean) => (
       <UiProvider container={document.body}>
         <TitleBar
-          collapsed={false}
+          collapsed={collapsed}
           onToggleCollapsed={() => {}}
           onSearch={() => {}}
           onNewBot={onNewBot}
         />
-      </UiProvider>,
+      </UiProvider>
     )
-    fireEvent.click(screen.getByRole('button', { name: 'New bot' }))
+    const { rerender } = render(view(false))
+    const button = screen.getByRole('button', { name: 'New bot' })
+    expect(button.querySelector('svg.lucide-plus')).toBeTruthy()
+    fireEvent.click(button)
     expect(onNewBot).toHaveBeenCalledTimes(1)
+
+    rerender(view(true))
+    const collapsedButton = screen.getByRole('button', { name: 'New bot' })
+    expect(collapsedButton).toBe(button)
+    fireEvent.click(collapsedButton)
+    expect(onNewBot).toHaveBeenCalledTimes(2)
   })
 
   it('renders no Share entry and no Actions menu', () => {
@@ -117,7 +128,7 @@ describe('TitleBar sidebar toggle', () => {
     expect(screen.getByRole('menuitem', { name: 'Library' })).toBeTruthy()
   })
 
-  it('shows Team label and fallback name in the thread header for team views', () => {
+  it('shows Team Chat separately from the team name and coordinator character', () => {
     seedBotGroups([
       {
         id: 'design-review',
@@ -135,6 +146,7 @@ describe('TitleBar sidebar toggle', () => {
       coordinatorId: 'chief',
       session: { kind: 'existing', key: 'agent:chief:group-design-review' },
     }
+    currentAgent = { id: 'chief', name: 'Chief' }
     const { rerender } = render(
       <UiProvider container={document.body}>
         <TitleBar
@@ -145,8 +157,11 @@ describe('TitleBar sidebar toggle', () => {
         />
       </UiProvider>,
     )
-    expect(screen.getByLabelText('Design review, team')).toBeTruthy()
-    expect(screen.getByText('Team')).toBeTruthy()
+    const chip = screen.getByLabelText('Design review, team')
+    const label = screen.getByText('Team Chat')
+    expect(chip.textContent).toBe('Design review')
+    expect(chip.querySelector('.avatar-character')).toBeTruthy()
+    expect(chip.contains(label)).toBe(false)
 
     currentView = {
       kind: 'group',

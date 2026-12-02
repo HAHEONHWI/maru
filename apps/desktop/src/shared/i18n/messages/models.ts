@@ -14,7 +14,7 @@ const effortLabels = {
 
 export const models = defineMessages(
   {
-    'models.lede': 'Shared across all bots. Every bot uses these model accounts.',
+    'models.lede': 'Shared across all bots.',
     'models.defaultModel': 'Default model',
     'models.loadingModels': 'Loading models…',
     'models.couldNotLoadModels': 'Couldn’t load models.',
@@ -295,11 +295,10 @@ export const models = defineMessages(
 
     'models.chat.title': 'Chat model',
     'models.chat.accountDefault': 'Account default',
-    'models.chat.accountDefaultDescription':
-      'New chats use this model and effort unless a bot sets its own.',
+    'models.chat.accountDefaultDescription': 'Default model and effort for bots without overrides.',
     'models.chat.accountDefaultModel': 'Account default model',
     'models.chat.accountDefaultEffort': 'Account default effort',
-    'models.chat.botDescription': 'Used for new chats with this bot. Fallbacks stay in the chain.',
+    'models.chat.botDescription': 'Applies to new chats with this bot and keeps fallbacks.',
     'models.chat.botModel': '{name} model',
     'models.chat.botEffort': '{name} effort',
     'models.chat.chooseModel': 'Choose a model',
@@ -333,7 +332,7 @@ export const models = defineMessages(
     'models.fallback.title': 'Model fallbacks',
   },
   {
-    'models.lede': '모든 봇이 함께 써요. 모든 봇이 이 모델 계정을 사용해요.',
+    'models.lede': '모든 봇이 같은 모델 계정을 사용해요.',
     'models.defaultModel': '기본 모델',
     'models.loadingModels': '모델을 불러오는 중…',
     'models.couldNotLoadModels': '모델을 불러오지 못했어요.',
@@ -608,10 +607,10 @@ export const models = defineMessages(
     'models.chat.title': '채팅 모델',
     'models.chat.accountDefault': '계정 기본값',
     'models.chat.accountDefaultDescription':
-      '봇이 따로 정하지 않으면 새 채팅은 이 모델과 추론 수준을 써요.',
+      '봇이 모델이나 추론 수준을 따로 정하지 않을 때 적용해요.',
     'models.chat.accountDefaultModel': '계정 기본 모델',
     'models.chat.accountDefaultEffort': '계정 기본 추론 수준',
-    'models.chat.botDescription': '이 봇과의 새 채팅에 써요. 대체 모델은 체인에 그대로 남아요.',
+    'models.chat.botDescription': '이 봇의 새 채팅에 적용하며 대체 모델은 유지해요.',
     'models.chat.botModel': '{name} 모델',
     'models.chat.botEffort': '{name} 추론 수준',
     'models.chat.chooseModel': '모델 선택',

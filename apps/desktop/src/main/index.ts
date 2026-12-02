@@ -14,9 +14,11 @@ import {
   session,
   shell,
 } from 'electron'
+import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { LOCAL_ACCOUNT_NAME_CHANNEL } from '../shared/bridge'
 import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
 import { WINDOW_FULLSCREEN_CHANNELS } from '../shared/window-fullscreen'
 import {
@@ -877,6 +879,23 @@ async function runApp(): Promise<void> {
   ipcMain.handle(LANGUAGE_CHANNEL, (_event, preference: unknown) => {
     const next = parseLanguagePreference(preference)
     if (next && next !== language.preference()) language.set(next)
+  })
+  ipcMain.handle(LOCAL_ACCOUNT_NAME_CHANNEL, ({ sender, senderFrame }) => {
+    const window = mainWindow
+    if (
+      process.platform !== 'darwin' ||
+      !window ||
+      window.isDestroyed() ||
+      sender !== window.webContents ||
+      senderFrame !== sender.mainFrame
+    ) {
+      return null
+    }
+    return new Promise<string | null>((resolve) => {
+      execFile('/usr/bin/id', ['-F'], { timeout: 1500, maxBuffer: 4096 }, (error, stdout) => {
+        resolve(error ? null : stdout.trim() || null)
+      })
+    })
   })
   ipcMain.handle(WINDOW_FULLSCREEN_CHANNELS.get, ({ sender }) => {
     const window = mainWindow
