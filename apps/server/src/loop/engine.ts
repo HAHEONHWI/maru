@@ -224,6 +224,14 @@ export function onDirectPost(next: DirectPostListener): void {
   directPostListener = next;
 }
 
+type RouteGate = (host: LoopHost, post: DirectPost) => boolean;
+
+let routeGate: RouteGate | null = null;
+
+export function onRouteGate(next: RouteGate): void {
+  routeGate = next;
+}
+
 export interface PartialNotice {
   text(host: LoopHost, turnId: string, full: string, piece: string): void;
   clear(host: LoopHost, turnId: string): void;
@@ -299,8 +307,34 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
     });
   }
   host.hub.flush();
-  for (const turnId of created.launches) launch(host, turnId);
+  const held =
+    created.fresh &&
+    created.launches.includes(created.turnId) &&
+    routeGate?.(host, {
+      conversationId: params.conversation,
+      messageId: created.messageId,
+      turnId: created.turnId,
+      text: params.text,
+    }) === true;
+  for (const turnId of created.launches) {
+    if (!held || turnId !== created.turnId) launch(host, turnId);
+  }
   return { message: created.messageId, turn: created.turnId };
+}
+
+export function launchHeld(host: LoopHost, turnId: string): void {
+  launch(host, turnId);
+}
+
+export function withdrawTurn(host: LoopHost, turnId: string): void {
+  const row = host.db.prepare("SELECT status, queued FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined || text(row, "status") !== "running") return;
+  const controller = controllerFor(host.db, turnId);
+  if (int(row, "queued") === 1 || controller === undefined) {
+    endTurn(host, turnId, { state: "stopped" });
+    return;
+  }
+  controller.abort();
 }
 
 function storeUserSend(
@@ -1585,6 +1619,7 @@ function writeSwitch(
   now: string,
 ): void {
   if (switchText === undefined || switchText.length === 0) return;
+  if (repeatsLastSwitch(db, conversationId, turnId, switchText)) return;
   const messageId = randomUUID();
   insertMessage(db, {
     id: messageId,
@@ -1598,6 +1633,26 @@ function writeSwitch(
     unread: false,
   });
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+}
+
+function switchTarget(text: string): string {
+  return text.split(" because ", 1)[0] ?? text;
+}
+
+function repeatsLastSwitch(db: DatabaseSync, conversationId: string, turnId: string, switchText: string): boolean {
+  const previous = db
+    .prepare(
+      `SELECT id FROM turns
+       WHERE conversation_id = ? AND status = 'done' AND id <> ?
+         AND rowid < (SELECT rowid FROM turns WHERE id = ?)
+       ORDER BY rowid DESC LIMIT 1`,
+    )
+    .get(conversationId, turnId, turnId);
+  if (previous === undefined) return false;
+  const row = db
+    .prepare("SELECT text FROM messages WHERE turn_id = ? AND kind = 'event' AND json_extract(data, '$.type') = 'model-switched'")
+    .get(text(previous, "id"));
+  return row !== undefined && switchTarget(text(row, "text")) === switchTarget(switchText);
 }
 
 function attemptsFromRow(db: DatabaseSync, turnId: string): Attempt[] {

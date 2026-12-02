@@ -91,6 +91,7 @@ describe("maru import openclaw", () => {
         "bots/atlas/instructions.md",
         `${IMPORT_FOLDER}/atlas/AGENTS.md`,
         `${IMPORT_FOLDER}/atlas/SOUL.md`,
+        "bots/atlas/memory/SOUL.md",
         `${IMPORT_FOLDER}/atlas/IDENTITY.md`,
         "bots/atlas/memory/facts.md",
         "bots/atlas/memory/episodic/2030-01-02.md",
@@ -241,8 +242,9 @@ describe("maru import openclaw", () => {
     const instructions = readFileSync(join(dataDir, "bots", "atlas", "instructions.md"), "utf8");
     expect(instructions).toContain("# AGENTS.md");
     expect(instructions).toContain(ATLAS.agents);
-    expect(instructions).toContain("# SOUL.md");
-    expect(instructions).toContain(ATLAS.soul);
+    expect(instructions).not.toContain("# SOUL.md");
+    expect(instructions).not.toContain(ATLAS.soul);
+    expect(readFileSync(join(dataDir, "bots", "atlas", "memory", "SOUL.md"))).toEqual(readFileSync(join(stateDir, "workspace", "SOUL.md")));
     expect(instructions).toContain("# IDENTITY.md");
     expect(instructions).toContain(ATLAS.identity);
     expect(readFileSync(join(dataDir, IMPORT_FOLDER, "atlas", "AGENTS.md"))).toEqual(readFileSync(join(stateDir, "workspace", "AGENTS.md")));

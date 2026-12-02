@@ -15,6 +15,7 @@ import {
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { namedMembers } from "./teams.js";
+import { noteRouteReply, registerRouting } from "./route.js";
 import { clipText, insertMessage } from "./messages.js";
 import { handoffCue, readMentioned, skippedText, type MentionedBot } from "./handoff-fields.js";
 
@@ -49,6 +50,7 @@ let registered = false;
 export function registerHandoffs(): void {
   if (registered) return;
   registered = true;
+  registerRouting();
   onDirectPost((host, post) => {
     noteMentions(host, post);
   });
@@ -297,7 +299,7 @@ function answerHandoff(host: LoopHost, turnId: string, body: string): boolean {
   }
   const fresh = inboundForTurn(host.db, turnId) ?? inbound;
   markReply(host.db, fresh.id, fresh.data, cardId);
-  if (changed) host.hub.flush();
+  if (noteRouteReply(host, fresh.data["key"]) || changed) host.hub.flush();
   return true;
 }
 

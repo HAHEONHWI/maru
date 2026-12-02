@@ -20,6 +20,14 @@ import {
   runRequest,
   SECRET_VALUE_MAX,
   secretCard,
+  soul,
+  soulApply,
+  handoffMode,
+  handoffDefault,
+  handoffRoute,
+  soulChange,
+  soulSection,
+  soulText,
   envSettingName,
   secretRequest,
   catalogPlugin,
@@ -254,7 +262,7 @@ export const METHODS = {
     result: object({ templates: array(botTemplate) }),
   },
   "bot.update": {
-    params: object({ id, key }, { name: label, ...botSettings, checkIn: nullable(checkInMinutes) }),
+    params: object({ id, key }, { name: label, ...botSettings, checkIn: nullable(checkInMinutes), handoff: nullable(handoffMode) }),
     result: bot,
   },
   "bot.delete": {
@@ -286,6 +294,34 @@ export const METHODS = {
   "bot.files.delete": {
     params: object({ bot: id, path: filePath, key }),
     result: empty,
+  },
+  "bot.soul.get": {
+    params: object({}, { id }),
+    result: soul,
+  },
+  "bot.soul.update": {
+    params: object({ section: soulSection, text: soulText, key }, { id }),
+    result: object({ change: soulChange }),
+  },
+  "bot.soul.history": {
+    params: object({}, { id, limit: integer({ min: 1, max: 200 }) }),
+    result: object({ changes: array(soulChange, { max: 200 }) }),
+  },
+  "bot.soul.revert": {
+    params: object({ id, change: id, key }),
+    result: object({ change: soulChange }),
+  },
+  "bot.soul.resolve": {
+    params: object({ id, change: id, decision: oneOf(["approve", "deny"] as const), key }),
+    result: object({ change: soulChange }),
+  },
+  "handoff.answer": {
+    params: object({ message: id, choice: oneOf(["hand", "keep"] as const), key }),
+    result: object({ route: handoffRoute }),
+  },
+  "handoff.undo": {
+    params: object({ message: id, bot: id, key }),
+    result: object({ route: handoffRoute }),
   },
   "profile.read": {
     params: empty,
@@ -668,7 +704,7 @@ export const METHODS = {
         device: nullable(id),
         folder: nullable(filePath),
       },
-      { ...watermark, tasks: taskModels, resume: boolean },
+      { ...watermark, tasks: taskModels, resume: boolean, soulApply, handoff: object({ default: handoffDefault }) },
     ),
   },
   "settings.update": {
@@ -683,6 +719,8 @@ export const METHODS = {
         task: taskPatch,
         image: nullable(chainEntry),
         resume: boolean,
+        soulApply,
+        handoff: object({ default: handoffDefault }),
       },
     ),
     result: settings,

@@ -92,6 +92,19 @@ export const STATES = [
   { id: "bot-info", scenario: "server", enter: ["bot-info"] },
   { id: "bot-info-rail", scenario: "default", enter: ["bot-info-rail"] },
   { id: "bot-info-rail-library", scenario: "default", enter: ["bot-info-rail", "library"] },
+  { id: "bot-info-rail-soul", scenario: "default", enter: ["bot-info-rail", "soul"], reveal: ".bot-info-soul-history" },
+  { id: "chat-soul-change", scenario: "soul", enter: null, reveal: ".system-line-soul" },
+  { id: "chat-soul-diff", scenario: "soul", enter: ["soul-view"], reveal: ".soul-diff-body" },
+  { id: "bot-info-rail-handoff", scenario: "default", enter: ["bot-info-rail", "soul"] },
+  { id: "chat-handoff-one", scenario: "handoff-one", enter: null, reveal: ".handoff-route" },
+  { id: "chat-handoff-two", scenario: "handoff-two", enter: null, reveal: ".handoff-route" },
+  { id: "chat-handoff-auto", scenario: "handoff-auto", enter: null, reveal: ".system-line-handoff" },
+  {
+    id: "bot-info-rail-long-routines",
+    scenario: "long-routines",
+    enter: ["bot-info-rail"],
+    reveal: ".routine-row",
+  },
   { id: "reply-reference", scenario: "default", enter: null, reveal: ".reply-quote" },
   { id: "reply-strip", scenario: "default", enter: ["reply-strip"] },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
@@ -259,6 +272,12 @@ export const STATES = [
     enter: ["settings", "General"],
     reveal: ".settings-group:has(button[aria-haspopup]):has(.switch)",
   },
+  {
+    id: "settings-general-handoff",
+    scenario: "server-settings",
+    enter: ["settings", "General"],
+    reveal: ".settings-group:has(.switch) .settings-row:nth-last-of-type(2)",
+  },
   { id: "memory-empty", scenario: "memory-empty", enter: ["memory", "Profile"], reveal: ".memory-settings-panel .settings-group:last-child" },
   { id: "memory-empty-episodic", scenario: "memory-empty", enter: ["memory", "Episodic"], reveal: ".memory-settings-panel .settings-group:last-child" },
   { id: "memory-few-facts", scenario: "default", enter: ["memory", "Facts"], reveal: ".memory-settings-panel .settings-group:last-child" },
@@ -278,6 +297,7 @@ export const STATES = [
   { id: "memory-korean-view", scenario: "memory-korean", enter: ["memory", "Facts:view"] },
   { id: "memory-from-bot-info", scenario: "server", enter: ["memory-from-bot-info"], reveal: ".memory-settings-panel .settings-group:last-child" },
   { id: "chat-long", scenario: "long", enter: null },
+  { id: "chat-history-loaded", scenario: "older", enter: ["history-loaded"] },
   {
     id: "chat-imported",
     scenario: "imported",
@@ -1023,6 +1043,12 @@ export const STATES = [
     reveal: ".run-error",
   },
   {
+    id: "chat-model-fallback",
+    scenario: "usage-limit",
+    enter: ["usage-limit"],
+    reveal: ".system-line",
+  },
+  {
     id: "chat-failure-toast",
     scenario: "usage-limit",
     enter: ["usage-limit", "live"],
@@ -1037,6 +1063,10 @@ export const SCENARIOS = {
   wide: { messages: 0, query: { fakeWide: "1" } },
   "line-breaks": { messages: 0, query: { fakeLines: "1" } },
   "newer-kind": { messages: 0, query: { fakeNewer: "1" } },
+  soul: { messages: 0, query: { fakeSoul: "1" } },
+  "handoff-one": { messages: 0, query: { fakeHandoff: "one" } },
+  "handoff-two": { messages: 0, query: { fakeHandoff: "two" } },
+  "handoff-auto": { messages: 0, query: { fakeHandoff: "auto" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "update-downloading": { messages: 0, query: { fakeUpdate: "downloading" } },
   "update-server-behind": {
@@ -1054,6 +1084,8 @@ export const SCENARIOS = {
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
   "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
+  older: { messages: 300, query: { fakeOlder: "1" } },
+  "long-routines": { messages: 0, query: { fakeLongRoutines: "1" } },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   "server-settings": { messages: 0, query: { fakeServer: "1", fakeServerSettings: "1" } },
@@ -1354,6 +1386,17 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector(".message-queue-text[data-editing]"),
       "queued message in edit mode",
     ).then(() => true);
+  }
+  if (action === "history-loaded") {
+    const scroller = await wait(() => document.querySelector(".thread-scroll"), "thread scroller");
+    await wait(() => document.querySelectorAll(".message").length > 0, "thread rows");
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    await wait(
+      () => document.querySelectorAll(".message").length > 100 && !document.querySelector(".history-older"),
+      "older page loaded and loading row gone",
+    );
+    return true;
   }
   if (action === "bot-image") {
     chord(String(arg), `Digit${arg}`, true);
@@ -2561,11 +2604,17 @@ export async function enterState(action, arg, mac) {
     }
     toggle.click();
     const rail = await wait(() => document.querySelector("#bot-info-rail"), "bot info rail");
-    if (arg === "library") {
-      const tab = rail.querySelectorAll('[role="tab"]')[1];
+    if (arg === "library" || arg === "soul") {
+      const tab = rail.querySelectorAll('[role="tab"]')[arg === "library" ? 1 : 2];
       tab.focus();
-      await wait(() => tab.getAttribute("aria-selected") === "true", "bot library tab");
+      await wait(() => tab.getAttribute("aria-selected") === "true", `bot ${arg} tab`);
     }
+    return true;
+  }
+  if (action === "soul-view") {
+    const view = await wait(() => document.querySelector(".system-line-soul button"), "SOUL change row");
+    view.click();
+    await wait(() => document.querySelector(".soul-diff-body"), "SOUL diff");
     return true;
   }
   if (action === "bot-info") {

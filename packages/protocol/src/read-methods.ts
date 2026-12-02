@@ -6,6 +6,8 @@ export const READ_METHODS = [
   "bot.templates",
   "bot.files.list",
   "bot.files.read",
+  "bot.soul.get",
+  "bot.soul.history",
   "profile.read",
   "device.list",
   "pin.list",

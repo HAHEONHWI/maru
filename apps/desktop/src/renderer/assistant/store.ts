@@ -223,6 +223,7 @@ export type StoreEvent = AssistantPush | LocalEvent
 const MAX_FINISHED_RUNS = 50
 const MAX_LOCAL_EVENTS = 200
 const MAX_MEMBER_OLDER_PAGES = 3
+const OLDER_LOAD_TIMEOUT_MS = 20_000
 const LIVE_DUPLICATE_WINDOW_MS = 10_000
 
 export const initialState: AssistantState = {
@@ -1507,8 +1508,14 @@ export function createAssistantStore(
     if (paging?.older !== 'more') return
     const epoch = paging.epoch
     dispatch({ type: 'history-older-requested', sessionKey })
+    const giveUp = setTimeout(() => {
+      const current = state.historyPaging[sessionKey]
+      if (!current || current.epoch !== epoch || current.older !== 'loading') return
+      dispatch({ type: 'history-older-failed', sessionKey })
+    }, OLDER_LOAD_TIMEOUT_MS)
     api.loadOlder(sessionKey).then(
       (result) => {
+        clearTimeout(giveUp)
         const current = state.historyPaging[sessionKey]
         if (!current || current.epoch !== epoch || current.older !== 'loading') return
         const page = asSessionHistory(result)
@@ -1521,6 +1528,7 @@ export function createAssistantStore(
         })
       },
       () => {
+        clearTimeout(giveUp)
         const current = state.historyPaging[sessionKey]
         if (!current || current.epoch !== epoch || current.older !== 'loading') return
         dispatch({ type: 'history-older-failed', sessionKey })

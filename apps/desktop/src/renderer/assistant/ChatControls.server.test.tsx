@@ -115,10 +115,18 @@ function windowApi(controls: ServerControls): Partial<AssistantApi> {
 }
 
 async function openMenu(view: ReturnType<typeof within>, name: RegExp) {
-  const trigger = await view.findByRole('button', { name })
-  await act(async () => {
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
-  })
+  await view.findByRole('button', { name })
+  await vi.waitFor(
+    async () => {
+      if (screen.queryByRole('menu')) return
+      const trigger = view.getByRole('button', { name })
+      await act(async () => {
+        fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' })
+      })
+      expect(screen.getByRole('menu')).toBeTruthy()
+    },
+    { timeout: 3000 },
+  )
   return screen.findByRole('menu')
 }
 
@@ -173,7 +181,7 @@ describe('composer controls for a Maru Server bot', () => {
     })
     const view = openWindow(windowApi(await openDevice(server)))
 
-    const menu = await openMenu(view, /^Model and effort: Default model/)
+    const menu = await openMenu(view, /^Model and effort: Opus 5.5/)
     const order = [...menu.querySelectorAll('.menu-group-label, .menu-item-title')].map(
       (node) => node.textContent,
     )
@@ -291,7 +299,7 @@ describe('composer controls for a Maru Server bot', () => {
       })
     const view = openWindow(windowApi(await openDevice(server)))
 
-    const menu = await openMenu(view, /^Model and effort: Default model/)
+    const menu = await openMenu(view, /^Model and effort: Opus 5.5/)
     expect(within(menu).getByRole('status').textContent).toBe(
       'Couldn’t load models. Work key: HTTP 401',
     )
@@ -359,7 +367,7 @@ describe('composer controls for a Maru Server bot', () => {
     )
     expect(
       await view.findByRole('button', {
-        name: 'Model and effort: Model Medium. Connect to Maru Server to change this.',
+        name: 'Model and effort: Opus 5.5 Medium. Connect to Maru Server to change this.',
       }),
     ).toBeTruthy()
   })

@@ -34,6 +34,8 @@ import { providerMarkId } from './provider-mark-paths'
 import { ProviderMark } from './provider-marks'
 import { Bubble } from './MessageBubble'
 import { SystemEvent } from './SystemEvent'
+import { SoulChangeRow } from './SoulChangeRow'
+import { HandoffRouteRow } from './HandoffRouteRow'
 import {
   EMPTY_MENTION_MEMBERS,
   ThreadContext,
@@ -275,6 +277,9 @@ const Item = memo(function Item({
         </div>
       )
     case 'system-line':
+      if (item.message.soul) return <SoulChangeRow event={item.message.soul} />
+      if (item.message.route)
+        return <HandoffRouteRow id={item.message.id} route={item.message.route} />
       return item.modelChange ? (
         <p className="system-line system-line-model-change">
           <span>

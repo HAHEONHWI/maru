@@ -248,6 +248,18 @@ export const system = defineMessages(
     'system.defaults.resume': 'Resume after a restart',
     'system.defaults.resumeDescription':
       'When Maru Server restarts mid-task, the bot picks the work back up by itself.',
+    'system.defaults.soul': 'SOUL changes',
+    'system.defaults.soulDescription':
+      'How a change a bot makes to its own SOUL takes effect. Each change shows in its chat and can be reverted.',
+    'system.defaults.soulName': 'SOUL changes',
+    'system.defaults.soulAuto': 'Apply and show them',
+    'system.defaults.soulApprove': 'Ask me first',
+    'system.defaults.handoff': 'Out-of-scope requests',
+    'system.defaults.handoffDescription':
+      'What a bot does with a message that fits another bot better. Each bot can change this in Bot info.',
+    'system.defaults.handoffName': 'Out-of-scope requests',
+    'system.defaults.handoffAsk': 'Ask first',
+    'system.defaults.handoffAuto': 'Hand over automatically',
     'system.defaults.couldntSave': 'Couldn’t save: {error}',
     'system.setup.why.tmux': 'Runs and lasting terminals need a tmux session on the host.',
     'system.setup.copied': 'Copied.',
@@ -653,6 +665,18 @@ export const system = defineMessages(
     'system.defaults.resume': '재시작 후 이어서 하기',
     'system.defaults.resumeDescription':
       'Maru Server가 작업 중에 다시 시작되면 봇이 하던 일을 스스로 이어서 해요.',
+    'system.defaults.soul': 'SOUL 변경',
+    'system.defaults.soulDescription':
+      '봇이 자기 SOUL을 고칠 때 적용하는 방식이에요. 변경은 모두 채팅에 표시되고 되돌릴 수 있어요.',
+    'system.defaults.soulName': 'SOUL 변경',
+    'system.defaults.soulAuto': '바로 적용하고 알려 주기',
+    'system.defaults.soulApprove': '먼저 물어보기',
+    'system.defaults.handoff': '범위 밖 요청',
+    'system.defaults.handoffDescription':
+      '다른 봇에게 더 맞는 메시지를 봇이 어떻게 할지 정해요. 봇마다 봇 정보에서 바꿀 수 있어요.',
+    'system.defaults.handoffName': '범위 밖 요청',
+    'system.defaults.handoffAsk': '먼저 물어보기',
+    'system.defaults.handoffAuto': '자동으로 넘기기',
     'system.defaults.couldntSave': '저장하지 못했어요: {error}',
     'system.setup.why.tmux': '실행과 유지되는 터미널에는 호스트의 tmux 세션이 필요해요.',
     'system.setup.copied': '복사했어요.',

@@ -225,6 +225,8 @@ export function toMessage(
         text: row.text,
         attachments: [],
         ...(row.type === 'model-switched' ? { modelFallback: true } : {}),
+        ...(row.soul ? { soul: row.soul } : {}),
+        ...(row.route ? { route: row.route } : {}),
         ...(row.type === 'turn-stopped'
           ? { display: false, ...(row.turn === null ? {} : { serverTurnId: row.turn }) }
           : {}),

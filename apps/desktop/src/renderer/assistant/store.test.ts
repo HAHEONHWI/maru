@@ -1350,6 +1350,29 @@ describe('createAssistantStore', () => {
     ])
   })
 
+  it('stops showing the older-page load when the read never answers', async () => {
+    const api = {
+      ...stubApi(),
+      openSession: vi.fn(async () => ({
+        messages: [message('old-tail', 'assistant', 'Old tail', 10)],
+        hasMore: true,
+      })),
+      loadOlder: vi.fn(() => new Promise<SessionHistory>(() => undefined)),
+    } satisfies AssistantApi
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().historyPaging[mainKey]?.older).toBe('more'))
+    vi.useFakeTimers()
+    try {
+      store.loadOlder(mainKey)
+      expect(store.getState().historyPaging[mainKey]?.older).toBe('loading')
+      vi.advanceTimersByTime(20_000)
+      expect(store.getState().historyPaging[mainKey]?.older).toBe('more')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('sends a follow-up and stops a run in the child session it names', async () => {
     const { api, store } = await started()
     await store.send('Also check shipping', [], childKey)

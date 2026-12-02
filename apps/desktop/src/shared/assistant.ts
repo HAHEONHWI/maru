@@ -1,4 +1,4 @@
-import type { Attachment } from '@chaeyn/maru-protocol'
+import type { Attachment, HandoffMode, HandoffRoute, SoulEvent } from '@chaeyn/maru-protocol'
 import type { BotTemplateView } from './bot-templates'
 import { t } from './i18n'
 import type {
@@ -30,6 +30,7 @@ export type Agent = {
   status: AgentStatus
   unread: number
   activity: string | null
+  handoff?: HandoffMode
 }
 
 export function mainSessionKey(agentId: string): string {
@@ -313,6 +314,8 @@ export type Message = {
   handoffReply?: { bot: string; name: string; conversation: string }
   handoffInbound?: boolean
   queuePosition?: number
+  soul?: SoulEvent
+  route?: HandoffRoute
 }
 
 export type BotExchange = {

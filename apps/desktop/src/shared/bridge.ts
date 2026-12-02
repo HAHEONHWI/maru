@@ -21,6 +21,8 @@ import type { PaneWindowsApi } from './pane-windows'
 import type { ServerSettingsApi } from './server-settings'
 import type { TaskModelsApi } from './task-models'
 import type { VaultApi } from './vault'
+import type { SoulApi } from './soul'
+import type { HandoffApi } from './handoff'
 import type { ImportApi } from './import'
 import type { LinuxDesktopApi } from './linux-desktop'
 import type { MacComputerApi } from './mac-computer'
@@ -59,6 +61,8 @@ export interface MaruBridge {
   readonly serverSettings: ServerSettingsApi
   readonly taskModels?: TaskModelsApi
   readonly vault?: VaultApi
+  readonly soul?: SoulApi
+  readonly handoff?: HandoffApi
   readonly serverDevices: ServerDevicesApi
   readonly linuxDesktop: LinuxDesktopApi
   readonly macComputer?: MacComputerApi

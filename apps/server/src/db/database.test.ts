@@ -103,6 +103,10 @@ describe("migrate from an empty file", () => {
       expect(names.has("skill_evidence")).toBe(true);
       expect(names.has("skill_proposals")).toBe(true);
       expect(names.has("skill_versions")).toBe(true);
+      expect(names.has("soul_changes")).toBe(true);
+      expect(names.has("souls")).toBe(true);
+      expect(names.has("handoff_choices")).toBe(true);
+      expect(columnNames(db, "bots")).toContain("handoff");
 
       const recorded = db
         .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
@@ -156,8 +160,10 @@ describe("migrate from an empty file", () => {
         { version: 46, name: "env_settings" },
         { version: 47, name: "device_version" },
         { version: 48, name: "worker_account" },
+        { version: 49, name: "soul" },
+        { version: 50, name: "handoff" },
       ]);
-      expect(SCHEMA_VERSION).toBe(48);
+      expect(SCHEMA_VERSION).toBe(50);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -379,6 +385,8 @@ describe("migrate from an empty file", () => {
         { version: 46, name: "env_settings" },
         { version: 47, name: "device_version" },
         { version: 48, name: "worker_account" },
+        { version: 49, name: "soul" },
+        { version: 50, name: "handoff" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -532,6 +540,8 @@ describe("migrate from an empty file", () => {
         { version: 46, name: "env_settings" },
         { version: 47, name: "device_version" },
         { version: 48, name: "worker_account" },
+        { version: 49, name: "soul" },
+        { version: 50, name: "handoff" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

@@ -270,6 +270,7 @@ async function send(
   text: string,
 ): Promise<{ turn: string }> {
   await callMethod(socketPath, "bot.create", { id, name: id, chain: [...chain] });
+  await callMethod(socketPath, "bot.update", { id, key: `${id}-handoff`, handoff: "off" });
   const listed = await callMethod(socketPath, "bot.list", {});
   const conversation = listed.conversations.find((item) => item.bot === id && item.kind === "main");
   if (conversation === undefined) throw new Error("no conversation");

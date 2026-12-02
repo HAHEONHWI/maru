@@ -4,9 +4,11 @@ import {
   type Message,
   type ReplyRef,
 } from '../../shared/assistant'
+import { modelIdName } from '../../shared/chat-default'
 import { isSchedulerUserTurn } from './briefingFeed'
 import { readSystemEvent } from './sysEvents'
 import { t, type MessageKey } from '../i18n'
+import { usageLimitText } from './usageLimit'
 
 export const REACTIONS: readonly { emoji: string; name: MessageKey }[] = [
   { emoji: '👍', name: 'chat.reaction.thumbsUp' },
@@ -25,8 +27,11 @@ export function reactionName(emoji: string): string {
 export function systemLineText(message: Message): string {
   if (message.newer) return t('system.updateNeeded.app')
   if (!message.modelFallback) return message.text
-  const [, model, reason] = /^Switched to (.+?)(?: because ([\s\S]+))?$/.exec(message.text) ?? []
-  if (!model) return message.text
+  const [, id, rawReason] = /^Switched to (.+?)(?: because ([\s\S]+))?$/.exec(message.text) ?? []
+  if (!id) return message.text
+  const model = modelIdName(id)
+  const reason =
+    rawReason === undefined ? undefined : (usageLimitText(rawReason, Date.now()) ?? rawReason)
   if (reason === 'the provider request failed') {
     return t('chat.modelFallback.providerFailed', { model })
   }

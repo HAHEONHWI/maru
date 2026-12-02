@@ -190,6 +190,8 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | `maru worker start [--device <d>] [--engine <e>] [--folder <f>] / update / finish / inbox / ls / steer / stop / rerun` | Workers |
 | `maru routine ls / add / edit / rm / run` | Routines |
 | `maru later --in <minutes> / --at <time> <note>`, `maru later ls / rm` | Follow-ups: the bot comes back to this conversation later by itself (spec [0037](0037-bot-speaks-first.md)) |
+| `maru soul [show] / set <section> <text> / history / revert / approve / deny` | A bot's SOUL: what it learned about its own job (spec [0055](0055-bot-soul-and-handoff.md)) |
+| `maru handoff hand / keep <message>`, `maru handoff undo <message> <bot>` | Answer an out-of-scope hand-off card, or take back an automatic hand-off (spec [0055](0055-bot-soul-and-handoff.md) Part B) |
 | `maru hook ls / add / set / rm` | Hooks: inbound webhooks that wake a bot (spec [0033](0033-bot-hooks.md)). `add` prints the signing secret once |
 | `maru device ls / add / pair / pin / revoke / report / exec / find / read` | Devices, capacity, pins, and work on a device |
 | `maru primary check / move / status / follow / back / forget` | Move the main device to another device (spec [0038](0038-main-device.md)). `follow <reach>` runs on a joined device after the main device moved. `back` and `forget` run on the old main device |

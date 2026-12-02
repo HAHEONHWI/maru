@@ -5,7 +5,14 @@ import type {
 } from '../../shared/server-settings'
 
 export function createFakeServerSettings(): ServerSettingsApi {
-  let defaults: ServerDefaults = { permission: 'full', effort: null, device: null, resume: true }
+  let defaults: ServerDefaults = {
+    permission: 'full',
+    effort: null,
+    device: null,
+    resume: true,
+    soulApply: 'auto',
+    handoff: 'ask',
+  }
   const listeners = new Set<(snapshot: ServerSettingsSnapshot) => void>()
   const snapshot = (): ServerSettingsSnapshot => ({ state: 'ready', defaults })
   return {

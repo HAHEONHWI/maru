@@ -12,6 +12,8 @@ import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
 import { applyImageModel, applyTaskUpdate, readTaskModels } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
+import { soulApplyMode, writeSoulApplyMode } from "../bots/soul.js";
+import { handoffDefaultMode, writeHandoffDefault } from "../conversations/route.js";
 
 const KEY_LIMIT = 256;
 const updateKeys = new WeakMap<DatabaseSync, Map<string, true>>();
@@ -27,6 +29,8 @@ export function readSettings(db: DatabaseSync): Settings {
     folder: readNullable(filePath, raw.get("folder")),
     tasks: readTaskModels(db),
     resume: raw.get("resume") !== false,
+    soulApply: soulApplyMode(db),
+    handoff: { default: handoffDefaultMode(db) },
   };
 }
 
@@ -60,6 +64,8 @@ export function updateSettings(db: DatabaseSync, params: Params<"settings.update
       writeKey(db, "resume", params.resume);
       changed = true;
     }
+    if (params.soulApply !== undefined && writeSoulApplyMode(db, params.soulApply)) changed = true;
+    if (params.handoff !== undefined && writeHandoffDefault(db, params.handoff.default)) changed = true;
     if (changed) appendEvent(db, { type: "settings", ref: "defaults", createdAt: now });
     return readSettings(db);
   });

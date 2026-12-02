@@ -46,7 +46,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 - Title bar height is `--size-topbar`. On macOS the left control group starts at `--titlebar-traffic-inset` so it clears the traffic lights. Native fullscreen uses the normal `--space-3` left padding while the lights are hidden. Leaving fullscreen restores the traffic-light inset. The chip follows the center of the visible chat pane, including when another pane is alongside it or Bot info is docked. When the sidebar is collapsed, it moves to the center of the full window. The chip slides between positions unless reduced motion is requested. A narrow-window Bot info overlay takes no chat width.
 - The title bar above the sidebar uses the sidebar surface, and the workspace side fades downward. A 48px gradient at the open chat's top edge strengthens over the first 36px of scrolling and gently eases into the pane without shifting the toolbar or the main layout.
 - The title bar is `-webkit-app-region: drag`. Buttons, the context chip, and menu triggers are `no-drag`.
-- The title bar has a `+` button next to Search for New bot in both sidebar layouts. Conversation no longer has its own top bar.
+- The title bar has a `+` button next to Search for New bot in both sidebar layouts. Conversation no longer has its own top bar. The leading and trailing toolbar controls use the same 3px gap, which also defines their reserved space.
 - Keyboard shortcuts stay on the panel: ⌘K / Ctrl+K opens the command palette; ⌘1–9 / Ctrl+1–9 select agents.
 
 ### Center chip

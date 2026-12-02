@@ -48,6 +48,7 @@ import { seedBotGroups } from './groups'
 import { applyQueueAction } from './messageQueueModel'
 import { workStepsFixture } from './workStepsFixture'
 import { usageLimitFixture } from './usageLimitFixture'
+import { FAKE_HANDOFF_ROUTES, type FakeHandoffKind } from './handoffClient'
 
 export const FAKE_UPLOAD_HOLD_PREFIX = 'uploading-'
 export const FAKE_UPLOAD_FAIL_PREFIX = 'failing-'
@@ -976,6 +977,31 @@ const SERVER_BOT: Agent = {
 
 const SERVER_BOT_KEY = 'agent:ops:main'
 
+function longRoutines(): Routine[] {
+  const base = { enabled: true, cronExpr: null, tz: 'Asia/Seoul', lastStatus: null } as const
+  const long = [
+    {
+      name: 'Summarize every unread thread from the partner channels and draft replies for review',
+      schedule: 'Weekends at 9:00 AM and Saturdays at 5:30 PM (Asia/Seoul)',
+    },
+    {
+      name: 'Nightly reconciliation of the invoices export against the ledger',
+      schedule: 'Every weekday at 11:45 PM (Asia/Seoul)',
+    },
+  ]
+  return ['briefing', 'chief'].flatMap((agentId) =>
+    long.map((routine, index) => ({
+      ...base,
+      ...routine,
+      id: `long-${agentId}-${String(index)}`,
+      agentId,
+      nextRunAt: at(-1, 9, 0),
+      lastStatus: index === 0 ? null : ('ok' as const),
+      sessionKey: `agent:${agentId}:cron:long-${String(index)}`,
+    })),
+  )
+}
+
 function serverRoutines(): Routine[] {
   const base = {
     agentId: SERVER_BOT.id,
@@ -1324,6 +1350,12 @@ function seedDraftCards(start: number): Message[] {
 
 const LONG_THREAD_KEY = 'agent:chief:main'
 
+const FAKE_HANDOFF_ASKS: Record<FakeHandoffKind, string> = {
+  one: 'Can you check my essay outline for history class?',
+  two: 'Find two recent papers on sleep and memory, and draft a short post for the team blog.',
+  auto: 'Here is the feedback on my physics homework. What should I fix first?',
+}
+
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))
 
 function demoModel(
@@ -1459,6 +1491,8 @@ export type FakeAssistantOptions = {
   empty?: boolean
   longThread?: number
   importedHistory?: boolean
+  longRoutines?: boolean
+  olderPaging?: boolean
   groupThread?: boolean
   serverBot?: boolean
   server?: MaruServerStatus
@@ -1467,6 +1501,8 @@ export type FakeAssistantOptions = {
   wideReply?: boolean
   lineBreaks?: boolean
   newerKind?: boolean
+  soulChange?: boolean
+  handoff?: FakeHandoffKind
   uuidBots?: boolean
   queued?: boolean
   terminalWait?: boolean
@@ -1481,6 +1517,9 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     botList.splice(at, 0, ...uuidMentionBots)
   }
   let routineList: Routine[] = empty ? [] : [...routines]
+  if (!empty && options.longRoutines === true) routineList = [...routineList, ...longRoutines()]
+  const olderPaging = !empty && options.olderPaging === true
+  const pagedCut = new Map<string, number>()
   const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
   const groupThread = !empty && options.groupThread === true
   const serverBot = !empty && options.serverBot === true
@@ -1542,6 +1581,26 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         'What: launch checklist is ready\nDue: Friday 5 pm\nLink: https://example.com/launch/checklist',
         at(0, 18, 3),
       ),
+    ]
+  }
+  if (!empty && options.soulChange === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'From now on, put the links first in the weekly report.', at(0, 18, 2)),
+      msg('system', 'Updated SOUL: How I work', at(0, 18, 3), {
+        soul: { bot: 'chief', change: 'soul-2', section: 'how-i-work', status: 'applied' },
+      }),
+      msg('assistant', 'Got it. Links go first from this week on.', at(0, 18, 4)),
+      msg('system', 'SOUL change waits for approval: Where my outputs live', at(0, 18, 5), {
+        soul: { bot: 'chief', change: 'soul-3', section: 'outputs', status: 'pending' },
+      }),
+    ]
+  }
+  if (!empty && options.handoff) {
+    const route = FAKE_HANDOFF_ROUTES[options.handoff]
+    const text = route.parts.map((part) => `${part.name}: ${part.reason}`).join('\n')
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', FAKE_HANDOFF_ASKS[options.handoff], at(0, 18, 2), { id: route.message }),
+      msg('system', text, at(0, 18, 3), { route }),
     ]
   }
   if (!empty && options.newerKind === true) {
@@ -2104,7 +2163,18 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
               reply,
             ]
       }
-      return transcripts[sessionKey] ?? []
+      const opened = transcripts[sessionKey] ?? []
+      if (olderPaging && opened.length > 60) {
+        pagedCut.set(sessionKey, opened.length - 20)
+        return { messages: opened.slice(-20), hasMore: true }
+      }
+      return opened
+    },
+    async loadOlder(sessionKey) {
+      await new Promise((resolve) => window.setTimeout(resolve, 400))
+      const cut = pagedCut.get(sessionKey) ?? 0
+      pagedCut.delete(sessionKey)
+      return { messages: (transcripts[sessionKey] ?? []).slice(0, cut), hasMore: false }
     },
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []

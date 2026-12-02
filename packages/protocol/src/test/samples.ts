@@ -2,6 +2,10 @@ import type { EventData, EventName } from "../events.js";
 import type { MethodName, Params, Result } from "../methods.js";
 import type {
   Account,
+  SoulChange,
+  HandoffRoute,
+  RoutePart,
+  SoulSections,
   Approval,
   Bot,
   BotGroup,
@@ -73,6 +77,32 @@ export const sampleBot: Bot = {
 };
 
 const sampleBotWithCheckIn: Bot = { ...sampleBot, checkIn: 60 };
+
+const sampleSoulSections: SoulSections = {
+  role: "Reviews code.",
+  "in-scope": "",
+  "out-of-scope": "",
+  "ongoing-work": "",
+  "how-i-work": "",
+  outputs: "",
+};
+
+const sampleRoutePart: RoutePart = { bot: "school", name: "School", topic: "homework", reason: "School work", state: "offered" };
+
+const sampleRoute: HandoffRoute = { message: "msg-user", mode: "ask", parts: [sampleRoutePart] };
+
+const sampleSoulChange: SoulChange = {
+  id: "soul-1",
+  bot: "bot-test",
+  section: "how-i-work",
+  before: "",
+  after: "- Short reports.",
+  source: "bot",
+  status: "applied",
+  turn: "turn-1",
+  createdAt: at,
+  decidedAt: at,
+};
 
 const sampleWake: Wake = {
   id: "wake-1",
@@ -213,6 +243,24 @@ export const sampleMessages: readonly Message[] = [
   {
     ...messageBase,
     kind: "event",
+    id: "msg-soul",
+    seq: 8,
+    type: "soul-change",
+    text: "Updated SOUL: How I work",
+    soul: { bot: "bot-test", change: "soul-1", section: "how-i-work", status: "applied" },
+  },
+  {
+    ...messageBase,
+    kind: "event",
+    id: "msg-route",
+    seq: 9,
+    type: "handoff-route",
+    text: "This fits School better: homework",
+    route: sampleRoute,
+  },
+  {
+    ...messageBase,
+    kind: "event",
     id: "msg-exchange",
     seq: 7,
     type: "bot-message",
@@ -325,7 +373,7 @@ export const sampleModelLists: readonly ModelList[] = [
   { ...modelListBase, state: "failed", models: [], fetchedAt: null, error: "401 key rejected" },
 ];
 
-export const sampleSettings: Settings = { permission: "guarded", effort: null, device: null, folder: "/srv/work" };
+export const sampleSettings: Settings = { permission: "guarded", effort: null, device: null, folder: "/srv/work", soulApply: "auto" };
 
 export const sampleGroup: BotGroup = {
   id: "research",
@@ -659,6 +707,8 @@ export const METHOD_SAMPLES: MethodSamples = {
       { id: "bot-test", key: "k-1", name: "Renamed", effort: null, allowlist: [], device: "dev-1" },
       { id: "bot-test", key: "k-1b", checkIn: 60 },
       { id: "bot-test", key: "k-1c", checkIn: null },
+      { id: "bot-test", key: "k-1d", handoff: "auto" },
+      { id: "bot-test", key: "k-1e", handoff: null },
     ],
     result: [sampleBot, sampleBotWithCheckIn, { ...sampleBot, checkIn: null }],
   },
@@ -694,6 +744,34 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ path: "instructions.md", size: 8, modifiedAt: at }],
   },
   "bot.files.delete": { params: [{ bot: "bot-test", path: "old.md", key: "k-4" }], result: [{}] },
+  "bot.soul.get": {
+    params: [{}, { id: "bot-test" }],
+    result: [{ text: "## Role\nReviews code.\n", sections: sampleSoulSections, extra: "", bytes: 22, cap: 4096 }],
+  },
+  "bot.soul.update": {
+    params: [{ section: "how-i-work", text: "- Short reports.", key: "k-s1" }, { id: "bot-test", section: "role", text: "", key: "k-s2" }],
+    result: [{ change: sampleSoulChange }],
+  },
+  "bot.soul.history": {
+    params: [{}, { id: "bot-test", limit: 20 }],
+    result: [{ changes: [] }, { changes: [sampleSoulChange, { ...sampleSoulChange, id: "soul-2", status: "pending", turn: null }] }],
+  },
+  "bot.soul.revert": {
+    params: [{ id: "bot-test", change: "soul-1", key: "k-s3" }],
+    result: [{ change: { ...sampleSoulChange, id: "soul-3", source: "revert", before: "- Short reports.", after: "" } }],
+  },
+  "bot.soul.resolve": {
+    params: [{ id: "bot-test", change: "soul-2", decision: "approve", key: "k-s4" }, { id: "bot-test", change: "soul-2", decision: "deny", key: "k-s5" }],
+    result: [{ change: { ...sampleSoulChange, status: "rejected" } }],
+  },
+  "handoff.answer": {
+    params: [{ message: "msg-user", choice: "hand", key: "k-h1" }, { message: "msg-user", choice: "keep", key: "k-h2" }],
+    result: [{ route: sampleRoute }, { route: { ...sampleRoute, parts: [{ ...sampleRoutePart, state: "kept" }] } }],
+  },
+  "handoff.undo": {
+    params: [{ message: "msg-user", bot: "school", key: "k-h3" }],
+    result: [{ route: { ...sampleRoute, mode: "auto", parts: [{ ...sampleRoutePart, state: "undone", conversation: "conv-school" }] } }],
+  },
   "profile.read": {
     params: [{}],
     result: [
@@ -1195,7 +1273,7 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "settings.get": { params: [{}], result: [sampleSettings] },
   "settings.update": {
-    params: [{ key: "k-16", effort: "high" }, { key: "k-17", permission: "full", confirm: "full-access", folder: null }],
+    params: [{ key: "k-16", effort: "high" }, { key: "k-17", permission: "full", confirm: "full-access", folder: null }, { key: "k-18", soulApply: "approve" }, { key: "k-19", handoff: { default: "auto" } }],
     result: [sampleSettings],
   },
   "prefs.get": { params: [{}], result: [{ ...samplePrefs, eventSeq: 7 }] },
