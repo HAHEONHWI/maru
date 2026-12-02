@@ -13,6 +13,7 @@ export type SettingsArgs =
       readonly folder?: string | null;
       readonly resume?: boolean;
       readonly soulApply?: "auto" | "approve";
+      readonly handoff?: "ask" | "auto";
       readonly task?: {
         readonly tier: TaskTierName;
         readonly model?: { readonly account: string; readonly model: string } | null;
@@ -26,6 +27,7 @@ export const SETTINGS_USAGE = `  settings get                         print acco
   settings set [--effort <level> | --no-effort]
                [--device <id> | --no-device] [--folder <path> | --no-folder]
                [--resume | --no-resume] [--soul-apply auto|approve]
+               [--handoff ask|auto]
                [--task <tier> [--model <account> <model> | --no-model]
                  [--task-effort <level> | --no-task-effort]
                  [--follow-chat | --no-follow-chat] [--reset]]
@@ -53,6 +55,7 @@ export async function runSettings(args: SettingsArgs, socketPath: string, env?: 
       ...(args.folder === undefined ? {} : { folder: args.folder }),
       ...(args.resume === undefined ? {} : { resume: args.resume }),
       ...(args.soulApply === undefined ? {} : { soulApply: args.soulApply }),
+      ...(args.handoff === undefined ? {} : { handoff: { default: args.handoff } }),
       ...(args.task === undefined ? {} : { task: args.task }),
     },
     undefined,
@@ -62,7 +65,7 @@ export async function runSettings(args: SettingsArgs, socketPath: string, env?: 
 }
 
 function formatSettings(settings: Settings): string {
-  const head = `permission: ${settings.permission}\neffort: ${settings.effort ?? "-"}\ndevice: ${settings.device ?? "-"}\nfolder: ${settings.folder ?? "-"}\nresume: ${settings.resume === false ? "off" : "on"}\nsoul-apply: ${settings.soulApply ?? "auto"}\n`;
+  const head = `permission: ${settings.permission}\neffort: ${settings.effort ?? "-"}\ndevice: ${settings.device ?? "-"}\nfolder: ${settings.folder ?? "-"}\nresume: ${settings.resume === false ? "off" : "on"}\nsoul-apply: ${settings.soulApply ?? "auto"}\nhandoff: ${settings.handoff?.default ?? "ask"}\n`;
   if (settings.tasks === undefined) return head;
   const lines = TASK_TIERS.map((tier) => {
     const row = settings.tasks?.[tier];
@@ -91,6 +94,7 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
   let followChat: boolean | undefined;
   let resume: boolean | undefined;
   let soulApply: "auto" | "approve" | undefined;
+  let handoff: "ask" | "auto" | undefined;
   let reset = false;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
@@ -214,6 +218,14 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
       index = read.index;
       continue;
     }
+    if (token === "--handoff" || token.startsWith("--handoff=")) {
+      if (handoff !== undefined) throw new UsageError("--handoff was given twice");
+      const read = readValue(argv, index, "--handoff");
+      if (read.value !== "ask" && read.value !== "auto") throw new UsageError("usage: maru settings set --handoff ask|auto");
+      handoff = read.value;
+      index = read.index;
+      continue;
+    }
     if (token === "--reset") {
       if (reset) throw new UsageError("--reset was given twice");
       reset = true;
@@ -232,7 +244,7 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
   const taskFields = task !== undefined || modelAccount !== undefined || clearModel || taskEffort !== undefined || clearTaskEffort || followChat !== undefined || reset;
   if (taskFields && task === undefined) throw new UsageError("--task <tier> is required");
   const ignored = permission !== undefined || confirm !== undefined;
-  if (!ignored && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder && resume === undefined && soulApply === undefined && !taskFields) {
+  if (!ignored && effort === undefined && !clearEffort && device === undefined && !clearDevice && folder === undefined && !clearFolder && resume === undefined && soulApply === undefined && handoff === undefined && !taskFields) {
     throw new UsageError("usage: maru settings set needs a setting");
   }
   return {
@@ -242,6 +254,7 @@ function parseSet(argv: readonly string[]): Omit<Extract<SettingsArgs, { action:
     ...(folder !== undefined ? { folder } : clearFolder ? { folder: null } : {}),
     ...(resume === undefined ? {} : { resume }),
     ...(soulApply === undefined ? {} : { soulApply }),
+    ...(handoff === undefined ? {} : { handoff }),
     ...(task === undefined
       ? {}
       : {

@@ -1164,6 +1164,21 @@ CREATE TABLE souls (
 );
 `;
 
+const HANDOFF_SQL = `
+ALTER TABLE bots ADD COLUMN handoff TEXT CHECK (handoff IN ('ask', 'auto', 'off'));
+
+CREATE TABLE handoff_choices (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL,
+  topic TEXT NOT NULL,
+  target TEXT NOT NULL,
+  choice TEXT NOT NULL CHECK (choice IN ('handed', 'kept', 'undone')),
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX handoff_choices_bot ON handoff_choices (bot_id, created_at);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1416,6 +1431,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 49,
     name: "soul",
     sql: SOUL_SQL,
+  },
+  {
+    version: 50,
+    name: "handoff",
+    sql: HANDOFF_SQL,
   },
 ];
 

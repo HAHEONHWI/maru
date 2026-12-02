@@ -1,6 +1,6 @@
 # 0055. Bots keep their own SOUL and hand out-of-scope requests to the right bot
 
-- Status: Part A phases 2, 3, and 5 built (#1312). Phase 4 and Part B not built
+- Status: Part A phases 2, 3, and 5 built (#1312). Part B phases 6 and 7 built (#1313). Phase 4 not built
 - Issue: #1312 (SOUL), #1313 (hand-off)
 - Related: ADR [0024](../adr/0024-bot-soul-and-scope-handoff.md), spec [0052](0052-notes-vault.md) (bot memory in the vault, git), spec [0018](0018-agent-first-conversations.md) (bot-to-bot messages, direct-chat handoff), spec [0043](0043-task-models.md) (Fast tier, compaction model), spec [0003](0003-approvals-and-safety.md) (approvals), spec [0039](0039-choice-card.md) (cards), spec [0048](0048-joint-update.md) (feature lists)
 
@@ -188,6 +188,8 @@ Routines, wakes, check-ins, Worker reports, and bot-to-bot messages (hand-offs i
 
 A message that names another bot keeps the direct-chat handoff of spec 0018 and skips this check.
 
+Two more cases skip the check in this version. A message with attachments stays with the bot, because the `bot.message` path carries text only. A message that waits in the queue behind a running turn stays with the bot too, because the check runs only when the message's turn would start at once.
+
 ### B2. The check
 
 One Fast-tier call with a 4 second limit. It gets:
@@ -227,12 +229,12 @@ The effective mode is `bot.handoff`, or `handoff.default` when the bot has none.
 > This fits **<bot>** better: <reason>.
 > Buttons: **Hand over**, **Keep here**
 
-With several targets, the card has one line per part and one Hand over button for all of them. The card is a card row (spec 0039) of kind `handoff`, so it shows on every device and is answered once.
+With several targets, the card has one line per part and one Hand over button for all of them. The card is an event row of type `handoff-route` with a `route` field (`HandoffRoute`: the message id, the mode, and one part per target bot with its state `offered`, `handed`, `kept`, or `undone`). It is stored on the server, so it shows on every device and is answered once. An app without `handoff.answer` shows the row's text only.
 
 - Hand over runs the hand-off step (B5) for every part that goes to another bot. Then, if a `self` part is left, it starts the bot's turn on that part alone.
 - Keep here starts the bot's turn on the whole message, as today.
 
-**`auto`.** The hand-off step runs at once. The chat shows a muted row for each target, `Handed to <bot>: <reason>`, with Undo.
+**`auto`.** The hand-off step runs at once. The chat shows the same row, muted, with one line per target, `Handed to <bot>: <reason>`, and Undo on each line.
 
 ### B4. Remembering choices
 
@@ -247,7 +249,7 @@ For each part that goes to another bot, the server:
 
 The sending bot never reads a handed-over part:
 
-- When `toContents` builds the sending bot's context, a handed-over part is replaced by the line `Handed <topic> to <bot>.` A message handed over in full becomes only that line.
+- When `toContents` builds the sending bot's context, a handed-over part is replaced by the line `Handed <topic> to <bot>.` A message handed over in full becomes only that line. The replacement happens where stored rows are read for a model (`listStoredMessages`), so the turn context, compaction, and tool review all see it, and `conversation.read` from a bot gets the same text. The `history` tool does not find a message that has a handed-over part. While a card waits, its parts read as a line that the person has not chosen yet.
 - Compaction reads the same replaced text, so its summary and its SOUL proposals (A6) see only the line.
 - No turn of the sending bot runs on a handed-over part, so the bot has no chance to write it into its memory files or its SOUL.
 

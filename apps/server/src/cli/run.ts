@@ -35,6 +35,7 @@ import { parseRoutineArgs, ROUTINE_USAGE, runRoutine, type RoutineArgs } from ".
 import { HOOK_USAGE, parseHookArgs, runHook, type HookArgs } from "./hook.js";
 import { LATER_USAGE, parseLaterArgs, runLater, type LaterArgs } from "./later.js";
 import { parseSoulArgs, runSoul, SOUL_USAGE, type SoulArgs } from "./soul.js";
+import { HANDOFF_USAGE, parseHandoffArgs, runHandoff, type HandoffArgs } from "./handoff.js";
 import { parseWorkerArgs, runWorker, WORKER_USAGE, type WorkerArgs } from "./worker.js";
 import { parsePrimaryArgs, PRIMARY_USAGE, runPrimary, type PrimaryArgs } from "./primary.js";
 import { parseRunArgs, RUN_USAGE, runRuns, type RunArgs } from "./runs.js";
@@ -71,6 +72,7 @@ export const COMMANDS = {
   hook: "client",
   later: "client",
   soul: "client",
+  handoff: "client",
   worker: "client",
   primary: "client",
   run: "client",
@@ -119,7 +121,7 @@ ${USAGE_COMMAND_USAGE}${MEDIA_COMMAND_USAGE}  unlock                            
   import synthetic --label <label> [--kind notion|obsidian]
   import obsidian --label <label> --from <vault folder> [--dry-run]
   import notion --label <label> [--inventory <export.zip>] [--dry-run] [--forget]
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${SOUL_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${PROFILE_USAGE}${VAULT_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${SECRET_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${SOUL_USAGE}${HANDOFF_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${PROFILE_USAGE}${VAULT_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${SECRET_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -183,6 +185,7 @@ type Parsed =
   | { readonly command: "hook"; readonly hook: HookArgs }
   | { readonly command: "later"; readonly later: LaterArgs }
   | { readonly command: "soul"; readonly soul: SoulArgs }
+  | { readonly command: "handoff"; readonly handoff: HandoffArgs }
   | { readonly command: "worker"; readonly worker: WorkerArgs }
   | { readonly command: "primary"; readonly primary: PrimaryArgs }
   | { readonly command: "run"; readonly run: RunArgs }
@@ -235,6 +238,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "hook") return { command, hook: parseHookArgs(argv.slice(1)) };
   if (command === "later") return { command, later: parseLaterArgs(argv.slice(1)) };
   if (command === "soul") return { command, soul: parseSoulArgs(argv.slice(1)) };
+  if (command === "handoff") return { command, handoff: parseHandoffArgs(argv.slice(1)) };
   if (command === "worker") return { command, worker: parseWorkerArgs(argv.slice(1)) };
   if (command === "primary") return { command, primary: parsePrimaryArgs(argv.slice(1)) };
   if (command === "run") return { command, run: parseRunArgs(argv.slice(1)) };
@@ -340,6 +344,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "soul") {
       return await runSoul(parsed.soul, dataPaths(dataDir).socketPath, { ...options, env });
+    }
+    if (parsed.command === "handoff") {
+      return await runHandoff(parsed.handoff, dataPaths(dataDir).socketPath, { ...options, env });
     }
     if (parsed.command === "worker") {
       return await runWorker(parsed.worker, dataPaths(dataDir).socketPath, { ...options, env });

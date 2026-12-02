@@ -13,6 +13,7 @@ const SEARCH = `
   FROM messages_fts
   JOIN messages AS m ON m.rowid = messages_fts.rowid
   WHERE messages_fts MATCH ? AND m.conversation_id = ? AND m.replaced_by IS NULL
+    AND NOT (m.kind = 'user' AND COALESCE(json_extract(m.data, '$.route.hidden'), 0) = 1)
   ORDER BY m.seq DESC
   LIMIT ?
 `;

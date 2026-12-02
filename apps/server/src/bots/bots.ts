@@ -8,6 +8,8 @@ import {
   parse,
   type Bot,
   TASK_TIERS,
+  HANDOFF_MODES,
+  type HandoffMode,
   type ChainEntry,
   type Conversation,
   type Params,
@@ -26,7 +28,7 @@ const settingsKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const BOT_COLUMNS =
-  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, check_in_minutes, model_tier";
+  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, check_in_minutes, model_tier, handoff";
 
 const NEWEST_SHOWN = `FROM messages WHERE conversation_id = conversations.id AND kind != 'step' AND replaced_by IS NULL
   ORDER BY seq DESC LIMIT 1`;
@@ -212,11 +214,13 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
       createdAt: current.createdAt,
       checkIn: params.checkIn === undefined ? current.checkIn ?? null : params.checkIn,
       ...(placed.tier === null ? {} : { tier: placed.tier }),
+      ...handoffField(params.handoff === undefined ? current.handoff ?? null : params.handoff),
     };
     if (!sameBot(current, next)) {
       db.prepare(
         `UPDATE bots
-         SET name = ?, appearance = ?, fallback_chain = ?, effort = ?, permission_mode = ?, allowlist = ?, device_pin = ?, model_tier = ?
+         SET name = ?, appearance = ?, fallback_chain = ?, effort = ?, permission_mode = ?, allowlist = ?, device_pin = ?, model_tier = ?,
+             handoff = ?
          WHERE id = ?`,
       ).run(
         next.name,
@@ -227,6 +231,7 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
         JSON.stringify(next.allowlist),
         next.device,
         placed.tier,
+        next.handoff ?? null,
         current.id,
       );
       if ((current.checkIn ?? null) !== next.checkIn) writeCheckIn(db, current.id, next.checkIn ?? null, now);
@@ -306,7 +311,14 @@ function toBot(row: Row): Bot {
     createdAt: text(row, "created_at"),
     checkIn: intOrNull(row, "check_in_minutes"),
     ...tierField(textOrNull(row, "model_tier")),
+    ...handoffField(textOrNull(row, "handoff")),
   };
+}
+
+function handoffField(value: string | null): { handoff: HandoffMode } | Record<string, never> {
+  if (value === null) return {};
+  if ((HANDOFF_MODES as readonly string[]).includes(value)) return { handoff: value as HandoffMode };
+  throw new Error("stored handoff does not match the protocol");
 }
 
 const TEAM_MEMBER_SQL = `SELECT team_members.conversation_id AS conversation_id, team_members.bot_id AS bot_id, team_members.role AS role
@@ -382,7 +394,8 @@ function sameBot(current: Bot, next: Bot): boolean {
     sameJson(current.allowlist, next.allowlist) &&
     current.device === next.device &&
     (current.checkIn ?? null) === (next.checkIn ?? null) &&
-    (current.tier ?? null) === (next.tier ?? null)
+    (current.tier ?? null) === (next.tier ?? null) &&
+    (current.handoff ?? null) === (next.handoff ?? null)
   );
 }
 
