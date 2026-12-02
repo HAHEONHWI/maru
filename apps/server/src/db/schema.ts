@@ -1140,6 +1140,30 @@ ALTER TABLE documents ADD COLUMN name TEXT;
 CREATE UNIQUE INDEX documents_conversation_name ON documents (conversation, name) WHERE trashed_at IS NULL;
 `;
 
+const SOUL_SQL = `
+CREATE TABLE soul_changes (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL,
+  section TEXT NOT NULL CHECK (section IN ('role', 'in-scope', 'out-of-scope', 'ongoing-work', 'how-i-work', 'outputs')),
+  before TEXT NOT NULL,
+  after TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('bot', 'compaction', 'draft', 'import', 'revert', 'outside')),
+  turn_id TEXT,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'applied', 'rejected', 'reverted')),
+  key TEXT,
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+
+CREATE INDEX soul_changes_bot ON soul_changes (bot_id, created_at);
+CREATE UNIQUE INDEX soul_changes_key ON soul_changes (bot_id, key) WHERE key IS NOT NULL;
+
+CREATE TABLE souls (
+  bot_id TEXT PRIMARY KEY,
+  text TEXT NOT NULL
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1387,6 +1411,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 48,
     name: "worker_account",
     sql: "ALTER TABLE workers ADD COLUMN account TEXT;",
+  },
+  {
+    version: 49,
+    name: "soul",
+    sql: SOUL_SQL,
   },
 ];
 

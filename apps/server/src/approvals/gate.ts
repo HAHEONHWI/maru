@@ -21,6 +21,9 @@ const BOT_READS: ReadonlySet<string> = new Set([
   "connector.list",
   "plugin.catalog",
   "settings.get",
+  "bot.soul.get",
+  "bot.soul.update",
+  "bot.soul.history",
 ]);
 
 const ROUTINE_METHODS: ReadonlySet<string> = new Set([

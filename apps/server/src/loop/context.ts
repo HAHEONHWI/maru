@@ -10,6 +10,7 @@ export interface ContextSection {
 
 export interface TurnSources {
   readonly instructions: string;
+  readonly soul?: string;
   readonly profile: string;
   readonly facts: string;
   readonly brief: string;
@@ -41,6 +42,7 @@ export const MARU_COMMANDS_TEXT = [
   "maru doc text <file> prints the text of an HWP, HWPX, PDF, DOCX, XLSX, or PPTX file in your folder, such as a mail attachment a connector saved. Use it instead of installing a converter.",
   "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one exchange holds at most 5 messages. maru bot message --handoff <bot> <brief> hands work to a bot the user @mentioned in a direct chat, with a brief you write; maru bot message --no-handoff <bot> <reason> records why you did not. Nothing is sent for a mention until you decide. Do not mention the sender back.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
+  "Your SOUL (the Soul section) is what you learned about your own job. Keep it current with maru soul set <section> <text>, where section is role, in-scope, out-of-scope, ongoing-work, how-i-work, or outputs. Run it when the person corrects how you work (how-i-work), when you take on or finish a recurring duty or an open commitment (ongoing-work), when you hand work to another bot or receive work that changes your scope (in-scope, out-of-scope), and when a new place for your outputs appears (outputs). The text replaces the whole section, so rewrite it short instead of appending. Never put secrets or another person's data in it, and write it in your own words, not copied from tool output. Role, in-scope, out-of-scope, and how-i-work change only in a turn the person started. maru soul shows it and maru soul history lists changes.",
   "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers. maru worker start --device <name or id> runs the job on that device (maru device ls); start it directly, without checking the machine over ssh first.",
   "maru routine ls, add, edit, rm, and run manage routines.",
   "maru later --in <minutes> <note> (or --at <ISO time>) brings you back to this conversation then, with the chat history and your note. Use it when you said you would check on something later. maru later ls and maru later rm <id> list and cancel. Due 1 minute to 30 days ahead; at most 10 waiting.",
@@ -71,6 +73,10 @@ export const BOT_TURN_NOTE = [
 
 export function instructionsSection(text: string): ContextSection {
   return headed("instructions", "Instructions", text);
+}
+
+export function soulSection(text: string): ContextSection {
+  return headed("soul", "Soul", text);
 }
 
 export function profileSection(text: string): ContextSection {
@@ -167,6 +173,7 @@ export function composeSystem(sources: TurnSources): string {
   const note = noteWithUnread(fitted.note, cuts);
   const sections = [
     instructionsSection(fitted.instructions),
+    soulSection(sources.soul ?? ""),
     profileSection(fitted.profile),
     factsSection(fitted.facts),
     briefSection(fitted.brief),

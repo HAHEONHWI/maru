@@ -25,6 +25,7 @@ import { switchWorkerAccount } from "../workers/switch.js";
 import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
+import { readSoul, resolveSoul, revertSoul, soulHistory, updateSoul } from "../bots/soul.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
 import {
   addConnection,
@@ -245,6 +246,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     await deleteBotFile(dataDir, params.bot, params.path);
     return {};
   },
+  "bot.soul.get": (services, caller, params) => readSoul(services, soulBot(caller, params.id)),
+  "bot.soul.update": async (services, caller, params) => ({ change: await updateSoul(services, caller, params) }),
+  "bot.soul.history": (services, caller, params) => ({ changes: soulHistory(services, soulBot(caller, params.id), params.limit) }),
+  "bot.soul.revert": async (services, caller, params) => ({ change: await revertSoul(services, caller, params) }),
+  "bot.soul.resolve": async (services, caller, params) => ({ change: await resolveSoul(services, caller, params) }),
   "profile.read": ({ dataDir }) => readProfile(dataDir),
   "profile.write": ({ dataDir }, _caller, params) => writeProfile(dataDir, params),
   "device.list": ({ db }) => atSeq(db, () => ({ devices: listDevices(db) })),
@@ -620,6 +626,12 @@ function decidedByOf(caller: Caller): string {
   if (caller.kind === "device") return caller.id;
   if (caller.kind === "bot") return caller.botId;
   return "local";
+}
+
+function soulBot(caller: Caller, id: string | undefined): string {
+  if (id !== undefined) return id;
+  if (caller.kind === "bot") return caller.botId;
+  throw new MethodError("invalid_params", "name the bot");
 }
 
 function requireBot(db: Services["db"], id: string): void {

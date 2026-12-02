@@ -363,6 +363,51 @@ export type HandoffBrief = Infer<typeof handoffBrief>;
 export const handoffLink = object({ bot: id, name: label, conversation: id });
 export type HandoffLink = Infer<typeof handoffLink>;
 
+export const SOUL_SECTIONS = ["role", "in-scope", "out-of-scope", "ongoing-work", "how-i-work", "outputs"] as const;
+export type SoulSection = (typeof SOUL_SECTIONS)[number];
+export const SOUL_HEADINGS: Readonly<Record<SoulSection, string>> = {
+  role: "Role",
+  "in-scope": "In scope",
+  "out-of-scope": "Out of scope",
+  "ongoing-work": "Ongoing work",
+  "how-i-work": "How I work",
+  outputs: "Where my outputs live",
+};
+export const SOUL_CAP = 4096;
+export const SOUL_SOURCES = ["bot", "compaction", "draft", "import", "revert", "outside"] as const;
+export const SOUL_STATUSES = ["pending", "applied", "rejected", "reverted"] as const;
+export const SOUL_APPLY_MODES = ["auto", "approve"] as const;
+export type SoulApply = (typeof SOUL_APPLY_MODES)[number];
+export const soulSection = oneOf(SOUL_SECTIONS);
+export const soulApply = oneOf(SOUL_APPLY_MODES);
+export const soulText = string({ max: SOUL_CAP });
+export const soulChange = object({
+  id,
+  bot: id,
+  section: soulSection,
+  before: text,
+  after: text,
+  source: oneOf(SOUL_SOURCES),
+  status: oneOf(SOUL_STATUSES),
+  turn: nullable(id),
+  createdAt: timestamp,
+  decidedAt: nullable(timestamp),
+});
+export type SoulChange = Infer<typeof soulChange>;
+export const soulSections = object({
+  role: text,
+  "in-scope": text,
+  "out-of-scope": text,
+  "ongoing-work": text,
+  "how-i-work": text,
+  outputs: text,
+});
+export type SoulSections = Infer<typeof soulSections>;
+export const soul = object({ text, sections: soulSections, extra: text, bytes: count, cap: count });
+export type Soul = Infer<typeof soul>;
+export const soulEvent = object({ change: id, section: soulSection, status: oneOf(SOUL_STATUSES) });
+export type SoulEvent = Infer<typeof soulEvent>;
+
 export const message = tagged("kind", {
   user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange }),
   assistant: object(
@@ -385,7 +430,7 @@ export const message = tagged("kind", {
     },
     { worker: id, exchange, arguments: text, result: text },
   ),
-  event: object({ ...messageCommon, type: label, text }, { exchange, handoff: handoffBrief, forUser: boolean }),
+  event: object({ ...messageCommon, type: label, text }, { exchange, handoff: handoffBrief, forUser: boolean, soul: soulEvent }),
   card: object(
     { ...messageCommon, text, routine: nullable(id) },
     { routineName: label, error: object({ code: label, message: text }), exchange, link: handoffLink },
@@ -585,7 +630,7 @@ export const settings = object(
     device: nullable(id),
     folder: nullable(filePath),
   },
-  { tasks: taskModels, resume: boolean },
+  { tasks: taskModels, resume: boolean, soulApply },
 );
 export type Settings = Infer<typeof settings>;
 

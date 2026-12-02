@@ -16,7 +16,9 @@ import {
   type ConnectionState,
   type RunCard,
   type SecretCard,
+  type SoulEvent,
   secretCard,
+  soulEvent,
   type Message,
   type Schema,
   type Turn,
@@ -310,6 +312,7 @@ function toMessage(row: Row): Message {
     case "event": {
       const brief = readHandoffBrief(data["handoff"]);
       const forUser = data["forUser"] === true;
+      const soul = readSoulEvent(data["soul"]);
       value = {
         ...common,
         kind: "event",
@@ -317,6 +320,7 @@ function toMessage(row: Row): Message {
         text: body,
         ...(brief === null ? {} : { handoff: brief }),
         ...(forUser ? { forUser: true } : {}),
+        ...(soul === null ? {} : { soul }),
       };
       break;
     }
@@ -573,4 +577,10 @@ export function clipText(value: string): string {
 function clipLabel(value: string): string {
   const clipped = value.length <= 200 ? value : value.slice(0, 200);
   return clipped.length > 0 ? clipped : "tool";
+}
+
+function readSoulEvent(value: unknown): SoulEvent | null {
+  if (value === undefined || value === null) return null;
+  const parsed = parse(soulEvent, value);
+  return parsed.ok ? parsed.value : null;
 }

@@ -35,7 +35,7 @@ import { AGENT_DATABASE, readAgentDatabase, readStateDatabase, STATE_DATABASE } 
 import { readTranscript, sessionKind } from "./transcripts.js";
 import { agentOfSession, plannedJob, sessionConversationId, sessionShape, teamTitle } from "./worker.js";
 
-const INSTRUCTION_FILES = ["AGENTS.md", "SOUL.md", "IDENTITY.md"] as const;
+const INSTRUCTION_FILES = ["AGENTS.md", "IDENTITY.md"] as const;
 const CREDENTIAL_NAMES = new Set([
   "secrets.json",
   "auth.json",
@@ -277,6 +277,13 @@ function readWorkspace(input: WorkspaceInput): { readonly files: number } {
         bytes,
         origins: [origin],
       });
+      continue;
+    }
+    if (listed.relative === "SOUL.md") {
+      const kept = `${input.importFolder}/${input.agent.id}/SOUL.md`;
+      pushFile(input, { sourceId: kept, destination: kept, bytes, origins: [origin] });
+      const destination = `bots/${input.agent.id}/memory/SOUL.md`;
+      pushFile(input, { sourceId: destination, destination, bytes, origins: [origin] });
       continue;
     }
     if (listed.relative === "USER.md") {

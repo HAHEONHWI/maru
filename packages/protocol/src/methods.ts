@@ -20,6 +20,11 @@ import {
   runRequest,
   SECRET_VALUE_MAX,
   secretCard,
+  soul,
+  soulApply,
+  soulChange,
+  soulSection,
+  soulText,
   envSettingName,
   secretRequest,
   catalogPlugin,
@@ -286,6 +291,26 @@ export const METHODS = {
   "bot.files.delete": {
     params: object({ bot: id, path: filePath, key }),
     result: empty,
+  },
+  "bot.soul.get": {
+    params: object({}, { id }),
+    result: soul,
+  },
+  "bot.soul.update": {
+    params: object({ section: soulSection, text: soulText, key }, { id }),
+    result: object({ change: soulChange }),
+  },
+  "bot.soul.history": {
+    params: object({}, { id, limit: integer({ min: 1, max: 200 }) }),
+    result: object({ changes: array(soulChange, { max: 200 }) }),
+  },
+  "bot.soul.revert": {
+    params: object({ id, change: id, key }),
+    result: object({ change: soulChange }),
+  },
+  "bot.soul.resolve": {
+    params: object({ id, change: id, decision: oneOf(["approve", "deny"] as const), key }),
+    result: object({ change: soulChange }),
   },
   "profile.read": {
     params: empty,
@@ -668,7 +693,7 @@ export const METHODS = {
         device: nullable(id),
         folder: nullable(filePath),
       },
-      { ...watermark, tasks: taskModels, resume: boolean },
+      { ...watermark, tasks: taskModels, resume: boolean, soulApply },
     ),
   },
   "settings.update": {
@@ -683,6 +708,7 @@ export const METHODS = {
         task: taskPatch,
         image: nullable(chainEntry),
         resume: boolean,
+        soulApply,
       },
     ),
     result: settings,
