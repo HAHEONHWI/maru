@@ -895,7 +895,27 @@ export function Sidebar({
     mode: 'edit' | 'delete'
   } | null>(null)
   const [connectAppsOpen, setConnectAppsOpen] = useState(false)
+  const [invite, setInvite] = useState<string | null>(null)
   const serverConnectors = useServerConnectorsApi()
+
+  useEffect(() => {
+    const menu = window.maru?.appMenu
+    if (!menu) return
+    let live = true
+    const take = () => {
+      void menu.takeInvite().then((gateway) => {
+        if (!live || gateway === null) return
+        setInvite(gateway)
+        setConnectAppsOpen(true)
+      })
+    }
+    take()
+    const stop = menu.onInvite(take)
+    return () => {
+      live = false
+      stop()
+    }
+  }, [])
   const dragRef = useRef<DragPayload | null>(null)
   const [dragging, setDragging] = useState<DragPayload | null>(null)
   const [dropTarget, setDropTarget] = useState<BotDropTarget | null>(null)
@@ -1339,7 +1359,11 @@ export function Sidebar({
       <ConnectAppsDialog
         api={serverConnectors}
         open={connectAppsOpen}
-        onOpenChange={setConnectAppsOpen}
+        invite={invite}
+        onOpenChange={(open) => {
+          setConnectAppsOpen(open)
+          if (!open) setInvite(null)
+        }}
       />
       {editing && (
         <EditAgentDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />

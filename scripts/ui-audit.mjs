@@ -763,6 +763,12 @@ export const STATES = [
     enter: ["connect-apps", GOOGLE_MCP_ENABLED ? "detail-google" : "detail"],
     reveal: ".connect-apps",
   },
+  {
+    id: "connect-apps-gateway",
+    scenario: "server",
+    enter: ["connect-apps", "gateway"],
+    reveal: ".connect-apps",
+  },
   ...(GOOGLE_MCP_ENABLED
     ? [
         {
@@ -3064,9 +3070,16 @@ export async function enterState(action, arg, mac) {
       await wait(() => document.querySelector("[data-view=detail]"), "app detail");
     };
     if (
-      ["detail", "detail-google", "connecting", "error", "toast", "own-client", "needs-client"].includes(arg)
+      ["detail", "detail-google", "gateway", "connecting", "error", "toast", "own-client", "needs-client"].includes(arg)
     ) {
       await openGmail();
+    }
+    if (["gateway", "connecting", "error", "toast"].includes(arg)) {
+      const field = await wait(() => document.querySelector("input[aria-label='Gateway URL']"), "Gateway URL field");
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(field, "https://gateway.example.com");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(() => field.value === "https://gateway.example.com", "Gateway URL filled");
     }
     if (arg === "detail-google") {
       await wait(() => document.querySelector(".connect-apps-way-note"), "unverified app note");

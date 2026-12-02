@@ -498,6 +498,9 @@ async function runApp(): Promise<void> {
   if (app.isPackaged && !app.isDefaultProtocolClient(RETURN_SCHEME)) {
     app.setAsDefaultProtocolClient(RETURN_SCHEME)
   }
+  ipcMain.handle(APP_MENU_CHANNELS.takeInvite, () => signInReturn.takeInvite())
+  const launchUrl = returnUrlInArgv(process.argv)
+  if (launchUrl !== null) signInReturn.open(launchUrl)
   const loaded = await loadIdentity()
   const maruServer = openMaruServer(loaded)
   maruServerService = maruServer

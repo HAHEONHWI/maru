@@ -102,6 +102,7 @@ export type ServerConnectInput = {
   fields?: readonly ServerFieldValue[]
   clientId?: string
   clientSecret?: string
+  gateway?: string
 }
 
 export type ServerCustomKeyField = {

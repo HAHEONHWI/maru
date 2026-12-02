@@ -75,6 +75,15 @@ export const connectors = defineMessages(
       "Until Google verifies Maru, Google's sign-in page warns that it has not verified this app. Choose Advanced, then Go to Maru, once for each account.",
     'connectors.google.noDefault':
       'This build of Maru has no built-in Google client. Use your own Google client below.',
+    'connectors.google.gatewayUrl': 'Gateway URL',
+    'connectors.google.gatewayHint':
+      'Paste the address of a Google gateway you host or were invited to. Mail and files pass through it.',
+    'connectors.google.gatewayHintOwn':
+      "Leave empty to sign in with a Google client. Paste a gateway's address only if you host one or were invited to one.",
+    'connectors.google.gatewayNeeded':
+      'Enter the URL of a Google gateway you host or were invited to.',
+    'connectors.google.gatewayInvalid':
+      "Enter the gateway's https address, such as https://gateway.example.com.",
     'connectors.waitingBrowser': 'Waiting for browser…',
     'connectors.checking': 'Checking…',
     'connectors.sourceCustom': 'Custom · {target}',
@@ -298,6 +307,15 @@ export const connectors = defineMessages(
       'Google이 Maru를 확인하기 전까지 Google 로그인 화면에 확인되지 않은 앱이라는 경고가 나와요. 계정마다 한 번, 고급을 누른 다음 Maru(으)로 이동을 고르세요.',
     'connectors.google.noDefault':
       '이 Maru 빌드에는 기본 Google 클라이언트가 없어요. 아래에서 내 Google 클라이언트를 사용하세요.',
+    'connectors.google.gatewayUrl': '게이트웨이 URL',
+    'connectors.google.gatewayHint':
+      '직접 운영하거나 초대받은 Google 게이트웨이 주소를 붙여 넣으세요. 메일과 파일이 이 게이트웨이를 거쳐요.',
+    'connectors.google.gatewayHintOwn':
+      '비워 두면 Google 클라이언트로 로그인해요. 게이트웨이를 직접 운영하거나 초대받았을 때만 주소를 붙여 넣으세요.',
+    'connectors.google.gatewayNeeded':
+      '직접 운영하거나 초대받은 Google 게이트웨이 URL을 입력하세요.',
+    'connectors.google.gatewayInvalid':
+      '게이트웨이의 https 주소를 입력하세요. 예: https://gateway.example.com',
     'connectors.waitingBrowser': '브라우저 기다리는 중…',
     'connectors.checking': '확인 중…',
     'connectors.sourceCustom': '사용자 지정 · {target}',

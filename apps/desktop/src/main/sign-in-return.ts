@@ -1,4 +1,5 @@
-import type { AppMenuAction } from '../shared/app-menu'
+import { APP_MENU_CHANNELS, type AppMenuAction } from '../shared/app-menu'
+import { parseGatewayUrl } from '../shared/google-workspace'
 
 export const RETURN_SCHEME = 'maru'
 
@@ -33,6 +34,7 @@ export type SignInReturnDeps = {
 export type SignInReturn = {
   open(url: string): boolean
   finished(): void
+  takeInvite(): string | null
 }
 
 export function isReturnUrl(raw: string): boolean {
@@ -55,6 +57,23 @@ export function returnTarget(raw: string): SignInReturnTarget | null {
   return to === 'models' || to === 'connectors' ? to : null
 }
 
+export function inviteGateway(raw: string): string | null {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (
+    url.protocol !== `${RETURN_SCHEME}:` ||
+    url.hostname !== 'connect' ||
+    url.pathname !== '/google'
+  ) {
+    return null
+  }
+  return parseGatewayUrl(url.searchParams.get('gateway') ?? '')
+}
+
 export function returnUrlInArgv(argv: readonly string[]): string | null {
   return argv.find((arg) => isReturnUrl(arg)) ?? null
 }
@@ -69,17 +88,26 @@ export function bringToFront(window: ReturnWindow | null, focusApp: () => void):
 }
 
 export function createSignInReturn(deps: SignInReturnDeps): SignInReturn {
+  let invite: string | null = null
   return {
     open(url) {
       if (!isReturnUrl(url)) return false
+      const gateway = inviteGateway(url)
+      if (gateway !== null) invite = gateway
       const window = deps.getWindow()
       if (!bringToFront(window, deps.focusApp) || !window) return true
       const target = returnTarget(url)
       if (target !== null) window.webContents.send(deps.channel, ACTIONS[target])
+      if (gateway !== null) window.webContents.send(APP_MENU_CHANNELS.invite)
       return true
     },
     finished() {
       bringToFront(deps.getWindow(), deps.focusApp)
+    },
+    takeInvite() {
+      const taken = invite
+      invite = null
+      return taken
     },
   }
 }
