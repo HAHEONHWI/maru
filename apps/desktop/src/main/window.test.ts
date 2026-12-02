@@ -27,7 +27,9 @@ describe('mainWindowOptions', () => {
   it('uses a hiddenInset title bar with inset traffic lights on macOS', () => {
     const options = mainWindowOptions(PRELOAD, 'darwin')
     expect(options.titleBarStyle).toBe('hiddenInset')
-    expect(options.trafficLightPosition).toEqual({ x: 16, y: 18 })
+    expect(options.transparent).toBe(true)
+    expect(options.visualEffectState).toBe('active')
+    expect(options.trafficLightPosition).toEqual({ x: 16, y: 19 })
   })
 
   it('keeps the normal window frame on Linux and Windows', () => {
@@ -104,6 +106,7 @@ describe('paneWindowOptions', () => {
   it('uses inset traffic lights on macOS for the pane header', () => {
     const options = paneWindowOptions(PRELOAD, 'Chat', 'darwin')
     expect(options.titleBarStyle).toBe('hiddenInset')
+    expect(options.transparent).toBe(true)
     expect(options.trafficLightPosition).toEqual({ x: 12, y: 9 })
   })
 })
@@ -113,25 +116,25 @@ describe('applyWindowMaterial', () => {
     const calls: string[] = []
     return {
       calls,
-      setVibrancy: (type: 'under-window' | null) => calls.push(`vibrancy:${String(type)}`),
       setBackgroundColor: (color: string) => calls.push(`bg:${color}`),
     }
   }
 
-  it('frosts a macOS window and clears its background', () => {
+  it('clears the macOS window background once across transparent theme changes', () => {
     const window = fakeWindow()
     applyWindowMaterial(window, 'transparent', 'dark', 'darwin')
-    expect(window.calls).toEqual(['bg:#00000000', 'vibrancy:under-window'])
+    applyWindowMaterial(window, 'transparent', 'light', 'darwin')
+    expect(window.calls).toEqual(['bg:#00000000'])
   })
 
   it('restores an opaque background that matches the theme', () => {
     const dark = fakeWindow()
     applyWindowMaterial(dark, 'solid', 'dark', 'darwin')
-    expect(dark.calls).toEqual(['vibrancy:null', 'bg:#161616'])
+    expect(dark.calls).toEqual(['bg:#161616'])
 
     const light = fakeWindow()
     applyWindowMaterial(light, 'solid', 'light', 'darwin')
-    expect(light.calls).toEqual(['vibrancy:null', 'bg:#ffffff'])
+    expect(light.calls).toEqual(['bg:#ffffff'])
   })
 
   it('leaves Linux and Windows windows alone', () => {

@@ -32,7 +32,8 @@ export const settings = defineMessages(
     'settings.theme.light': 'Light',
     'settings.theme.dark': 'Dark',
     'settings.transparency': 'Transparency',
-    'settings.transparencyDescription': 'Frosts the sidebar and title bar on macOS.',
+    'settings.transparencyDescription':
+      'Softens the background behind the expanded sidebar on macOS.',
     'settings.material.solid': 'Solid',
     'settings.material.transparent': 'Transparent',
     'settings.language': 'Language',
@@ -76,7 +77,7 @@ export const settings = defineMessages(
     'settings.theme.light': '라이트',
     'settings.theme.dark': '다크',
     'settings.transparency': '투명도',
-    'settings.transparencyDescription': 'macOS 사이드바와 제목 막대를 반투명하게 해요.',
+    'settings.transparencyDescription': 'macOS에서 펼친 사이드바 뒤가 흐릿하게 비쳐요.',
     'settings.material.solid': '불투명',
     'settings.material.transparent': '투명',
     'settings.language': '언어',

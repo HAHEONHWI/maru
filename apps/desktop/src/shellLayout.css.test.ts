@@ -69,23 +69,29 @@ describe('shell layout CSS contracts', () => {
     expect(hasDecl(collapsedFrame, 'clip-path', 'inset(var(--size-topbar) 0 0)')).toBe(true)
   })
 
-  it('keeps message focus rings keyboard-only and on the message content, never a full-block accent box', () => {
+  it('keeps keyboard cues without outlining message bubbles or inline chat links', () => {
     const squashed = squash(panelCss)
 
     const messageFocus = blockBody(panelCss, '.message:focus')
     expect(hasDecl(messageFocus, 'outline', 'none')).toBe(true)
+    expect(squashed).not.toContain('.message:focus-visible > .bubble')
 
-    const messageFocusVisible = blockBody(
+    const attachmentFocusVisible = blockBody(
       panelCss,
-      '.message:focus-visible > .bubble, .message:focus-visible > .message-images > .attachment-thumb',
+      '.message:focus-visible > .message-images > .attachment-thumb',
     )
     expect(
       hasDecl(
-        messageFocusVisible,
+        attachmentFocusVisible,
         'outline',
         'var(--hairline) solid var(--border-primary-translucent)',
       ),
     ).toBe(true)
+
+    const linkFocusVisible = blockBody(panelCss, '.conversation-main .markdown a:focus-visible')
+    expect(hasDecl(linkFocusVisible, 'outline', 'none')).toBe(true)
+    expect(hasDecl(linkFocusVisible, 'text-decoration', 'underline')).toBe(true)
+
     expect(squashed).not.toMatch(/\.message:focus-visible\s*\{[^}]*outline:\s*(?!none)/)
     expect(squashed).not.toMatch(
       /\.message:focus-visible[^{]*\{\s*outline:\s*var\(--focus-ring-width\)\s+solid\s+var\(--accent-line\)/,

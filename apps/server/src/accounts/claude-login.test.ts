@@ -186,6 +186,26 @@ describe("Claude subscription sign-in driven by Maru Server", () => {
     expect(again).toEqual({ outcome: "failed", error: "no sign-in is open for this account; start again" });
   });
 
+  it("says why the status check failed when the adapter exits before it starts", async () => {
+    const { daemon, frames, logs } = await boot();
+    const broken = [
+      'process.stderr.write("npm error code ENOENT\\n");',
+      'process.stderr.write("npm error enoent Could not read package.json: ENOENT, open package.json\\n");',
+      'process.stderr.write("npm error enoent This is related to npm not being able to find a file.\\n");',
+      'process.stderr.write("npm error A complete log of this run can be found in: npm-debug.log\\n");',
+      "process.exit(254);",
+    ].join("");
+    setAgentRuntime({ command: [process.execPath, "-e", broken], idleMs: 60_000 });
+    const started = await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    const finished = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" }, 30_000);
+    const reason = "Claude Code could not check the sign-in: the agent exited with code 254: npm error enoent Could not read package.json: ENOENT, open package.json";
+    expect(finished).toEqual({ outcome: "failed", error: reason });
+    expect(phases(frames, started.signIn ?? "").at(-1)).toEqual({ account: "claude", engine: "claude", phase: "failed", reason });
+    expect(await status(daemon)).toBe("signed-out");
+    expect(logs.join("")).toContain('"event":"claude process start failed","account":"claude","reason":"the agent exited with code 254: npm error enoent Could not read package.json');
+    expect(await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000)).toEqual({ outcome: "failed", error: reason });
+  });
+
   it("cancels an open sign-in", async () => {
     const { daemon } = await boot();
     await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });

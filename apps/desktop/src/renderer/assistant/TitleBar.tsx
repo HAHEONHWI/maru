@@ -10,7 +10,7 @@ import { shortcutLabel, useAssistant, useAssistantState } from './context'
 import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
 import { selectCurrentAgent, type AssistantState } from './store'
 import { resolveTheme, useAppearance } from './settings'
-import { IconButton } from './ui'
+import { GlassButton, IconButton } from './ui'
 import { useT } from '../i18n'
 import { isSplit } from '../workspace/splitTree'
 import { focusedChatPane, useWorkspaceState } from '../workspace/workspaceStore'
@@ -72,9 +72,9 @@ function ContextChip({
 
   if (agent && onOpen && view.kind === 'agent') {
     return (
-      <button type="button" className="context-chip" aria-label={agentName} onClick={onOpen}>
+      <GlassButton className="context-chip" aria-label={agentName} onClick={onOpen}>
         {body}
-      </button>
+      </GlassButton>
     )
   }
 
@@ -182,7 +182,6 @@ export function TitleBar({
       </div>
       <div
         className="titlebar-workspace"
-        data-bot-rail={onToggleBotRail ? '' : undefined}
         data-avatar-gaze-agent={state.view?.kind === 'agent' ? state.view.agentId : undefined}
       >
         {isTeamChat && (

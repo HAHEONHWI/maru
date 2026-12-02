@@ -14,7 +14,7 @@ Decisions recorded for #192 (2026-11-17). Patterns come from public design notes
 | # | Topic | Decision |
 | --- | --- | --- |
 | a | Conversation model | One conversation per bot: the bot's `main` conversation (spec 0027 §2.3). Older Maru chat sessions are hidden entirely. There is no "previous chats" list. There is no New topic and no topic divider: imported older chats appear in time order above today's messages (spec 0027 task 4.8d). The title bar’s `+` button opens **New bot** (`bot.create`) with the sidebar expanded or collapsed. |
-| b | Sidebar | A **bot roster**. Pinned bots sit in a compact list at the top of the roster. Unpinned bots appear in the Created bots section below, open by default. Pin / unpin / hide. Layout steps (wide / medium / rail) follow sidebar width (#225). Rows show name, avatar, and a last-message preview. Pinned rows show an avatar and a name. An avatar shows a working ring only while that bot has a running turn, and nothing while idle. Rail hover shows the name and the current action when one exists. |
+| b | Sidebar | A **bot roster**. Pinned bots sit in a grid at the top of the expanded sidebar. Unpinned bots appear in the Created bots section below, open by default. Pin / unpin / hide. Layout steps (wide / medium / rail) follow sidebar width (#225). Unpinned rows show a name, an avatar, and a last-message preview. A pinned tile centers its avatar above its name. An avatar shows a working ring while its bot has a running turn. Rail hover shows the name and the current action when one exists. |
 | c | Bot delete | Users can delete a bot from Maru. That removes the bot row and its conversations, with a confirmation dialog. |
 | d | Routines in the conversation | Routine results appear as collapsible cards in the bot's main conversation, ordered by time. There is no separate Briefings tab (owner decision 2026-11-19, see [Routines as cards](#routines-as-cards-in-the-bot-conversation)). Quiet runs show nothing. Routine schedules are structured rows on the server (spec 0027 §2.5). |
 | e | System events | The transcript can show system events: routine created / changed, settings changed, bot-to-bot messages, background-task notices. |
@@ -70,8 +70,8 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 
 ```text
 ┌─ sidebar (wide) ──────────┐
-│ · Pinned bot name         │  compact pinned rows
-│ · Pinned bot name         │
+│   ●       ●       ●       │  pinned bot grid
+│  Name    Name    Name      │
 │ Created bots ▾            │  open by default
 │ · Bot name · preview      │  unpinned list (last main message)
 │ · Bot name · preview      │
@@ -80,10 +80,10 @@ Treat the bot, not the chat thread, as the primary object in the Desktop panel. 
 └───────────────────────────┘
 ```
 
-- Pinned bots: compact rows at the top of the roster, with a `--size-avatar-xs` avatar and a one-line name. A name that does not fit ends in an ellipsis. The collapsed rail shows avatars in the same order.
+- Pinned bots: three columns in the wide sidebar and two in medium. Each tile centers a `--size-avatar-lg` avatar above its one-line name. Long names end in an ellipsis. Dragging over either half of a tile shows the insertion line on that side. The collapsed rail shows avatars in the same order and accepts vertical reordering.
 - Unpinned: the collapsible Created bots section starts open. Its list has rows with a `--size-avatar-md` avatar, name, and a one-line preview of the bot's `main` conversation (shorter in medium), or the worker subtitle when one is active.
 - Pin / unpin / Hide bot from the bot context menu (same place as Edit agent in [0010](0010-agent-appearance.md)). Hidden ids live in `maru.hidden-agents`.
-- In the expanded sidebar, pinned and unpinned bot rows use `--bg-hover` for both hover and selection.
+- In the expanded sidebar, pinned tiles and unpinned rows use `--bg-hover` for both hover and selection.
 - Rail: pinned avatars, divider, unpinned avatars; each hovered or keyboard-focused bot reveals its name and current action in an extension to the right; the active bot uses an avatar-tinted background and the active team uses the app accent. A divider separates the bottom controls for New team, Connect apps, updates, and the account. The sidebar toggle and New bot are in the title bar. Dragging below the medium minimum snaps to the rail; the toggle restores the last expanded width.
 - Status on the avatar is only a running turn: a thin pulsing ring in `--status-working` while any run for that bot has `state: running`, and nothing while idle. The ring follows the run the desktop already receives from a turn. It does not use the roster's stored `status` field, which stays `idle` after the move to Maru Server. Unread replies stay on the count badge. Waiting on an approval or a draft card uses that same badge, not a dot. The computer-in-use mark stays at the avatar's lower left, only while a computer session is live (a running computer, browser, or terminal step, or a non-stale Worker), and it does not sit on the unread badge. Hover and the accessible name name the current action when one exists, and say Working while a turn is running. PRODUCT.md §4.9 steerability is unchanged.
 - Hover (and accessible name) shows the current action string when one exists.

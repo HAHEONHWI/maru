@@ -16,6 +16,7 @@ import {
 } from 'electron'
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { LOCAL_ACCOUNT_NAME_CHANNEL } from '../shared/bridge'
@@ -255,9 +256,23 @@ async function createMainWindow(): Promise<void> {
   const window = new BrowserWindow(
     mainWindowOptions(join(__dirname, '../preload/index.js'), process.platform, clamped.bounds),
   )
-  if (loaded.document.mainWindow?.isMaximized) window.maximize()
   mainWindow = window
   if (process.platform === 'darwin') {
+    let usesGlass = false
+    try {
+      const load = createRequire(__filename)
+      const glass = load(join(__dirname, '..', 'macos-window-glass.node')) as {
+        installWindowGlass(handle: Buffer): boolean
+      }
+      usesGlass = glass.installWindowGlass(window.getNativeWindowHandle())
+    } catch (error) {
+      log.warn('app', `could not load the macOS glass backdrop: ${String(error)}`)
+    }
+    if (usesGlass) {
+      log.info('app', 'main window uses macOS Liquid Glass')
+    } else {
+      window.setVibrancy('popover')
+    }
     window.on('enter-full-screen', () =>
       window.webContents.send(WINDOW_FULLSCREEN_CHANNELS.changed, true),
     )
@@ -265,6 +280,7 @@ async function createMainWindow(): Promise<void> {
       window.webContents.send(WINDOW_FULLSCREEN_CHANNELS.changed, false),
     )
   }
+  if (loaded.document.mainWindow?.isMaximized) window.maximize()
   window.on('closed', () => {
     if (mainWindow === window) mainWindow = null
   })
@@ -907,13 +923,11 @@ async function runApp(): Promise<void> {
       window.isFullScreen()
     )
   })
-  ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (_event, material: unknown, theme: unknown) => {
+  ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (event, material: unknown, theme: unknown) => {
     if (!isWindowMaterial(material) || !isResolvedTheme(theme)) return
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) {
-        applyWindowMaterial(window, material, theme, process.platform)
-      }
-    }
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window && !window.isDestroyed())
+      applyWindowMaterial(window, material, theme, process.platform)
   })
   await createMainWindow()
   const dockBadge = createDockBadge((count) => app.setBadgeCount(count))

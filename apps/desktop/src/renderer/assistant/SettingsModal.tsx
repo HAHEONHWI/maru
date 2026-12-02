@@ -232,6 +232,7 @@ function General() {
       if (change === themeChange.current) appearanceStore.set({ ...appearanceStore.get(), theme })
     }
     if (
+      appearanceStore.get().material === 'transparent' ||
       typeof document.startViewTransition !== 'function' ||
       resolveTheme(appearanceStore.get().theme) === resolveTheme(theme) ||
       window.matchMedia?.('(prefers-reduced-motion: reduce), (forced-colors: active)').matches

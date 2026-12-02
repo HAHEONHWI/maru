@@ -13,6 +13,9 @@ icon: build/icon.png
 files:
   - out/**/*
 
+asarUnpack:
+  - out/macos-window-glass.node
+
 afterPack: scripts/after-pack.cjs
 
 protocols:

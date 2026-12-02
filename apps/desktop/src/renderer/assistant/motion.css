@@ -1,8 +1,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .assistant {
-    transition:
-      --sidebar-surface var(--duration-slower) ease-in-out,
-      background-color var(--duration-slower) ease-in-out;
+    transition: --sidebar-surface var(--duration-slower) ease-in-out;
   }
 
   .assistant:not([data-popout])::before {
@@ -10,9 +8,14 @@
   }
 
   .titlebar {
+    transition: grid-template-columns var(--sidebar-layout-duration, var(--duration-slow))
+      var(--easing);
+  }
+
+  .titlebar::before {
     transition:
-      background-size var(--duration-slow) var(--easing),
-      grid-template-columns var(--duration-slow) var(--easing),
+      inset-inline-start var(--sidebar-layout-duration, var(--duration-slow)) var(--easing),
+      border-radius var(--sidebar-layout-duration, var(--duration-slow)) var(--easing),
       --titlebar-chrome-fill var(--duration-slower) ease-in-out,
       --titlebar-window-fill var(--duration-slower) ease-in-out;
   }
@@ -23,27 +26,44 @@
 }
 
 .sidebar {
-  transition: width var(--duration-slow) var(--easing);
-  will-change: width;
+  transition: width var(--sidebar-layout-duration, var(--duration-slow)) var(--easing);
 }
 
 .sidebar-scroll,
 .sidebar-bottom {
-  transition: padding var(--duration-slow) var(--easing);
+  transition: padding var(--sidebar-layout-duration, var(--duration-slow)) var(--easing);
 }
 
 .sidebar[data-roster-layout='rail'] .bot-rail-stack,
 .sidebar[data-roster-layout='rail'] .bot-rail-divider,
-.sidebar[data-roster-layout='rail'] .sidebar-rail-actions,
-.sidebar:not([data-roster-layout='rail']) .bot-list,
-.sidebar:not([data-roster-layout='rail']) .groups-section,
-.sidebar:not([data-roster-layout='rail']) .hidden-bots {
+.sidebar[data-roster-layout='rail'] .sidebar-rail-actions {
   animation: motion-fade-in var(--duration) var(--easing);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .assistant[data-sidebar='expanded'] {
+    --sidebar-layout-duration: 0s;
+  }
+
+  .assistant[data-sidebar='expanded']:not([data-popout])::before {
+    transition-duration: var(--sidebar-layout-duration);
+  }
+
+  .assistant[data-sidebar='expanded'] .titlebar {
+    transition:
+      --titlebar-chrome-fill var(--duration-slower) ease-in-out,
+      --titlebar-window-fill var(--duration-slower) ease-in-out;
+  }
+
+  .assistant[data-sidebar='expanded'] .sidebar-scroll {
+    animation: motion-sidebar-reveal var(--duration-normal) var(--easing);
+  }
 }
 
 .assistant[data-resizing='true'],
 .assistant[data-resizing='true']::before,
 .assistant[data-resizing='true'] .titlebar,
+.assistant[data-resizing='true'] .titlebar::before,
 .assistant[data-resizing='true'] .titlebar-center,
 .assistant[data-resizing='true'] .sidebar,
 .assistant[data-resizing='true'] .sidebar * {
@@ -155,8 +175,14 @@
   }
 }
 
-.message {
+.message:not([data-owner-turn]) {
   animation: motion-message-in var(--duration) var(--easing-emphasized);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .message[data-owner-turn][data-message-id^='local-'] {
+    animation: motion-message-send var(--duration-slower) var(--easing-emphasized);
+  }
 }
 
 .work-toggle[data-state='open'] > .icon,
@@ -327,6 +353,13 @@
   animation: motion-banner-in var(--duration) var(--easing-emphasized);
 }
 
+@keyframes motion-sidebar-reveal {
+  from {
+    opacity: 0.75;
+    transform: translateX(calc(-1 * var(--space-1)));
+  }
+}
+
 @keyframes motion-fade-in {
   from {
     opacity: 0;
@@ -357,6 +390,13 @@
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+@keyframes motion-message-send {
+  from {
+    opacity: 0.45;
+    transform: translateY(var(--space-3)) scale(0.98);
   }
 }
 

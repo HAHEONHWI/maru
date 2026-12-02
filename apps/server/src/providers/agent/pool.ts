@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
+import type { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +20,7 @@ import {
 import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
 import type { AgentToolCall, AgentToolResult, ContentBlock, ModelContent, ModelRequest } from "../types.js";
-import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
+import { AgentError, STEP_LIMIT_FAILURE, lastOutputLine } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
 import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
@@ -55,6 +56,8 @@ export const MAX_LIVE = 6;
 const CALLS_AFTER_LIMIT = 2;
 
 const CANCEL_GRACE_MS = 200;
+const STDERR_TAIL = 4096;
+const STDERR_SETTLE_MS = 100;
 const KILL_AFTER_MS = 1_000;
 
 export type AgentLogFields = Readonly<Record<string, string | number>>;
@@ -561,8 +564,12 @@ async function startEntry(
   const dir = await mkdtemp(join(tmpdir(), "maru-agent-"));
   const child = spawn(launch.path, command.slice(1), {
     env: launch.env,
-    stdio: ["pipe", "pipe", "ignore"],
+    stdio: ["pipe", "pipe", "pipe"],
     detached: true,
+  });
+  const stderr = { tail: "" };
+  child.stderr.on("data", (chunk: Buffer) => {
+    stderr.tail = `${stderr.tail}${chunk.toString("utf8")}`.slice(-STDERR_TAIL);
   });
   const stdin = child.stdin;
   const stdout = child.stdout;
@@ -590,9 +597,22 @@ async function startEntry(
   child.on("error", (error) => {
     peer.fail(error);
   });
-  child.on("exit", () => {
-    peer.fail(new Error("the agent exited"));
-    if (!entry.stopped) void stopEntry(entry, "agent exited");
+  const exited: { code: number | null; signal: string | null } = { code: null, signal: null };
+  const gone = new Promise<void>((resolve) => {
+    child.once("exit", () => {
+      resolve();
+    });
+    child.once("error", () => {
+      resolve();
+    });
+  });
+  child.on("exit", (code, signal) => {
+    exited.code = code;
+    exited.signal = signal;
+    void settled(child.stderr, STDERR_SETTLE_MS).then(() => {
+      peer.fail(new Error(exitText(code, signal, stderr.tail)));
+      if (!entry.stopped) void stopEntry(entry, "agent exited");
+    });
   });
   const abandon = (): void => {
     void stopEntry(entry, "start abandoned");
@@ -620,7 +640,12 @@ async function startEntry(
     return entry;
   } catch (error) {
     await stopEntry(entry, "start failed");
-    throw toAgentError(error);
+    await gone;
+    await settled(child.stderr, STDERR_SETTLE_MS);
+    const crashed = exited.code !== null && !(error instanceof AgentError) && !(error instanceof RpcError);
+    const failed = crashed ? new AgentError(exitText(exited.code, exited.signal, stderr.tail), null, null) : toAgentError(error);
+    if (!(starting?.aborted ?? false)) log("error", "claude process start failed", { account: accountId, reason: failed.message });
+    throw failed;
   } finally {
     starting?.removeEventListener("abort", abandon);
   }
@@ -1202,6 +1227,25 @@ function readUsage(value: unknown): AgentUsage | null {
 
 function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
+}
+
+function settled(stream: Readable, ms: number): Promise<void> {
+  if (stream.readableEnded || stream.destroyed) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    stream.once("end", done);
+    stream.once("close", done);
+  });
+}
+
+function exitText(code: number | null, signal: string | null, stderr: string): string {
+  const how = code !== null ? ` with code ${String(code)}` : signal !== null ? ` on ${signal}` : "";
+  const line = lastOutputLine(stderr);
+  return line === undefined ? `the agent exited${how}` : `the agent exited${how}: ${line}`;
 }
 
 function toAgentError(error: unknown): Error {

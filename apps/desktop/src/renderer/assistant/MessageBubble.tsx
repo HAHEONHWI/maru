@@ -428,6 +428,7 @@ export const Bubble = memo(function Bubble({
       }
       className="message"
       data-role={role}
+      data-owner-turn={ownerTurn || undefined}
       data-message-id={message.id}
       data-delivery={delivery.state}
       data-error={message.error || undefined}
@@ -532,9 +533,7 @@ export const Bubble = memo(function Bubble({
           <span className="message-note" role="status">
             {t('chat.message.unconfirmed')}
           </span>
-        ) : delivery.state === 'sending' ? (
-          <span className="message-note">{t('chat.draft.sending')}</span>
-        ) : (
+        ) : delivered ? (
           <>
             {compactSent && timestamp}
             <Toolbar items={items} />
@@ -550,7 +549,7 @@ export const Bubble = memo(function Bubble({
                 />,
               )}
           </>
-        )}
+        ) : null}
       </div>
     </article>
   )

@@ -191,6 +191,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('shows the outgoing bubble without a sending label and keeps delivery problems visible', () => {
+  const row = {
+    kind: 'bubble',
+    key: 'local-1',
+    message: message('local-1', 'user', 'Send this message.'),
+  } as const
+  const { rerenderItems } = renderThread([{ ...row, delivery: { state: 'sending' } }])
+  const outgoing = screen.getByText('Send this message.').closest('[data-owner-turn]')
+
+  expect(outgoing?.getAttribute('data-delivery')).toBe('sending')
+  expect(screen.queryByText('Sending…')).toBeNull()
+
+  rerenderItems([{ ...row, delivery: { state: 'unconfirmed', error: 'Offline' } }])
+  expect(
+    screen.getByText('Connection lost. Checking whether it was sent…').getAttribute('role'),
+  ).toBe('status')
+
+  rerenderItems([{ ...row, delivery: { state: 'failed', error: 'Offline' } }])
+  expect(screen.getByText('Not sent: Offline').getAttribute('role')).toBe('status')
+})
+
 it('draws the model change as a divider while keeping other system lines plain', () => {
   renderThread([
     {

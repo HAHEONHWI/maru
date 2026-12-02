@@ -334,6 +334,7 @@
   --bg-pane: #161616;
   --bg-chrome: #121212;
   --bg-sidebar: #0e0e0e;
+  --bg-sidebar-translucent: color-mix(in srgb, var(--bg-sidebar) 65%, transparent);
   --bg-elevated: #1f1f1f;
   --bg-elevated-hover: #2c2c2c;
   --bg-luminous: #f5f5f5;
@@ -724,6 +725,7 @@
   --bg-pane: #ffffff;
   --bg-chrome: #fcfcfc;
   --bg-sidebar: #fafafb;
+  --bg-sidebar-translucent: rgb(224 224 224 / 0.4);
   --bg-elevated: #ffffff;
   --bg-elevated-hover: #f1f1f1;
   --bg-luminous: #ffffff;
@@ -1024,12 +1026,5 @@
 }
 
 :root[data-material='transparent'] {
-  --chrome-tint: 82%;
   --chrome-bg: transparent;
-  --chrome-bar: color-mix(in srgb, var(--bg-chrome) var(--chrome-tint), transparent);
-  --chrome-sidebar: color-mix(in srgb, var(--bg-sidebar) var(--chrome-tint), transparent);
-}
-
-:root[data-theme='light'][data-material='transparent'] {
-  --chrome-tint: 80%;
 }

@@ -615,7 +615,8 @@ async function subscriptionCheck(accountId: string): Promise<{ readonly signedIn
     return { signedIn };
   } catch (error) {
     if (error instanceof AgentError && error.stopReason === "timeout") return { signedIn: false, reason: error.message };
-    return { signedIn: false };
+    const detail = error instanceof Error && error.message.length > 0 ? error.message : "it did not start";
+    return { signedIn: false, reason: clip(`Claude Code could not check the sign-in: ${detail}`) };
   }
 }
 
