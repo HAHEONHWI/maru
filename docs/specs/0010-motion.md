@@ -11,7 +11,7 @@ Give the desktop assistant panel a small, CSS-first motion system so panels, ove
 
 ## User stories
 
-- I see the sidebar slide when it opens or closes.
+- I see the sidebar roster ease in when it opens and the sidebar width slide when it closes.
 - Menus, dialogs, and the ⌘K palette scale and fade in and out.
 - New messages ease in; the live "Working for…" line shimmers while a run works. Reduced motion stops that shimmer and shows the header as plain muted text.
 - A tab indicator slides to the active tab; the connection banner slides in.
@@ -47,7 +47,7 @@ Give the desktop assistant panel a small, CSS-first motion system so panels, ove
 
 ### Surfaces
 
-- **Sidebar.** Width transitions on `data-sidebar`. The window has no right sidebar, so nothing slides in from the right.
+- **Sidebar.** Width transitions when the sidebar collapses to its rail. When the sidebar expands, the workspace and the window frame resize together, then the roster fades and slides in. The centered toolbar chip slides independently.
 - **Menus, dialogs, palette.** Scale + fade on Radix `data-state="open"|"closed"`.
 - **Messages.** Short fade + translateY on enter.
 - **Working for…** Soft shimmer on the header while `data-run="running"`. The live step line under it does not shimmer. Reduced motion stops the shimmer and shows the header as plain muted text.
