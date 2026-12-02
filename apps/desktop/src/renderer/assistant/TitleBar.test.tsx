@@ -128,6 +128,33 @@ describe('TitleBar sidebar toggle', () => {
     expect(screen.getByRole('menuitem', { name: 'Library' })).toBeTruthy()
   })
 
+  it('uses glass only for the bot chip and keeps its Bot info action', () => {
+    currentView = { kind: 'agent', agentId: 'chief' }
+    currentAgent = { id: 'chief', name: 'Chief' }
+    const onOpenBotInfo = vi.fn()
+    render(
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onSearch={() => {}}
+          onOpenBotInfo={onOpenBotInfo}
+        />
+      </UiProvider>,
+    )
+
+    const chip = screen.getByRole('button', { name: 'Bot' })
+    expect(chip.classList.contains('lg-button')).toBe(true)
+    expect(
+      screen.getByRole('button', { name: 'Collapse sidebar' }).classList.contains('lg-button'),
+    ).toBe(false)
+    expect(
+      screen.getByRole('button', { name: 'Conversation menu' }).classList.contains('lg-button'),
+    ).toBe(false)
+    fireEvent.click(chip)
+    expect(onOpenBotInfo).toHaveBeenCalledWith('chief')
+  })
+
   it('shows Team Chat separately from the team name and coordinator character', () => {
     seedBotGroups([
       {

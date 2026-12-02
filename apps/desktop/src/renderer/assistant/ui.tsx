@@ -1,4 +1,5 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
+import { Button as GlisseButton } from 'glisse'
 import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from 'react'
 import { PortalContainer, usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
@@ -62,6 +63,35 @@ export function Hint({
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>
+  )
+}
+
+type GlassButtonProps = ComponentProps<'button'> & { icon?: ReactNode }
+
+export function GlassButton({
+  icon,
+  className,
+  children,
+  type = 'button',
+  ...props
+}: GlassButtonProps) {
+  if (typeof ResizeObserver !== 'function' || typeof globalThis.matchMedia !== 'function') {
+    return (
+      <button
+        {...props}
+        type={type}
+        className={className ? `lg-glass lg-button ${className}` : 'lg-glass lg-button'}
+        data-icon={icon == null ? undefined : children == null ? 'only' : ''}
+      >
+        {icon}
+        {children}
+      </button>
+    )
+  }
+  return (
+    <GlisseButton {...props} type={type} className={className} icon={icon}>
+      {children}
+    </GlisseButton>
   )
 }
 
