@@ -90,7 +90,7 @@ import type { VaultHost } from "../vault/host.js";
 import { linkAllBotMemory, vaultCall, vaultHost } from "../vault/service.js";
 import { addMcpToken, listMcpTokens, removeMcpToken } from "../vault/mcp/tokens.js";
 import { documentStore } from "../documents/store.js";
-import { readPrefs, setAppearance, setGroups, setPins } from "../prefs/prefs.js";
+import { readPrefs, setAppearance, setGroups, setPins, setTeams } from "../prefs/prefs.js";
 import { listEvidence } from "../skills/evidence.js";
 import { approveProposal, listProposals, readLoop, reflectNow, rejectProposal, setLoop, listSkillLibrary } from "../skills/loop.js";
 import { skillLoopHost } from "../skills/host.js";
@@ -374,6 +374,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "settings.update": ({ db, now }, _caller, params) => updateSettings(db, params, now().toISOString()),
   "prefs.get": ({ db }) => atSeq(db, () => readPrefs(db)),
   "prefs.pins.set": ({ db, now }, _caller, params) => setPins(db, params, now().toISOString()),
+  "prefs.teams.set": ({ db, now }, _caller, params) => setTeams(db, params, now().toISOString()),
   "prefs.groups.set": ({ db, now }, _caller, params) => setGroups(db, params, now().toISOString()),
   "prefs.appearance.set": ({ db, now }, _caller, params) => setAppearance(db, params, now().toISOString()),
   "conversation.read": (services, caller, params) => readConversationPage(services.db, params, caller.kind === "bot"),

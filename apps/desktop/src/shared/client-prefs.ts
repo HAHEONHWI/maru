@@ -1,27 +1,27 @@
-import { isBotGroup, type BotGroup } from './groups'
+import { isBotTeam, type BotTeam } from './teamModel'
 
 export type ClientPrefsSnapshot = {
   synced: boolean
   pins: string[]
-  groups: BotGroup[]
+  teams: BotTeam[]
 }
 
 export type LocalClientPrefs = {
   pins: string[]
-  groups: BotGroup[]
+  teams: BotTeam[]
 }
 
 export const CLIENT_PREFS_CHANNELS = {
   start: 'client-prefs:start',
   setPins: 'client-prefs:set-pins',
-  setGroups: 'client-prefs:set-groups',
+  setTeams: 'client-prefs:set-teams',
   changed: 'client-prefs:changed',
 } as const
 
 export type ClientPrefsApi = {
   start(local: LocalClientPrefs): Promise<ClientPrefsSnapshot>
   setPins(pins: readonly string[]): Promise<void>
-  setGroups(groups: readonly BotGroup[]): Promise<void>
+  setTeams(teams: readonly BotTeam[]): Promise<void>
   onChange(listener: (snapshot: ClientPrefsSnapshot) => void): () => void
 }
 
@@ -31,8 +31,8 @@ export function parsePins(raw: unknown): string[] | null {
   return [...raw]
 }
 
-export function parseGroups(raw: unknown): BotGroup[] | null {
-  if (!Array.isArray(raw) || !raw.every(isBotGroup)) return null
+export function parseTeams(raw: unknown): BotTeam[] | null {
+  if (!Array.isArray(raw) || !raw.every(isBotTeam)) return null
   return raw.map((group) => ({ ...group, memberIds: [...group.memberIds] }))
 }
 
@@ -40,6 +40,6 @@ export function parseLocalClientPrefs(raw: unknown): LocalClientPrefs | null {
   if (typeof raw !== 'object' || raw === null) return null
   const value = raw as Record<string, unknown>
   const pins = parsePins(value.pins)
-  const groups = parseGroups(value.groups)
-  return pins && groups ? { pins, groups } : null
+  const teams = parseTeams(value.teams)
+  return pins && teams ? { pins, teams } : null
 }

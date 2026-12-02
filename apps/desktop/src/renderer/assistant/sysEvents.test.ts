@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, MessageProvenance } from '../../shared/assistant'
-import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { withDirectTeamPreamble } from '../../shared/teamRouting'
 import { messageFromName, readDirectGroupOrigin, readSystemEvent } from './sysEvents'
 import { buildTimeline } from './timeline'
 
@@ -182,7 +182,7 @@ describe('readSystemEvent', () => {
   })
 
   it('classifies a direct group opener as from team <name> in 1:1 chats', () => {
-    const text = withDirectGroupPreamble(
+    const text = withDirectTeamPreamble(
       { id: 'design-review', name: 'Design review' },
       [
         { id: 'chief', name: 'Chief', displayName: 'Chief' },

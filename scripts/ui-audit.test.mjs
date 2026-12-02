@@ -88,7 +88,7 @@ test("every state has a unique id and a known scenario", () => {
         "long",
         "older",
         "long-routines",
-        "group",
+        "team",
         "server",
         "server-settings",
         "terminal-wait",
@@ -164,12 +164,12 @@ test("every state has a unique id and a known scenario", () => {
     assert.equal(state?.scenario, scenario);
     assert.deepEqual(state?.enter, ["setup-server", arg]);
   }
-  const live = STATES.find((state) => state.id === "group-live");
-  assert.equal(live?.scenario, "group");
-  assert.deepEqual(live?.enter, ["group-live"]);
-  const reply = STATES.find((state) => state.id === "group-live-reply");
-  assert.equal(reply?.scenario, "group");
-  assert.deepEqual(reply?.enter, ["group-live-reply"]);
+  const live = STATES.find((state) => state.id === "team-live");
+  assert.equal(live?.scenario, "team");
+  assert.deepEqual(live?.enter, ["team-live"]);
+  const reply = STATES.find((state) => state.id === "team-live-reply");
+  assert.equal(reply?.scenario, "team");
+  assert.deepEqual(reply?.enter, ["team-live-reply"]);
   const pins = STATES.find((state) => state.id === "sidebar-pins");
   assert.equal(pins?.scenario, "default");
   assert.deepEqual(pins?.enter, ["roster"]);
@@ -230,9 +230,9 @@ test("every state has a unique id and a known scenario", () => {
     assert.equal(state?.scenario, "default", id);
     assert.deepEqual(state?.enter, ["avatar-roster", kind], id);
   }
-  const mention = STATES.find((state) => state.id === "group-mention");
-  assert.equal(mention?.scenario, "group");
-  assert.deepEqual(mention?.enter, ["group-mention"]);
+  const mention = STATES.find((state) => state.id === "team-mention");
+  assert.equal(mention?.scenario, "team");
+  assert.deepEqual(mention?.enter, ["team-mention"]);
   const mentionUuid = STATES.find((state) => state.id === "mention-uuid");
   assert.equal(mentionUuid?.scenario, "uuid-bots");
   assert.deepEqual(mentionUuid?.enter, ["mention-uuid"]);
@@ -347,7 +347,7 @@ test("every state has a unique id and a known scenario", () => {
 
 test("group-live waits for the group activity row instead of data-streaming", async () => {
   const source = enterState.toString();
-  const groupAt = source.indexOf('action === "group-live"');
+  const groupAt = source.indexOf('action === "team-live"');
   const scrollAt = source.indexOf('action === "scroll-up"');
   assert.ok(groupAt >= 0 && scrollAt > groupAt);
   assert.doesNotMatch(source.slice(groupAt, scrollAt), /data-streaming/);
@@ -390,7 +390,7 @@ test("group-live waits for the group activity row instead of data-streaming", as
       selector === ".thread-scroll" && clicked ? thread : null,
   };
   try {
-    assert.equal(await enterState("group-live"), true);
+    assert.equal(await enterState("team-live"), true);
     assert.equal(clicked, true);
     assert.equal(activityReady, true);
   } finally {
@@ -436,7 +436,7 @@ test("group-live-reply waits for a dots-only activity row while the bot writes",
       selector === ".thread-scroll" && clicked ? thread : null,
   };
   try {
-    assert.equal(await enterState("group-live-reply"), true);
+    assert.equal(await enterState("team-live-reply"), true);
     assert.equal(dots, 3);
     assert.equal(label, "");
   } finally {

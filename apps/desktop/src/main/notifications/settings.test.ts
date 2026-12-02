@@ -22,7 +22,7 @@ describe('notification settings store', () => {
     expect(store.current()).toEqual(NOTIFICATION_DEFAULTS)
     expect(await store.load()).toEqual(NOTIFICATION_DEFAULTS)
 
-    const saved = { ...NOTIFICATION_DEFAULTS, sound: false, mutedAgents: ['chief'] }
+    const saved = { ...NOTIFICATION_DEFAULTS, sound: false, mutedBots: ['chief'] }
     await store.save(saved)
     expect(store.current()).toEqual(saved)
     expect((await stat(file)).mode & 0o777).toBe(0o600)

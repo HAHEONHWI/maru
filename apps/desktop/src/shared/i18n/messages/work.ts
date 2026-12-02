@@ -183,7 +183,7 @@ export const work = defineMessages(
     'work.memory.emptyJournal': 'Empty journal day.',
     'work.memory.loading': 'Loading memory…',
     'work.memory.recentJournal': 'Recent journal',
-    'work.memory.selectAgent': 'Select an agent to view its profile and memory.',
+    'work.memory.selectBot': 'Select a bot to view its profile and memory.',
     'work.memory.needsDesktop': 'Memory needs the desktop app.',
 
     'work.terminal.unavailable': 'Server Worker terminal is unavailable.',
@@ -439,7 +439,7 @@ export const work = defineMessages(
     'work.memory.emptyJournal': '이날 일지는 비어 있어요.',
     'work.memory.loading': '메모리 불러오는 중…',
     'work.memory.recentJournal': '최근 일지',
-    'work.memory.selectAgent': '에이전트를 선택하면 프로필과 메모리를 볼 수 있어요.',
+    'work.memory.selectBot': '봇을 선택하면 프로필과 메모리를 볼 수 있어요.',
     'work.memory.needsDesktop': '메모리는 데스크톱 앱에서 쓸 수 있어요.',
 
     'work.terminal.unavailable': '서버 Worker 터미널을 쓸 수 없어요.',

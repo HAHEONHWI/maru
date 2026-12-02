@@ -1,5 +1,5 @@
 import type { ClientPrefsApi, ClientPrefsSnapshot } from '../../shared/client-prefs'
-import { followLocalPins, followServerPins, localPinnedAgents } from './pinnedAgents'
+import { followLocalPins, followServerPins, localPinnedBots } from './pinnedBots'
 
 export function startClientPrefs(api: ClientPrefsApi): () => void {
   let live = true
@@ -13,7 +13,7 @@ export function startClientPrefs(api: ClientPrefsApi): () => void {
   }
   const off = api.onChange(apply)
   void api
-    .start({ pins: localPinnedAgents(), groups: [] })
+    .start({ pins: localPinnedBots(), teams: [] })
     .then(apply)
     .catch(() => undefined)
   return () => {

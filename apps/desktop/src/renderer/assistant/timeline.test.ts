@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message, Run, RunStep, Subagent } from '../../shared/assistant'
-import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { withDirectTeamPreamble } from '../../shared/teamRouting'
 import {
   buildTimeline,
   firstUnreadId,
@@ -646,7 +646,7 @@ describe('group timeline', () => {
   it('renders [Maru group direct: …] openers as from team <name> system events in 1:1 chats', () => {
     const opener: Message = {
       ...message('direct-u1', 'user', at(15, 10, 0)),
-      text: withDirectGroupPreamble(
+      text: withDirectTeamPreamble(
         { id: 'design-review', name: 'Design review' },
         [
           { id: 'chief', name: 'Chief', displayName: 'Chief' },

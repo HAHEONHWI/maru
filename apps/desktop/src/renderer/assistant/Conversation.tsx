@@ -8,13 +8,13 @@ import {
   type ComponentProps,
   type DragEvent,
 } from 'react'
-import { resolveAgentAppearance } from '../../shared/agent-appearance'
+import { resolveBotAppearance } from '../../shared/bot-appearance'
 import { botDisplayName, readableBotName } from '../../shared/botDisplayName'
 import { ApprovalDock } from '../approvals'
 import { userBubbleName, type Agent, type Message } from '../../shared/assistant'
-import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
+import { stripTeamPreamble, type TeamMemberName } from '../../shared/teamRouting'
 import type { MaruServerApi, MaruServerStatus } from '../../shared/connection'
-import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
+import { botAppearanceStore, useResolvedAppearance } from './botAppearance'
 import { Avatar } from './Avatar'
 import { ModelControls } from './ChatControls'
 import type { UploadedFile } from './attachmentModel'
@@ -29,7 +29,7 @@ import {
   type BotConnection,
 } from './connection'
 import { useAssistant, useAssistantState, useNow } from './context'
-import { loadBotGroups, subscribeBotGroups } from './groups'
+import { loadBotTeams, subscribeBotTeams } from './teams'
 import { isServerTeam } from '../../shared/teams'
 import { Icon } from './icons'
 import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
@@ -300,7 +300,7 @@ function LoadFailed({ error }: { error: string }) {
 function composerIntent(intent: ComposeIntent | null): ComposerIntent | null {
   if (!intent) return null
   if (intent.kind === 'edit') {
-    return { kind: 'edit', id: intent.message.id, text: stripGroupPreamble(intent.message.text) }
+    return { kind: 'edit', id: intent.message.id, text: stripTeamPreamble(intent.message.text) }
   }
   return {
     kind: 'reply',
@@ -364,22 +364,22 @@ export function Conversation({
   const agentName = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '').displayName
   const transcript = selectTranscript(state)
   const isGroup = view?.kind === 'group'
-  const groups = useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
+  const groups = useSyncExternalStore(subscribeBotTeams, loadBotTeams, loadBotTeams)
   const appearanceMap = useSyncExternalStore(
-    agentAppearanceStore.subscribe,
-    agentAppearanceStore.getMap,
-    agentAppearanceStore.getMap,
+    botAppearanceStore.subscribe,
+    botAppearanceStore.getMap,
+    botAppearanceStore.getMap,
   )
   const activeGroup =
     view?.kind === 'group' ? (groups.find((group) => group.id === view.groupId) ?? null) : null
-  const groupMembers = useMemo<readonly GroupMemberName[]>(() => {
+  const groupMembers = useMemo<readonly TeamMemberName[]>(() => {
     if (!activeGroup) return EMPTY_MENTION_MEMBERS
     const byId = new Map(state.index.agents.map((candidate) => [candidate.id, candidate]))
     return activeGroup.memberIds.map((id) => {
       const stored = byId.get(id)?.name
       const name = stored ?? id
       const displayName = botDisplayName(
-        resolveAgentAppearance(id, readableBotName(stored) ?? '', appearanceMap[id]).displayName,
+        resolveBotAppearance(id, readableBotName(stored) ?? '', appearanceMap[id]).displayName,
         stored,
       )
       return { id, name, displayName }
@@ -398,7 +398,7 @@ export function Conversation({
     const known = new Set(state.index.agents.map((candidate) => candidate.id))
     return mentionMembers.filter((member) => known.has(member.id))
   }, [mentionMembers, state.index.agents])
-  const mentionTeams = useMemo<readonly GroupMemberName[]>(
+  const mentionTeams = useMemo<readonly TeamMemberName[]>(
     () => groups.map((group) => ({ id: group.id, name: group.name, displayName: group.name })),
     [groups],
   )
@@ -409,7 +409,7 @@ export function Conversation({
         store.dispatch({ type: 'select-agent', agentId: target.id })
         return
       }
-      const group = loadBotGroups().find((candidate) => candidate.id === target.id)
+      const group = loadBotTeams().find((candidate) => candidate.id === target.id)
       if (!group) return
       store.dispatch({
         type: 'select-group',

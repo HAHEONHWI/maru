@@ -19,7 +19,7 @@ import { listAgents } from "../agents/agents.js";
 import { readEventRun, type RunsContext } from "../runs/runs.js";
 import { readPresented } from "../models/store.js";
 import { readSettings } from "../settings/settings.js";
-import { parsePrefsRef, readAppearance, readGroups, readPins } from "../prefs/prefs.js";
+import { parsePrefsRef, readAppearance, readPins, readTeams } from "../prefs/prefs.js";
 import { readDocumentRow, toDocumentRecord } from "../documents/record.js";
 import { readBackupNotice, readBackupRun } from "../backup/schedule.js";
 
@@ -143,7 +143,7 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
       if (prefs === null) return null;
       if (prefs.change === "pins") return { event: "prefs", seq: event.seq, data: { change: "pins", pins: readPins(db) } };
       if (prefs.change === "groups") {
-        return { event: "prefs", seq: event.seq, data: { change: "groups", groups: readGroups(db) } };
+        return { event: "prefs", seq: event.seq, data: { change: "groups", groups: readTeams(db), teams: readTeams(db) } };
       }
       return { event: "prefs", seq: event.seq, data: { change: "appearance", ...readAppearance(db, prefs.bot) } };
     }

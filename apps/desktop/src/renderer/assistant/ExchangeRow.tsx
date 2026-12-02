@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useResolvedAppearance } from './agentAppearance'
+import { useResolvedAppearance } from './botAppearance'
 import { AgentAvatar } from './Avatar'
 import { Icon } from './icons'
 import { formatTime } from './timeline'

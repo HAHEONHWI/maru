@@ -1,12 +1,12 @@
 import { createContext } from 'react'
 import type { Message, RunFailure } from '../../shared/assistant'
-import type { GroupMemberName } from '../../shared/groupRouting'
+import type { TeamMemberName } from '../../shared/teamRouting'
 import type { ArtifactVersions } from './artifactVersions'
 import type { MessageTargets } from './messages'
 import type { SessionReactions } from './reactions'
 import { formatDateTime } from '../i18n'
 
-export const EMPTY_MENTION_MEMBERS: readonly GroupMemberName[] = []
+export const EMPTY_MENTION_MEMBERS: readonly TeamMemberName[] = []
 
 export type MentionTarget = { kind: 'agent' | 'team'; id: string }
 
@@ -29,8 +29,8 @@ export type MessageActions = {
 export type ThreadServices = {
   actions: MessageActions | null
   compactDirectActions?: boolean
-  mentionMembers: readonly GroupMemberName[]
-  mentionTeams: readonly GroupMemberName[]
+  mentionMembers: readonly TeamMemberName[]
+  mentionTeams: readonly TeamMemberName[]
   openMention?(target: MentionTarget): void
   artifactVersions: ArtifactVersions
   has(messageId: string): boolean

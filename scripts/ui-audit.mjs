@@ -95,12 +95,12 @@ export const STATES = [
   { id: "bot-menu", scenario: "default", enter: ["bot-menu", "Study"] },
   {
     id: "team-menu",
-    scenario: "group",
+    scenario: "team",
     enter: ["team-menu", "Design review, 3 bots"],
   },
   {
     id: "team-rename",
-    scenario: "group",
+    scenario: "team",
     enter: ["team-rename", "Design review, 3 bots"],
   },
   { id: "bot-info-rail-library", scenario: "default", enter: ["bot-info-rail", "library"] },
@@ -355,9 +355,9 @@ export const STATES = [
     reveal: ".composer [data-upload='failed']",
   },
   {
-    id: "group-thread",
-    scenario: "group",
-    enter: ["group", "button[aria-label='Design review, 3 bots']"],
+    id: "team-thread",
+    scenario: "team",
+    enter: ["team", "button[aria-label='Design review, 3 bots']"],
   },
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
@@ -412,13 +412,13 @@ export const STATES = [
     enter: ["avatar-roster", "computer"],
     reveal: "[aria-label='Pinned bots'] button[aria-label^='Chief of Staff']",
   },
-  { id: "group-live", scenario: "group", enter: ["group-live"] },
-  { id: "group-live-reply", scenario: "group", enter: ["group-live-reply"] },
-  { id: "group-mention", scenario: "group", enter: ["group-mention"] },
-  { id: "group-mention-delete", scenario: "group", enter: ["group-mention-delete"] },
+  { id: "team-live", scenario: "team", enter: ["team-live"] },
+  { id: "team-live-reply", scenario: "team", enter: ["team-live-reply"] },
+  { id: "team-mention", scenario: "team", enter: ["team-mention"] },
+  { id: "team-mention-delete", scenario: "team", enter: ["team-mention-delete"] },
   {
     id: "sent-mention",
-    scenario: "group",
+    scenario: "team",
     enter: ["sent-mention", "button[aria-label='Design review, 3 bots']"],
     reveal: ".message[data-role='user']:has(button.mention-chip[data-team-id])",
   },
@@ -1110,7 +1110,7 @@ export const SCENARIOS = {
   long: { messages: 300 },
   older: { messages: 300, query: { fakeOlder: "1" } },
   "long-routines": { messages: 0, query: { fakeLongRoutines: "1" } },
-  group: { messages: 0, query: { fakeGroup: "1" } },
+  team: { messages: 0, query: { fakeTeam: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   "server-settings": { messages: 0, query: { fakeServer: "1", fakeServerSettings: "1" } },
   "terminal-wait": { messages: 0, query: { fakeServer: "1", fakeTerminalWait: "1" } },
@@ -1640,7 +1640,7 @@ export async function enterState(action, arg, mac) {
       return settleDialog();
     });
   }
-  if (action === "group") {
+  if (action === "team") {
     return wait(() => document.querySelector(arg), arg).then((button) => {
       button.click();
       return wait(() => {
@@ -1768,8 +1768,8 @@ export async function enterState(action, arg, mac) {
       15000,
     ).then(() => true);
   }
-  if (action === "group-live" || action === "group-live-reply") {
-    const writing = action === "group-live-reply";
+  if (action === "team-live" || action === "team-live-reply") {
+    const writing = action === "team-live-reply";
     const team = writing ? "Studio, 2 bots" : "Desk, 2 bots";
     const name = writing
       ? 'Writing: Searching memory for "launch brief"'
@@ -2119,7 +2119,7 @@ export async function enterState(action, arg, mac) {
     return true;
   }
   if (action === "sent-mention") {
-    await enterState("group", arg, mac);
+    await enterState("team", arg, mac);
     const setter = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       "value",
@@ -2161,7 +2161,7 @@ export async function enterState(action, arg, mac) {
     composer.blur();
     return Boolean(chip);
   }
-  if (action === "group-mention") {
+  if (action === "team-mention") {
     const setReactValue = (el, value) => {
       const proto =
         el instanceof HTMLTextAreaElement
@@ -2224,8 +2224,8 @@ export async function enterState(action, arg, mac) {
       "mention picker",
     ).then(() => true);
   }
-  if (action === "group-mention-delete") {
-    await enterState("group-mention", arg, mac);
+  if (action === "team-mention-delete") {
+    await enterState("team-mention", arg, mac);
     const composer = document.querySelector("textarea.composer-input");
     const frame = () =>
       new Promise((resolve) =>
@@ -4613,12 +4613,12 @@ async function setSize(cdp, size) {
 }
 
 async function resetRosterAuditState() {
-  localStorage.setItem("maru.pinned-agents", "[]");
+  localStorage.setItem("maru.pinned-bots", "[]");
   const api = window.maru && window.maru.notifications;
   if (!api) return;
   const current = await api.get();
-  if (!current.mutedAgents || current.mutedAgents.length === 0) return;
-  await api.save({ ...current, mutedAgents: [] });
+  if (!current.mutedBots || current.mutedBots.length === 0) return;
+  await api.save({ ...current, mutedBots: [] });
 }
 
 function emptyPageReady() {

@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import {
   NOTIFICATION_DEFAULTS,
-  withAgentMuted,
-  withGroupMuted,
+  withBotMuted,
+  withTeamMuted,
   type NotificationSettings,
   type NotificationsApi,
 } from '../../shared/notifications'
@@ -70,9 +70,9 @@ export function useNotificationSettings(): NotificationSettings {
 }
 
 export function setAgentMuted(agentId: string, muted: boolean): Promise<void> {
-  return notificationSettingsStore.save(withAgentMuted(current, agentId, muted))
+  return notificationSettingsStore.save(withBotMuted(current, agentId, muted))
 }
 
 export function setGroupMuted(sessionKey: string, muted: boolean): Promise<void> {
-  return notificationSettingsStore.save(withGroupMuted(current, sessionKey, muted))
+  return notificationSettingsStore.save(withTeamMuted(current, sessionKey, muted))
 }

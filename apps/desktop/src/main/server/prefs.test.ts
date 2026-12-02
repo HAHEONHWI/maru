@@ -1,10 +1,10 @@
 import { testDevice } from './test-device'
 import { id as protocolId, parse, type RequestFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentAppearanceMap } from '../../shared/agent-appearance'
+import type { BotAppearanceMap } from '../../shared/bot-appearance'
 import type { ClientPrefsSnapshot } from '../../shared/client-prefs'
-import type { BotGroup } from '../../shared/groups'
-import type { AgentAppearanceStore } from '../agent-appearance/store'
+import type { BotTeam } from '../../shared/teamModel'
+import type { BotAppearanceStore } from '../bot-appearance/store'
 import type { SettingsFile } from '../connection/config'
 import { FakeMaruServer } from './fake-server'
 import { createServerPrefsService, maruServerPrefsSource, type ServerPrefsService } from './prefs'
@@ -22,8 +22,8 @@ function memoryFile(initial: string | null = null): SettingsFile & { text: () =>
   return { read: () => text, write: (next) => (text = next), text: () => text }
 }
 
-function memoryAppearance(initial: AgentAppearanceMap = {}): AgentAppearanceStore & {
-  map: () => AgentAppearanceMap
+function memoryAppearance(initial: BotAppearanceMap = {}): BotAppearanceStore & {
+  map: () => BotAppearanceMap
 } {
   let map = initial
   return {
@@ -37,7 +37,7 @@ function memoryAppearance(initial: AgentAppearanceMap = {}): AgentAppearanceStor
   }
 }
 
-function group(id: string, name = `Group ${id}`): BotGroup {
+function group(id: string, name = `Group ${id}`): BotTeam {
   return {
     id,
     name,
@@ -55,7 +55,7 @@ type Device = {
   markers: ReturnType<typeof memoryFile>
   local: ReturnType<typeof memoryAppearance>
   snapshots: ClientPrefsSnapshot[]
-  maps: AgentAppearanceMap[]
+  maps: BotAppearanceMap[]
 }
 
 function openDevice(
@@ -88,7 +88,7 @@ function openDevice(
     local,
   })
   const snapshots: ClientPrefsSnapshot[] = []
-  const maps: AgentAppearanceMap[] = []
+  const maps: BotAppearanceMap[] = []
   prefs.onChange((snapshot) => snapshots.push(snapshot))
   prefs.onAppearance((map) => maps.push(map))
   cleanups.push(() => {
@@ -118,9 +118,9 @@ function prefsWrites(server: FakeMaruServer): RequestFrame[] {
 describe('server prefs service', () => {
   it('keeps local behaviour when no server is paired', async () => {
     const device = openDevice({ local: memoryAppearance({ main: { colorSlot: 3 } }) })
-    device.prefs.offerLocal({ pins: ['main'], groups: [] })
+    device.prefs.offerLocal({ pins: ['main'], teams: [] })
 
-    expect(device.prefs.snapshot()).toEqual({ synced: false, pins: [], groups: [] })
+    expect(device.prefs.snapshot()).toEqual({ synced: false, pins: [], teams: [] })
     await device.prefs.setPins(['main', 'helper'])
     expect(device.prefs.snapshot().synced).toBe(false)
     expect(await device.prefs.appearance.load()).toEqual({ main: { colorSlot: 3 } })
@@ -135,10 +135,10 @@ describe('server prefs service', () => {
   it('hydrates from prefs.get once paired', async () => {
     const server = await startServer()
     server.setPins(['helper', 'main'])
-    server.setGroups([group('ops')])
+    server.setTeams([group('ops')])
     server.setAppearance({ bot: 'helper', avatarId: 'star', colorSlot: 2 })
     const device = openDevice()
-    device.prefs.offerLocal({ pins: [], groups: [] })
+    device.prefs.offerLocal({ pins: [], teams: [] })
 
     await pair(server, device)
     await until(() => device.prefs.snapshot().synced)
@@ -146,7 +146,7 @@ describe('server prefs service', () => {
     expect(device.prefs.snapshot()).toEqual({
       synced: true,
       pins: ['helper', 'main'],
-      groups: [group('ops')],
+      teams: [group('ops')],
     })
     expect(await device.prefs.appearance.load()).toEqual({
       helper: { avatarId: 'star', colorSlot: 2 },
@@ -157,19 +157,20 @@ describe('server prefs service', () => {
   it('writes full lists with a fresh idempotency key each time', async () => {
     const server = await startServer()
     const device = openDevice()
-    device.prefs.offerLocal({ pins: [], groups: [] })
+    device.prefs.offerLocal({ pins: [], teams: [] })
     await pair(server, device)
     await until(() => device.prefs.snapshot().synced)
     const before = prefsWrites(server).length
 
     await device.prefs.setPins(['main'])
     await device.prefs.setPins(['main', 'helper'])
-    await device.prefs.setGroups([group('ops')])
+    await device.prefs.setTeams([group('ops')])
     await device.prefs.appearance.set('main', { displayName: 'Chief' })
     await device.prefs.appearance.set('main', null)
 
     expect(server.prefs()).toEqual({
       pins: ['main', 'helper'],
+      teams: [group('ops')],
       groups: [group('ops')],
       appearance: [],
     })
@@ -177,7 +178,7 @@ describe('server prefs service', () => {
     expect(writes.map((request) => request.method)).toEqual([
       'prefs.pins.set',
       'prefs.pins.set',
-      'prefs.groups.set',
+      'prefs.teams.set',
       'prefs.appearance.set',
       'prefs.appearance.set',
     ])
@@ -187,10 +188,27 @@ describe('server prefs service', () => {
     expect(device.local.map()).toEqual({})
   })
 
+  it('falls back to the older groups method on a server without prefs.teams.set', async () => {
+    const server = await startServer()
+    server.withoutMethods.add('prefs.teams.set')
+    server.setTeams([group('ops')])
+    const device = openDevice()
+    device.prefs.offerLocal({ pins: [], teams: [] })
+    await pair(server, device)
+    await until(() => device.prefs.snapshot().synced)
+    expect(device.prefs.snapshot().teams).toEqual([group('ops')])
+
+    await device.prefs.setTeams([group('ops'), group('lab')])
+
+    expect(server.prefs().groups).toEqual([group('ops'), group('lab')])
+    expect(prefsWrites(server).map((request) => request.method)).toContain('prefs.groups.set')
+    expect(device.prefs.snapshot().teams).toEqual([group('ops'), group('lab')])
+  })
+
   it('applies prefs events as a full replace of that part', async () => {
     const server = await startServer()
     const device = openDevice()
-    device.prefs.offerLocal({ pins: [], groups: [] })
+    device.prefs.offerLocal({ pins: [], teams: [] })
     await pair(server, device)
     await until(() => device.prefs.snapshot().synced)
 
@@ -198,21 +216,21 @@ describe('server prefs service', () => {
     await until(() => device.prefs.snapshot().pins.join() === 'a,b')
     server.setPins(['b'])
     await until(() => device.prefs.snapshot().pins.join() === 'b')
-    server.setGroups([group('one'), group('two')])
-    await until(() => device.prefs.snapshot().groups.length === 2)
-    server.setGroups([])
-    await until(() => device.prefs.snapshot().groups.length === 0)
+    server.setTeams([group('one'), group('two')])
+    await until(() => device.prefs.snapshot().teams.length === 2)
+    server.setTeams([])
+    await until(() => device.prefs.snapshot().teams.length === 0)
     server.setAppearance({ bot: 'b', colorSlot: 4, displayName: 'Bee' })
     await until(() => device.maps.at(-1)?.['b']?.displayName === 'Bee')
     server.setAppearance({ bot: 'b' })
     await until(() => device.maps.at(-1)?.['b'] === undefined)
-    expect(device.snapshots.at(-1)).toEqual({ synced: true, pins: ['b'], groups: [] })
+    expect(device.snapshots.at(-1)).toEqual({ synced: true, pins: ['b'], teams: [] })
   })
 
   it('reverts an optimistic write the server refuses', async () => {
     const server = await startServer()
     const device = openDevice()
-    device.prefs.offerLocal({ pins: [], groups: [] })
+    device.prefs.offerLocal({ pins: [], teams: [] })
     await pair(server, device)
     await until(() => device.prefs.snapshot().synced)
 
@@ -227,16 +245,16 @@ describe('server prefs service', () => {
     const server = await startServer()
     const first = openDevice()
     const second = openDevice()
-    first.prefs.offerLocal({ pins: [], groups: [] })
-    second.prefs.offerLocal({ pins: [], groups: [] })
+    first.prefs.offerLocal({ pins: [], teams: [] })
+    second.prefs.offerLocal({ pins: [], teams: [] })
     await pair(server, first)
     await pair(server, second)
     await until(() => first.prefs.snapshot().synced && second.prefs.snapshot().synced)
 
     await first.prefs.setPins(['helper'])
     await until(() => second.prefs.snapshot().pins.join() === 'helper')
-    await second.prefs.setGroups([group('ops')])
-    await until(() => first.prefs.snapshot().groups.length === 1)
+    await second.prefs.setTeams([group('ops')])
+    await until(() => first.prefs.snapshot().teams.length === 1)
     await second.prefs.appearance.set('helper', { avatarId: 'gem' })
     await until(() => first.maps.at(-1)?.['helper']?.avatarId === 'gem')
     expect(await first.prefs.appearance.load()).toEqual({ helper: { avatarId: 'gem' } })
@@ -245,13 +263,13 @@ describe('server prefs service', () => {
   it('drops back to local prefs when the server is removed', async () => {
     const server = await startServer()
     const device = openDevice({ local: memoryAppearance({ main: { colorSlot: 5 } }) })
-    device.prefs.offerLocal({ pins: [], groups: [] })
+    device.prefs.offerLocal({ pins: [], teams: [] })
     server.setAppearance({ bot: 'main', colorSlot: 1 })
     await pair(server, device)
     await until(() => device.prefs.snapshot().synced)
 
     device.connection.remove()
-    expect(device.prefs.snapshot()).toEqual({ synced: false, pins: [], groups: [] })
+    expect(device.prefs.snapshot()).toEqual({ synced: false, pins: [], teams: [] })
     expect(await device.prefs.appearance.load()).toEqual({ main: { colorSlot: 5 } })
     await until(() => device.maps.at(-1)?.['main']?.colorSlot === 5)
   })
@@ -261,13 +279,13 @@ describe('first connect migration', () => {
   it('merges local into the server once: server wins, missing local added, nothing deleted', async () => {
     const server = await startServer()
     server.setPins(['a', 'b'])
-    server.setGroups([group('ops', 'Server ops')])
+    server.setTeams([group('ops', 'Server ops')])
     server.setAppearance({ bot: 'a', colorSlot: 2 })
     const local = memoryAppearance({ a: { colorSlot: 5 }, c: { displayName: 'Cee' } })
     const device = openDevice({ local })
     device.prefs.offerLocal({
       pins: ['c', 'a', 'bad id'],
-      groups: [group('ops', 'Local ops'), group('lab')],
+      teams: [group('ops', 'Local ops'), group('lab')],
     })
 
     await pair(server, device)
@@ -275,6 +293,7 @@ describe('first connect migration', () => {
 
     expect(server.prefs()).toEqual({
       pins: ['a', 'b', 'c'],
+      teams: [group('ops', 'Server ops'), group('lab')],
       groups: [group('ops', 'Server ops'), group('lab')],
       appearance: [
         { bot: 'a', colorSlot: 2 },
@@ -284,7 +303,7 @@ describe('first connect migration', () => {
     expect(device.prefs.snapshot()).toEqual({
       synced: true,
       pins: ['a', 'b', 'c'],
-      groups: [group('ops', 'Server ops'), group('lab')],
+      teams: [group('ops', 'Server ops'), group('lab')],
     })
     expect(local.map()).toEqual({ a: { colorSlot: 5 }, c: { displayName: 'Cee' } })
     const paired = device.connection.paired()
@@ -294,7 +313,7 @@ describe('first connect migration', () => {
     })
     expect(prefsWrites(server).map((request) => request.method)).toEqual([
       'prefs.pins.set',
-      'prefs.groups.set',
+      'prefs.teams.set',
       'prefs.appearance.set',
     ])
   })
@@ -303,7 +322,7 @@ describe('first connect migration', () => {
     const server = await startServer()
     const local = memoryAppearance({ c: { displayName: 'Cee' } })
     const first = openDevice({ local })
-    first.prefs.offerLocal({ pins: ['c'], groups: [] })
+    first.prefs.offerLocal({ pins: ['c'], teams: [] })
     await pair(server, first)
     await until(() => first.prefs.snapshot().synced)
     first.prefs.stop()
@@ -318,11 +337,11 @@ describe('first connect migration', () => {
       markers: first.markers,
       local,
     })
-    again.prefs.offerLocal({ pins: ['c', 'd'], groups: [group('lab')] })
+    again.prefs.offerLocal({ pins: ['c', 'd'], teams: [group('lab')] })
     await until(() => again.prefs.snapshot().synced)
 
-    expect(again.prefs.snapshot()).toEqual({ synced: true, pins: [], groups: [] })
-    expect(server.prefs()).toEqual({ pins: [], groups: [], appearance: [] })
+    expect(again.prefs.snapshot()).toEqual({ synced: true, pins: [], teams: [] })
+    expect(server.prefs()).toEqual({ pins: [], teams: [], groups: [], appearance: [] })
     expect(prefsWrites(server).length).toBe(writes)
   })
 
@@ -336,7 +355,7 @@ describe('first connect migration', () => {
     expect(device.prefs.snapshot().synced).toBe(false)
     expect(prefsWrites(server)).toEqual([])
 
-    device.prefs.offerLocal({ pins: ['b'], groups: [] })
+    device.prefs.offerLocal({ pins: ['b'], teams: [] })
     await until(() => device.prefs.snapshot().synced)
     expect(server.prefs().pins).toEqual(['a', 'b'])
   })
@@ -346,7 +365,7 @@ describe('first connect migration', () => {
     const second = await startServer()
     second.setPins(['x'])
     const device = openDevice()
-    device.prefs.offerLocal({ pins: ['a'], groups: [] })
+    device.prefs.offerLocal({ pins: ['a'], teams: [] })
     await pair(first, device)
     await until(() => device.prefs.snapshot().pins.join() === 'a')
 

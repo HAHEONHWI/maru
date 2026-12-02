@@ -12,9 +12,9 @@ import type {
   SessionHistory,
   Subagent,
 } from '../../shared/assistant'
-import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { withDirectTeamPreamble } from '../../shared/teamRouting'
 import { NO_OVERRIDES } from '../../shared/session-settings'
-import { seedBotGroups } from './groups'
+import { seedBotTeams } from './teams'
 import {
   applyPush,
   createAssistantStore,
@@ -28,7 +28,7 @@ import {
   type StoreEvent,
 } from './store'
 
-const withGroupPreamble = (group: { name: string }, _agents: unknown, text: string) =>
+const withTeamPreamble = (group: { name: string }, _agents: unknown, text: string) =>
   `[Maru group: ${group.name}]\nUser message:\n${text}`
 
 const agent = (id: string, isDefault = false): Agent => ({
@@ -589,7 +589,7 @@ describe('applyPush', () => {
         { type: 'run', run: coordinatorRun },
         ...events,
       )
-    seedBotGroups([])
+    seedBotTeams([])
     const missing = open([])
     expect(selectTimeline(missing, 0).filter((item) => item.kind === 'typing')).toEqual([
       {
@@ -603,7 +603,7 @@ describe('applyPush', () => {
     expect(kinds(missing)).not.toContain('streaming-run')
     expect(kinds(missing)).not.toContain('work')
 
-    seedBotGroups([
+    seedBotTeams([
       {
         id: 'desk',
         name: 'Desk',
@@ -630,7 +630,7 @@ describe('applyPush', () => {
         work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
       },
     ])
-    seedBotGroups([])
+    seedBotTeams([])
   })
 })
 
@@ -1594,7 +1594,7 @@ describe('group thread merge and direct replies', () => {
     { id: 'briefing', name: 'briefing', displayName: 'Briefing' },
   ]
   const direct = (postId: string, body: string) =>
-    withDirectGroupPreamble(deskGroup, members, postId, body)
+    withDirectTeamPreamble(deskGroup, members, postId, body)
 
   function groupApi(
     histories: Record<string, Message[] | SessionHistory>,
@@ -1637,11 +1637,11 @@ describe('group thread merge and direct replies', () => {
   }
 
   it('loads member main transcripts, shows direct replies under each bot in time order, and shows a multi-bot post once', async () => {
-    seedBotGroups([deskGroup])
+    seedBotTeams([deskGroup])
     try {
       const { api, push } = groupApi({
         [groupKey]: [
-          message('g1', 'user', withGroupPreamble(deskGroup, index.agents, 'Plan the week.'), 100),
+          message('g1', 'user', withTeamPreamble(deskGroup, index.agents, 'Plan the week.'), 100),
           message('g2', 'assistant', 'Coordinating now.', 200),
         ],
         'agent:research:main': [
@@ -1687,14 +1687,14 @@ describe('group thread merge and direct replies', () => {
         'One more citation found.',
       ])
     } finally {
-      seedBotGroups([])
+      seedBotTeams([])
     }
   })
 
   it('dedupes a preamble post and a direct post against their optimistic copies, leaving only user words', () => {
-    seedBotGroups([deskGroup])
+    seedBotTeams([deskGroup])
     try {
-      const preamble = withGroupPreamble(deskGroup, index.agents, 'Please review the layout.')
+      const preamble = withTeamPreamble(deskGroup, index.agents, 'Please review the layout.')
       const withOutbox = reduce(
         { type: 'index', index },
         transcript(groupKey, []),
@@ -1735,12 +1735,12 @@ describe('group thread merge and direct replies', () => {
       ])
       expect(afterDirect.outbox[groupKey]).toBeUndefined()
     } finally {
-      seedBotGroups([])
+      seedBotTeams([])
     }
   })
 
   it('loads older member pages until the mid-turn group marker appears and stops once found', async () => {
-    seedBotGroups([deskGroup])
+    seedBotTeams([deskGroup])
     try {
       const { api } = groupApi(
         {
@@ -1781,12 +1781,12 @@ describe('group thread merge and direct replies', () => {
       expect(api.loadOlder).toHaveBeenCalledTimes(2)
       expect(api.loadOlder).toHaveBeenCalledWith('agent:research:main')
     } finally {
-      seedBotGroups([])
+      seedBotTeams([])
     }
   })
 
   it('caps older-page lookups at 3 pages and falls back to rendering orphan replies at their timestamps', async () => {
-    seedBotGroups([deskGroup])
+    seedBotTeams([deskGroup])
     try {
       const { api } = groupApi(
         {
@@ -1824,12 +1824,12 @@ describe('group thread merge and direct replies', () => {
       )
       expect(api.loadOlder).toHaveBeenCalledTimes(3)
     } finally {
-      seedBotGroups([])
+      seedBotTeams([])
     }
   })
 
   it('drops a mid-turn leading reply once older-page lookup finds a 1:1 user opener', async () => {
-    seedBotGroups([deskGroup])
+    seedBotTeams([deskGroup])
     try {
       const { api } = groupApi(
         {
@@ -1862,12 +1862,12 @@ describe('group thread merge and direct replies', () => {
       )
       expect(bubblesOf(store.getState())).toEqual([['g1', null, 'Group hello']])
     } finally {
-      seedBotGroups([])
+      seedBotTeams([])
     }
   })
 
   it('shows a member typing row during an active direct run on agent:<id>:main and refreshes when it ends', async () => {
-    seedBotGroups([deskGroup])
+    seedBotTeams([deskGroup])
     try {
       let researchMessages: Message[] = []
       let push: (event: AssistantPush) => void = () => undefined
@@ -1939,7 +1939,7 @@ describe('group thread merge and direct replies', () => {
         selectTimeline(store.getState(), 1000).filter((item) => item.kind === 'typing'),
       ).toEqual([])
     } finally {
-      seedBotGroups([])
+      seedBotTeams([])
     }
   })
 })

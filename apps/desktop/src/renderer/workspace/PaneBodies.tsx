@@ -9,7 +9,7 @@ import {
   type SessionKey,
   type SessionRef,
 } from '../../shared/runs'
-import { useResolvedAppearance } from '../assistant/agentAppearance'
+import { useResolvedAppearance } from '../assistant/botAppearance'
 import { Conversation } from '../assistant/Conversation'
 import { useAssistant, useAssistantState } from '../assistant/context'
 import { selectCurrentAgent } from '../assistant/store'

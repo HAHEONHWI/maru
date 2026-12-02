@@ -5,7 +5,7 @@ import type { Agent, Routine } from '../../shared/assistant'
 import type { MemoryTypeList } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
 import { BotInfo } from './BotInfo'
-import { loadPinnedAgents, resetPinnedAgentsCache } from './pinnedAgents'
+import { loadPinnedBots, resetPinnedBotsCache } from './pinnedBots'
 import { UiProvider } from './ui'
 
 const dispatch = vi.fn()
@@ -73,7 +73,7 @@ vi.mock('./context', async () => {
   }
 })
 
-vi.mock('./agentAppearance', () => ({
+vi.mock('./botAppearance', () => ({
   useResolvedAppearance: () => ({ avatarId: 'ball', colorSlot: 1, displayName: 'Test Bot' }),
 }))
 
@@ -103,7 +103,7 @@ afterEach(() => {
   cleanup()
   dispatch.mockReset()
   localStorage.clear()
-  resetPinnedAgentsCache()
+  resetPinnedBotsCache()
 })
 
 describe('BotInfo', () => {
@@ -127,7 +127,7 @@ describe('BotInfo', () => {
   it('pins the bot from the switch', () => {
     renderInfo()
     fireEvent.click(screen.getByRole('switch', { name: 'Pinned in the roster' }))
-    expect(loadPinnedAgents()).toContain('test-bot')
+    expect(loadPinnedBots()).toContain('test-bot')
   })
 
   it('opens this bot’s memory in Settings', () => {

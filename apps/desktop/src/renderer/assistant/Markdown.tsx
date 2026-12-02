@@ -12,7 +12,7 @@ import {
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
-import type { GroupMemberName } from '../../shared/groupRouting'
+import type { TeamMemberName } from '../../shared/teamRouting'
 import { MarkdownLink } from '../links/MarkdownLink'
 import { retainCodeBlockSelectAll } from './codeBlockSelect'
 import { remarkKoreanStrong } from './koreanStrong'
@@ -73,8 +73,8 @@ const baseComponents: Components = {
 }
 
 type Mentionable = {
-  members: readonly GroupMemberName[]
-  teams: readonly GroupMemberName[]
+  members: readonly TeamMemberName[]
+  teams: readonly TeamMemberName[]
 }
 
 function renderWithMentions(children: ReactNode, { members, teams }: Mentionable): ReactNode {
@@ -126,8 +126,8 @@ export const Markdown = memo(function Markdown({
   breaks = false,
 }: {
   text: string
-  mentionMembers?: readonly GroupMemberName[]
-  mentionTeams?: readonly GroupMemberName[]
+  mentionMembers?: readonly TeamMemberName[]
+  mentionTeams?: readonly TeamMemberName[]
   breaks?: boolean
 }) {
   const components = useMemo(

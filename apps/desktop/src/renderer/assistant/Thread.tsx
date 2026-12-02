@@ -14,8 +14,8 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import type { Run, RunAttempt, RunFailure } from '../../shared/assistant'
-import type { GroupMemberName } from '../../shared/groupRouting'
-import { useResolvedAppearance } from './agentAppearance'
+import type { TeamMemberName } from '../../shared/teamRouting'
+import { useResolvedAppearance } from './botAppearance'
 import { artifactVersionsOf } from './artifactVersions'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
@@ -641,8 +641,8 @@ export function Thread({
   actions?: MessageActions | null
   compactDirectActions?: boolean
   compactWorkTrace?: boolean
-  mentionMembers?: readonly GroupMemberName[]
-  mentionTeams?: readonly GroupMemberName[]
+  mentionMembers?: readonly TeamMemberName[]
+  mentionTeams?: readonly TeamMemberName[]
   onOpenMention?(target: MentionTarget): void
   onFollowingChange?(following: boolean): void
   older?: OlderStatus

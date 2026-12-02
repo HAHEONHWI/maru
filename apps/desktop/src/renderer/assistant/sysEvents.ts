@@ -1,7 +1,7 @@
 import type { Message, MessageProvenance } from '../../shared/assistant'
 import { ANOTHER_BOT, isHumanSlug, readableBotName } from '../../shared/botDisplayName'
-import { readDirectGroupMarker, readDirectGroupName } from '../../shared/groupRouting'
-import { isGroupSessionKey, parseGroupSessionKey } from '../../shared/groups'
+import { readDirectTeamMarker, readDirectTeamName } from '../../shared/teamRouting'
+import { isTeamSessionKey, parseTeamSessionKey } from '../../shared/teamModel'
 import { hasInternalWakeTextMarker, isSchedulerProvenance } from '../../shared/sessionPreview'
 import { t } from '../i18n'
 
@@ -78,11 +78,11 @@ export function readDirectGroupOrigin(
     fieldId = message.fromGroup.id?.trim() || undefined
     fieldName = message.fromGroup.name?.trim() || undefined
   }
-  const marker = readDirectGroupMarker(message.text)
+  const marker = readDirectTeamMarker(message.text)
   const groupId = fieldId ?? marker?.slug
   const groupName = explicitName || fieldName || undefined
   if (!groupId && !groupName) return null
-  const preambleName = marker ? readDirectGroupName(message.text) : null
+  const preambleName = marker ? readDirectTeamName(message.text) : null
   const fallbackName = groupName ?? preambleName ?? groupId ?? t('chat.event.team')
   return {
     ...(groupId ? { groupId } : {}),
@@ -159,8 +159,8 @@ function fromProvenance(message: Message): SystemEvent | null {
         sourceAgentId,
       })
     }
-    if (sourceSessionKey && isGroupSessionKey(sourceSessionKey)) {
-      const slug = parseGroupSessionKey(sourceSessionKey)?.slug ?? t('chat.event.team')
+    if (sourceSessionKey && isTeamSessionKey(sourceSessionKey)) {
+      const slug = parseTeamSessionKey(sourceSessionKey)?.slug ?? t('chat.event.team')
       return event('group-message', t('chat.event.fromTeam', { name: slug }), message, {
         sourceSessionKey,
         sourceAgentId,

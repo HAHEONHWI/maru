@@ -1,7 +1,7 @@
 import * as Switch from '@radix-ui/react-switch'
 import type { Agent } from '../../shared/assistant'
 import { useT } from '../i18n'
-import { useResolvedAppearance } from './agentAppearance'
+import { useResolvedAppearance } from './botAppearance'
 import { useAssistantState } from './context'
 import {
   notificationSettingsStore,
@@ -104,7 +104,7 @@ export function NotificationsSettings() {
             <BotMuteRow
               key={agent.id}
               agent={agent}
-              muted={settings.mutedAgents.includes(agent.id)}
+              muted={settings.mutedBots.includes(agent.id)}
               disabled={off}
             />
           ))

@@ -35,7 +35,7 @@ import {
   type Bot,
   type BotAppearance,
   type BotFile,
-  type BotGroup,
+  type BotTeam,
   type CatalogPlugin,
   type ClientPrefs,
   type Connection,
@@ -375,7 +375,7 @@ export class FakeMaruServer {
   readonly #deleteKeys = new Map<string, string>()
   readonly #prefsKeys = new Set<string>()
   #pins: string[] = []
-  #groups: BotGroup[] = []
+  #teams: BotTeam[] = []
   readonly #appearance = new Map<string, BotAppearance>()
   readonly #settingsKeys = new Map<string, Settings>()
   readonly #botKeys = new Map<string, Bot>()
@@ -1034,9 +1034,11 @@ export class FakeMaruServer {
   }
 
   prefs(): ClientPrefs {
+    const olderServer = this.withoutMethods.has('prefs.teams.set')
     return {
       pins: [...this.#pins],
-      groups: [...this.#groups],
+      ...(olderServer ? {} : { teams: [...this.#teams] }),
+      groups: [...this.#teams],
       appearance: [...this.#appearance.values()].sort((a, b) => a.bot.localeCompare(b.bot)),
     }
   }
@@ -1047,10 +1049,14 @@ export class FakeMaruServer {
     this.#store({ event: 'prefs', seq: 0, data: { change: 'pins', pins: this.#pins } })
   }
 
-  setGroups(groups: readonly BotGroup[]): void {
-    if (JSON.stringify(groups) === JSON.stringify(this.#groups)) return
-    this.#groups = [...groups]
-    this.#store({ event: 'prefs', seq: 0, data: { change: 'groups', groups: this.#groups } })
+  setTeams(teams: readonly BotTeam[]): void {
+    if (JSON.stringify(teams) === JSON.stringify(this.#teams)) return
+    this.#teams = [...teams]
+    this.#store({
+      event: 'prefs',
+      seq: 0,
+      data: { change: 'groups', groups: this.#teams, teams: this.#teams },
+    })
   }
 
   setAppearance(appearance: BotAppearance): void {
@@ -2490,18 +2496,25 @@ export class FakeMaruServer {
         this.setPins(pins)
         return { ok: true, result: { pins: this.#pins } }
       }
+      case 'prefs.teams.set':
       case 'prefs.groups.set': {
-        const { groups, key } = request.params
-        if (this.#prefsKeys.has(key)) return { ok: true, result: { groups: this.#groups } }
-        if (new Set(groups.map((group) => group.id)).size !== groups.length) {
-          return fail('invalid_params', 'group listed twice')
+        const teams =
+          request.method === 'prefs.teams.set' ? request.params.teams : request.params.groups
+        const { key } = request.params
+        const answer = () =>
+          request.method === 'prefs.teams.set'
+            ? { ok: true, result: { teams: this.#teams } }
+            : { ok: true, result: { groups: this.#teams } }
+        if (this.#prefsKeys.has(key)) return answer()
+        if (new Set(teams.map((team) => team.id)).size !== teams.length) {
+          return fail('invalid_params', 'team listed twice')
         }
-        if (groups.some((group) => !group.memberIds.includes(group.coordinatorId))) {
+        if (teams.some((team) => !team.memberIds.includes(team.coordinatorId))) {
           return fail('invalid_params', 'coordinator missing from members')
         }
         this.#prefsKeys.add(key)
-        this.setGroups(groups)
-        return { ok: true, result: { groups: this.#groups } }
+        this.setTeams(teams)
+        return answer()
       }
       case 'prefs.appearance.set': {
         const { key, ...appearance } = request.params

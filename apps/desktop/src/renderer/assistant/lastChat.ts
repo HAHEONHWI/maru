@@ -1,5 +1,5 @@
 import { mainSessionKey, type AssistantIndex } from '../../shared/assistant'
-import type { BotGroup } from '../../shared/groups'
+import type { BotTeam } from '../../shared/teamModel'
 
 export const LAST_CHAT_KEY = 'maru.last-chat'
 
@@ -73,7 +73,7 @@ export function restoreReadiness(index: AssistantIndex): 'wait' | 'ready' | 'ski
 export function lastChatSelect(
   chat: LastChat,
   index: AssistantIndex,
-  groups: readonly BotGroup[],
+  groups: readonly BotTeam[],
 ): LastChatSelect | null {
   if (chat.dataId !== (index.serverDataId ?? null)) return null
   const hasAgent = (id: string) => index.agents.some((agent) => agent.id === id)

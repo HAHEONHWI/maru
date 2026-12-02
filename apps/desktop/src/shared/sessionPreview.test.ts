@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from './assistant'
-import { withDirectGroupPreamble } from './groupRouting'
+import { withDirectTeamPreamble } from './teamRouting'
 import {
   NOTHING_NEW_PREVIEW,
   sanitizeSessionPreviewText,
@@ -108,7 +108,7 @@ const groupPost = (typed: string) =>
   ].join('\n')
 
 const directPost = (typed: string) =>
-  withDirectGroupPreamble(
+  withDirectTeamPreamble(
     { id: 'desk', name: 'Desk' },
     [{ id: 'chief', name: 'Chief', displayName: 'Chief' }],
     'p1',

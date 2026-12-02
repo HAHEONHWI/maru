@@ -1,13 +1,13 @@
 import { Fragment, useContext, useSyncExternalStore, type CSSProperties } from 'react'
-import { mentionColor } from '../../shared/agent-appearance'
-import type { GroupMemberName } from '../../shared/groupRouting'
-import { agentAppearanceStore } from './agentAppearance'
-import { tokenizeGroupMentions, type MentionSegment } from './groupMentions'
+import { mentionColor } from '../../shared/bot-appearance'
+import type { TeamMemberName } from '../../shared/teamRouting'
+import { botAppearanceStore } from './botAppearance'
+import { tokenizeTeamMentions, type MentionSegment } from './teamMentions'
 import { ThreadContext } from './thread-context'
 
 export type MentionVariant = 'chip' | 'ink'
 
-const EMPTY_TEAMS: readonly GroupMemberName[] = []
+const EMPTY_TEAMS: readonly TeamMemberName[] = []
 
 export function MentionText({
   text,
@@ -16,19 +16,19 @@ export function MentionText({
   plain = false,
 }: {
   text: string
-  members: readonly GroupMemberName[]
-  teams?: readonly GroupMemberName[]
+  members: readonly TeamMemberName[]
+  teams?: readonly TeamMemberName[]
   plain?: boolean
 }) {
   const appearances = useSyncExternalStore(
-    agentAppearanceStore.subscribe,
-    agentAppearanceStore.getMap,
-    agentAppearanceStore.getMap,
+    botAppearanceStore.subscribe,
+    botAppearanceStore.getMap,
+    botAppearanceStore.getMap,
   )
   const { openMention } = useContext(ThreadContext)
   const mode: MentionVariant = plain ? 'ink' : 'chip'
   const className = mode === 'ink' ? 'mention-ink' : 'mention-chip'
-  const segments = tokenizeGroupMentions(text, members, teams)
+  const segments = tokenizeTeamMentions(text, members, teams)
   const styleFor = (segment: Extract<MentionSegment, { kind: 'mention' }>) =>
     segment.target === 'team'
       ? undefined

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PaneNode } from '../../shared/workspace-layout'
-import { useAgentAppearanceSync, useBotAccent } from '../assistant/agentAppearance'
+import { useBotAppearanceSync, useBotAccent } from '../assistant/botAppearance'
 import { useAssistant, useAssistantState } from '../assistant/context'
 import { selectCurrentAgent } from '../assistant/store'
 import { PaneBody, PaneWindowProvider } from './PaneBodies'
@@ -31,7 +31,7 @@ export function PopoutWindow({
   const [pane, setPane] = useState<PaneNode | null>(null)
   const [error, setError] = useState<MessageKey | null>(null)
   const agent = selectCurrentAgent(useAssistantState())
-  useAgentAppearanceSync(pane?.kind === 'chat')
+  useBotAppearanceSync(pane?.kind === 'chat')
   useBotAccent(pane?.kind === 'chat' ? agent : null)
 
   useEffect(() => {

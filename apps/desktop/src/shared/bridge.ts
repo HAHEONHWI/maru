@@ -1,4 +1,4 @@
-import type { AgentAppearanceApi } from './agent-appearance'
+import type { BotAppearanceApi } from './bot-appearance'
 import type { AppMenuApi } from './app-menu'
 import type { ArtifactListApi } from './artifactList'
 import type { ArtifactApi } from './artifacts'
@@ -56,7 +56,7 @@ export interface MaruBridge {
   readonly memory: MemoryApi
   readonly workers: WorkersApi
   readonly subscriptions: SubscriptionsApi
-  readonly agentAppearance: AgentAppearanceApi
+  readonly botAppearance: BotAppearanceApi
   readonly clientPrefs: ClientPrefsApi
   readonly serverSettings: ServerSettingsApi
   readonly taskModels?: TaskModelsApi

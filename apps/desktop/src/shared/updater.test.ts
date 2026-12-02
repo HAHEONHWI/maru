@@ -158,7 +158,7 @@ describe('status copy', () => {
   })
 
   it('warns before restarting over active work', () => {
-    expect(restartWithActiveWorkMessage()).toMatch(/Agent runs are still active/)
+    expect(restartWithActiveWorkMessage()).toMatch(/Bot runs are still active/)
   })
 })
 

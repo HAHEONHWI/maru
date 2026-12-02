@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   NOTIFICATION_DEFAULTS,
   parseNotificationSettings,
-  withAgentMuted,
-  withGroupMuted,
+  withBotMuted,
+  withTeamMuted,
 } from './notifications'
 
 describe('parseNotificationSettings', () => {
@@ -13,15 +13,15 @@ describe('parseNotificationSettings', () => {
         enabled: false,
         sound: false,
         preview: false,
-        mutedAgents: ['chief', 'research', 'chief'],
-        mutedGroups: ['agent:chief:group-desk', 'agent:chief:group-desk'],
+        mutedBots: ['chief', 'research', 'chief'],
+        mutedTeams: ['agent:chief:group-desk', 'agent:chief:group-desk'],
       }),
     ).toEqual({
       enabled: false,
       sound: false,
       preview: false,
-      mutedAgents: ['chief', 'research'],
-      mutedGroups: ['agent:chief:group-desk'],
+      mutedBots: ['chief', 'research'],
+      mutedTeams: ['agent:chief:group-desk'],
     })
   })
 
@@ -36,31 +36,37 @@ describe('parseNotificationSettings', () => {
   it('rejects values of the wrong type', () => {
     expect(typeof parseNotificationSettings(null)).toBe('string')
     expect(typeof parseNotificationSettings({ enabled: 'yes' })).toBe('string')
-    expect(typeof parseNotificationSettings({ mutedAgents: 'chief' })).toBe('string')
-    expect(typeof parseNotificationSettings({ mutedAgents: ['chief', 3] })).toBe('string')
-    expect(typeof parseNotificationSettings({ mutedAgents: [''] })).toBe('string')
-    expect(typeof parseNotificationSettings({ mutedGroups: 'agent:chief:group-desk' })).toBe(
+    expect(typeof parseNotificationSettings({ mutedBots: 'chief' })).toBe('string')
+    expect(typeof parseNotificationSettings({ mutedBots: ['chief', 3] })).toBe('string')
+    expect(typeof parseNotificationSettings({ mutedBots: [''] })).toBe('string')
+    expect(typeof parseNotificationSettings({ mutedTeams: 'agent:chief:group-desk' })).toBe(
       'string',
     )
   })
 })
 
-describe('withAgentMuted', () => {
+describe('withBotMuted', () => {
   it('mutes a bot once and unmutes it', () => {
-    const muted = withAgentMuted(NOTIFICATION_DEFAULTS, 'chief', true)
-    expect(muted.mutedAgents).toEqual(['chief'])
-    expect(withAgentMuted(muted, 'chief', true).mutedAgents).toEqual(['chief'])
-    expect(withAgentMuted(muted, 'chief', false).mutedAgents).toEqual([])
+    const muted = withBotMuted(NOTIFICATION_DEFAULTS, 'chief', true)
+    expect(muted.mutedBots).toEqual(['chief'])
+    expect(withBotMuted(muted, 'chief', true).mutedBots).toEqual(['chief'])
+    expect(withBotMuted(muted, 'chief', false).mutedBots).toEqual([])
   })
 })
 
-describe('withGroupMuted', () => {
+describe('withTeamMuted', () => {
   it('mutes a group once and unmutes it', () => {
     const key = 'agent:chief:group-desk'
-    const muted = withGroupMuted(NOTIFICATION_DEFAULTS, key, true)
-    expect(muted.mutedGroups).toEqual([key])
-    expect(withGroupMuted(muted, key, true).mutedGroups).toEqual([key])
-    expect(withGroupMuted(muted, key, false).mutedGroups).toEqual([])
-    expect(muted.mutedAgents).toEqual([])
+    const muted = withTeamMuted(NOTIFICATION_DEFAULTS, key, true)
+    expect(muted.mutedTeams).toEqual([key])
+    expect(withTeamMuted(muted, key, true).mutedTeams).toEqual([key])
+    expect(withTeamMuted(muted, key, false).mutedTeams).toEqual([])
+    expect(muted.mutedBots).toEqual([])
+  })
+
+  it('reads the muted lists an older version stored under agent and group names', () => {
+    const parsed = parseNotificationSettings({ mutedAgents: ['chief'], mutedGroups: ['k'] })
+    expect(parsed).toMatchObject({ mutedBots: ['chief'], mutedTeams: ['k'] })
+    expect(parsed).not.toHaveProperty('mutedAgents')
   })
 })

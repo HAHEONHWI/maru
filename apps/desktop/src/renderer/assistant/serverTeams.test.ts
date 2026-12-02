@@ -9,8 +9,8 @@ import type {
   SendInput,
 } from '../../shared/assistant'
 import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
-import { followServerTeams, getBotGroup, loadBotGroups, resetBotGroupsCache } from './groups'
-import { seedGroup } from './groupFixture.test-util'
+import { followServerTeams, getBotTeam, loadBotTeams, resetBotTeamsCache } from './teams'
+import { seedGroup } from './teamFixture.test-util'
 import { createAssistantStore, selectTimeline, type AssistantState } from './store'
 
 const TEAM_KEY = teamSessionKey('lead', 'desk')
@@ -96,7 +96,7 @@ async function openTeam(histories: Record<string, Message[]>) {
   const { api, push } = teamApi(histories)
   const store = createAssistantStore(api)
   store.start()
-  await vi.waitFor(() => expect(getBotGroup('desk')).toEqual(team))
+  await vi.waitFor(() => expect(getBotTeam('desk')).toEqual(team))
   store.dispatch({
     type: 'select-group',
     groupId: 'desk',
@@ -107,7 +107,7 @@ async function openTeam(histories: Record<string, Message[]>) {
 }
 
 afterEach(() => {
-  resetBotGroupsCache()
+  resetBotTeamsCache()
   window.localStorage.clear()
 })
 
@@ -182,6 +182,6 @@ describe('server team chat', () => {
     }
     followServerTeams([handed])
     expect(handed.sessionKey).toBe(sessionKey)
-    expect(loadBotGroups()).toEqual([handed])
+    expect(loadBotTeams()).toEqual([handed])
   })
 })

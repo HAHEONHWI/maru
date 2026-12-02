@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { botDisplayName, isHumanSlug } from '../../shared/botDisplayName'
-import type { GroupMemberName } from '../../shared/groupRouting'
+import type { TeamMemberName } from '../../shared/teamRouting'
 import { useT } from '../i18n'
 import { AgentAvatar } from './Avatar'
-import { mentionOptionId } from './groupMentions'
+import { mentionOptionId } from './teamMentions'
 
 export function MentionPicker({
   id,
@@ -13,10 +13,10 @@ export function MentionPicker({
   onSelect,
 }: {
   id: string
-  members: readonly GroupMemberName[]
+  members: readonly TeamMemberName[]
   activeIndex: number
   onHover(index: number): void
-  onSelect(member: GroupMemberName): void
+  onSelect(member: TeamMemberName): void
 }) {
   const t = useT()
   const listRef = useRef<HTMLDivElement>(null)

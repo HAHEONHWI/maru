@@ -1,15 +1,15 @@
 # 0011. Hide test sessions in the session list
 
-- Status: retired. Narrowed by [0018](0018-agent-first-conversations.md) for M2, then removed: the filter left with the Recent list, and the **Show test sessions** palette action and its `maru.show-test-sessions` key were removed later. The app deletes that key the first time settings load.
+- Status: retired. Narrowed by [0018](0018-bot-first-conversations.md) for M2, then removed: the filter left with the Recent list, and the **Show test sessions** palette action and its `maru.show-test-sessions` key were removed later. The app deletes that key the first time settings load.
 - Milestone: M1 (replacing the previous assistant setup); M2 roster in #192
 - Issue: #91, #192
-- Related: [DESIGN.md](../../DESIGN.md), spec [0001](0001-assistant-panel.md), [0002](0002-routines-and-briefings.md), [0018](0018-agent-first-conversations.md)
+- Related: [DESIGN.md](../../DESIGN.md), spec [0001](0001-assistant-panel.md), [0002](0002-routines-and-briefings.md), [0018](0018-bot-first-conversations.md)
 
 ## Goal
 
 Keep automation and test sessions out of human-facing session lists by default, with a persisted toggle to show them when needed. The open chat stays visible even when it would otherwise be hidden.
 
-M2 ([0018](0018-agent-first-conversations.md)): the sidebar is a **bot roster** with one conversation per bot (`agent:<id>:main`). There is no Previous chats / Recent list. This filter still applies anywhere a session list remains (command palette, diagnostics, "Show test sessions" surfaces). Older Maru chat keys are hidden entirely by 0018, not only when they match the markers below.
+M2 ([0018](0018-bot-first-conversations.md)): the sidebar is a **bot roster** with one conversation per bot (`agent:<id>:main`). There is no Previous chats / Recent list. This filter still applies anywhere a session list remains (command palette, diagnostics, "Show test sessions" surfaces). Older Maru chat keys are hidden entirely by 0018, not only when they match the markers below.
 
 ## User stories
 

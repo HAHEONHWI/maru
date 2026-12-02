@@ -38,9 +38,9 @@ describe("client prefs across clients", () => {
     expect((await first.call("prefs.pins.set", { pins: ["scout", "main"], key: "k1" })).ok).toBe(true);
     expect((await pins).data).toEqual({ change: "pins", pins: ["scout", "main"] });
 
-    const groups = second.waitFor((event) => event.event === "prefs" && event.data.change === "groups");
-    expect((await first.call("prefs.groups.set", { groups: [group], key: "k2" })).ok).toBe(true);
-    expect((await groups).data).toEqual({ change: "groups", groups: [group] });
+    const teams = second.waitFor((event) => event.event === "prefs" && event.data.change === "groups");
+    expect((await first.call("prefs.teams.set", { teams: [group], key: "k2" })).ok).toBe(true);
+    expect((await teams).data).toEqual({ change: "groups", groups: [group], teams: [group] });
 
     const look = second.waitFor((event) => event.event === "prefs" && event.data.change === "appearance");
     const set = await first.call("prefs.appearance.set", { bot: "main", key: "k3", avatarId: "star", colorSlot: 3 });
@@ -50,7 +50,7 @@ describe("client prefs across clients", () => {
     const seen = await second.call("prefs.get", {});
     expect(seen).toMatchObject({
       ok: true,
-      result: { pins: ["scout", "main"], groups: [group], appearance: [{ bot: "main", avatarId: "star", colorSlot: 3 }] },
+      result: { pins: ["scout", "main"], teams: [group], groups: [group], appearance: [{ bot: "main", avatarId: "star", colorSlot: 3 }] },
     });
 
     first.close();
@@ -60,6 +60,7 @@ describe("client prefs across clients", () => {
     const again = await serve(home, dataDir);
     expect(await callMethod(again.socketPath, "prefs.get", {})).toMatchObject({
       pins: ["scout", "main"],
+      teams: [group],
       groups: [group],
       appearance: [{ bot: "main", avatarId: "star", colorSlot: 3 }],
     });
@@ -82,7 +83,7 @@ describe("client prefs across clients", () => {
       await client.call("prefs.appearance.set", { bot: "main", key: "k8", avatarId: "Not An Id" }),
     ];
     for (const refusal of refusals) expect(refusal).toMatchObject({ ok: false, error: { code: "invalid_params" } });
-    expect(await client.call("prefs.get", {})).toMatchObject({ ok: true, result: { pins: [], groups: [], appearance: [] } });
+    expect(await client.call("prefs.get", {})).toMatchObject({ ok: true, result: { pins: [], teams: [], groups: [], appearance: [] } });
   });
 
   it("covers every prefs method from the maru CLI", async () => {
@@ -94,19 +95,19 @@ describe("client prefs across clients", () => {
     expect((await cli(["pins", "main", "scout"])).stdout).toBe("pins: main, scout\n");
     expect((await cli(["pin", "ops"])).stdout).toBe("pins: main, scout, ops\n");
     expect((await cli(["unpin", "main"])).stdout).toBe("pins: scout, ops\n");
-    expect((await cli(["groups", "--json", JSON.stringify([group])])).stdout).toBe("groups:\n  research  Research  main, scout\n");
-    const file = join(dataDir, "groups.json");
+    expect((await cli(["teams", "--json", JSON.stringify([group])])).stdout).toBe("teams:\n  research  Research  main, scout\n");
+    const file = join(dataDir, "teams.json");
     writeFileSync(file, "[]");
-    expect((await cli(["groups", "--file", file])).stdout).toBe("groups: -\n");
+    expect((await cli(["teams", "--file", file])).stdout).toBe("teams: -\n");
     expect((await cli(["appearance", "main", "--avatar", "gem", "--color", "2", "--name", "Ada"])).stdout).toBe(
       "main  avatar gem  color 2  name Ada\n",
     );
-    expect((await cli(["get"])).stdout).toBe("pins: scout, ops\ngroups: -\nappearance:\n  main  avatar gem  color 2  name Ada\n");
+    expect((await cli(["get"])).stdout).toBe("pins: scout, ops\nteams: -\nappearance:\n  main  avatar gem  color 2  name Ada\n");
     expect((await cli(["appearance", "main", "--clear"])).stdout).toBe("main  default\n");
     expect((await cli(["pins"])).stdout).toBe("pins: -\n");
-    expect((await cli(["get"])).stdout).toBe("pins: -\ngroups: -\nappearance: -\n");
+    expect((await cli(["get"])).stdout).toBe("pins: -\nteams: -\nappearance: -\n");
 
-    expect((await cli(["groups", "--json", "{"])).exitCode).toBe(2);
+    expect((await cli(["teams", "--json", "{"])).exitCode).toBe(2);
     expect((await cli(["appearance", "main"])).exitCode).toBe(2);
     expect((await cli(["appearance", "main", "--clear", "--color", "2"])).exitCode).toBe(2);
     expect((await cli(["pins", "main", "main"])).exitCode).toBe(1);

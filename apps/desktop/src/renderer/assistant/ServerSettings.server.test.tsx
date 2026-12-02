@@ -8,9 +8,9 @@ import { maruServerAccountSource } from '../../main/server/accounts'
 import { FakeMaruServer } from '../../main/server/fake-server'
 import { createMaruServerService } from '../../main/server/service'
 import { createServerSettingsService, type ServerSettingsService } from '../../main/server/settings'
-import { agentAppearanceStore } from './agentAppearance'
+import { botAppearanceStore } from './botAppearance'
 import { AssistantContext } from './context'
-import { EditAgentDialog } from './EditAgentDialog'
+import { EditBotDialog } from './EditBotDialog'
 import { ServerDefaults } from './ServerDefaults'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
@@ -173,15 +173,15 @@ describe('Settings → General on Maru Server', () => {
   })
 })
 
-describe('Edit agent on Maru Server', () => {
+describe('Edit bot on Maru Server', () => {
   it('saves a server bot through bot.update', async () => {
     const server = await startServer()
     server.createBot('helper', 'Helper')
     const onClose = vi.fn()
-    const clearPrefs = vi.spyOn(agentAppearanceStore, 'set')
+    const clearPrefs = vi.spyOn(botAppearanceStore, 'set')
     const view = openWindow(
       windowApi(await openDevice(server)),
-      <EditAgentDialog agent={helper} onClose={onClose} />,
+      <EditBotDialog agent={helper} onClose={onClose} />,
     )
 
     fireEvent.change(view.getByRole('textbox', { name: 'Display name' }), {
@@ -215,7 +215,7 @@ describe('Edit agent on Maru Server', () => {
     const onClose = vi.fn()
     const view = openWindow(
       windowApi(await openDevice(server)),
-      <EditAgentDialog agent={helper} onClose={onClose} />,
+      <EditBotDialog agent={helper} onClose={onClose} />,
     )
     server.failNext = 'bot.update'
 
@@ -229,7 +229,7 @@ describe('Edit agent on Maru Server', () => {
 
   it('keeps the local path when no server settings are passed', async () => {
     const onClose = vi.fn()
-    const setAppearance = vi.spyOn(agentAppearanceStore, 'set')
+    const setAppearance = vi.spyOn(botAppearanceStore, 'set')
     const chief: Agent = { ...helper, id: 'chief', name: 'Chief' }
     const host = document.createElement('div')
     document.body.append(host)
@@ -248,7 +248,7 @@ describe('Edit agent on Maru Server', () => {
         }}
       >
         <UiProvider container={host}>
-          <EditAgentDialog agent={chief} onClose={onClose} />
+          <EditBotDialog agent={chief} onClose={onClose} />
         </UiProvider>
       </AssistantContext.Provider>,
       { container: host },

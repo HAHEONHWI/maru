@@ -1,4 +1,4 @@
-import { AVATAR_IDS, type AvatarId } from '../../shared/agent-appearance'
+import { AVATAR_IDS, type AvatarId } from '../../shared/bot-appearance'
 
 type Ellipse = { cx: number; cy: number; rx: number; ry: number; transform?: string }
 type Circle = { cx: number; cy: number; r: number }

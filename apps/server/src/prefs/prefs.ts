@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { array, id, parse, type BotAppearance, type BotGroup, type ClientPrefs, type Params } from "@chaeyn/maru-protocol";
+import { array, id, parse, type BotAppearance, type BotTeam, type ClientPrefs, type Params } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
@@ -15,7 +15,7 @@ export type PrefsRef =
   | { readonly change: "appearance"; readonly bot: string };
 
 export function readPrefs(db: DatabaseSync): ClientPrefs {
-  return { pins: readPins(db), groups: readGroups(db), appearance: readAppearances(db) };
+  return { pins: readPins(db), teams: readTeams(db), groups: readTeams(db), appearance: readAppearances(db) };
 }
 
 export function readPins(db: DatabaseSync): string[] {
@@ -25,7 +25,7 @@ export function readPins(db: DatabaseSync): string[] {
     .map((row) => text(row, "bot_id"));
 }
 
-export function readGroups(db: DatabaseSync): BotGroup[] {
+export function readTeams(db: DatabaseSync): BotTeam[] {
   return db
     .prepare("SELECT * FROM client_prefs_groups ORDER BY ord")
     .all()
@@ -79,37 +79,41 @@ export function setPins(db: DatabaseSync, params: Params<"prefs.pins.set">, now:
   return { pins };
 }
 
-export function setGroups(db: DatabaseSync, params: Params<"prefs.groups.set">, now: string): { groups: readonly BotGroup[] } {
-  if (seen(db, params.key)) return { groups: readGroups(db) };
+export function setGroups(db: DatabaseSync, params: Params<"prefs.groups.set">, now: string): { groups: readonly BotTeam[] } {
+  return { groups: setTeams(db, { teams: params.groups, key: params.key }, now).teams };
+}
+
+export function setTeams(db: DatabaseSync, params: Params<"prefs.teams.set">, now: string): { teams: readonly BotTeam[] } {
+  if (seen(db, params.key)) return { teams: readTeams(db) };
   assertUnique(
-    params.groups.map((group) => group.id),
-    "group",
+    params.teams.map((team) => team.id),
+    "team",
   );
-  for (const group of params.groups) assertGroup(group);
-  const groups = withTransaction(db, () => {
-    if (same(readGroups(db), params.groups)) return params.groups;
+  for (const team of params.teams) assertTeam(team);
+  const teams = withTransaction(db, () => {
+    if (same(readTeams(db), params.teams)) return params.teams;
     db.prepare("DELETE FROM client_prefs_groups").run();
     const insert = db.prepare(
       `INSERT INTO client_prefs_groups (id, ord, name, coordinator_id, member_ids, session_key, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    params.groups.forEach((group, index) =>
+    params.teams.forEach((team, index) =>
       insert.run(
-        group.id,
+        team.id,
         index,
-        group.name,
-        group.coordinatorId,
-        JSON.stringify(group.memberIds),
-        group.sessionKey,
-        group.createdAt,
-        group.updatedAt,
+        team.name,
+        team.coordinatorId,
+        JSON.stringify(team.memberIds),
+        team.sessionKey,
+        team.createdAt,
+        team.updatedAt,
       ),
     );
     appendEvent(db, { type: "prefs", ref: "groups", createdAt: now });
-    return readGroups(db);
+    return readTeams(db);
   });
   remember(db, params.key);
-  return { groups };
+  return { teams };
 }
 
 export function setAppearance(db: DatabaseSync, params: Params<"prefs.appearance.set">, now: string): BotAppearance {
@@ -147,12 +151,12 @@ export function parsePrefsRef(ref: string): PrefsRef | null {
   return null;
 }
 
-function assertGroup(group: BotGroup): void {
-  assertUnique(group.memberIds, `member of group ${group.id}:`);
-  if (!group.memberIds.includes(group.coordinatorId)) {
-    throw new MethodError("invalid_params", `group ${group.id} must include its coordinator ${group.coordinatorId}`);
+function assertTeam(team: BotTeam): void {
+  assertUnique(team.memberIds, `member of team ${team.id}:`);
+  if (!team.memberIds.includes(team.coordinatorId)) {
+    throw new MethodError("invalid_params", `team ${team.id} must include its coordinator ${team.coordinatorId}`);
   }
-  if (group.name.trim() === "") throw new MethodError("invalid_params", `group ${group.id} needs a name`);
+  if (team.name.trim() === "") throw new MethodError("invalid_params", `team ${team.id} needs a name`);
 }
 
 function assertUnique(ids: readonly string[], what: string): void {

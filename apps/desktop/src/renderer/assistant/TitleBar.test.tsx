@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setCurrentLanguage } from '../../shared/i18n'
-import { resetBotGroupsCache, seedBotGroups } from './groups'
+import { resetBotTeamsCache, seedBotTeams } from './teams'
 import { TitleBar } from './TitleBar'
 import { UiProvider } from './ui'
 
@@ -35,7 +35,7 @@ vi.mock('./store', () => ({
   selectTranscript: () => null,
 }))
 
-vi.mock('./agentAppearance', () => ({
+vi.mock('./botAppearance', () => ({
   useResolvedAppearance: () => ({ displayName: 'Bot', avatarId: 'ball', colorSlot: 0 }),
 }))
 
@@ -46,7 +46,7 @@ describe('TitleBar sidebar toggle', () => {
     currentView = null
     currentAgent = null
     window.localStorage.clear()
-    resetBotGroupsCache()
+    resetBotTeamsCache()
   })
 
   it('calls onToggleCollapsed when the sidebar control is activated', () => {
@@ -165,7 +165,7 @@ describe('TitleBar sidebar toggle', () => {
   })
 
   it('shows Team Chat separately from the team name and coordinator character', () => {
-    seedBotGroups([
+    seedBotTeams([
       {
         id: 'design-review',
         name: 'Design review',

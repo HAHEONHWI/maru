@@ -11,7 +11,7 @@ import {
   type ReactElement,
 } from 'react'
 import { isOwnerUserTurn, userBubbleName, type Message } from '../../shared/assistant'
-import { useResolvedAppearance } from './agentAppearance'
+import { useResolvedAppearance } from './botAppearance'
 import { isPreviewable } from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { AgentAvatar } from './Avatar'

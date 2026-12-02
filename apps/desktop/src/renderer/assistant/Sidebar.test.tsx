@@ -6,18 +6,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import { AssistantContext } from './context'
 import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
-import { AGENT_ORDER_KEY, loadAgentOrder, resetAgentOrderCache } from './agentOrder'
-import { resetBotGroupsCache, seedBotGroups } from './groups'
-import { loadHiddenAgents, resetHiddenAgentsCache } from './hiddenAgents'
+import { BOT_ORDER_KEY, loadBotOrder, resetBotOrderCache } from './botOrder'
+import { resetBotTeamsCache, seedBotTeams } from './teams'
+import { loadHiddenBots, resetHiddenBotsCache } from './hiddenBots'
 import { notificationSettingsStore } from './notificationPrefs'
 import { SIDEBAR_WIDTH } from './panelWidths'
 import {
-  loadPinnedAgents,
-  pinAgent,
-  PINNED_AGENTS_KEY,
-  resetPinnedAgentsCache,
-  savePinnedAgents,
-} from './pinnedAgents'
+  loadPinnedBots,
+  pinBot,
+  PINNED_BOTS_KEY,
+  resetPinnedBotsCache,
+  savePinnedBots,
+} from './pinnedBots'
 import { rosterLayout } from './rosterLayout'
 import { appearanceStore } from './settings'
 import { Sidebar } from './Sidebar'
@@ -169,19 +169,19 @@ describe('rosterLayout helpers', () => {
 describe('Sidebar roster', () => {
   beforeEach(() => {
     window.localStorage.clear()
-    resetPinnedAgentsCache()
-    resetHiddenAgentsCache()
-    resetAgentOrderCache()
-    resetBotGroupsCache()
+    resetPinnedBotsCache()
+    resetHiddenBotsCache()
+    resetBotOrderCache()
+    resetBotTeamsCache()
   })
 
   afterEach(() => {
     cleanup()
     window.localStorage.clear()
-    resetPinnedAgentsCache()
-    resetHiddenAgentsCache()
-    resetAgentOrderCache()
-    resetBotGroupsCache()
+    resetPinnedBotsCache()
+    resetHiddenBotsCache()
+    resetBotOrderCache()
+    resetBotTeamsCache()
   })
 
   it('opens New bot from the Bots section action', async () => {
@@ -194,7 +194,7 @@ describe('Sidebar roster', () => {
   })
 
   it('shows created bots by default and collapses them independently of pinned bots', async () => {
-    pinAgent('chief')
+    pinBot('chief')
     await renderSidebar()
     const toggle = screen.getByRole('button', { name: 'Bots' })
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
@@ -204,14 +204,14 @@ describe('Sidebar roster', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('button', { name: /Research/ })).toBeNull()
     expect(screen.getByRole('button', { name: /Chief/ })).toBeTruthy()
-    expect(screen.getByRole('group', { name: 'Groups' })).toBeTruthy()
+    expect(screen.getByRole('group', { name: 'Teams' })).toBeTruthy()
 
     fireEvent.click(toggle)
     expect(screen.getByRole('button', { name: /Research/ })).toBeTruthy()
   })
 
-  it('collapses teams under Groups and opens team creation without toggling the section', async () => {
-    seedBotGroups([
+  it('collapses teams under Teams and opens team creation without toggling the section', async () => {
+    seedBotTeams([
       {
         id: 'desk',
         name: 'Desk',
@@ -223,8 +223,8 @@ describe('Sidebar roster', () => {
       },
     ])
     await renderSidebar()
-    const section = screen.getByRole('group', { name: 'Groups' })
-    const toggle = within(section).getByRole('button', { name: 'Groups' })
+    const section = screen.getByRole('group', { name: 'Teams' })
+    const toggle = within(section).getByRole('button', { name: 'Teams' })
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(within(section).getByRole('button', { name: /Desk/ })).toBeTruthy()
 
@@ -238,7 +238,7 @@ describe('Sidebar roster', () => {
   it('reorders sidebar categories and restores the order across reload', async () => {
     await renderSidebar()
     const createdToggle = screen.getByRole('button', { name: 'Bots' })
-    const groupsToggle = screen.getByRole('button', { name: 'Groups' })
+    const groupsToggle = screen.getByRole('button', { name: 'Teams' })
     const created = createdToggle.closest('.sidebar-category')
     const groupsHeader = groupsToggle.closest('.sidebar-section-header')
     if (!created || !groupsHeader) throw new Error('Sidebar categories are missing')
@@ -257,9 +257,9 @@ describe('Sidebar roster', () => {
     await renderSidebar()
     expect(
       screen
-        .getAllByRole('button', { name: /^(Bots|Groups)$/ })
+        .getAllByRole('button', { name: /^(Bots|Teams)$/ })
         .map((button) => button.textContent),
-    ).toEqual(['Groups', 'Bots'])
+    ).toEqual(['Teams', 'Bots'])
   })
 
   it('badges each bot with the unread replies across its chats', async () => {
@@ -306,14 +306,14 @@ describe('Sidebar roster', () => {
     const research = screen.getByRole('button', { name: /Research/ })
     fireEvent.contextMenu(research)
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Pin' }))
-    expect(loadPinnedAgents()).toEqual(['research'])
+    expect(loadPinnedBots()).toEqual(['research'])
     expect(screen.getByRole('group', { name: 'Pinned bots' })).toBeTruthy()
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
     expect(within(pinned).getByRole('button', { name: /Research/ })).toBeTruthy()
   })
 
   it('shows no pin button on a pinned bot and unpins from the context menu', async () => {
-    pinAgent('research')
+    pinBot('research')
     const { store } = await renderSidebar()
     const currentView = store.getState().view
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
@@ -322,7 +322,7 @@ describe('Sidebar roster', () => {
     fireEvent.contextMenu(within(pinned).getByRole('button', { name: /Research/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
 
-    expect(loadPinnedAgents()).toEqual([])
+    expect(loadPinnedBots()).toEqual([])
     expect(store.getState().view).toBe(currentView)
     const bots = screen.getByRole('list', { name: 'Bots' })
     expect(within(bots).getByRole('button', { name: /Research/ })).toBeTruthy()
@@ -347,7 +347,7 @@ describe('Sidebar roster', () => {
   })
 
   it('shows Delete bot disabled for the default bot', async () => {
-    pinAgent('writing')
+    pinBot('writing')
     await renderSidebar()
     fireEvent.contextMenu(screen.getByRole('button', { name: /Chief/ }))
     const item = await screen.findByRole('menuitem', { name: 'Delete bot' })
@@ -355,7 +355,7 @@ describe('Sidebar roster', () => {
   })
 
   it('opens the delete confirm dialog for a non-default bot', async () => {
-    savePinnedAgents([])
+    savePinnedBots([])
     await renderSidebar()
     fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete bot' }))
@@ -364,7 +364,7 @@ describe('Sidebar roster', () => {
   })
 
   it('allows Delete bot for a server bot with no server connected', async () => {
-    savePinnedAgents([])
+    savePinnedBots([])
     await renderSidebar()
     fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
     const item = await screen.findByRole('menuitem', { name: 'Delete bot' })
@@ -373,7 +373,7 @@ describe('Sidebar roster', () => {
   })
 
   it('disables Delete bot with the reason while Maru Server is not connected', async () => {
-    savePinnedAgents([])
+    savePinnedBots([])
     await renderSidebar({
       index: {
         ...index,
@@ -387,7 +387,7 @@ describe('Sidebar roster', () => {
   })
 
   it('wide layout shows last-message previews and no pinned status line', async () => {
-    pinAgent('chief')
+    pinBot('chief')
     await renderSidebar({ width: 272 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
     expect(sidebar.getAttribute('data-roster-layout')).toBe('wide')
@@ -399,7 +399,7 @@ describe('Sidebar roster', () => {
   })
 
   it('medium layout keeps a shorter preview and still omits the pinned status line', async () => {
-    pinAgent('chief')
+    pinBot('chief')
     await renderSidebar({ width: 240 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
     expect(sidebar.getAttribute('data-roster-layout')).toBe('medium')
@@ -412,9 +412,9 @@ describe('Sidebar roster', () => {
   it('hides the unread badge for a muted bot in the pin and in the list', async () => {
     await notificationSettingsStore.save({
       ...NOTIFICATION_DEFAULTS,
-      mutedAgents: ['writing', 'study'],
+      mutedBots: ['writing', 'study'],
     })
-    pinAgent('writing')
+    pinBot('writing')
     try {
       const counted: AssistantIndex = {
         ...index,
@@ -470,7 +470,7 @@ describe('Sidebar roster', () => {
       style.textContent = readFileSync(join(__dirname, 'panel.css'), 'utf8')
       document.head.append(style)
       try {
-        savePinnedAgents(['chief', 'research'])
+        savePinnedBots(['chief', 'research'])
         await renderSidebar({ width })
         const roster = screen.getByRole('navigation', { name: 'Bots' })
         const pinned = within(roster).getByRole('group', { name: 'Pinned bots' })
@@ -488,7 +488,7 @@ describe('Sidebar roster', () => {
 
         const writing = screen.getByRole('button', { name: /Writing/ })
         expect(pinned.contains(writing)).toBe(false)
-        expect(screen.getByRole('group', { name: 'Groups' })).toBeTruthy()
+        expect(screen.getByRole('group', { name: 'Teams' })).toBeTruthy()
       } finally {
         style.remove()
       }
@@ -496,7 +496,7 @@ describe('Sidebar roster', () => {
   )
 
   it('rail layout shows avatars only with name+action tooltips and bottom controls', async () => {
-    pinAgent('chief')
+    pinBot('chief')
     await renderSidebar({ collapsed: true, width: 272 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
     expect(sidebar.getAttribute('data-roster-layout')).toBe('rail')
@@ -520,7 +520,7 @@ describe('Sidebar roster', () => {
   })
 
   it('keeps visible bot and team buttons when switching the sidebar layout', async () => {
-    seedBotGroups([
+    seedBotTeams([
       {
         id: 'desk',
         name: 'Desk',
@@ -543,7 +543,7 @@ describe('Sidebar roster', () => {
     expect(screen.getByRole('button', { name: /^Desk,/ })).toBe(team)
 
     fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Groups' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Teams' }))
     setCollapsed(true)
     expect(screen.getByRole('button', { name: /Research/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /^Desk,/ })).toBeTruthy()
@@ -596,19 +596,19 @@ describe('Sidebar roster', () => {
     expect(chief.hasAttribute('data-drop-target')).toBe(false)
 
     expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
-    expect(loadAgentOrder()).toEqual(['writing', 'chief', 'research'])
-    expect(window.localStorage.getItem(AGENT_ORDER_KEY)).toBe(
+    expect(loadBotOrder()).toEqual(['writing', 'chief', 'research'])
+    expect(window.localStorage.getItem(BOT_ORDER_KEY)).toBe(
       JSON.stringify(['writing', 'chief', 'research']),
     )
 
     cleanup()
-    resetAgentOrderCache()
+    resetBotOrderCache()
     await renderSidebar({ width: 272 })
     expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
   })
 
   it('reorders pinned bots among pins, blocks cross-section drags, and survives reload', async () => {
-    savePinnedAgents(['chief', 'research'])
+    savePinnedBots(['chief', 'research'])
     await renderSidebar({ width: 272 })
     const pinnedGroup = () => screen.getByRole('group', { name: 'Pinned bots' })
     const pinnedNames = () =>
@@ -628,7 +628,7 @@ describe('Sidebar roster', () => {
     fireEvent.drop(writing)
     fireEvent.dragEnd(research)
     expect(pinnedNames()).toEqual(['Chief', 'Research'])
-    expect(loadPinnedAgents()).toEqual(['chief', 'research'])
+    expect(loadPinnedBots()).toEqual(['chief', 'research'])
 
     fireEvent.dragStart(research)
     fireEvent(
@@ -648,12 +648,10 @@ describe('Sidebar roster', () => {
     fireEvent.dragEnd(research)
 
     expect(pinnedNames()).toEqual(['Research', 'Chief'])
-    expect(window.localStorage.getItem(PINNED_AGENTS_KEY)).toBe(
-      JSON.stringify(['research', 'chief']),
-    )
+    expect(window.localStorage.getItem(PINNED_BOTS_KEY)).toBe(JSON.stringify(['research', 'chief']))
 
     cleanup()
-    resetPinnedAgentsCache()
+    resetPinnedBotsCache()
     await renderSidebar({ width: 272 })
     expect(pinnedNames()).toEqual(['Research', 'Chief'])
   })
@@ -677,7 +675,7 @@ describe('Sidebar roster', () => {
     expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
 
     cleanup()
-    resetAgentOrderCache()
+    resetBotOrderCache()
     await renderSidebar({ width: 272 })
     expect(botNames()).toEqual(['Writing', 'Chief', 'Research'])
   })
@@ -692,7 +690,7 @@ describe('Sidebar roster', () => {
     await renderSidebar({ width: 272 })
     fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide bot' }))
-    expect(loadHiddenAgents()).toEqual(['writing'])
+    expect(loadHiddenBots()).toEqual(['writing'])
     const toggle = screen.getByRole('button', { name: /Hidden bots 1/ })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('button', { name: /Writing/ })).toBeNull()
@@ -708,11 +706,11 @@ describe('Sidebar roster', () => {
 
     fireEvent.contextMenu(writing())
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Mute notifications' }))
-    await vi.waitFor(() => expect(notificationSettingsStore.get().mutedAgents).toEqual(['writing']))
+    await vi.waitFor(() => expect(notificationSettingsStore.get().mutedBots).toEqual(['writing']))
 
     fireEvent.contextMenu(writing())
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Unmute notifications' }))
-    await vi.waitFor(() => expect(notificationSettingsStore.get().mutedAgents).toEqual([]))
+    await vi.waitFor(() => expect(notificationSettingsStore.get().mutedBots).toEqual([]))
   })
 
   it('updates the sidebar theme attribute and surface colors live when appearance changes', async () => {

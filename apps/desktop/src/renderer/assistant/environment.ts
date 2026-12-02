@@ -1,4 +1,4 @@
-import type { AgentAppearanceApi } from '../../shared/agent-appearance'
+import type { BotAppearanceApi } from '../../shared/bot-appearance'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
@@ -13,7 +13,7 @@ import {
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
-import { agentAppearanceStore, createFakeAgentAppearanceApi } from './agentAppearance'
+import { botAppearanceStore, createFakeBotAppearanceApi } from './botAppearance'
 import { startClientPrefs } from './clientPrefs'
 
 export type ResolvedEnvironment = {
@@ -27,7 +27,7 @@ export type ResolvedEnvironment = {
   subscriptions: SubscriptionsApi | null
   serverSettings: ServerSettingsApi | null
   serverConnectors: ServerConnectorsApi | null
-  agentAppearance: AgentAppearanceApi
+  botAppearance: BotAppearanceApi
   workspaceLayout: WorkspaceLayoutApi
 }
 
@@ -56,7 +56,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const wantsFake = query.get('fake') === '1'
   const hasApprovals = bridge?.approvals !== undefined
   if (bridge?.assistant && !wantsFake) {
-    agentAppearanceStore.use(bridge.agentAppearance)
+    botAppearanceStore.use(bridge.botAppearance)
     if (bridge.clientPrefs) startClientPrefs(bridge.clientPrefs)
     return {
       api: bridge.assistant,
@@ -69,7 +69,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       subscriptions: bridge.subscriptions,
       serverSettings: bridge.serverSettings,
       serverConnectors: bridge.serverConnectors,
-      agentAppearance: bridge.agentAppearance,
+      botAppearance: bridge.botAppearance,
       workspaceLayout: bridge.workspaceLayout,
     }
   }
@@ -90,8 +90,8 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     import('./fakeConnection'),
     import('./fakeServerSettings'),
   ])
-  const agentAppearance = createFakeAgentAppearanceApi()
-  agentAppearanceStore.use(agentAppearance)
+  const botAppearance = createFakeBotAppearanceApi()
+  botAppearanceStore.use(botAppearance)
   return {
     api: createFakeAssistant({
       empty: query.get('fakeEmpty') === '1',
@@ -99,7 +99,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       importedHistory: query.get('fakeImported') === '1',
       longRoutines: query.get('fakeLongRoutines') === '1',
       olderPaging: query.get('fakeOlder') === '1',
-      groupThread: query.get('fakeGroup') === '1',
+      teamThread: query.get('fakeTeam') === '1',
       serverBot: query.get('fakeServer') === '1',
       workSteps: query.get('fakeWork') === '1',
       usageLimit: query.get('fakeUsageLimit') === '1',
@@ -125,7 +125,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     }),
     serverSettings: query.get('fakeServerSettings') === '1' ? createFakeServerSettings() : null,
     serverConnectors: query.get('fakeServer') === '1' ? createFakeConnectors() : null,
-    agentAppearance,
+    botAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),
   }
 }

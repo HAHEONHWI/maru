@@ -12,41 +12,35 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react'
-import { avatarColor } from '../../shared/agent-appearance'
+import { avatarColor } from '../../shared/bot-appearance'
 import { mainSessionKey, type Agent, type Session } from '../../shared/assistant'
-import type { BotGroup } from '../../shared/groups'
-import { useResolvedAppearance } from './agentAppearance'
+import type { BotTeam } from '../../shared/teamModel'
+import { useResolvedAppearance } from './botAppearance'
 import {
-  loadAgentOrder,
+  loadBotOrder,
   mergeReorderedIds,
   moveIdBy,
-  orderAgents,
+  orderBots,
   reorderIds,
-  saveAgentOrder,
-  subscribeAgentOrder,
+  saveBotOrder,
+  subscribeBotOrder,
   type BotDropPosition,
-} from './agentOrder'
+} from './botOrder'
 import { botPresence, useBotWorking } from './avatarActivity'
 import { AgentAvatar, CountBadge } from './Avatar'
 import { shortcutLabel, useAssistant, useAssistantState, usePortalContainer } from './context'
-import { DeleteAgentDialog } from './DeleteAgentDialog'
+import { DeleteBotDialog } from './DeleteBotDialog'
 import { BotComputerMark } from './BotComputer'
 import { ConnectAppsDialog } from './ConnectApps'
-import { EditAgentDialog } from './EditAgentDialog'
-import { loadBotGroups, loadPendingBotGroups, subscribeBotGroups } from './groups'
-import { hideAgent, loadHiddenAgents, subscribeHiddenAgents, unhideAgent } from './hiddenAgents'
+import { EditBotDialog } from './EditBotDialog'
+import { loadBotTeams, loadPendingBotTeams, subscribeBotTeams } from './teams'
+import { hideBot, loadHiddenBots, subscribeHiddenBots, unhideBot } from './hiddenBots'
 import { Icon } from './icons'
 import { SidebarUpdateButton } from './SidebarUpdateButton'
-import { ManageGroupDialog } from './ManageGroupDialog'
+import { ManageTeamDialog } from './ManageTeamDialog'
 import { setAgentMuted, setGroupMuted, useNotificationSettings } from './notificationPrefs'
-import { NewGroupDialog } from './NewGroupDialog'
-import {
-  loadPinnedAgents,
-  pinAgent,
-  savePinnedAgents,
-  subscribePinnedAgents,
-  unpinAgent,
-} from './pinnedAgents'
+import { NewTeamDialog } from './NewTeamDialog'
+import { loadPinnedBots, pinBot, savePinnedBots, subscribePinnedBots, unpinBot } from './pinnedBots'
 import { PanelResizeHandle } from './PanelResizeHandle'
 import { useServerConnectorsApi } from './useServerConnectors'
 import { rosterLayout, truncatePreview, type RosterLayout } from './rosterLayout'
@@ -120,7 +114,7 @@ function mainPreview(sessions: readonly Session[], agentId: string): string {
 }
 
 function useUnreadBadgeCount(agentId: string, unread: number): number {
-  const muted = useNotificationSettings().mutedAgents.includes(agentId)
+  const muted = useNotificationSettings().mutedBots.includes(agentId)
   return muted ? 0 : unread
 }
 
@@ -199,7 +193,7 @@ function GroupAvatars({
     const firstAgent = firstId ? agents.find((candidate) => candidate.id === firstId) : undefined
     const extra = Math.max(0, memberIds.length - 1)
     return (
-      <span className="group-rail-avatar" aria-hidden="true">
+      <span className="team-rail-avatar" aria-hidden="true">
         {firstId && (
           <AgentAvatar
             id={firstId}
@@ -208,14 +202,14 @@ function GroupAvatars({
             variant="character"
           />
         )}
-        {extra > 0 && <span className="group-rail-badge">+{String(extra)}</span>}
+        {extra > 0 && <span className="team-rail-badge">+{String(extra)}</span>}
       </span>
     )
   }
   const shown = memberIds.slice(0, 4)
   return (
-    <span className="group-stack" aria-hidden="true">
-      <span className="group-avatar-grid">
+    <span className="team-stack" aria-hidden="true">
+      <span className="team-avatar-grid">
         {shown.map((id) => {
           const agent = agents.find((candidate) => candidate.id === id)
           return (
@@ -224,7 +218,7 @@ function GroupAvatars({
         })}
       </span>
       {memberIds.length > shown.length && (
-        <span className="group-stack-more">+{String(memberIds.length - shown.length)}</span>
+        <span className="team-stack-more">+{String(memberIds.length - shown.length)}</span>
       )}
     </span>
   )
@@ -240,7 +234,7 @@ function GroupRow({
   onEdit,
   onDelete,
 }: {
-  group: BotGroup
+  group: BotTeam
   agents: readonly Agent[]
   pending: boolean
   selected: boolean
@@ -253,7 +247,7 @@ function GroupRow({
   const container = usePortalContainer()
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
-  const muted = useNotificationSettings().mutedGroups.includes(group.sessionKey)
+  const muted = useNotificationSettings().mutedTeams.includes(group.sessionKey)
   const memberNames = group.memberIds
     .map((id) => agents.find((agent) => agent.id === id)?.name ?? id)
     .join(', ')
@@ -277,7 +271,7 @@ function GroupRow({
         <Hint label={hintLabel} side="right">
           <button
             type="button"
-            className={compact ? 'group-row group-row-rail' : 'group-row'}
+            className={compact ? 'team-row team-row-rail' : 'team-row'}
             data-pending={pending || undefined}
             aria-busy={pending || undefined}
             aria-pressed={selected}
@@ -286,9 +280,9 @@ function GroupRow({
           >
             <GroupAvatars memberIds={group.memberIds} agents={agents} layout={layout} />
             {!compact && (
-              <span className="group-row-meta">
-                <span className="group-row-name">{group.name}</span>
-                <span className="group-row-count">{botCount}</span>
+              <span className="team-row-meta">
+                <span className="team-row-name">{group.name}</span>
+                <span className="team-row-count">{botCount}</span>
               </span>
             )}
           </button>
@@ -304,7 +298,7 @@ function GroupRow({
         <DropdownMenu.Trigger asChild>
           <span
             aria-hidden="true"
-            className="agent-tile-menu-anchor"
+            className="bot-tile-menu-anchor"
             style={anchor ? { left: anchor.x, top: anchor.y } : undefined}
           />
         </DropdownMenu.Trigger>
@@ -369,7 +363,7 @@ function BotMenu({
   const [menuOpen, setMenuOpen] = useState(false)
   const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
   const deleteReason = deleteDisabledReason(agent, serverConnected, t)
-  const muted = useNotificationSettings().mutedAgents.includes(agent.id)
+  const muted = useNotificationSettings().mutedBots.includes(agent.id)
 
   return (
     <>
@@ -393,7 +387,7 @@ function BotMenu({
         <DropdownMenu.Trigger asChild>
           <span
             aria-hidden="true"
-            className="agent-tile-menu-anchor"
+            className="bot-tile-menu-anchor"
             style={anchor ? { left: anchor.x, top: anchor.y } : undefined}
           />
         </DropdownMenu.Trigger>
@@ -406,11 +400,11 @@ function BotMenu({
               className="menu-item"
               onSelect={() => {
                 if (pinned) {
-                  unpinAgent(agent.id)
+                  unpinBot(agent.id)
                   return
                 }
-                unhideAgent(agent.id)
-                pinAgent(agent.id)
+                unhideBot(agent.id)
+                pinBot(agent.id)
               }}
             >
               {pinned ? t('sidebar.unpin') : t('sidebar.pin')}
@@ -433,11 +427,11 @@ function BotMenu({
               className="menu-item"
               onSelect={() => {
                 if (hidden) {
-                  unhideAgent(agent.id)
+                  unhideBot(agent.id)
                   return
                 }
-                unpinAgent(agent.id)
-                hideAgent(agent.id)
+                unpinBot(agent.id)
+                hideBot(agent.id)
               }}
             >
               {hidden ? t('sidebar.showInRoster') : t('sidebar.hideBot')}
@@ -835,14 +829,14 @@ export function Sidebar({
       active = false
     }
   }, [])
-  const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
-  const hiddenIds = useSyncExternalStore(subscribeHiddenAgents, loadHiddenAgents, loadHiddenAgents)
-  const agentOrder = useSyncExternalStore(subscribeAgentOrder, loadAgentOrder, loadAgentOrder)
-  const groups = useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
+  const pinnedIds = useSyncExternalStore(subscribePinnedBots, loadPinnedBots, loadPinnedBots)
+  const hiddenIds = useSyncExternalStore(subscribeHiddenBots, loadHiddenBots, loadHiddenBots)
+  const botOrder = useSyncExternalStore(subscribeBotOrder, loadBotOrder, loadBotOrder)
+  const groups = useSyncExternalStore(subscribeBotTeams, loadBotTeams, loadBotTeams)
   const pendingGroups = useSyncExternalStore(
-    subscribeBotGroups,
-    loadPendingBotGroups,
-    loadPendingBotGroups,
+    subscribeBotTeams,
+    loadPendingBotTeams,
+    loadPendingBotTeams,
   )
   const pinnedSet = useMemo(() => new Set(pinnedIds), [pinnedIds])
   const hiddenSet = useMemo(() => new Set(hiddenIds), [hiddenIds])
@@ -855,11 +849,11 @@ export function Sidebar({
   }, [agents, pinnedIds])
   const unpinned = useMemo(
     () =>
-      orderAgents(
+      orderBots(
         agents.filter((agent) => !pinnedSet.has(agent.id) && !hiddenSet.has(agent.id)),
-        agentOrder,
+        botOrder,
       ),
-    [agents, pinnedSet, hiddenSet, agentOrder],
+    [agents, pinnedSet, hiddenSet, botOrder],
   )
   const hidden = useMemo(
     () => agents.filter((agent) => hiddenSet.has(agent.id) && !pinnedSet.has(agent.id)),
@@ -881,7 +875,7 @@ export function Sidebar({
     }
   })
   const [managingGroup, setManagingGroup] = useState<{
-    group: BotGroup
+    group: BotTeam
     mode: 'edit' | 'delete'
   } | null>(null)
   const [connectAppsOpen, setConnectAppsOpen] = useState(false)
@@ -977,13 +971,13 @@ export function Sidebar({
       const visible = pinned.map((agent) => agent.id)
       const next = reorderIds(visible, fromId, toId, position)
       if (next.every((id, index) => id === visible[index])) return
-      savePinnedAgents(mergeReorderedIds(next, pinnedIds))
+      savePinnedBots(mergeReorderedIds(next, pinnedIds))
       return
     }
     const visible = unpinned.map((agent) => agent.id)
     const next = reorderIds(visible, fromId, toId, position)
     if (next.every((id, index) => id === visible[index])) return
-    saveAgentOrder(mergeReorderedIds(next, agentOrder))
+    saveBotOrder(mergeReorderedIds(next, botOrder))
   }
 
   const moveSectionBy = (section: BotSection, agentId: string, delta: -1 | 1): boolean => {
@@ -991,13 +985,13 @@ export function Sidebar({
       const visible = pinned.map((agent) => agent.id)
       const next = moveIdBy(visible, agentId, delta)
       if (next.every((id, index) => id === visible[index])) return false
-      savePinnedAgents(mergeReorderedIds(next, pinnedIds))
+      savePinnedBots(mergeReorderedIds(next, pinnedIds))
       return true
     }
     const visible = unpinned.map((agent) => agent.id)
     const next = moveIdBy(visible, agentId, delta)
     if (next.every((id, index) => id === visible[index])) return false
-    saveAgentOrder(mergeReorderedIds(next, agentOrder))
+    saveBotOrder(mergeReorderedIds(next, botOrder))
     return true
   }
 
@@ -1204,9 +1198,9 @@ export function Sidebar({
   const groupsSection = (!rail || groups.length > 0) && (
     <Collapsible.Root
       key="groups"
-      className={rail ? undefined : 'groups-section sidebar-category'}
+      className={rail ? undefined : 'teams-section sidebar-category'}
       role={rail ? undefined : 'group'}
-      aria-label={rail ? undefined : t('sidebar.groups')}
+      aria-label={rail ? undefined : t('sidebar.teams')}
       open={rail || groupsOpen}
       onOpenChange={setGroupsOpen}
       {...(rail ? {} : sectionDropProps('groups'))}
@@ -1214,7 +1208,7 @@ export function Sidebar({
       {!rail && (
         <div className="sidebar-section-header" {...sectionHeaderDragProps('groups')}>
           <Collapsible.Trigger className="sidebar-section-toggle" disabled={groups.length === 0}>
-            {t('sidebar.groups')}
+            {t('sidebar.teams')}
             {groups.length > 0 && <Icon name="chevronRight" size={12} />}
           </Collapsible.Trigger>
           <IconButton
@@ -1229,7 +1223,7 @@ export function Sidebar({
       )}
       {groups.length > 0 && (
         <Collapsible.Content asChild>
-          <ul className={rail ? 'bot-rail-stack' : 'group-list'} aria-label={t('sidebar.teams')}>
+          <ul className={rail ? 'bot-rail-stack' : 'team-list'} aria-label={t('sidebar.teams')}>
             {groups.map((group) => (
               <li key={group.id}>
                 <GroupRow
@@ -1356,14 +1350,14 @@ export function Sidebar({
         }}
       />
       {editing && (
-        <EditAgentDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />
+        <EditBotDialog key={editing.id} agent={editing} onClose={() => setEditing(null)} />
       )}
       {deleting && (
-        <DeleteAgentDialog key={deleting.id} agent={deleting} onClose={() => setDeleting(null)} />
+        <DeleteBotDialog key={deleting.id} agent={deleting} onClose={() => setDeleting(null)} />
       )}
-      {creatingGroup && <NewGroupDialog agents={agents} onClose={() => setCreatingGroup(false)} />}
+      {creatingGroup && <NewTeamDialog agents={agents} onClose={() => setCreatingGroup(false)} />}
       {managingGroup && (
-        <ManageGroupDialog
+        <ManageTeamDialog
           key={`${managingGroup.group.id}:${managingGroup.mode}`}
           group={managingGroup.group}
           agents={agents}

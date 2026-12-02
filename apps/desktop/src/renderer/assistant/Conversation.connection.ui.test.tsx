@@ -5,7 +5,7 @@ import type { Agent, AssistantApi, AssistantIndex, Session } from '../../shared/
 import type { ConnectionApi, MaruServerStatus, MaruServerView } from '../../shared/connection'
 import { Conversation } from './Conversation'
 import { AssistantContext } from './context'
-import { resetBotGroupsCache } from './groups'
+import { resetBotTeamsCache } from './teams'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
 
@@ -137,7 +137,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
-  resetBotGroupsCache()
+  resetBotTeamsCache()
   vi.restoreAllMocks()
 })
 
