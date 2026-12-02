@@ -101,10 +101,10 @@ describe("Antigravity sign-in driven by Maru Server", () => {
     }
   });
 
-  it("reports antigravity signed out in maru agent ls when the token file is absent", async () => {
+  it("reports unknown in maru agent ls when neither the token file nor ACP gives an auth state", async () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity");
     const listed = await run(["agent", "ls"], world.cli);
-    expect(listed.stdout).toMatch(/antigravity {2}1\.0\.0-test {2}signed out {2}/);
+    expect(listed.stdout).toMatch(/antigravity {2}1\.0\.0-test {2}sign-in unknown {2}/);
   });
 
   it("takes the full URL of the landing page as the code", async () => {
