@@ -34,6 +34,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 - On `darwin`, `BrowserWindow` uses `titleBarStyle: 'hiddenInset'` and a `trafficLightPosition` that vertically centers the lights in `--size-topbar`.
 - On Linux and Windows the OS keeps a normal frame; the same toolbar renders inside the client area.
 - On macOS 26 or later the main window attaches a single regular Liquid Glass view under the Electron content before the window is shown. Earlier systems or builds without the native view use active `popover` vibrancy. In windowed mode, Transparent material applies the theme’s `--bg-sidebar-translucent` tint over the native backdrop on the expanded sidebar, the area above it, and the rounded workspace cutouts. Fullscreen and Solid material use an opaque sidebar fill. The collapsed rail and the area above it use the workspace fill in both modes. The workspace and its title bar, the docked Bot info panel, and the settings dialog use opaque surfaces.
+- The empty macOS title bar drags the window. In the collapsed layout, its drag region starts after the leading controls that extend beyond the rail.
 
 ### Renderer layout
 
@@ -46,7 +47,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 - The assistant root is a column: title bar, then a row body (sidebar | workspace | optional Bot info panel).
 - Title bar height is `--size-topbar`. On macOS the left control group starts at `--titlebar-traffic-inset` so it clears the traffic lights. Native fullscreen uses the normal `--space-3` left padding while the lights are hidden. Leaving fullscreen restores the traffic-light inset. The chip follows the center of the visible chat pane, including when another pane is alongside it or Bot info is docked. When the sidebar is collapsed, it moves to the center of the full window. The chip slides between positions unless reduced motion is requested. A narrow-window Bot info overlay takes no chat width.
 - The title bar above the sidebar uses the sidebar surface, and the workspace side fades downward. A 48px gradient at the open chat's top edge strengthens over the first 36px of scrolling and gently eases into the pane without shifting the toolbar or the main layout.
-- On macOS the empty title bar drags the window. In the collapsed layout, its drag region starts after the leading controls, which extend beyond the rail. Buttons, context chips, and menu triggers are `no-drag` and continue to receive pointer events.
+- The title bar is `-webkit-app-region: drag`. Buttons, the context chip, and menu triggers are `no-drag`.
 - The title bar has a `+` button next to Search for New bot in both sidebar layouts. Conversation no longer has its own top bar. The leading and trailing toolbar controls use the same 3px gap, which also defines their reserved space.
 - Keyboard shortcuts stay on the panel: ⌘K / Ctrl+K opens the command palette; ⌘1–9 / Ctrl+1–9 select agents.
 
