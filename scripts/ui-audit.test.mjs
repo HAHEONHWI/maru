@@ -447,28 +447,28 @@ test("group-live-reply waits for a dots-only activity row while the bot writes",
 
 function serverBotDocument({ onEdit, card }) {
   let opened = false;
+  let menuOpen = false;
   const bot = {
     getAttribute: (name) => (name === "aria-label" ? "Operations, Maru Server" : null),
     click: () => {
       opened = true;
     },
+    dispatchEvent: () => {
+      menuOpen = true;
+    },
   };
+  const botInfoItem = { textContent: "Bot info", click() {} };
   return {
     activeElement: null,
     querySelectorAll: (selector) => {
       if (selector === ".sidebar button") return [bot];
+      if (selector === "[role='menuitem']") return menuOpen ? [botInfoItem] : [];
       if (selector === ".thread-scroll .briefing-card" && opened) return [card];
       return [];
     },
     querySelector: (selector) => {
       if (selector === ".assistant[data-rail='closed']") return null;
       if (selector === ".assistant[data-rail='open']") return null;
-      if (selector === ".titlebar button.context-chip") {
-        return {
-          getAttribute: (name) => (name === "aria-label" ? "Operations" : null),
-          click() {},
-        };
-      }
       if (selector === ".bot-info [aria-label='Routines']") return {};
       if (selector === ".thread-scroll .message-routine") return opened ? {} : null;
       if (selector.startsWith(".briefing-card")) return card;
@@ -485,7 +485,9 @@ test("routine-dialog opens Edit on the routine of each kind and waits for its fi
     once: ["Release notes reminder", ".schedule-once-input"],
   };
   const previousElement = globalThis.HTMLElement;
+  const previousMouseEvent = globalThis.MouseEvent;
   globalThis.HTMLElement = class {};
+  globalThis.MouseEvent = class {};
   try {
     for (const [kind, [name, fields]] of Object.entries(expected)) {
       let dialogOpen = false;
@@ -514,6 +516,8 @@ test("routine-dialog opens Edit on the routine of each kind and waits for its fi
     else globalThis.document = previousDocument;
     if (previousElement === undefined) delete globalThis.HTMLElement;
     else globalThis.HTMLElement = previousElement;
+    if (previousMouseEvent === undefined) delete globalThis.MouseEvent;
+    else globalThis.MouseEvent = previousMouseEvent;
   }
 });
 

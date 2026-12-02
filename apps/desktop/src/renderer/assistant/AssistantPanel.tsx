@@ -257,7 +257,6 @@ function Panel() {
           onToggleCollapsed={toggleSidebar}
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewBot={openNewBot}
-          onOpenBotInfo={openBotInfo}
           botRailOpen={railOpen}
           onToggleBotRail={railAgent ? () => setBotRailPreference(!railOpen) : undefined}
         />

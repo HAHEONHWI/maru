@@ -76,7 +76,8 @@ describe('shell rail', () => {
     expect(screen.queryByRole('button', { name: 'Hide activity' })).toBeNull()
 
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Chief' }))
-    expect(await screen.findByRole('heading', { name: 'Bot info' })).toBeTruthy()
+    expect(await screen.findByRole('complementary', { name: 'Chief' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Routines' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Bot info' })).toBeNull()
   })
 })

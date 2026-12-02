@@ -649,6 +649,14 @@ html:lang(ko)
   background: var(--bg-active);
 }
 
+.menu-item[data-tone='danger']:not([data-disabled]) {
+  color: var(--text-danger-primary);
+}
+
+.menu-item[data-tone='danger'][data-highlighted]:not([data-disabled]) {
+  background: var(--bg-danger-secondary);
+}
+
 .menu-item[data-disabled] {
   color: var(--text-tertiary);
   cursor: default;
@@ -818,45 +826,6 @@ html:lang(ko)
 
 .pinned-bot-row[aria-pressed='true'] .pinned-bot-name {
   font-weight: var(--weight-medium);
-}
-
-.pinned-bot-unpin {
-  position: absolute;
-  inset-block-start: var(--space-0);
-  inset-inline-end: var(--space-0);
-  width: var(--size-control-sm);
-  height: var(--size-control-sm);
-  border-radius: var(--radius-full);
-  color: var(--text-quaternary);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity var(--duration-fast) var(--easing),
-    color var(--duration-fast) var(--easing);
-}
-
-.pinned-bot-item:is(:hover, :focus-within) > .pinned-bot-unpin {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.sidebar-scroll:has(.pinned-bot-row[data-dragging='true']) .pinned-bot-unpin {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.pinned-bot-unpin:is(:hover, :active):not(:disabled) {
-  background: transparent;
-  color: var(--text-tertiary);
-}
-
-.pinned-bot-unpin > .icon {
-  fill: currentColor;
-  rotate: 45deg;
-}
-
-.pinned-bot-unpin > .lucide-pin > path:last-child {
-  stroke: none;
 }
 
 .bot-list {
@@ -1552,6 +1521,10 @@ html:lang(ko)
   padding: var(--space-1) var(--space-2);
   font-size: inherit;
   font-weight: var(--weight-medium);
+}
+
+.titlebar .context-chip.lg-button[aria-pressed='true'] {
+  background-color: var(--bg-secondary-active);
 }
 
 .context-chip[data-team] {

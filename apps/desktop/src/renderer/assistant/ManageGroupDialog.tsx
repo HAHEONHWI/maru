@@ -161,6 +161,11 @@ export function ManageGroupDialog({ group, agents, mode, onClose, onChanged, onD
                 className="text-input"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  save()
+                }}
                 maxLength={80}
               />
             </label>
