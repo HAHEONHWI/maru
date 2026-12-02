@@ -1437,6 +1437,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "handoff",
     sql: HANDOFF_SQL,
   },
+  {
+    version: 51,
+    name: "guidelines_origin",
+    sql: "ALTER TABLE connectors ADD COLUMN guidelines_origin TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

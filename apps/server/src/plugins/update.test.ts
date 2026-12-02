@@ -404,6 +404,49 @@ describe("catalog plugin update", () => {
     expect(listed(lagging.db, "notes").toolRules.map((rule) => rule.name)).toEqual(["list_items", "create_item"]);
   });
 
+  it("refreshes a guideline the person did not edit on every update and keeps one they changed", async () => {
+    const world = worldOf();
+    const secrets = memorySecrets();
+    const url = "https://example.com/notes";
+    const tools = { list_items: { effect: "read" } };
+    writePluginDir(join(world.root, "old"), notesPlugin(url, "Read only.", tools));
+    installCopied(world.db, world.data, join(world.root, "old"), "notes", "catalog");
+    writeCatalog(world.catalog, [{ ...notesPlugin(url, "Read and write.", tools), version: "1.1.0" }]);
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
+    expect(listed(world.db, "notes").guidelines).toBe("Read and write.");
+    writeCatalog(world.catalog, [{ ...notesPlugin(url, "Read, write, and ask.", tools), version: "1.2.0" }]);
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
+    expect(listed(world.db, "notes").guidelines).toBe("Read, write, and ask.");
+    world.db.prepare("UPDATE connectors SET guidelines = 'My own words.' WHERE id = 'notes'").run();
+    writeCatalog(world.catalog, [{ ...notesPlugin(url, "Read, write, and delete.", tools), version: "1.3.0" }]);
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
+    expect(listed(world.db, "notes").guidelines).toBe("My own words.");
+    writeCatalog(world.catalog, [{ ...notesPlugin(url, "Read everything.", tools), version: "1.4.0" }]);
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
+    expect(listed(world.db, "notes").guidelines).toBe("My own words.");
+  });
+
+  it("refreshes an install from before the record when its guideline is a known earlier catalog text, even if the plugin is current", async () => {
+    const url = "https://example.com/notes";
+    const tools = { list_items: { effect: "read" } };
+    const spec = notesPlugin(url, "Read and write.", tools);
+    const secrets = memorySecrets();
+    const stale = worldOf();
+    writePluginDir(join(stale.root, "old"), spec);
+    installCopied(stale.db, stale.data, join(stale.root, "old"), "notes", "catalog");
+    stale.db.prepare("UPDATE connectors SET guidelines = 'Search before creating a page.', guidelines_origin = NULL WHERE id = 'notes'").run();
+    writeCatalog(stale.catalog, [spec]);
+    await updateInstalledCatalogPlugins(stale.db, secrets, stale.data, NOW, ACTOR, { catalogRoot: stale.catalog });
+    expect(listed(stale.db, "notes").guidelines).toBe("Read and write.");
+    const edited = worldOf();
+    writePluginDir(join(edited.root, "old"), spec);
+    installCopied(edited.db, edited.data, join(edited.root, "old"), "notes", "catalog");
+    edited.db.prepare("UPDATE connectors SET guidelines = 'My own words.', guidelines_origin = NULL WHERE id = 'notes'").run();
+    writeCatalog(edited.catalog, [spec]);
+    await updateInstalledCatalogPlugins(edited.db, secrets, edited.data, NOW, ACTOR, { catalogRoot: edited.catalog });
+    expect(listed(edited.db, "notes").guidelines).toBe("My own words.");
+  });
+
   it("does not downgrade a newer install, and updates when the same version's files differ", async () => {
     const world = worldOf();
     const secrets = memorySecrets();
