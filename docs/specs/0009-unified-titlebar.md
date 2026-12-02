@@ -46,7 +46,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 - Title bar height is `--size-topbar`. On macOS the left control group starts at `--titlebar-traffic-inset` so it clears the traffic lights. Native fullscreen uses the normal `--space-3` left padding while the lights are hidden. Leaving fullscreen restores the traffic-light inset. The chip is centered within the workspace portion of the bar, with equal space reserved on either side for the right controls.
 - The title bar above the sidebar uses the sidebar surface, and the workspace side fades downward. A 48px gradient at the open chat's top edge strengthens over the first 36px of scrolling and gently eases into the pane without shifting the toolbar or the main layout.
 - The title bar is `-webkit-app-region: drag`. Buttons, the context chip, and menu triggers are `no-drag`.
-- Sidebar no longer has a top icon row. Conversation no longer has its own top bar.
+- Sidebar no longer has a top icon row. Conversation no longer has its own top bar. The leading and trailing toolbar controls use the same 3px gap, which also defines their reserved space.
 - Keyboard shortcuts stay on the panel: ⌘K / Ctrl+K opens the command palette; ⌘1–9 / Ctrl+1–9 select agents.
 
 ### Center chip

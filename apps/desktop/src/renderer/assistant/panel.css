@@ -76,6 +76,8 @@ html:lang(ko)
 }
 
 .titlebar {
+  --titlebar-control-gap: var(--space-0-75);
+
   display: grid;
   grid-template-columns: var(--sidebar-track-width) minmax(0, 1fr);
   align-items: center;
@@ -123,7 +125,7 @@ html:lang(ko)
 .titlebar-section {
   display: flex;
   align-items: center;
-  gap: var(--space-0);
+  gap: var(--titlebar-control-gap);
   min-width: 0;
 }
 
@@ -131,12 +133,11 @@ html:lang(ko)
   z-index: 1;
   justify-content: flex-start;
   min-width: max-content;
-  gap: var(--space-1-5);
   padding-inline: var(--space-3);
 }
 
 .titlebar-workspace {
-  --titlebar-side-space: calc(var(--size-control) * 3 + var(--space-0) * 2);
+  --titlebar-side-space: calc(var(--size-control) * 3 + var(--titlebar-control-gap) * 2);
 
   display: grid;
   grid-template-columns:
@@ -149,7 +150,7 @@ html:lang(ko)
 }
 
 .titlebar-workspace[data-bot-rail] {
-  --titlebar-side-space: calc(var(--size-control) * 4 + var(--space-0) * 3);
+  --titlebar-side-space: calc(var(--size-control) * 4 + var(--titlebar-control-gap) * 3);
 }
 
 .titlebar-center {
