@@ -1,6 +1,7 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
+  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -829,6 +830,7 @@ export function Sidebar({
   const view = state.view
   const serverConnected = state.index.server?.kind === 'connected'
   const layout = rosterLayout(width, collapsed)
+  const rail = layout === 'rail'
   const [accountName, setAccountName] = useState<string | null>(null)
   useEffect(() => {
     const lookup = window.maru?.localAccountName
@@ -876,6 +878,8 @@ export function Sidebar({
   const [editing, setEditing] = useState<Agent | null>(null)
   const [deleting, setDeleting] = useState<Agent | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
+  const [createdOpen, setCreatedOpen] = useState(true)
+  const [groupsOpen, setGroupsOpen] = useState(true)
   const [hiddenOpen, setHiddenOpen] = useState(false)
   const [firstSection, setFirstSection] = useState<SidebarSection>(() => {
     try {
@@ -1094,29 +1098,32 @@ export function Sidebar({
     </ul>
   )
 
-  const createdSection = (unpinned.length > 0 || onNewBot) && (
+  const createdSection = (unpinned.length > 0 || (!rail && onNewBot)) && (
     <Collapsible.Root
       key="created"
-      className="created-bots sidebar-category"
-      defaultOpen
-      {...sectionDropProps('created')}
+      className={rail ? undefined : 'created-bots sidebar-category'}
+      open={rail || createdOpen}
+      onOpenChange={setCreatedOpen}
+      {...(rail ? {} : sectionDropProps('created'))}
     >
-      <div className="sidebar-section-header" {...sectionHeaderDragProps('created')}>
-        <Collapsible.Trigger className="sidebar-section-toggle" disabled={unpinned.length === 0}>
-          {t('sidebar.createdBots')}
-          {unpinned.length > 0 && <Icon name="chevronRight" size={12} />}
-        </Collapsible.Trigger>
-        {onNewBot && (
-          <IconButton
-            className="icon-button sidebar-section-action"
-            label={t('sidebar.addBot')}
-            icon="compose"
-            size="sm"
-            hintSide="right"
-            onClick={onNewBot}
-          />
-        )}
-      </div>
+      {!rail && (
+        <div className="sidebar-section-header" {...sectionHeaderDragProps('created')}>
+          <Collapsible.Trigger className="sidebar-section-toggle" disabled={unpinned.length === 0}>
+            {t('sidebar.createdBots')}
+            {unpinned.length > 0 && <Icon name="chevronRight" size={12} />}
+          </Collapsible.Trigger>
+          {onNewBot && (
+            <IconButton
+              className="icon-button sidebar-section-action"
+              label={t('sidebar.addBot')}
+              icon="compose"
+              size="sm"
+              hintSide="right"
+              onClick={onNewBot}
+            />
+          )}
+        </div>
+      )}
       {unpinned.length > 0 && <Collapsible.Content asChild>{unpinnedList}</Collapsible.Content>}
     </Collapsible.Root>
   )
@@ -1158,32 +1165,61 @@ export function Sidebar({
       )}
     </div>
   )
-  const groupsSection = (
+  const hiddenRailSection = rail && hidden.length > 0 && (
+    <Fragment key="hidden-rail">
+      {(pinned.length > 0 || unpinned.length > 0) && (
+        <div className="bot-rail-divider" role="separator" />
+      )}
+      <ul className="bot-rail-stack" aria-label={t('sidebar.hiddenBotsLabel')}>
+        {hidden.map((agent) => (
+          <li key={agent.id}>
+            <UnpinnedRow
+              agent={agent}
+              selected={view?.kind === 'agent' && view.agentId === agent.id}
+              layout={layout}
+              preview={mainPreview(sessions, agent.id)}
+              hidden
+              serverConnected={serverConnected}
+              subtitle={jobSubtitles.get(agent.id) ?? null}
+              onSelect={() => selectAgent(agent.id)}
+              onEdit={() => setEditing(agent)}
+              onInfo={() => onOpenBotInfo?.(agent.id)}
+              onDelete={() => setDeleting(agent)}
+            />
+          </li>
+        ))}
+      </ul>
+    </Fragment>
+  )
+  const groupsSection = (!rail || groups.length > 0) && (
     <Collapsible.Root
       key="groups"
-      className="groups-section sidebar-category"
-      role="group"
-      aria-label={t('sidebar.groups')}
-      defaultOpen
-      {...sectionDropProps('groups')}
+      className={rail ? undefined : 'groups-section sidebar-category'}
+      role={rail ? undefined : 'group'}
+      aria-label={rail ? undefined : t('sidebar.groups')}
+      open={rail || groupsOpen}
+      onOpenChange={setGroupsOpen}
+      {...(rail ? {} : sectionDropProps('groups'))}
     >
-      <div className="sidebar-section-header" {...sectionHeaderDragProps('groups')}>
-        <Collapsible.Trigger className="sidebar-section-toggle" disabled={groups.length === 0}>
-          {t('sidebar.groups')}
-          {groups.length > 0 && <Icon name="chevronRight" size={12} />}
-        </Collapsible.Trigger>
-        <IconButton
-          className="icon-button sidebar-section-action"
-          label={t('sidebar.newTeam')}
-          icon="plus"
-          size="sm"
-          hintSide="right"
-          onClick={() => setCreatingGroup(true)}
-        />
-      </div>
+      {!rail && (
+        <div className="sidebar-section-header" {...sectionHeaderDragProps('groups')}>
+          <Collapsible.Trigger className="sidebar-section-toggle" disabled={groups.length === 0}>
+            {t('sidebar.groups')}
+            {groups.length > 0 && <Icon name="chevronRight" size={12} />}
+          </Collapsible.Trigger>
+          <IconButton
+            className="icon-button sidebar-section-action"
+            label={t('sidebar.newTeam')}
+            icon="plus"
+            size="sm"
+            hintSide="right"
+            onClick={() => setCreatingGroup(true)}
+          />
+        </div>
+      )}
       {groups.length > 0 && (
         <Collapsible.Content asChild>
-          <ul className="group-list" aria-label={t('sidebar.teams')}>
+          <ul className={rail ? 'bot-rail-stack' : 'group-list'} aria-label={t('sidebar.teams')}>
             {groups.map((group) => (
               <li key={group.id}>
                 <GroupRow
@@ -1250,73 +1286,22 @@ export function Sidebar({
           </div>
         )}
 
-        {layout === 'rail' && pinned.length > 0 && unpinned.length > 0 && (
-          <div className="bot-rail-divider" role="separator" />
-        )}
-
-        {layout === 'rail'
-          ? unpinned.length > 0 && unpinnedList
+        {rail
+          ? [
+              pinned.length > 0 && unpinned.length > 0 && (
+                <div key="after-pins" className="bot-rail-divider" role="separator" />
+              ),
+              createdSection,
+              hiddenRailSection,
+              groups.length > 0 &&
+                (pinned.length > 0 || unpinned.length > 0 || hidden.length > 0) && (
+                  <div key="before-groups" className="bot-rail-divider" role="separator" />
+                ),
+              groupsSection,
+            ]
           : firstSection === 'groups'
             ? [groupsSection, hiddenSection, createdSection]
             : [createdSection, hiddenSection, groupsSection]}
-
-        {layout === 'rail' && hidden.length > 0 && (
-          <>
-            {(pinned.length > 0 || unpinned.length > 0) && (
-              <div className="bot-rail-divider" role="separator" />
-            )}
-            <ul className="bot-rail-stack" aria-label={t('sidebar.hiddenBotsLabel')}>
-              {hidden.map((agent) => (
-                <li key={agent.id}>
-                  <UnpinnedRow
-                    agent={agent}
-                    selected={view?.kind === 'agent' && view.agentId === agent.id}
-                    layout={layout}
-                    preview={mainPreview(sessions, agent.id)}
-                    hidden
-                    serverConnected={serverConnected}
-                    subtitle={jobSubtitles.get(agent.id) ?? null}
-                    onSelect={() => selectAgent(agent.id)}
-                    onEdit={() => setEditing(agent)}
-                    onInfo={() => onOpenBotInfo?.(agent.id)}
-                    onDelete={() => setDeleting(agent)}
-                  />
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-
-        {layout === 'rail' && groups.length > 0 && (
-          <>
-            {(pinned.length > 0 || unpinned.length > 0 || hidden.length > 0) && (
-              <div className="bot-rail-divider" role="separator" />
-            )}
-            <ul className="bot-rail-stack" aria-label={t('sidebar.teams')}>
-              {groups.map((group) => (
-                <li key={group.id}>
-                  <GroupRow
-                    group={group}
-                    agents={agents}
-                    pending={pendingGroups.has(group.id)}
-                    selected={view?.kind === 'group' && view.groupId === group.id}
-                    layout={layout}
-                    onSelect={() =>
-                      store.dispatch({
-                        type: 'select-group',
-                        groupId: group.id,
-                        coordinatorId: group.coordinatorId,
-                        sessionKey: group.sessionKey,
-                      })
-                    }
-                    onEdit={() => setManagingGroup({ group, mode: 'edit' })}
-                    onDelete={() => setManagingGroup({ group, mode: 'delete' })}
-                  />
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
       </nav>
 
       <div className="sidebar-bottom">
