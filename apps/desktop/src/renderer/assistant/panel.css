@@ -2381,6 +2381,9 @@ button.mention-chip:focus-visible {
   margin: var(--space-2) 0 var(--space-1);
 }
 
+.thread
+  > .work[data-run='done'][data-state='closed']
+  + .message[data-role='assistant']:not([data-progress-note]),
 .work:has(> .work-toggle[data-summary]) + .message[data-progress-note] {
   margin-top: var(--space-1);
 }
