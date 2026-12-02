@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { MAX_USAGE_ROWS, type Params, type UsageAgent, type UsageAgentName, type UsageList } from "@chaeyn/maru-protocol";
+import { defaultClaudeAccount, releaseClaudeLimit } from "../accounts/claude-limit.js";
 import { eventsAfter, newestSeq } from "../db/database.js";
 import { readProtocolTurn } from "../conversations/messages.js";
 import { absent, planUsage, readSeat, seatOnline, type AgentPlan, type Seat, type SeatResult, type UsageServices } from "./collect.js";
@@ -137,12 +138,13 @@ class UsageMonitor {
 
   #read(slot: Slot): Promise<void> {
     if (slot.running !== null) return slot.running;
+    const since = this.#services.now().toISOString();
     const running = readSeat(slot.seat, this.#services, this.#local)
       .catch((error: unknown): SeatResult => ({ reading: absent(readFailure(slot.seat.agent, error)), offline: false }))
       .then((result) => {
         slot.running = null;
         if (this.#stopped || this.#slots.get(slot.seat.key) !== slot) return;
-        this.#apply(slot, result);
+        if (this.#apply(slot, result, since)) this.#pushed = "";
         this.push();
       });
     slot.running = running;
@@ -150,14 +152,14 @@ class UsageMonitor {
     return running;
   }
 
-  #apply(slot: Slot, result: SeatResult): void {
+  #apply(slot: Slot, result: SeatResult, since: string): boolean {
     const now = this.#clock();
     slot.readAt = now;
     if (result.identity !== undefined) slot.identity = result.identity;
     if (result.offline || result.reading === null) {
       slot.offline = result.offline;
       slot.dueAt = now + READ_EVERY_MS;
-      return;
+      return false;
     }
     const reading = result.reading;
     slot.offline = false;
@@ -168,12 +170,21 @@ class UsageMonitor {
         slot.reading = reading;
         slot.checkedAt = this.#services.now().toISOString();
       }
-      return;
+      return false;
     }
     slot.failures = 0;
     slot.dueAt = now + (reading.spawned === true ? CLI_FALLBACK_MS : READ_EVERY_MS);
     slot.reading = reading;
     slot.checkedAt = this.#services.now().toISOString();
+    const account = this.#claudeAccount(slot.seat);
+    return account !== null && releaseClaudeLimit(this.#services.db, account, reading.limits, since, slot.checkedAt);
+  }
+
+  #claudeAccount(seat: Seat): string | null {
+    if (seat.agent !== "claude") return null;
+    if (seat.account !== null) return seat.account.id;
+    if (seat.place !== null && seat.place.kind !== "primary") return null;
+    return defaultClaudeAccount(this.#services.db);
   }
 
   #noteTurns(): void {
