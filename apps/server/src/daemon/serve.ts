@@ -438,6 +438,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     }
     try {
       await updateInstalledCatalogPlugins(db, secrets, paths.root, services.now().toISOString(), "local", {
+        mcp,
         log(message) {
           logger.write("error", "plugin update", { message });
         },

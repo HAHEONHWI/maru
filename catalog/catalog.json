@@ -88,7 +88,7 @@
       "id": "icloud",
       "title": "iCloud",
       "summary": "iCloud Mail, Calendar, Reminders, and Contacts.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "icon": "icloud",
       "category": "productivity",
       "developer": "Maru",

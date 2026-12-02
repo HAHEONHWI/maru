@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addConnection, listConnectors } from "../connectors/connectors.js";
 import { encodeOAuthSeal } from "../connectors/oauth.js";
 import { run } from "../cli/run.js";
+import type { McpClient } from "../connectors/connectors.js";
+import { inspectConnectorCall } from "../tools/connector.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { text } from "../db/rows.js";
@@ -344,6 +346,65 @@ describe("catalog plugin update", () => {
     expect(listed(world.db, "gmail").target).toEqual({ transport: "http", url: GMAIL });
   });
 
+  it("refreshes guidelines and rules of an installed plugin when its catalog copy changes, keeping the person's settings", async () => {
+    const world = worldOf();
+    const secrets = memorySecrets();
+    const url = "https://example.com/notes";
+    const oldDir = join(world.root, "old");
+    writePluginDir(oldDir, notesPlugin(url, "Read only.", { list_items: { effect: "read" }, old_tool: { effect: "read" } }));
+    installCopied(world.db, world.data, oldDir, "notes", "catalog");
+    world.db.prepare("UPDATE connectors SET tool_rules = ?, trust_read_only = 1 WHERE id = 'notes'").run(
+      JSON.stringify([
+        { name: "list_items", effect: "write" },
+        { name: "old_tool", effect: "read" },
+        { name: "my_tool", effect: "write" },
+      ]),
+    );
+    insertConnection(world.db, "notes-home", "notes", "connected", "https://example.com", "client-1");
+    world.db.prepare("UPDATE connections SET settings = '[]' WHERE id = 'notes-home'").run();
+    const mcp = listing(["list_items", "create_item"]);
+    writeCatalog(world.catalog, [notesPlugin(url, "Read and write.", { list_items: { effect: "read" }, create_item: { effect: "write" } })]);
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog, mcp });
+    const notes = listed(world.db, "notes");
+    expect(notes.guidelines).toBe("Read and write.");
+    expect(notes.trustReadOnly).toBe(true);
+    expect(notes.toolRules).toEqual([
+      { name: "list_items", effect: "write" },
+      { name: "my_tool", effect: "write" },
+      { name: "create_item", effect: "write" },
+    ]);
+    expect(notes.connections[0]?.tools.map((tool) => tool.name)).toEqual(["list_items", "create_item"]);
+    expect(connection(world.db, "notes-home")).toMatchObject({ state: "connected", notes: "kept note" });
+    const call = inspectConnectorCall(world.db, { connection: "notes/home", tool: "create_item", arguments: {} });
+    expect(call.ok).toBe(true);
+    const again = inspectConnectorCall(world.db, { connection: "notes/home", tool: "old_tool", arguments: {} });
+    expect(again.ok).toBe(false);
+  });
+
+  it("keeps a guideline the person edited and heals an install whose rows lag behind its files", async () => {
+    const world = worldOf();
+    const secrets = memorySecrets();
+    const url = "https://example.com/notes";
+    const oldDir = join(world.root, "old");
+    writePluginDir(oldDir, notesPlugin(url, "Read only.", { list_items: { effect: "read" } }));
+    installCopied(world.db, world.data, oldDir, "notes", "catalog");
+    world.db.prepare("UPDATE connectors SET guidelines = 'My own words.' WHERE id = 'notes'").run();
+    writeCatalog(world.catalog, [notesPlugin(url, "Read and write.", { list_items: { effect: "read" }, create_item: { effect: "write" } })]);
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
+    expect(listed(world.db, "notes").guidelines).toBe("My own words.");
+    expect(listed(world.db, "notes").toolRules.map((rule) => rule.name)).toEqual(["list_items", "create_item"]);
+
+    const lagging = worldOf();
+    writePluginDir(join(lagging.root, "old"), notesPlugin(url, "Read only.", { list_items: { effect: "read" } }));
+    installCopied(lagging.db, lagging.data, join(lagging.root, "old"), "notes", "catalog");
+    const next = notesPlugin(url, "Read and write.", { list_items: { effect: "read" }, create_item: { effect: "write" } });
+    writeCatalog(lagging.catalog, [next]);
+    writePluginDir(join(lagging.data, "plugins", "notes"), next);
+    await updateInstalledCatalogPlugins(lagging.db, secrets, lagging.data, NOW, ACTOR, { catalogRoot: lagging.catalog });
+    expect(listed(lagging.db, "notes").guidelines).toBe("Read and write.");
+    expect(listed(lagging.db, "notes").toolRules.map((rule) => rule.name)).toEqual(["list_items", "create_item"]);
+  });
+
   it("does not downgrade a newer install, and updates when the same version's files differ", async () => {
     const world = worldOf();
     const secrets = memorySecrets();
@@ -363,7 +424,7 @@ describe("catalog plugin update", () => {
     world.db.prepare("UPDATE plugins SET version = '1.0.0' WHERE id = 'box'").run();
     await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
     expect(listed(world.db, "mail").target).toEqual({ transport: "http", url: "https://example.com/new" });
-    expect(listed(world.db, "mail").guidelines).toBe("keep me");
+    expect(listed(world.db, "mail").guidelines).toBe("shipped");
     expect(readFileSync(join(world.data, "plugins", "box", "maru.json"), "utf8")).toContain("shipped");
     expect(existsSync(join(world.data, "plugins", "box", "user-marker.txt"))).toBe(false);
     expect(countSql(world.db, "SELECT count(*) AS n FROM audit WHERE action = 'plugin.update'")).toBe(1);
@@ -705,6 +766,26 @@ function writePluginDir(dir: string, spec: PluginSpec): void {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, body);
   }
+}
+
+function notesPlugin(url: string, guidelines: string, tools: Readonly<Record<string, unknown>>): PluginSpec {
+  return {
+    id: "notes",
+    version: "1.0.0",
+    title: "Notes",
+    connectors: [{ id: "notes", title: "Notes", auth: "none", url, guidelines, tools }],
+  };
+}
+
+function listing(names: readonly string[]): McpClient {
+  return {
+    listTools() {
+      return Promise.resolve({
+        ok: true,
+        tools: names.map((name) => ({ name, title: name, description: name, inputSchema: { type: "object" } })),
+      });
+    },
+  };
 }
 
 function worldOf(): { readonly root: string; readonly data: string; readonly catalog: string; readonly db: DatabaseSync } {
