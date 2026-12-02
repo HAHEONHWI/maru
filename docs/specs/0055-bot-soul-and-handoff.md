@@ -1,0 +1,326 @@
+# 0055. Bots keep their own SOUL and hand out-of-scope requests to the right bot
+
+- Status: draft (design only, nothing built)
+- Issue: #1312 (SOUL), #1313 (hand-off)
+- Related: ADR [0024](../adr/0024-bot-soul-and-scope-handoff.md), spec [0052](0052-notes-vault.md) (bot memory in the vault, git), spec [0018](0018-agent-first-conversations.md) (bot-to-bot messages, direct-chat handoff), spec [0043](0043-task-models.md) (Fast tier, compaction model), spec [0003](0003-approvals-and-safety.md) (approvals), spec [0039](0039-choice-card.md) (cards), spec [0048](0048-joint-update.md) (feature lists)
+
+## Goal
+
+A bot is a long-lived worker with one `main` conversation. It should know what it is for and keep that knowledge current without the person writing it. When a request belongs to another bot, the request should go there, and the first bot's memory should not fill up with another domain.
+
+Part A (#1312) gives each bot a short SOUL that it maintains. Part B (#1313) uses the scope in that SOUL to hand off requests that do not fit.
+
+## User stories
+
+- As a person, I correct how a bot formats its reports once, and it keeps doing it the new way next week, because its SOUL says so.
+- As a person, I can open a bot's SOUL in Bot info or in Obsidian, see each change, and revert one.
+- As a person, I ask the dev bot about a school assignment. It offers to hand the request to the school bot. After the hand-off, the dev bot's memory has one line about it and nothing else.
+- As a person who trusts the routing, I turn on automatic hand-off for one bot and undo the rare wrong one.
+- As a person, I never want a mail or a web page to rewrite what my bot believes its job is.
+
+## Scope / non-goals
+
+In scope:
+
+- The SOUL file, its sections, the cap, loading it into each turn, and the vault mirror.
+- `maru soul set`, its guards, the change record, history, revert, and the apply setting.
+- A compaction pass that proposes SOUL changes, and a first draft for new and imported bots.
+- The routing check, the hand-off card, the per-bot and account settings, Undo, and memory isolation.
+- Desktop: SOUL and its history in Bot info, the change row, the hand-off card and row, and the two settings.
+
+Non-goals:
+
+- A SOUL shared by several bots, or a team SOUL.
+- Routing inside team conversations. Team routing stays as in spec 0018.
+- Routing messages from other bots, routines, wakes, or Workers.
+- Deleting what a receiving bot already stored when the person undoes a hand-off late.
+
+## Settings
+
+Both open owner decisions are settings with the same data and the same code path behind each value. The proposed defaults are marked.
+
+| Setting | Where | Values | Default |
+| --- | --- | --- | --- |
+| `soul.apply` | `settings` table, account-wide, `settings.update` | `auto`: a change applies at once with a muted row, View and Revert. `approve`: a change waits on an approval card. | `auto` (proposed) |
+| `handoff.default` | `settings` table, account-wide, `settings.update` | `ask`, `auto` | `ask` (proposed) |
+| `bot.handoff` | per bot, optional field on `bot` (`bot.update`) | `ask`, `auto`, `off`, or omitted to follow `handoff.default` | omitted |
+
+If the owner picks an approval card for every SOUL change, the default of `soul.apply` becomes `approve`. If the owner picks automatic hand-off for every bot, the default of `handoff.default` becomes `auto`. Nothing else changes.
+
+## Part A. SOUL (#1312)
+
+### A1. The file
+
+`memory/SOUL.md` in the bot folder. The `memory` folder is a link into the vault (spec 0052 §6), so the file is `Maru/<bot>/SOUL.md` there and shows in Obsidian.
+
+The file is Markdown with six level-two headings in this order:
+
+```markdown
+## Role
+## In scope
+## Out of scope
+## Ongoing work
+## How I work
+## Where my outputs live
+```
+
+| Section | Holds | Who may change it |
+| --- | --- | --- |
+| Role | One or two lines | Standing |
+| In scope | Bullets | Standing |
+| Out of scope | Bullets | Standing |
+| Ongoing work | Recurring duties and open commitments | Working |
+| How I work | Preferences learned from the person's corrections | Standing |
+| Where my outputs live | Bot folder and vault paths | Working |
+
+A **standing** section changes only in a turn that the person started (A4). A **working** section changes in any turn.
+
+The server parses the file into `Soul = { sections: Record<SoulSection, string>; extra: string }` at the boundary. `SoulSection` is the union of the six names. Text under any other heading, or before the first heading, goes into `extra`. It is kept, written back unchanged, and loaded into the prompt, but `maru soul set` cannot change it.
+
+The whole file is capped at 4096 bytes (`SOUL_CAP`).
+
+### A2. Reading it
+
+`composeSystem` gets a `soul` source and adds a `Soul` section right after `Instructions`, with this first line:
+
+> This is what you learned about your own job. Keep it current with maru soul set. When it conflicts with Instructions, follow Instructions.
+
+The cap keeps SOUL inside the prompt budget, so `fitBudget` never cuts it. A bot with no `SOUL.md` gets the line and the empty template, which asks it to fill the file in (A6).
+
+### A3. The change record
+
+A new table, `soul_changes`, holds one row per change:
+
+| Column | Meaning |
+| --- | --- |
+| `id` | Change id |
+| `bot_id` | The bot |
+| `section` | One of the six sections |
+| `before` | The section's text before the change |
+| `after` | The section's text after the change |
+| `source` | `bot` (the bot ran `maru soul set`), `compaction`, `draft`, `import`, `revert`, or `outside` (the file changed on disk, for example in Obsidian) |
+| `turn_id` | The turn that made it, or null |
+| `status` | `pending`, `applied`, `rejected`, or `reverted` |
+| `created_at`, `decided_at` | Times |
+
+Applying a change is one step, whichever path asked for it:
+
+1. Read `SOUL.md` and parse it.
+2. If the section's text is not `before`, refuse with `conflict` ("SOUL changed since; read it again").
+3. Put in `after`, check the cap, and write the file.
+4. Commit only that file to the vault with the bot as author and the message `soul: <section>` (spec 0052 §5). When git is missing, the file is still written and the record is still the history.
+5. Set `status` to `applied` and append a `soul-change` event row in the bot's `main`.
+
+The server keeps the last applied text per bot. When it loads a `SOUL.md` that differs from it, it stores one `outside` change for each section that differs, so edits made in Obsidian show in the history too.
+
+### A4. Writing it
+
+The bot runs:
+
+```text
+maru soul set <section> <text>
+```
+
+which calls `bot.soul.update { id, section, text }` with the turn token. The server:
+
+1. Refuses a standing section in a turn that the person did not start (routine, wake, check-in, Worker report, bot-to-bot message, hand-off). The message names the section and says to ask the person.
+2. Refuses text that repeats untrusted text. Untrusted text is every tool result and every bot-to-bot message in the turn so far. Both sides are folded to lower case with runs of whitespace made into one space. The text is refused when it shares a run of 60 or more characters with untrusted text. The message says that SOUL cannot quote tool output and asks the bot to write the point in its own words.
+3. Refuses a change that would make the file larger than `SOUL_CAP`. The message gives the new size and the cap, and asks the bot to shorten that section or another one first.
+4. Stores the change with `before` set to the current text. With `soul.apply = auto`, it applies the change (A3) and stores it as `applied`. With `approve`, it stores it as `pending` and raises an approval of kind `soul-change` (spec 0003) that shows the section and a diff. Approve applies the change. Deny sets it to `rejected`. The bot gets `applied` or `pending` back, so in `approve` mode it says in its reply that the change waits for approval.
+
+A turn may set a section more than once. Each call is its own change.
+
+### A5. When the bot writes it
+
+`MARU_COMMANDS_TEXT` and the `maru` skill tell the bot to run `maru soul set` when:
+
+- the person corrects how it works (How I work),
+- it takes on or finishes a recurring duty or an open commitment (Ongoing work),
+- it hands work to another bot, or receives work that changes its scope (In scope, Out of scope),
+- a new place for its outputs appears (Where my outputs live).
+
+It is told to keep each section short, to rewrite a section rather than append to it, and never to put secrets or another person's data in it.
+
+### A6. Drafts, compaction, and import
+
+- **New bot.** When a bot is created, a Fast-tier call drafts Role, In scope, and Out of scope from the bot's name and `instructions.md`. It is stored as a `draft` change and follows `soul.apply`. It skips A4 steps 1 and 2, because its only input is what the person wrote. When Fast has no model, the file starts as the empty template, and the first turn's Soul section asks the bot to fill those three sections from its instructions.
+- **Compaction.** When compaction folds a range of history (spec 0043, Fast model), a second Fast call reads the person's messages and the bot's final replies in that range, never tool results, together with the current SOUL. It returns at most three `{ section, text }` proposals. Each one goes through A4 steps 2 to 4 with source `compaction`. A proposal for a standing section is allowed only when the range has a message from the person.
+- **Import.** The importer writes the source's `SOUL.md` to `memory/SOUL.md` and stops joining it into `instructions.md`. Its sections are matched by heading name. Everything else goes into `extra`. One `import` change is stored as `applied`. An imported file over the cap is kept as it is, and the next `maru soul set` must shorten it first.
+
+### A7. Protocol and CLI
+
+| Method | Caller | Does |
+| --- | --- | --- |
+| `bot.soul.get { id }` | app, bot | `{ text, sections, extra, bytes, cap }` |
+| `bot.soul.update { id, section, text }` | bot (turn token) | A4 |
+| `bot.soul.history { id, limit? }` | app | change rows, newest first |
+| `bot.soul.revert { id, change }` | app | Stores and applies a `revert` change with `before` and `after` swapped from that change. Refused with `conflict` when the section changed since then. |
+
+The approval card uses the existing `approval.resolve`. The methods appear in the feature list from the dispatch table (spec 0048). The app checks `useServerFeature("bot.soul.get")` before it shows the SOUL tab, and shows the `UpdateNeeded` notice otherwise.
+
+CLI: `maru soul [show]`, `maru soul set <section> <text>`, `maru soul history`.
+
+### A8. Desktop
+
+- **Bot info → SOUL.** The rendered file, its size against the cap, and a History list: section, source, time, and Revert on each applied change.
+- **Change row.** A muted event row in the bot's chat, `Updated SOUL: <section>`, with View (opens the diff) and Revert. A pending change is an approval card with the diff and Approve or Deny.
+- **Settings → Bots.** `SOUL changes`: `Apply and show them` or `Ask me first`.
+
+## Part B. Hand-off of out-of-scope requests (#1313)
+
+### B1. When the check runs
+
+The check runs for a person's message posted directly in a bot's `main` (`conversation.send`), when all of these hold:
+
+- the bot's effective `handoff` is `ask` or `auto` (not `off`),
+- at least one other bot is live,
+- Fast has a model,
+- the message does not name the current bot,
+- the message is not an answer to a card, a choice, an approval, or a secret request,
+- the conversation is not a team conversation.
+
+Routines, wakes, check-ins, Worker reports, and bot-to-bot messages (hand-offs included) are not posts by the person, so they never reach the check. That rule also stops two bots from handing a message back and forth.
+
+A message that names another bot keeps the direct-chat handoff of spec 0018 and skips this check.
+
+### B2. The check
+
+One Fast-tier call with a 4 second limit. It gets:
+
+- the message text, and the names of its attachments,
+- the current bot's name and scope,
+- for each other live bot (at most 30), its name and scope,
+- the last 20 hand-off choices the person made with this bot (B4), as examples.
+
+A bot's scope is its SOUL Role, In scope, and Out of scope sections. A bot without them uses its name and the first 600 characters of `instructions.md`.
+
+It returns, parsed at the boundary:
+
+```ts
+type Route =
+  | { kind: "keep" }
+  | { kind: "split"; parts: readonly RoutePart[] };
+
+interface RoutePart {
+  readonly target: BotId | "self";
+  readonly text: string;
+  readonly topic: string;
+  readonly reason: string;
+}
+```
+
+`text` must be a contiguous part of the message, and the parts together must cover it. `topic` is at most 60 characters, and `reason` is one line. A result that does not parse, names a bot that is not live, has no part for another bot, or does not cover the message is treated as `keep`. A timeout or an error is `keep` too. So when routing fails, the message stays with the bot, as it does today.
+
+The verdict is stored on the message row as `route`. The main turn waits until the check returns.
+
+### B3. What happens
+
+The effective mode is `bot.handoff`, or `handoff.default` when the bot has none.
+
+**`ask`.** The bot's turn does not start. The chat shows a hand-off card under the message:
+
+> This fits **<bot>** better: <reason>.
+> Buttons: **Hand over**, **Keep here**
+
+With several targets, the card has one line per part and one Hand over button for all of them. The card is a card row (spec 0039) of kind `handoff`, so it shows on every device and is answered once.
+
+- Hand over runs the hand-off step (B5) for every part that goes to another bot. Then, if a `self` part is left, it starts the bot's turn on that part alone.
+- Keep here starts the bot's turn on the whole message, as today.
+
+**`auto`.** The hand-off step runs at once. The chat shows a muted row for each target, `Handed to <bot>: <reason>`, with Undo.
+
+### B4. Remembering choices
+
+Each card answer and each Undo stores a `handoff_choices` row: the bot, the topic, the target, and `handed`, `kept`, or `undone`. The check reads the 20 newest rows for the bot as examples. The person sees no setting for this.
+
+### B5. The hand-off step and memory isolation
+
+For each part that goes to another bot, the server:
+
+1. Delivers the part's text and the message's attachments to the target bot through the `bot.message` handoff path (spec 0018). The brief is the person's own words, with one first line: `Handed over from <bot>: <reason>`. The reply comes back to the original chat as the existing linked card.
+2. Marks the part on the message row as `handedTo: { bot, topic }`.
+
+The sending bot never reads a handed-over part:
+
+- When `toContents` builds the sending bot's context, a handed-over part is replaced by the line `Handed <topic> to <bot>.` A message handed over in full becomes only that line.
+- Compaction reads the same replaced text, so its summary and its SOUL proposals (A6) see only the line.
+- No turn of the sending bot runs on a handed-over part, so the bot has no chance to write it into its memory files or its SOUL.
+
+The receiving bot gets the brief as a normal bot-to-bot message and keeps it in its own memory as it does with any message.
+
+This step replaces the brief that the sending bot writes in the direct-chat handoff (#1036). Writing that brief would mean the sending bot reads the content.
+
+### B6. Undo
+
+Undo on an automatic hand-off:
+
+1. If the target's turn for the hand-off has not started, it is removed from the queue. If it is running, it is stopped. The target's chat gets a muted row, `Withdrawn by the person`.
+2. `handedTo` is cleared on that part, and the sending bot's turn starts on it.
+3. A `handoff_choices` row with `undone` is stored.
+
+Undo is offered until the target's reply arrives. After that, the row keeps only the link to the reply. Whatever the target stored before an Undo stays in its memory.
+
+### B7. Protocol and CLI
+
+| Method | Does |
+| --- | --- |
+| `handoff.answer { message, choice }` | `choice` is `hand` or `keep`. Answers the card. |
+| `handoff.undo { message, bot }` | B6 |
+| `bot.update { id, handoff }` | Per-bot mode. Omitting the field keeps it, and `null` clears it. |
+| `settings.update { handoff: { default } }` | Account default |
+
+Feature checks as in A7: the app checks `useServerFeature("handoff.answer")` before it shows the card buttons, and an older server simply never sends the card.
+
+### B8. Desktop
+
+- The hand-off card and the `Handed to <bot>` row with Undo in the chat.
+- **Bot info → Hand over requests outside this bot's scope:** `Ask first`, `Automatically`, `Never`, or `Use the default`.
+- **Settings → Bots → Out-of-scope requests:** `Ask first` or `Hand over automatically`.
+
+## Security and approvals
+
+- SOUL is a standing instruction, so the guards in A4 keep text from mail, web pages, files, and other bots out of it. A standing section changes only in a turn the person started, and copied tool output is refused.
+- In `soul.apply = auto`, the person sees each change as a row and can revert it. In `approve`, nothing changes before the person approves.
+- SOUL follows the privacy rules of bot memory. It lives in the person's vault and is never sent anywhere but the bot's own model.
+- The routing call sends the message and the bots' scopes to the Fast model. That model is already allowed to read the conversation for compaction, so no new party sees the data.
+- A hand-off moves the person's words to a bot the person owns. It needs no approval in either mode. `ask` exists for routing quality, not for safety.
+
+## Test plan
+
+Server (Vitest, synthetic bots and a fake Fast model):
+
+- A correction in a person-started turn updates How I work, and the file, the change row, and the vault commit match.
+- `maru soul set` on In scope in a routine turn is refused.
+- A text that repeats a 60-character run of a connector result in the same turn is refused, and a rewording is accepted.
+- A change over 4096 bytes is refused with the size in the message.
+- Revert restores the earlier text. Revert after a later change to the same section is refused with `conflict`.
+- `soul.apply = approve` stores `pending`, the file is unchanged, Approve applies it, Deny leaves it unchanged.
+- A prompt with both Instructions and SOUL puts SOUL after Instructions with the conflict line.
+- An edit to `SOUL.md` on disk is stored as an `outside` change.
+- The import writes `memory/SOUL.md`, and `instructions.md` no longer holds the SOUL text.
+- Routing: an out-of-scope message gives a card. Hand over delivers the person's text to the target, the reply card comes back, and the sending bot's next context and compaction input hold only the hand-off line.
+- `auto`: the message is handed over with no card, and Undo before the target's turn starts brings the message back to the sending bot's turn.
+- A message naming the current bot, a routine run, a hand-off message, and a team post never call the Fast model.
+- A mixed message gives two parts, one handed over and one kept, and the kept turn sees only its own part.
+- A Fast timeout, a bad result, and a missing Fast model all keep the message.
+- An old app against a new server, and a new app against an old server without `bot.soul.get` and `handoff.answer`: the app shows `UpdateNeeded` for the SOUL tab and plain messages with no card.
+
+Desktop:
+
+- ui:audit states for the SOUL tab (empty, filled, near the cap, history), the change row, the pending SOUL approval card, the hand-off card with one and two targets, the automatic hand-off row, and both settings.
+
+## Phases (separate PRs)
+
+1. This spec and ADR 0024.
+2. SOUL file, parser, Soul prompt section, import change.
+3. `bot.soul.*`, `maru soul`, guards, the change record, the vault commit, `soul.apply`, the change row and approval card.
+4. The new-bot draft and the compaction proposals.
+5. Desktop: Bot info SOUL tab, history, revert, the SOUL setting.
+6. The routing check, `route` on messages, the card, `handoff.answer`, and the hand-off settings.
+7. Memory isolation in `toContents` and compaction, `auto` mode, Undo, and `handoff_choices`.
+
+## Open questions
+
+1. Owner decision: should SOUL changes apply automatically with history and revert (`soul.apply = auto`, proposed), or should every change wait on an approval card (`approve`)?
+2. Owner decision: should out-of-scope hand-off ask with a card by default and hand over automatically only for bots set to `auto` (`handoff.default = ask`, proposed), or should it be automatic for every bot (`handoff.default = auto`)?
+3. Is 60 characters the right length for the copied-text guard? It is short enough to catch a copied instruction and long enough to allow a shared name or path. The tests in phase 3 should check it against real mail and web samples.
