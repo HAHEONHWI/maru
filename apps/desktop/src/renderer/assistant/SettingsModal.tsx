@@ -70,6 +70,24 @@ type NavigationItem = {
 }
 
 const ADVANCED_LABEL = 'settings.group.advanced' as const
+const ADVANCED_COLLAPSED_KEY = 'maru.settings.advanced-collapsed'
+
+function readAdvancedOpen(): boolean {
+  try {
+    return window.localStorage.getItem(ADVANCED_COLLAPSED_KEY) !== '1'
+  } catch {
+    return true
+  }
+}
+
+function writeAdvancedOpen(open: boolean): void {
+  try {
+    if (open) window.localStorage.removeItem(ADVANCED_COLLAPSED_KEY)
+    else window.localStorage.setItem(ADVANCED_COLLAPSED_KEY, '1')
+  } catch {
+    return
+  }
+}
 
 const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
   {
@@ -116,18 +134,6 @@ const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
     items: [
       { id: 'account', label: 'settings.section.models', icon: 'bolt' },
       { id: 'usage', label: 'settings.section.usage', icon: 'usage' },
-    ],
-  },
-  {
-    label: 'settings.group.connections',
-    items: [
-      { id: 'connection', label: 'settings.section.connection', icon: 'globe' },
-      { id: 'connectors', label: 'settings.section.connectors', icon: 'share' },
-    ],
-  },
-  {
-    label: ADVANCED_LABEL,
-    items: [
       { id: 'memory', label: 'settings.section.memory', icon: 'file' },
       {
         id: 'notes',
@@ -135,9 +141,21 @@ const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
         icon: 'folder',
         keywords: ['notes.settings.vault'],
       },
+    ],
+  },
+  {
+    label: 'settings.group.connections',
+    items: [
+      { id: 'connection', label: 'settings.section.connection', icon: 'globe' },
+      { id: 'devices', label: 'settings.section.devices', icon: 'computer' },
+      { id: 'connectors', label: 'settings.section.connectors', icon: 'share' },
+    ],
+  },
+  {
+    label: ADVANCED_LABEL,
+    items: [
       { id: 'workspaces', label: 'settings.section.workspaces', icon: 'terminal' },
       { id: 'import', label: 'settings.section.import', icon: 'download' },
-      { id: 'devices', label: 'settings.section.devices', icon: 'computer' },
       {
         id: 'computer',
         label: 'settings.section.computer',
@@ -285,7 +303,7 @@ export function SettingsModal({
   const connectorsShown = useServerConnectors(connectorsApi).state !== 'off'
   const agents = useAssistantState().index.agents
   const [query, setQuery] = useState('')
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(readAdvancedOpen)
   const compact = useSyncExternalStore(subscribeToSettingsWidth, isCompactSettings)
   const groups = NAVIGATION.map(({ label, items }) => ({
     label,
@@ -438,7 +456,10 @@ export function SettingsModal({
                         ref={advancedToggleRef}
                         className="modal-nav-item modal-advanced-toggle"
                         aria-expanded={advancedOpen}
-                        onClick={() => setAdvancedOpen((open) => !open)}
+                        onClick={() => {
+                          writeAdvancedOpen(!advancedOpen)
+                          setAdvancedOpen(!advancedOpen)
+                        }}
                       >
                         <span>{t(ADVANCED_LABEL)}</span>
                         <Icon name={advancedOpen ? 'chevronDown' : 'chevronRight'} size={14} />

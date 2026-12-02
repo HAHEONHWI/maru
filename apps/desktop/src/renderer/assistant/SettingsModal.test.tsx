@@ -14,6 +14,7 @@ import { UiProvider } from './ui'
 
 afterEach(() => {
   cleanup()
+  window.localStorage.removeItem('maru.settings.advanced-collapsed')
   chatDefaultsStore.set(NO_OVERRIDES)
   delete (window as { maru?: unknown }).maru
 })
@@ -222,6 +223,41 @@ describe('SettingsModal', () => {
 
     expect(screen.queryByRole('button', { name: /^Default permissions/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Permissions:/ })).toBeNull()
+  })
+
+  it('keeps Memory and Notes under Bots and leaves only rarely used pages under Advanced', async () => {
+    await renderSettings()
+
+    const names = (label: string) =>
+      within(screen.getByRole('group', { name: label }))
+        .getAllByRole('tab')
+        .map((tab) => tab.textContent)
+    expect(names('Bots')).toEqual(['Models', 'Usage', 'Memory', 'Notes'])
+    expect(names('Connections')).toEqual(['Connection'])
+    expect(names('Advanced')).toEqual(['Workspaces', 'Setup check', 'Cleanup'])
+  })
+
+  it('starts with Advanced expanded and remembers when the user collapses it', async () => {
+    window.localStorage.removeItem('maru.settings.advanced-collapsed')
+    await renderSettings()
+
+    const toggle = screen.getByRole('button', { name: 'Advanced' })
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('tab', { name: 'Cleanup' })).toBeTruthy()
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('tab', { name: 'Cleanup' })).toBeNull()
+    expect(window.localStorage.getItem('maru.settings.advanced-collapsed')).toBe('1')
+
+    cleanup()
+    await renderSettings()
+    expect(screen.getByRole('button', { name: 'Advanced' }).getAttribute('aria-expanded')).toBe(
+      'false',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    expect(window.localStorage.getItem('maru.settings.advanced-collapsed')).toBeNull()
   })
 
   it('lists Workspaces among the sections and explains it needs the desktop app', async () => {
