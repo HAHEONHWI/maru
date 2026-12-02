@@ -125,7 +125,7 @@ async function renderSidebar(
   const store = createAssistantStore(api)
   store.start()
   await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
-  render(
+  const sidebar = (isCollapsed: boolean) => (
     <AssistantContext.Provider
       value={{
         store,
@@ -140,7 +140,7 @@ async function renderSidebar(
     >
       <UiProvider container={document.body}>
         <Sidebar
-          collapsed={collapsed}
+          collapsed={isCollapsed}
           onOpenSettings={() => {}}
           onNewBot={onNewBot}
           width={width}
@@ -152,9 +152,10 @@ async function renderSidebar(
           onResizeDragChange={() => {}}
         />
       </UiProvider>
-    </AssistantContext.Provider>,
+    </AssistantContext.Provider>
   )
-  return { api, store }
+  const { rerender } = render(sidebar(collapsed))
+  return { api, store, setCollapsed: (next: boolean) => rerender(sidebar(next)) }
 }
 
 describe('rosterLayout helpers', () => {
@@ -497,6 +498,39 @@ describe('Sidebar roster', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect(screen.getByRole('tooltip', { name: /Chief · Reading notes/ })).toBeTruthy()
     vi.useRealTimers()
+  })
+
+  it('keeps visible bot and team buttons when switching the sidebar layout', async () => {
+    seedBotGroups([
+      {
+        id: 'desk',
+        name: 'Desk',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+        sessionKey: 'agent:chief:group-desk',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    const { setCollapsed } = await renderSidebar()
+    const bot = screen.getByRole('button', { name: /Research/ })
+    const team = screen.getByRole('button', { name: /^Desk,/ })
+
+    setCollapsed(true)
+    expect(screen.getByRole('button', { name: /Research/ })).toBe(bot)
+    expect(screen.getByRole('button', { name: /^Desk,/ })).toBe(team)
+    setCollapsed(false)
+    expect(screen.getByRole('button', { name: /Research/ })).toBe(bot)
+    expect(screen.getByRole('button', { name: /^Desk,/ })).toBe(team)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Created bots' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Groups' }))
+    setCollapsed(true)
+    expect(screen.getByRole('button', { name: /Research/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Desk,/ })).toBeTruthy()
+    setCollapsed(false)
+    expect(screen.queryByRole('button', { name: /Research/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Desk,/ })).toBeNull()
   })
 
   it('resize handle below the medium min snaps to the rail', async () => {
