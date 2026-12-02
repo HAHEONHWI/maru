@@ -41,11 +41,11 @@ async function transcript(world: CopilotWorld, id: string): Promise<readonly Mes
 }
 
 describe("Antigravity Workers over ACP", () => {
-  it("starts agy acp from maru worker start --engine antigravity, steers, and stops", async () => {
+  it("starts agy acp, steers, and stops when the sign-in status is unknown", async () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity");
     sign(world);
     const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary, refresh: true });
-    expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ version: "1.0.0-test", signedIn: false, connected: true });
+    expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ version: "1.0.0-test", signedIn: null, connected: true });
     const result = await run(
       ["worker", "start", "--bot", "bot-1", "--title", "Antigravity worker", "--kind", "local-agent", "--prompt", "TOOL please", "--engine", "antigravity", "--folder", world.work, "--id", "wrk-agy"],
       world.cli,
