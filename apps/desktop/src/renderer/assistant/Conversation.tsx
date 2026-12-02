@@ -15,7 +15,7 @@ import { userBubbleName, type Agent, type Message } from '../../shared/assistant
 import { stripGroupPreamble, type GroupMemberName } from '../../shared/groupRouting'
 import type { MaruServerApi, MaruServerStatus } from '../../shared/connection'
 import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
-import { AgentAvatar } from './Avatar'
+import { Avatar } from './Avatar'
 import { ModelControls } from './ChatControls'
 import type { UploadedFile } from './attachmentModel'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
@@ -257,6 +257,7 @@ function ChatComposer({
   return (
     <Composer
       {...props}
+      disabled={props.disabled || (controls.loaded.status === 'ready' && controls.loaded.saving)}
       placeholder={
         agent
           ? t('chat.composer.placeholder', { name: agent.name })
@@ -282,7 +283,9 @@ function EmptyConversation({ agent }: { agent: Agent | null }) {
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   return (
     <div className="conversation-empty">
-      {agent && <AgentAvatar id={agent.id} name={agent.name} size="xl" />}
+      {agent && (
+        <Avatar key={agent.id} appearance={appearance} size="xl" variant="animated-character" />
+      )}
       <h1 className="page-title">{agent ? appearance.displayName : t('chat.empty.newChat')}</h1>
       <p className="page-subtitle">{t('chat.empty.newChatSubtitle')}</p>
     </div>
@@ -657,7 +660,10 @@ export function Conversation({
       data-worker-pane={slot || showChild ? 'open' : undefined}
       {...dropHandlers}
     >
-      <div className="conversation-main">
+      <div
+        className="conversation-main"
+        data-avatar-gaze-agent={view?.kind === 'agent' ? view.agentId : undefined}
+      >
         {view ? (
           <ServerBanner
             status={link.status}

@@ -131,29 +131,30 @@ function TeamActivityRow({
   const name = appearance.displayName || agentId
   const [expanded, setExpanded] = useState(false)
   const liveStep = work ? currentLiveStep(work) : null
-  const stepLabel = liveStep?.label.trim() || t('chat.thread.working')
-  const accessibleName = t('chat.thread.activity', { name, step: stepLabel })
   const steps = work ? visibleSteps(work) : []
   const hasWorkBody = Boolean(
     work && (steps.length > 0 || work.subagents.length > 0 || work.progressNotes?.length),
   )
   const hasSubagents = Boolean(work && work.subagents.length > 0)
   const now = useNow(expanded && hasSubagents, 1000)
-  const thinkingText = progress?.trim() || t('chat.thread.thinking')
-  const showThinking =
-    !hasWorkBody ||
-    (Boolean(progress?.trim()) &&
-      !steps.some((step) => step.status === 'running') &&
-      progress?.trim() !== liveStep?.label.trim())
   const showDots = writing && !work?.steps.some((step) => step.status === 'running')
+  const liveLabel = liveStep?.label.trim()
+  const thinking = !showDots && !hasWorkBody && !liveLabel
+  const stepLabel = liveLabel || t(thinking ? 'chat.thread.thinking' : 'chat.thread.working')
+  const accessibleName = t('chat.thread.activity', { name, step: stepLabel })
+  const status = progress?.trim()
+  const showStatus =
+    status && status !== stepLabel && !steps.some((step) => step.status === 'running')
+  const canExpand = hasWorkBody || Boolean(showStatus)
 
   return (
-    <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
+    <Collapsible.Root asChild open={expanded && canExpand} onOpenChange={setExpanded}>
       <div className="typing-row" data-agent-id={agentId}>
         <Collapsible.Trigger
           type="button"
           className="typing-row-toggle"
           aria-label={accessibleName}
+          disabled={!canExpand}
         >
           <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
           {showDots ? (
@@ -163,15 +164,17 @@ function TeamActivityRow({
               <span className="typing-row-dot" />
             </span>
           ) : (
-            <span className="typing-row-label">{stepLabel}</span>
+            <span className="typing-row-label" data-thinking={thinking || undefined}>
+              {stepLabel}
+            </span>
           )}
         </Collapsible.Trigger>
         <Collapsible.Content className="typing-row-body">
           {hasWorkBody && work && <WorkBody work={work} now={now} />}
-          {showThinking && (
+          {showStatus && (
             <p className="run-progress">
               <span className="spinner" aria-hidden="true" />
-              {thinkingText}
+              {status}
             </p>
           )}
         </Collapsible.Content>

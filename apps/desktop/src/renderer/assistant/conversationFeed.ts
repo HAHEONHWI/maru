@@ -10,6 +10,7 @@ export type LocalSystemEvent = {
   at: number
   event: SystemEvent
   modelChange?: true | ModelChange
+  beforeMessageIds?: readonly string[]
 }
 
 export type ConversationItem = TimelineItem | BriefingFeedItem
@@ -91,10 +92,20 @@ export function mergeConversationFeed(input: {
   now: number
   atHistoryStart?: boolean
 }): ConversationItem[] {
-  const extras: { at: number; item: ConversationItem }[] = [
-    ...input.routineRuns.map((run) => ({ at: run.at, item: runItem(run) })),
-    ...input.localEvents.map((local) => ({ at: local.at, item: localEventItem(local) })),
-  ].sort((a, b) => a.at - b.at || a.item.key.localeCompare(b.item.key))
+  const extras: { at: number; item: ConversationItem }[] = input.routineRuns.map((run) => ({
+    at: run.at,
+    item: runItem(run),
+  }))
+  const beforeMessages = new Map<string, TimelineItem>()
+  for (const local of input.localEvents) {
+    const item = localEventItem(local)
+    if (local.beforeMessageIds) {
+      for (const id of local.beforeMessageIds) beforeMessages.set(id, item)
+    } else {
+      extras.push({ at: local.at, item })
+    }
+  }
+  extras.sort((a, b) => a.at - b.at || a.item.key.localeCompare(b.item.key))
 
   const items: ConversationItem[] = []
   let previousAt: number | undefined
@@ -150,6 +161,10 @@ export function mergeConversationFeed(input: {
         (input.atHistoryStart === true || item.message.seq === 1)
       pushStamp(at, item.key, botSpeaksFirst)
       firstMainMessage = false
+    }
+    if (item.kind === 'bubble' && item.message.role === 'user') {
+      const notice = beforeMessages.get(item.message.id)
+      if (notice) items.push(notice)
     }
     items.push(item)
   }
