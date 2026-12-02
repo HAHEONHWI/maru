@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "calendar": {
-      "url": "https://google.maru.chaeyn.com/mcp/calendar"
+      "url": "https://gateway.invalid/mcp/calendar"
     },
     "calendar-mcp": {
       "url": "https://calendarmcp.googleapis.com/mcp/v1self"

@@ -30,6 +30,7 @@ import { STDIO_START_ERROR } from "./client.js";
 import { forgetWorkspaceConnection, forgetWorkspaceConnector } from "./workspace-data.js";
 import {
   assertOAuthCredential,
+  oauthResource,
   encodeOAuthSeal,
   parseOAuthSeal,
   sealSecretValues,
@@ -656,7 +657,7 @@ async function callOAuthConnection(
   const callTool = mcp.callTool.bind(mcp);
   const exchanged = await withOAuth(db, secrets, current.id, now, fetchImpl, (access) =>
     callTool({
-      target: connector.target,
+      target: oauthTarget(connector, current.issuer),
       auth: "oauth",
       headers: { Authorization: access.authorization },
       env: {},
@@ -686,7 +687,7 @@ async function settleOAuthList(
     if (mcp.deferred?.(id) === true) return { ok: false as const, error: STDIO_START_ERROR, kind: "error" as const };
     try {
       const listed = await mcp.listTools({
-        target: connector.target,
+        target: oauthTarget(connector, readConnection(db, id)?.issuer ?? null),
         auth: "oauth",
         headers: { Authorization: access.authorization },
         env: {},
@@ -1329,6 +1330,11 @@ function redact(message: string, secrets: readonly string[]): string {
   let out = message;
   for (const needle of needles) out = out.split(needle).join("[redacted]");
   return out;
+}
+
+function oauthTarget(connector: Connector, issuer: string | null): ConnectorTarget {
+  const url = oauthResource(connector, issuer);
+  return url === null || connector.target.transport !== "http" ? connector.target : { transport: "http", url };
 }
 
 function assertRemoteUrl(value: string): void {

@@ -14,3 +14,39 @@ function processEnv(): Env {
 export function googleMcpEnabled(env: Env = processEnv()): boolean {
   return GOOGLE_MCP_ENABLED || env[GOOGLE_MCP_ENV] === "1";
 }
+
+export type GatewayProduct = "gmail" | "calendar" | "drive";
+
+export const GOOGLE_GATEWAY_PLACEHOLDER = "https://gateway.invalid";
+
+export const GOOGLE_GATEWAY_CONNECTORS: ReadonlyMap<string, GatewayProduct> = new Map([
+  ["gmail", "gmail"],
+  ["calendar", "calendar"],
+  ["drive", "drive"],
+]);
+
+const GATEWAY_URL = /^(https?):\/\/([A-Za-z0-9.-]+|\[::1\])(?::(\d{1,5}))?(?:\/|\/mcp\/(?:gmail|calendar|drive)\/?)?$/;
+const PLACEHOLDER_URL = /^https:\/\/gateway\.invalid\/mcp\/(gmail|calendar|drive)\/?$/;
+const DEFAULT_PORT: Readonly<Record<string, string>> = { https: "443", http: "80" };
+
+export function parseGatewayUrl(text: string): string | null {
+  const match = GATEWAY_URL.exec(text.trim());
+  if (match === null) return null;
+  const scheme = match[1] ?? "";
+  const host = (match[2] ?? "").toLowerCase();
+  const port = match[3];
+  const loopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  if (scheme !== "https" && !loopback) return null;
+  if (host.startsWith(".") || host.endsWith(".") || host.includes("..")) return null;
+  const origin = `${scheme}://${host}${port === undefined || port === DEFAULT_PORT[scheme] ? "" : `:${port}`}`;
+  return origin === GOOGLE_GATEWAY_PLACEHOLDER ? null : origin;
+}
+
+export function gatewayResource(gateway: string, product: GatewayProduct): string {
+  return `${gateway}/mcp/${product}`;
+}
+
+export function placeholderProduct(url: string): GatewayProduct | null {
+  const match = PLACEHOLDER_URL.exec(url)?.[1];
+  return match === "gmail" || match === "calendar" || match === "drive" ? match : null;
+}
