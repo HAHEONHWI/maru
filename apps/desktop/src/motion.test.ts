@@ -77,12 +77,15 @@ describe('motion system', () => {
     }
   })
 
-  it('animates sidebar collapse and expand with existing tokens and skips the slide under reduced motion', () => {
+  it('animates sidebar collapse and reveals the expanded roster after one layout', () => {
     expect(motionCss).toMatch(
-      /\.sidebar\s*\{[^}]*transition:\s*width\s+var\(--duration-slow\)\s+var\(--easing\)/,
+      /\.assistant\[data-sidebar='expanded'\]\s*\{[^}]*--sidebar-layout-duration:\s*0s/,
     )
     expect(motionCss).toMatch(
-      /\.sidebar-scroll,\s*\.sidebar-bottom\s*\{[^}]*transition:\s*padding\s+var\(--duration-slow\)\s+var\(--easing\)/,
+      /\.sidebar\s*\{[^}]*transition:\s*width\s+var\(--sidebar-layout-duration,\s*var\(--duration-slow\)\)\s+var\(--easing\)/,
+    )
+    expect(motionCss).toMatch(
+      /\.assistant\[data-sidebar='expanded'\]\s*\.sidebar-scroll\s*\{[^}]*animation:\s*motion-sidebar-reveal/,
     )
     expect(motionCss).toMatch(
       /\.assistant\[data-resizing='true'\]\s*\.sidebar[\s\S]*?transition:\s*none/,
