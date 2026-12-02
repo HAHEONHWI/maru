@@ -1,6 +1,6 @@
 @property --sidebar-surface {
   syntax: '<color>';
-  inherits: true;
+  inherits: false;
   initial-value: transparent;
 }
 
@@ -32,6 +32,14 @@
   line-height: var(--leading);
 }
 
+.assistant:not([data-popout]) {
+  background: var(--sidebar-surface);
+}
+
+.assistant[data-platform='darwin'][data-material='transparent']:not([data-native-fullscreen]) {
+  --chrome-sidebar: var(--bg-sidebar-translucent);
+}
+
 .assistant:not([data-popout])::before {
   position: absolute;
   z-index: 3;
@@ -39,7 +47,6 @@
   inset-inline-start: var(--sidebar-track-width);
   border: calc(var(--hairline) / 2) solid var(--border-tertiary-translucent);
   border-radius: var(--radius-3xl);
-  box-shadow: 0 0 0 var(--radius-3xl) var(--sidebar-surface);
   clip-path: inset(0);
   content: '';
   pointer-events: none;
@@ -92,12 +99,16 @@ html:lang(ko)
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  border-end-end-radius: var(--radius-3xl);
+}
+
+.assistant-body > .workspace {
+  overflow: clip;
+  border-end-start-radius: var(--radius-3xl);
 }
 
 .titlebar {
   --titlebar-control-gap: var(--space-0-75);
-  --titlebar-chrome-fill: var(--chrome-bar);
-  --titlebar-window-fill: var(--bg-pane);
   --titlebar-start-inset: var(--space-3);
   --titlebar-start-controls-width: calc(var(--size-control) * 2 + var(--titlebar-control-gap));
   --titlebar-start-controls-end: calc(
@@ -111,21 +122,35 @@ html:lang(ko)
   );
 
   position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: var(--sidebar-track-width) minmax(0, 1fr);
   align-items: center;
   flex-shrink: 0;
   height: var(--size-topbar);
-  background:
-    linear-gradient(var(--sidebar-surface), var(--sidebar-surface)) left /
-      var(--sidebar-track-width) 100% no-repeat,
-    linear-gradient(
-        var(--titlebar-chrome-fill),
-        color-mix(in srgb, var(--titlebar-chrome-fill) 88%, var(--titlebar-window-fill)) 25%,
-        color-mix(in srgb, var(--titlebar-chrome-fill) 24%, var(--titlebar-window-fill)) 72%,
-        var(--titlebar-window-fill)
-      )
-      right / calc(100% - var(--sidebar-track-width)) 100% no-repeat;
+}
+
+.titlebar::before {
+  --titlebar-chrome-fill: var(--chrome-bar);
+  --titlebar-window-fill: var(--bg-pane);
+
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  inset-inline-start: var(--sidebar-track-width);
+  background: linear-gradient(
+    var(--titlebar-chrome-fill),
+    color-mix(in srgb, var(--titlebar-chrome-fill) 88%, var(--titlebar-window-fill)) 25%,
+    color-mix(in srgb, var(--titlebar-chrome-fill) 24%, var(--titlebar-window-fill)) 72%,
+    var(--titlebar-window-fill)
+  );
+  content: '';
+  pointer-events: none;
+}
+
+.assistant[data-sidebar='expanded'] .titlebar::before {
+  border-start-start-radius: var(--radius-3xl);
+  border-start-end-radius: var(--radius-3xl);
 }
 
 .assistant[data-platform='darwin'][data-native-fullscreen] {
@@ -143,11 +168,13 @@ html:lang(ko)
 }
 
 .assistant[data-platform='darwin'][data-sidebar='collapsed'] .titlebar-workspace::before {
-  grid-area: 1 / 1;
-  align-self: stretch;
-  margin-inline-start: calc(
-    var(--titlebar-start-controls-end) + var(--space-1) - var(--sidebar-rail-width)
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: max(
+    var(--sidebar-track-width),
+    var(--titlebar-start-controls-end) + var(--space-1)
   );
+  inset-inline-end: 0;
   content: '';
   -webkit-app-region: drag;
 }
@@ -185,24 +212,6 @@ html:lang(ko)
 
 .titlebar-workspace[data-avatar-gaze-agent] {
   align-self: stretch;
-}
-
-.assistant[data-platform='darwin'] .titlebar-workspace[data-avatar-gaze-agent] {
-  -webkit-app-region: no-drag;
-}
-
-.assistant[data-platform='darwin'] .titlebar-workspace[data-avatar-gaze-agent]::before {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: max(
-    var(--sidebar-track-width),
-    var(--titlebar-start-controls-end) + var(--space-1)
-  );
-  inset-inline-end: 0;
-  height: var(--space-2);
-  margin-inline-start: 0;
-  content: '';
-  -webkit-app-region: drag;
 }
 
 .titlebar[data-team-chat] {
@@ -680,7 +689,6 @@ html:lang(ko)
   flex-shrink: 0;
   width: var(--sidebar-track-width);
   min-height: 0;
-  background: var(--sidebar-surface);
 }
 
 .assistant[data-resizing='true'] .sidebar,
@@ -1426,10 +1434,7 @@ html:lang(ko)
 
 .assistant[data-sidebar='collapsed'] {
   --sidebar-track-width: var(--sidebar-rail-width);
-}
-
-:root:not([data-material='transparent']) .assistant[data-sidebar='collapsed'] {
-  --sidebar-surface: var(--chrome-bg);
+  --sidebar-surface: var(--bg-pane);
 }
 
 .assistant[data-sidebar='collapsed'] .sidebar-scroll {

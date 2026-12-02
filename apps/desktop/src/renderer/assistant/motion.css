@@ -1,8 +1,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .assistant {
-    transition:
-      --sidebar-surface var(--duration-slower) ease-in-out,
-      background-color var(--duration-slower) ease-in-out;
+    transition: --sidebar-surface var(--duration-slower) ease-in-out;
   }
 
   .assistant:not([data-popout])::before {
@@ -10,9 +8,14 @@
   }
 
   .titlebar {
+    transition: grid-template-columns var(--sidebar-layout-duration, var(--duration-slow))
+      var(--easing);
+  }
+
+  .titlebar::before {
     transition:
-      background-size var(--duration-slow) var(--easing),
-      grid-template-columns var(--duration-slow) var(--easing),
+      inset-inline-start var(--sidebar-layout-duration, var(--duration-slow)) var(--easing),
+      border-radius var(--sidebar-layout-duration, var(--duration-slow)) var(--easing),
       --titlebar-chrome-fill var(--duration-slower) ease-in-out,
       --titlebar-window-fill var(--duration-slower) ease-in-out;
   }
@@ -44,6 +47,7 @@
 .assistant[data-resizing='true'],
 .assistant[data-resizing='true']::before,
 .assistant[data-resizing='true'] .titlebar,
+.assistant[data-resizing='true'] .titlebar::before,
 .assistant[data-resizing='true'] .titlebar-center,
 .assistant[data-resizing='true'] .sidebar,
 .assistant[data-resizing='true'] .sidebar * {
