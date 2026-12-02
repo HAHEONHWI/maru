@@ -93,6 +93,7 @@ import {
 } from '../shared/task-models'
 import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
 import { SOUL_CHANNELS, type SoulApi } from '../shared/soul'
+import { HANDOFF_CHANNELS, type HandoffApi } from '../shared/handoff'
 import {
   IMPORT_CHANNELS,
   type ImportApi,
@@ -317,6 +318,12 @@ const soul: SoulApi = {
   revert: (bot, change) => ipcRenderer.invoke(SOUL_CHANNELS.revert, bot, change),
   resolve: (bot, change, decision) =>
     ipcRenderer.invoke(SOUL_CHANNELS.resolve, bot, change, decision),
+}
+
+const handoff: HandoffApi = {
+  answer: (message, choice) => ipcRenderer.invoke(HANDOFF_CHANNELS.answer, message, choice),
+  undo: (message, bot) => ipcRenderer.invoke(HANDOFF_CHANNELS.undo, message, bot),
+  setMode: (bot, mode) => ipcRenderer.invoke(HANDOFF_CHANNELS.setMode, bot, mode),
 }
 
 const serverDevices: ServerDevicesApi = {
@@ -603,6 +610,7 @@ const bridge: MaruBridge = {
   taskModels,
   vault,
   soul,
+  handoff,
   serverDevices,
   linuxDesktop,
   macComputer,

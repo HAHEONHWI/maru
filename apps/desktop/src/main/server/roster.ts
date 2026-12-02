@@ -23,6 +23,7 @@ export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
     status: 'idle',
     unread: unread.get(bot.id) ?? 0,
     activity: null,
+    ...(bot.handoff ? { handoff: bot.handoff } : {}),
   }))
 }
 

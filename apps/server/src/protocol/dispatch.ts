@@ -26,6 +26,7 @@ import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js"
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
 import { readSoul, resolveSoul, revertSoul, soulHistory, updateSoul } from "../bots/soul.js";
+import { answerRoute, undoRoute } from "../conversations/route.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
 import {
   addConnection,
@@ -251,6 +252,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.soul.history": (services, caller, params) => ({ changes: soulHistory(services, soulBot(caller, params.id), params.limit) }),
   "bot.soul.revert": async (services, caller, params) => ({ change: await revertSoul(services, caller, params) }),
   "bot.soul.resolve": async (services, caller, params) => ({ change: await resolveSoul(services, caller, params) }),
+  "handoff.answer": (services, caller, params) => answerRoute(services, personOnly(caller, params)),
+  "handoff.undo": (services, caller, params) => undoRoute(services, personOnly(caller, params)),
   "profile.read": ({ dataDir }) => readProfile(dataDir),
   "profile.write": ({ dataDir }, _caller, params) => writeProfile(dataDir, params),
   "device.list": ({ db }) => atSeq(db, () => ({ devices: listDevices(db) })),
@@ -373,7 +376,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "prefs.pins.set": ({ db, now }, _caller, params) => setPins(db, params, now().toISOString()),
   "prefs.groups.set": ({ db, now }, _caller, params) => setGroups(db, params, now().toISOString()),
   "prefs.appearance.set": ({ db, now }, _caller, params) => setAppearance(db, params, now().toISOString()),
-  "conversation.read": (services, _caller, params) => readConversationPage(services.db, params),
+  "conversation.read": (services, caller, params) => readConversationPage(services.db, params, caller.kind === "bot"),
   "artifact.list": ({ db }, _caller, params) => listArtifacts(db, params),
   "conversation.send": (services, _caller, params) => {
     const result = sendConversation(services, params);
@@ -626,6 +629,11 @@ function decidedByOf(caller: Caller): string {
   if (caller.kind === "device") return caller.id;
   if (caller.kind === "bot") return caller.botId;
   return "local";
+}
+
+function personOnly<T>(caller: Caller, params: T): T {
+  if (caller.kind === "bot") throw new MethodError("forbidden", "only the person answers a hand-off");
+  return params;
 }
 
 function soulBot(caller: Caller, id: string | undefined): string {

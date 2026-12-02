@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PERMISSION_MODES, TASK_TIERS, type Appearance, type PermissionMode, type TaskTierName } from "@chaeyn/maru-protocol";
+import { HANDOFF_MODES, PERMISSION_MODES, TASK_TIERS, type Appearance, type HandoffMode, type PermissionMode, type TaskTierName } from "@chaeyn/maru-protocol";
 import { formatBotMessageResult } from "../bots/exchange-cap-text.js";
 import { UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
@@ -16,6 +16,7 @@ export type BotFields = {
   readonly checkIn?: number | null;
   readonly greet?: boolean;
   readonly tier?: TaskTierName | null;
+  readonly handoff?: HandoffMode | null;
 };
 
 export type BotArgs =
@@ -44,6 +45,7 @@ export const BOT_USAGE = `  bot ls                               list bots
   bot templates                        list the starter templates for bot add
   bot set <id> [--name <name>] [same flags as add, except --template and --greet]
                [--check-in <minutes> | --no-check-in]
+               [--handoff ask|auto|off|default]  hand over out-of-scope requests
   bot rm <id>                          archive a bot
   bot message [--urgent] <bot> <text>  message another bot; prints started, queued (position N)
                                        or refused. It waits behind that bot's running turn;
@@ -194,7 +196,8 @@ function hasField(fields: BotFields): boolean {
     fields.effort !== undefined ||
     fields.device !== undefined ||
     fields.checkIn !== undefined ||
-    fields.tier !== undefined
+    fields.tier !== undefined ||
+    fields.handoff !== undefined
   );
 }
 
@@ -221,6 +224,7 @@ function parseFlags(
   let greet = false;
   let tier: TaskTierName | undefined;
   let clearTier = false;
+  let handoff: HandoffMode | null | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -365,6 +369,14 @@ function parseFlags(
       clearTier = true;
       continue;
     }
+    if (token === "--handoff" || token.startsWith("--handoff=")) {
+      if (!allowName) throw new UsageError("unknown option --handoff: set it with maru bot set");
+      if (handoff !== undefined) throw new UsageError("--handoff was given twice");
+      const read = readValue(argv, index, "--handoff");
+      handoff = handoffOf(read.value);
+      index = read.index;
+      continue;
+    }
     if (token === "--greet") {
       if (allowName) throw new UsageError("unknown option --greet");
       greet = true;
@@ -392,8 +404,15 @@ function parseFlags(
       ...(checkIn !== undefined ? { checkIn } : clearCheckIn ? { checkIn: null } : {}),
       ...(greet ? { greet: true } : {}),
       ...(tier !== undefined ? { tier } : clearTier ? { tier: null } : {}),
+      ...(handoff === undefined ? {} : { handoff }),
     },
   };
+}
+
+function handoffOf(value: string): HandoffMode | null {
+  if (value === "default") return null;
+  if ((HANDOFF_MODES as readonly string[]).includes(value)) return value as HandoffMode;
+  throw new UsageError("--handoff is ask, auto, off, or default");
 }
 
 function tierOf(value: string): TaskTierName {

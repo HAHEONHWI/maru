@@ -37,15 +37,19 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function toDefaults(
-  settings: Pick<Settings, 'permission' | 'effort' | 'device' | 'resume' | 'soulApply'>,
-): ServerDefaults {
+type DefaultsSource = Pick<
+  Settings,
+  'permission' | 'effort' | 'device' | 'resume' | 'soulApply' | 'handoff'
+>
+
+function toDefaults(settings: DefaultsSource): ServerDefaults {
   return {
     permission: settings.permission,
     effort: settings.effort,
     device: settings.device,
     resume: settings.resume !== false,
     soulApply: settings.soulApply ?? 'auto',
+    handoff: settings.handoff?.default ?? 'ask',
   }
 }
 
@@ -78,9 +82,7 @@ export function createServerSettingsService(
     for (const listener of listeners) listener(next)
   }
 
-  const replace = (
-    settings: Pick<Settings, 'permission' | 'effort' | 'device' | 'resume' | 'soulApply'>,
-  ) => {
+  const replace = (settings: DefaultsSource) => {
     defaults = toDefaults(settings)
     error = null
     emit()
@@ -153,9 +155,11 @@ export function createServerSettingsService(
       const offline = unavailable()
       if (offline) return offline
       try {
+        const { handoff, ...rest } = patch
         const settings = await source.call('settings.update', {
           key: newKey(),
-          ...patch,
+          ...rest,
+          ...(handoff ? { handoff: { default: handoff } } : {}),
           ...(patch.permission === 'full' ? { confirm: 'full-access' as const } : {}),
         })
         replace(settings)

@@ -122,6 +122,13 @@ export const allowlist = array(string({ min: 1, max: 500 }), { max: 500 });
 
 export const checkInMinutes = integer({ min: 15, max: 1440 });
 
+export const HANDOFF_MODES = ["ask", "auto", "off"] as const;
+export type HandoffMode = (typeof HANDOFF_MODES)[number];
+export const HANDOFF_DEFAULTS = ["ask", "auto"] as const;
+export type HandoffDefault = (typeof HANDOFF_DEFAULTS)[number];
+export const handoffMode = oneOf(HANDOFF_MODES);
+export const handoffDefault = oneOf(HANDOFF_DEFAULTS);
+
 export const bot = object({
   id,
   name: label,
@@ -133,7 +140,7 @@ export const bot = object({
   allowlist,
   device: nullable(id),
   createdAt: timestamp,
-}, { checkIn: nullable(checkInMinutes), tier: nullable(taskTierName) });
+}, { checkIn: nullable(checkInMinutes), tier: nullable(taskTierName), handoff: handoffMode });
 export type Bot = Infer<typeof bot>;
 
 export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
@@ -363,6 +370,17 @@ export type HandoffBrief = Infer<typeof handoffBrief>;
 export const handoffLink = object({ bot: id, name: label, conversation: id });
 export type HandoffLink = Infer<typeof handoffLink>;
 
+export const ROUTE_PART_STATES = ["offered", "handed", "kept", "undone"] as const;
+export type RoutePartState = (typeof ROUTE_PART_STATES)[number];
+export const ROUTE_TOPIC_MAX = 60;
+export const routePart = object(
+  { bot: id, name: label, topic: string({ min: 1, max: ROUTE_TOPIC_MAX }), reason: string({ max: 300 }), state: oneOf(ROUTE_PART_STATES) },
+  { conversation: id, replied: boolean },
+);
+export type RoutePart = Infer<typeof routePart>;
+export const handoffRoute = object({ message: id, mode: handoffDefault, parts: array(routePart, { min: 1, max: 8 }) });
+export type HandoffRoute = Infer<typeof handoffRoute>;
+
 export const SOUL_SECTIONS = ["role", "in-scope", "out-of-scope", "ongoing-work", "how-i-work", "outputs"] as const;
 export type SoulSection = (typeof SOUL_SECTIONS)[number];
 export const SOUL_HEADINGS: Readonly<Record<SoulSection, string>> = {
@@ -430,7 +448,7 @@ export const message = tagged("kind", {
     },
     { worker: id, exchange, arguments: text, result: text },
   ),
-  event: object({ ...messageCommon, type: label, text }, { exchange, handoff: handoffBrief, forUser: boolean, soul: soulEvent }),
+  event: object({ ...messageCommon, type: label, text }, { exchange, handoff: handoffBrief, forUser: boolean, soul: soulEvent, route: handoffRoute }),
   card: object(
     { ...messageCommon, text, routine: nullable(id) },
     { routineName: label, error: object({ code: label, message: text }), exchange, link: handoffLink },
@@ -630,7 +648,7 @@ export const settings = object(
     device: nullable(id),
     folder: nullable(filePath),
   },
-  { tasks: taskModels, resume: boolean, soulApply },
+  { tasks: taskModels, resume: boolean, soulApply, handoff: object({ default: handoffDefault }) },
 );
 export type Settings = Infer<typeof settings>;
 

@@ -94,6 +94,10 @@ export const STATES = [
   { id: "bot-info-rail-soul", scenario: "default", enter: ["bot-info-rail", "soul"], reveal: ".bot-info-soul-history" },
   { id: "chat-soul-change", scenario: "soul", enter: null, reveal: ".system-line-soul" },
   { id: "chat-soul-diff", scenario: "soul", enter: ["soul-view"], reveal: ".soul-diff-body" },
+  { id: "bot-info-rail-handoff", scenario: "default", enter: ["bot-info-rail", "soul"] },
+  { id: "chat-handoff-one", scenario: "handoff-one", enter: null, reveal: ".handoff-route" },
+  { id: "chat-handoff-two", scenario: "handoff-two", enter: null, reveal: ".handoff-route" },
+  { id: "chat-handoff-auto", scenario: "handoff-auto", enter: null, reveal: ".system-line-handoff" },
   {
     id: "bot-info-rail-long-routines",
     scenario: "long-routines",
@@ -260,6 +264,12 @@ export const STATES = [
     scenario: "server-settings",
     enter: ["settings", "General"],
     reveal: ".settings-group:has(button[aria-haspopup]):has(.switch)",
+  },
+  {
+    id: "settings-general-handoff",
+    scenario: "server-settings",
+    enter: ["settings", "General"],
+    reveal: ".settings-group:has(.switch) .settings-row:nth-last-of-type(2)",
   },
   { id: "memory-empty", scenario: "memory-empty", enter: ["memory", "Profile"], reveal: ".memory-settings-panel .settings-group:last-child" },
   { id: "memory-empty-episodic", scenario: "memory-empty", enter: ["memory", "Episodic"], reveal: ".memory-settings-panel .settings-group:last-child" },
@@ -1047,6 +1057,9 @@ export const SCENARIOS = {
   "line-breaks": { messages: 0, query: { fakeLines: "1" } },
   "newer-kind": { messages: 0, query: { fakeNewer: "1" } },
   soul: { messages: 0, query: { fakeSoul: "1" } },
+  "handoff-one": { messages: 0, query: { fakeHandoff: "one" } },
+  "handoff-two": { messages: 0, query: { fakeHandoff: "two" } },
+  "handoff-auto": { messages: 0, query: { fakeHandoff: "auto" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "update-downloading": { messages: 0, query: { fakeUpdate: "downloading" } },
   "update-server-behind": {

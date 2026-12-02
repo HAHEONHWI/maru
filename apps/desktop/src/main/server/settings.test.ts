@@ -80,6 +80,7 @@ describe('server settings service', () => {
         device: null,
         resume: true,
         soulApply: 'auto',
+        handoff: 'ask',
       },
     })
     expect(server.requests.some((request) => request.method === 'settings.get')).toBe(true)
@@ -105,10 +106,28 @@ describe('server settings service', () => {
           device: null,
           resume: true,
           soulApply: 'auto',
+          handoff: 'ask',
         },
       }),
     )
     expect(server.settings()).toMatchObject({ permission: 'workspace', effort: 'low' })
+  })
+
+  it('saves the account hand-off default as handoff.default', async () => {
+    const server = await startServer()
+    const device = openDevice()
+    await pair(server, device)
+
+    expect(await device.settings.update({ handoff: 'auto' })).toEqual({ ok: true })
+
+    const updates = server.requests.filter((request) => request.method === 'settings.update')
+    expect(updates.map((request) => request.params)).toEqual([
+      { key: expect.any(String), handoff: { default: 'auto' } },
+    ])
+    expect(device.settings.snapshot()).toMatchObject({
+      state: 'ready',
+      defaults: { handoff: 'auto' },
+    })
   })
 
   it('sends the Full access confirmation only with full', async () => {
@@ -144,6 +163,7 @@ describe('server settings service', () => {
         device: null,
         resume: true,
         soulApply: 'auto',
+        handoff: 'ask',
       },
     })
   })
@@ -229,6 +249,7 @@ describe('server settings service', () => {
         device: null,
         resume: true,
         soulApply: 'auto',
+        handoff: 'ask',
       },
     })
     expect(await device.settings.update({ effort: 'low' })).toEqual({

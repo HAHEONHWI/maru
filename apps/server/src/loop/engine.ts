@@ -224,6 +224,14 @@ export function onDirectPost(next: DirectPostListener): void {
   directPostListener = next;
 }
 
+type RouteGate = (host: LoopHost, post: DirectPost) => boolean;
+
+let routeGate: RouteGate | null = null;
+
+export function onRouteGate(next: RouteGate): void {
+  routeGate = next;
+}
+
 export interface PartialNotice {
   text(host: LoopHost, turnId: string, full: string, piece: string): void;
   clear(host: LoopHost, turnId: string): void;
@@ -299,8 +307,34 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
     });
   }
   host.hub.flush();
-  for (const turnId of created.launches) launch(host, turnId);
+  const held =
+    created.fresh &&
+    created.launches.includes(created.turnId) &&
+    routeGate?.(host, {
+      conversationId: params.conversation,
+      messageId: created.messageId,
+      turnId: created.turnId,
+      text: params.text,
+    }) === true;
+  for (const turnId of created.launches) {
+    if (!held || turnId !== created.turnId) launch(host, turnId);
+  }
   return { message: created.messageId, turn: created.turnId };
+}
+
+export function launchHeld(host: LoopHost, turnId: string): void {
+  launch(host, turnId);
+}
+
+export function withdrawTurn(host: LoopHost, turnId: string): void {
+  const row = host.db.prepare("SELECT status, queued FROM turns WHERE id = ?").get(turnId);
+  if (row === undefined || text(row, "status") !== "running") return;
+  const controller = controllerFor(host.db, turnId);
+  if (int(row, "queued") === 1 || controller === undefined) {
+    endTurn(host, turnId, { state: "stopped" });
+    return;
+  }
+  controller.abort();
 }
 
 function storeUserSend(

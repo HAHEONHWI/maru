@@ -17,6 +17,8 @@ import {
   type RunCard,
   type SecretCard,
   type SoulEvent,
+  type HandoffRoute,
+  handoffRoute,
   secretCard,
   soulEvent,
   type Message,
@@ -30,6 +32,7 @@ import { readExchange } from "../bots/exchange.js";
 import { choiceOf } from "./choice.js";
 import { readHandoffBrief, readHandoffLink } from "./handoff-fields.js";
 import { runOf } from "./run-card.js";
+import { routedText, storedRoute } from "./route-state.js";
 import { recountUnread } from "./read.js";
 
 export const PAGE_LIMIT = 50;
@@ -190,6 +193,7 @@ export const CONVERSATION_PAGE_BEFORE_SQL = `SELECT ${MESSAGE_COLUMNS} FROM (
 export function readConversationPage(
   db: DatabaseSync,
   params: { readonly conversation: string; readonly before?: number; readonly limit?: number },
+  forBot = false,
 ): ReadPage {
   return withTransaction(db, () => {
     const exists = db.prepare("SELECT 1 FROM conversations WHERE id = ?").get(params.conversation);
@@ -201,7 +205,7 @@ export function readConversationPage(
       before === undefined
         ? db.prepare(CONVERSATION_PAGE_NEWEST_SQL).all(params.conversation, limit)
         : db.prepare(CONVERSATION_PAGE_BEFORE_SQL).all(params.conversation, before, limit);
-    const messages = rows.map((row) => toMessage(row));
+    const messages = rows.map((row) => (forBot ? toModelMessage(row) : toMessage(row)));
     const oldest = messages[0]?.seq;
     const more =
       oldest === undefined
@@ -245,13 +249,20 @@ function pageLimit(value: number | undefined): number {
 }
 
 function toStored(row: Row): StoredMessage {
-  const protocol = toMessage(row);
+  const protocol = toModelMessage(row);
   const data = parseData(row);
   if (protocol.kind === "step") {
     return { message: protocol, output: null, step: stepData(data) };
   }
   const output = protocol.kind === "assistant" ? arrayOrNull(data["output"]) : null;
   return { message: protocol, output, step: null };
+}
+
+function toModelMessage(row: Row): Message {
+  const message = toMessage(row);
+  if (message.kind !== "user") return message;
+  const route = storedRoute(parseData(row)["route"]);
+  return route === null ? message : { ...message, text: routedText(message.text, route) };
 }
 
 function toMessage(row: Row): Message {
@@ -313,6 +324,7 @@ function toMessage(row: Row): Message {
       const brief = readHandoffBrief(data["handoff"]);
       const forUser = data["forUser"] === true;
       const soul = readSoulEvent(data["soul"]);
+      const route = readRouteEvent(data["route"]);
       value = {
         ...common,
         kind: "event",
@@ -321,6 +333,7 @@ function toMessage(row: Row): Message {
         ...(brief === null ? {} : { handoff: brief }),
         ...(forUser ? { forUser: true } : {}),
         ...(soul === null ? {} : { soul }),
+        ...(route === null ? {} : { route }),
       };
       break;
     }
@@ -577,6 +590,12 @@ export function clipText(value: string): string {
 function clipLabel(value: string): string {
   const clipped = value.length <= 200 ? value : value.slice(0, 200);
   return clipped.length > 0 ? clipped : "tool";
+}
+
+function readRouteEvent(value: unknown): HandoffRoute | null {
+  if (value === undefined || value === null) return null;
+  const parsed = parse(handoffRoute, value);
+  return parsed.ok ? parsed.value : null;
 }
 
 function readSoulEvent(value: unknown): SoulEvent | null {
