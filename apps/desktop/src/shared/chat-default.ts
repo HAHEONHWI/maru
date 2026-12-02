@@ -12,6 +12,19 @@ export function displayModelName(name: string): string {
   return name.replace(/^GPT (?=\d)/, 'GPT-')
 }
 
+export function modelIdName(id: string): string {
+  if (id === MANIFEST_DEFAULT_CHAT.slug) return MANIFEST_DEFAULT_CHAT.name
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(id)
+  if (claude) {
+    const [, family = '', major = '', minor] = claude
+    const version = minor === undefined ? major : `${major}.${minor}`
+    return `Claude ${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}`
+  }
+  const gpt = /^gpt-(\d.*)$/i.exec(id)
+  if (gpt) return `GPT-${gpt[1] ?? ''}`
+  return id
+}
+
 export function compactModelName(name: string): string {
   const trimmed = name.trim()
   if (trimmed.startsWith('Claude ')) return trimmed.slice('Claude '.length)

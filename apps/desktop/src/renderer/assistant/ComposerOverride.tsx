@@ -1,6 +1,12 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { Fragment, useState } from 'react'
-import { compactModelName, shownEffort, shownModelRef } from '../../shared/chat-default'
+import {
+  compactModelName,
+  MANIFEST_DEFAULT_CHAT,
+  modelIdName,
+  shownEffort,
+  shownModelRef,
+} from '../../shared/chat-default'
 import { foldModelMenu, toggleGroup } from '../../shared/model-fold'
 import {
   DEFAULT_CHOICE,
@@ -144,11 +150,11 @@ export function ComposerOverride({
   const view = loaded.status === 'ready' ? loaded.view : null
   const defaults = view?.defaults
   const shownRef = view ? shownModelRef(settings.model, defaults?.model ?? null, view.models) : null
-  const rawName = view
-    ? shownRef
-      ? modelName(view, shownRef)
-      : t('composer.defaultModel')
-    : t('composer.model')
+  const fallbackRef = settings.model ?? defaults?.model ?? null
+  const fallbackName = modelIdName(
+    fallbackRef ? fallbackRef.slice(fallbackRef.indexOf('/') + 1) : MANIFEST_DEFAULT_CHAT.slug,
+  )
+  const rawName = view && shownRef ? modelName(view, shownRef) : fallbackName
   const levels = view ? thinkingLevelsFor(view, shownRef) : []
   const effort = shownEffort(
     settings.thinkingLevel,

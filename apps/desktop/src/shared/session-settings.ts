@@ -1,3 +1,4 @@
+import { modelIdName } from './chat-default'
 import { t, type MessageKey } from './i18n'
 
 export const PERMISSION_MODES = ['read-only', 'guarded', 'workspace', 'full'] as const
@@ -120,7 +121,7 @@ export function thinkingLevelsFor(view: ControlsView, model: string | null): Cho
 export function modelName(view: ControlsView, ref: string | null): string {
   if (!ref) return t('models.defaultModel')
   const option = view.models.find((candidate) => candidate.ref === ref)
-  if (!option) return ref.slice(ref.indexOf('/') + 1)
+  if (!option) return modelIdName(ref.slice(ref.indexOf('/') + 1))
   return option.short ?? option.name
 }
 

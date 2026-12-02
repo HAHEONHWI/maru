@@ -81,6 +81,8 @@ test("every state has a unique id and a known scenario", () => {
         "default",
         "queue",
         "long",
+        "older",
+        "long-routines",
         "group",
         "server",
         "server-settings",

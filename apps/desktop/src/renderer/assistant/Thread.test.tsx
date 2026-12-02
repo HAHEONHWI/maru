@@ -220,6 +220,17 @@ it('draws the model change as a divider while keeping other system lines plain',
   expect(screen.getByText('Stopped.').closest('.system-line-model-change')).toBeNull()
 })
 
+it('shows the loading row only while an older page is loading', () => {
+  const rows = [bubble('a1', 'assistant', 'Only answer.')]
+  const { container, rerenderItems } = renderThread(rows, { older: 'loading' })
+  expect(container.querySelector('.history-older')).not.toBeNull()
+  rerenderItems(rows, { older: 'more' })
+  expect(container.querySelector('.history-older')).toBeNull()
+  rerenderItems(rows, { older: 'loading' })
+  rerenderItems(rows, { older: 'start' })
+  expect(container.querySelector('.history-older')).toBeNull()
+})
+
 it('localizes only the server model fallback notice when the app language changes', () => {
   const text = 'Switched to test-model because the provider request failed'
   const fallback = { ...message('fallback', 'system', text), modelFallback: true } as const

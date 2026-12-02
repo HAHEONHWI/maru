@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isServerMessageId, userBubbleName, type Message } from '../../shared/assistant'
 import {
   excerpt,
@@ -8,6 +8,7 @@ import {
   lastPrompt,
   promptFor,
   quoteMarkdown,
+  systemLineText,
   truncateAt,
 } from './messages'
 
@@ -185,5 +186,44 @@ describe('messageTargets', () => {
       display: false,
     }
     expect(lastPrompt([...messages, cron])).toBeNull()
+  })
+})
+
+describe('systemLineText for a model fallback', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const fallback = (text: string): Message => ({
+    ...message('fallback', 'system', text),
+    modelFallback: true,
+  })
+
+  it('names the model and the local reset time instead of raw ids', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 2, 9, 0))
+    const reset = new Date(2026, 11, 2, 13, 0).toISOString()
+    const line = systemLineText(
+      fallback(
+        `Switched to claude-opus-5-5 because Claude usage limit reached, resets at ${reset}`,
+      ),
+    )
+    expect(line).toContain('Claude Opus 5.5')
+    expect(line).not.toContain('claude-opus-5-5')
+    expect(line).not.toContain(reset)
+    expect(line).toMatch(/resets at 1:00\s?PM/)
+  })
+
+  it('adds the date when the reset is on another day', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 2, 9, 0))
+    const reset = new Date(2026, 11, 3, 1, 0).toISOString()
+    const line = systemLineText(
+      fallback(
+        `Switched to claude-sonnet-5-5 because Claude usage limit reached, resets at ${reset}`,
+      ),
+    )
+    expect(line).toContain('Claude Sonnet 5.5')
+    expect(line).toMatch(/resets at Dec 3/)
   })
 })

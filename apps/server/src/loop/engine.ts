@@ -1585,6 +1585,7 @@ function writeSwitch(
   now: string,
 ): void {
   if (switchText === undefined || switchText.length === 0) return;
+  if (repeatsLastSwitch(db, conversationId, turnId, switchText)) return;
   const messageId = randomUUID();
   insertMessage(db, {
     id: messageId,
@@ -1598,6 +1599,26 @@ function writeSwitch(
     unread: false,
   });
   appendEvent(db, { type: "message", ref: messageId, createdAt: now });
+}
+
+function switchTarget(text: string): string {
+  return text.split(" because ", 1)[0] ?? text;
+}
+
+function repeatsLastSwitch(db: DatabaseSync, conversationId: string, turnId: string, switchText: string): boolean {
+  const previous = db
+    .prepare(
+      `SELECT id FROM turns
+       WHERE conversation_id = ? AND status = 'done' AND id <> ?
+         AND rowid < (SELECT rowid FROM turns WHERE id = ?)
+       ORDER BY rowid DESC LIMIT 1`,
+    )
+    .get(conversationId, turnId, turnId);
+  if (previous === undefined) return false;
+  const row = db
+    .prepare("SELECT text FROM messages WHERE turn_id = ? AND kind = 'event' AND json_extract(data, '$.type') = 'model-switched'")
+    .get(text(previous, "id"));
+  return row !== undefined && switchTarget(text(row, "text")) === switchTarget(switchText);
 }
 
 function attemptsFromRow(db: DatabaseSync, turnId: string): Attempt[] {

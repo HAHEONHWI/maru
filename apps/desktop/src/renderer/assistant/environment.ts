@@ -97,6 +97,8 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       empty: query.get('fakeEmpty') === '1',
       longThread: Number(query.get('fakeLong')) || 0,
       importedHistory: query.get('fakeImported') === '1',
+      longRoutines: query.get('fakeLongRoutines') === '1',
+      olderPaging: query.get('fakeOlder') === '1',
       groupThread: query.get('fakeGroup') === '1',
       serverBot: query.get('fakeServer') === '1',
       workSteps: query.get('fakeWork') === '1',

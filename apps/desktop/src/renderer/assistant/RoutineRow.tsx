@@ -72,11 +72,15 @@ export function RoutineRow({ routine, now }: { routine: Routine; now: number }) 
           <span className="routine-row-title">{routine.name}</span>
           <span className="routine-row-detail">
             <Icon name="clock" size={12} />
-            <span>{schedule}</span>
-            <span aria-hidden="true">·</span>
-            <span>{nextLabel}</span>
-            <span aria-hidden="true">·</span>
-            <span data-status={routine.lastStatus ?? 'none'}>{statusLabel}</span>
+            <span>{schedule}</span>{' '}
+            <span className="routine-row-part">
+              <span aria-hidden="true">·&nbsp;</span>
+              {nextLabel}
+            </span>{' '}
+            <span className="routine-row-part" data-status={routine.lastStatus ?? 'none'}>
+              <span aria-hidden="true">·&nbsp;</span>
+              {statusLabel}
+            </span>
           </span>
         </button>
         <div className="routine-row-actions">

@@ -3,19 +3,26 @@ import { formatDateTime, t } from '../i18n'
 
 const LIMIT = /^Claude usage limit reached(?:, resets at (\S+))?$/
 
-export function usageLimitText(error: string | null | undefined): string | null {
+function resetTime(at: number, now: number | null): string {
+  const sameDay = now !== null && new Date(at).toDateString() === new Date(now).toDateString()
+  return formatDateTime(
+    at,
+    sameDay
+      ? { hour: 'numeric', minute: '2-digit' }
+      : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' },
+  )
+}
+
+export function usageLimitText(
+  error: string | null | undefined,
+  now: number | null = null,
+): string | null {
   if (!error) return null
   const match = LIMIT.exec(error.trim())
   if (!match) return null
   const at = match[1] ? Date.parse(match[1]) : Number.NaN
   if (!Number.isFinite(at)) return t('chat.runError.usageLimit')
-  const time = formatDateTime(at, {
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
-  return t('chat.runError.usageLimitResets', { time })
+  return t('chat.runError.usageLimitResets', { time: resetTime(at, now) })
 }
 
 export function usageLimitTitle(failure: RunFailure): string | null {
