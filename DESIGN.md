@@ -20,6 +20,8 @@ Change this file and `tokens.css` in the same commit.
 
 In 1:1 chats, sent messages place the timestamp before a single Copy button and retain the message keyboard shortcuts. Direct reply action icons align with reply text. Both direct toolbars use 11px icons and inset hover backgrounds.
 
+Locally sent messages rise into the thread and settle at full contrast. Delivery failures and connection checks appear beneath the message.
+
 - Build Maru's own components on Radix Primitives.
 - Copying proven MIT or Apache-2.0 code, such as shadcn/ui or Vercel AI Elements, is allowed when it saves work. Record each copy in [`docs/PROVENANCE.md`](docs/PROVENANCE.md) and in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) section (b), and keep its license notice.
 - Add a dependency only for a proven part that is hard to build well, such as Markdown parsing or syntax highlighting. [ADR 0004](docs/adr/0004-assistant-panel-renderer-dependencies.md) lists the current ones.

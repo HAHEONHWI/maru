@@ -155,8 +155,14 @@
   }
 }
 
-.message {
+.message:not([data-owner-turn]) {
   animation: motion-message-in var(--duration) var(--easing-emphasized);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .message[data-owner-turn][data-message-id^='local-'] {
+    animation: motion-message-send var(--duration-slower) var(--easing-emphasized);
+  }
 }
 
 .work-toggle[data-state='open'] > .icon,
@@ -357,6 +363,13 @@
   from {
     opacity: 0;
     transform: translateY(6px);
+  }
+}
+
+@keyframes motion-message-send {
+  from {
+    opacity: 0.45;
+    transform: translateY(var(--space-3)) scale(0.98);
   }
 }
 
