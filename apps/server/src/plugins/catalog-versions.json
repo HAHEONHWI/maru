@@ -16,16 +16,16 @@
     "hash": "8696dd9fcbc812da9dba16be04c746a76a12629d56a5c2c7089c758a02c15442"
   },
   "gmail": {
-    "version": "1.1.0",
-    "hash": "2000ad0ed206cc7fd59db647a9ae3cacacd1d273015a705e7800962636aaad28"
+    "version": "1.1.1",
+    "hash": "e1c5b747efa74ce9ed094d9ccb7cfc7134fd0f50f75a0c8cd3bdd07a108bd432"
   },
   "google-calendar": {
-    "version": "1.1.0",
-    "hash": "0bb17c6a0175c143e57e4b944f5f7a30827df4e1674857d89b5d6c82b7caac90"
+    "version": "1.1.1",
+    "hash": "09238b8ed633d3fd3df53b28b778b5ef4850f263f09b1162776abd07ca69338a"
   },
   "google-drive": {
-    "version": "1.1.0",
-    "hash": "404c6a1e657076ad560f340be3f9f2aaef12cfb4d6373a66badcc13afab14dc0"
+    "version": "1.1.1",
+    "hash": "22c35ce34c0fe1d33b7dc90badc7e4bd612190425a2e9e2f556baecabb891546"
   },
   "icloud": {
     "version": "1.1.0",

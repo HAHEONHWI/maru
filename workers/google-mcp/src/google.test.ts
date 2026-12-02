@@ -36,7 +36,7 @@ describe("Google OAuth client", () => {
             }),
           );
         }
-        return Promise.resolve(Response.json({ email: TEST_GOOGLE.email }));
+        return Promise.resolve(Response.json({ email: TEST_GOOGLE.email, email_verified: true }));
       },
     });
     const props = await exchangeGoogleCode(env, TEST_GOOGLE.code, "calendar");

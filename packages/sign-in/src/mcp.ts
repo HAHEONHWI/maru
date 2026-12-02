@@ -187,7 +187,7 @@ async function signInOnce(attempt: Attempt, metadataUrl: string | undefined): Pr
     },
   });
   checkState(provider.state(), callback.params.state);
-  checkCallbackError(callback.params.error);
+  checkCallbackError(callback.params.error, callback.params.error_description);
   const iss = callback.params.iss;
   if (iss !== undefined && iss !== metadata.issuer) {
     throw new OAuthError("token", "the callback issuer does not match");
@@ -210,14 +210,22 @@ async function signInOnce(attempt: Attempt, metadataUrl: string | undefined): Pr
   return { ok: true, credential: credentialFrom(provider, metadata, input, attempt.account.current), client };
 }
 
-function checkCallbackError(error: string | undefined): void {
+function checkCallbackError(error: string | undefined, description: string | undefined): void {
   if (error === undefined || error.length === 0) return;
   if (REFUSED_CLIENT_CODES.has(error)) {
     const refused = new OAuthError("client", `the authorization server refused the client (${error})`);
     refusedErrors.add(refused);
     throw refused;
   }
-  throw new OAuthError("redirect", `the authorization server answered ${error.slice(0, 64)}`);
+  const shown = readableDescription(description);
+  throw new OAuthError("redirect", shown ?? `the authorization server answered ${error.slice(0, 64)}`);
+}
+
+function readableDescription(description: string | undefined): string | null {
+  if (description === undefined) return null;
+  const text = description.trim();
+  if (text.length === 0 || text.length > 200 || !/^[\x20-\x7E]+$/.test(text)) return null;
+  return text;
 }
 
 function refusedClient(sdk: Sdk, error: unknown): boolean {

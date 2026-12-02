@@ -1,7 +1,8 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Product } from "../../../catalog/google/server/tools.mjs";
 import { refreshConnector, signInConnector, type ConnectorCredential } from "../../../packages/sign-in/src/mcp.js";
+import { entryHash, INVITE_ONLY, removeEntry } from "./allow.js";
 import { handle } from "./handler.js";
 import { GOOGLE_RETIRED_AT_MS } from "./env.js";
 import { openAccess } from "./grants.js";
@@ -212,6 +213,140 @@ describe("one-click Google sign-in", () => {
   }, 30_000);
 });
 
+describe("invite-only gateway", () => {
+  const home = { code: "code-home", email: "home@example.com", access: "ya29.home-access", refresh: "1//home-refresh" };
+  const guest = { code: "code-guest", email: "guest@example.net", access: "ya29.guest-access", refresh: "1//guest-refresh" };
+  const unverified = {
+    code: "code-unverified",
+    email: "unverified@example.com",
+    access: "ya29.unverified-access",
+    refresh: "1//unverified-refresh",
+    verified: false,
+  };
+
+  it("signs in an allow-listed account and refuses another with the sentence and no grant", async () => {
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((...items: unknown[]) => {
+      logged.push(items.map(String).join(" "));
+    });
+    const harness = await startGateway({
+      allow: [home.email],
+      fetchImpl: (input, init) => twoPeople(input, init, [home, guest, unverified], [], () => false),
+    });
+    try {
+      const jar = new Jar();
+      const saved: { clientId: string; redirect: string } = { clientId: "", redirect: "" };
+      const signed = await signIn(harness, "gmail", jar, saved, home.code);
+      expect(signed.account).toBe(home.email);
+      await expect(signInAs(harness, "gmail", jar, saved, guest.code)).rejects.toThrow(INVITE_ONLY);
+      await expect(signInAs(harness, "gmail", jar, saved, unverified.code)).rejects.toThrow(
+        "the authorization server answered access_denied",
+      );
+      const dump = harness.kv.dump().join("\n");
+      expect(dump.split("\n").filter((line) => line.startsWith("grant:")).length).toBe(1);
+      expect(dump.split("\n").filter((line) => line.startsWith("code:")).length).toBe(0);
+      for (const secret of [home.email, guest.email, unverified.email, guest.access, guest.refresh]) {
+        expect(dump).not.toContain(secret);
+      }
+      expect(logged).toContain("callback refused: account not on the allow list");
+      expect(logged.join("\n")).not.toContain(guest.email);
+    } finally {
+      spy.mockRestore();
+      await harness.close();
+    }
+  }, 30_000);
+
+  it("admits a whole domain", async () => {
+    const harness = await startGateway({
+      allow: ["@example.net"],
+      fetchImpl: (input, init) => twoPeople(input, init, [home, guest], [], () => false),
+    });
+    try {
+      const jar = new Jar();
+      const saved: { clientId: string; redirect: string } = { clientId: "", redirect: "" };
+      expect((await signIn(harness, "drive", jar, saved, guest.code)).account).toBe(guest.email);
+      await expect(signInAs(harness, "drive", jar, saved, home.code)).rejects.toThrow(INVITE_ONLY);
+    } finally {
+      await harness.close();
+    }
+  }, 30_000);
+
+  it("revokes a removed account's grants and refuses it at refresh and on a call", async () => {
+    const harness = await startGateway({
+      allow: [home.email, "@example.net"],
+      fetchImpl: (input, init) => twoPeople(input, init, [home, guest], [], () => false),
+    });
+    try {
+      const jar = new Jar();
+      const saved: { clientId: string; redirect: string } = { clientId: "", redirect: "" };
+      const homeGmail = await signIn(harness, "gmail", jar, saved, home.code);
+      const homeDrive = await signIn(harness, "drive", jar, saved, home.code);
+      const guestGmail = await signIn(harness, "gmail", jar, saved, guest.code);
+      expect(await callTool(homeGmail, "gmail_search_messages", { query: "newer_than:1d" })).toContain(home.email);
+
+      expect(await removeEntry(harness.kv, home.email)).toMatchObject({ revoked: 2 });
+      expect(await openAccess(harness.env, homeGmail.accessToken)).toBeNull();
+      expect(await openAccess(harness.env, homeDrive.accessToken)).toBeNull();
+      const refused = await refreshConnector(homeGmail, { fetch, now: new Date(harness.clock.ms) });
+      expect(refused).toEqual({ ok: false, final: true, code: "invalid_grant" });
+      expect((await mcpPing(guestGmail)).status).toBe(200);
+
+      await harness.kv.delete(`allow:${await entryHash("@example.net")}`);
+      const call = await mcpPing(guestGmail);
+      expect(call.status).toBe(401);
+      expect(call.headers.get("www-authenticate")).toContain(INVITE_ONLY);
+      expect(await openAccess(harness.env, guestGmail.accessToken)).toBeNull();
+      expect(harness.kv.dump().filter((line) => line.startsWith("grant:"))).toEqual([]);
+    } finally {
+      await harness.close();
+    }
+  }, 30_000);
+
+  it("refuses a refresh once the account leaves the list", async () => {
+    const harness = await startGateway({
+      allow: [home.email],
+      fetchImpl: (input, init) => twoPeople(input, init, [home], [], () => false),
+    });
+    try {
+      const jar = new Jar();
+      const saved: { clientId: string; redirect: string } = { clientId: "", redirect: "" };
+      const signed = await signIn(harness, "calendar", jar, saved, home.code);
+      await harness.kv.delete(`allow:${await entryHash(home.email)}`);
+      const refused = await refreshConnector(signed, { fetch, now: new Date(harness.clock.ms) });
+      expect(refused).toEqual({ ok: false, final: true, code: "invalid_grant" });
+      expect(harness.kv.dump().filter((line) => line.startsWith("grant:"))).toEqual([]);
+    } finally {
+      await harness.close();
+    }
+  }, 30_000);
+});
+
+async function signInAs(
+  harness: GatewayHarness,
+  product: Product,
+  jar: Jar,
+  saved: { clientId: string; redirect: string },
+  code: string,
+): Promise<ConnectorCredential> {
+  const result = await signInConnector({
+    serverUrl: `${harness.issuer}/mcp/${product}`,
+    fetch,
+    now: new Date(harness.clock.ms),
+    timeoutMs: 8_000,
+    open: (authorize) => approve(harness, authorize, jar, saved, code),
+  });
+  if (!result.ok) throw new Error("needs a client");
+  return result.credential;
+}
+
+function mcpPing(credential: ConnectorCredential): Promise<Response> {
+  return fetch(credential.resource, {
+    method: "POST",
+    headers: { authorization: `Bearer ${credential.accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+  });
+}
+
 function registerRequest(redirect: string): Request {
   return new Request("https://google.maru.chaeyn.com/register", {
     method: "POST",
@@ -355,7 +490,7 @@ function fakeGoogle(
     return Promise.resolve(Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600, token_type: "Bearer" }));
   }
   const token = (headers.get("authorization") ?? "").replace(/^Bearer\s+/, "");
-  if (parsed.pathname === "/userinfo") return Promise.resolve(Response.json({ email: TEST_GOOGLE.email }));
+  if (parsed.pathname === "/userinfo") return Promise.resolve(Response.json({ email: TEST_GOOGLE.email, email_verified: true }));
   if (token !== TEST_GOOGLE.access && token !== TEST_GOOGLE.nextAccess) {
     return Promise.resolve(Response.json({ error: { message: "unauthorized" } }, { status: 401 }));
   }
@@ -366,7 +501,7 @@ function fakeGoogle(
 function twoPeople(
   input: Parameters<typeof fetch>[0],
   init: Parameters<typeof fetch>[1],
-  people: readonly { code: string; email: string; access: string; refresh: string }[],
+  people: readonly { code: string; email: string; access: string; refresh: string; verified?: boolean }[],
   calls: { path: string; token: string }[],
   schoolInvalid: () => boolean,
 ): Promise<Response> {
@@ -399,7 +534,9 @@ function twoPeople(
   }
   const person = people.find((item) => item.access === bearer);
   if (person === undefined) return Promise.resolve(Response.json({ error: { message: "unauthorized" } }, { status: 401 }));
-  if (parsed.pathname === "/userinfo") return Promise.resolve(Response.json({ email: person.email }));
+  if (parsed.pathname === "/userinfo") {
+    return Promise.resolve(Response.json({ email: person.email, email_verified: person.verified ?? true }));
+  }
   calls.push({ path: `${parsed.pathname}${parsed.search}`, token: bearer });
   return Promise.resolve(Response.json({ messages: [{ id: person.email }], items: [], files: [] }));
 }

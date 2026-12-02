@@ -140,6 +140,8 @@ Compatibility: the field is optional, so a client reads accounts from a server t
 
 **What does not change.** The fallback chain, `skipUntil`, and the `usage-limit-reached` status work as before. A Claude turn the limit refused marks the account `usage-limit-reached` until the reported reset time (ten minutes when Claude Code reports none); see spec 0027, Account status.
 
+**Release on a plan reading.** The Usage view's background read (spec 0027 §2.14) asks each Claude subscription for all its plan windows about once a minute: an account with its own folder, and the account without one through the primary's own Claude Code. When a reading that started after the account was last marked shows both the 5-hour and the weekly "All models" windows under 100%, a `usage-limit-reached` mark is wrong or out of date, so Maru signs the account back in at once instead of waiting for the reset time. It also drops the account's usage-limit entry skips when no window in the reading is full, and forgets the windows it kept from rate-limit events. A reading without both windows, with a full plan window, or that started before the mark changes nothing.
+
 ### Desktop
 
 - `groupSubscriptions` maps the snapshot into the existing `usage` slot of each device entry: the fullest live window, as a fraction. `aggregateUsage` already takes the fullest device for the ring.

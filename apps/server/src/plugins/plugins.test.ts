@@ -345,7 +345,7 @@ describe("plugins", () => {
       const manifest = readPlugin(catalogDir(catalog, id));
       expect(manifest.connectors.map((item) => item.id), id).toEqual([product]);
       const connector = manifest.connectors[0];
-      if (connector?.transport === "http") expect(connector.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
+      if (connector?.transport === "http") expect(connector.url).toBe(`https://gateway.invalid/mcp/${product}`);
       vi.stubEnv("MARU_GOOGLE_MCP", "1");
       const on = readPlugin(catalogDir(catalog, id));
       vi.unstubAllEnvs();
@@ -377,9 +377,9 @@ describe("plugins", () => {
     const bumped = new Map([
       ["cloudflare", "1.1.0"],
       ["figma", "1.1.0"],
-      ["gmail", "1.1.0"],
-      ["google-calendar", "1.1.0"],
-      ["google-drive", "1.1.0"],
+      ["gmail", "1.1.1"],
+      ["google-calendar", "1.1.1"],
+      ["google-drive", "1.1.1"],
       ["icloud", "1.1.0"],
     ]);
     expect(catalog.every((entry) => entry.version === (bumped.get(entry.id) ?? "1.0.0"))).toBe(true);
@@ -403,7 +403,7 @@ describe("plugins", () => {
         expect(connector.transport).toBe("http");
         expect(connector.toolRules.some((rule) => rule.effect === "read")).toBe(true);
       }
-      if (gateway.transport === "http") expect(gateway.url).toBe(`https://google.maru.chaeyn.com/mcp/${product}`);
+      if (gateway.transport === "http") expect(gateway.url).toBe(`https://gateway.invalid/mcp/${product}`);
       expect(gateway.toolRules.every((rule) => rule.name.startsWith(`${product}_`))).toBe(true);
       if (google.transport === "http") expect(google.url).toBe(`https://${product}mcp.googleapis.com/mcp/v1self`);
       expect(google.toolRules.some((rule) => rule.name.startsWith(`${product}_`))).toBe(false);

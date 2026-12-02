@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { PERMISSION_MODES } from "@chaeyn/maru-protocol";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
-import { ANTIGRAVITY_AUTH_ARGS, antigravityAuthStdout, isAntigravityAuthProbe, parseAntigravityAuthProbe } from "../accounts/antigravity-auth.js";
+import { ANTIGRAVITY_AUTH_ARGS, antigravityLocalAuthStdout, isAntigravityAuthProbe, parseAntigravityAuthProbe } from "../accounts/antigravity-auth.js";
 import { field } from "../providers/agent/jsonrpc.js";
 import { acpEngine } from "./acp.js";
 import { ACP_ENGINES, ACP_ENGINE_NAMES, type AcpEngineName } from "./acp-engines.js";
@@ -116,8 +116,7 @@ const VERSION_TIMEOUT_MS = 2_000;
 export function engineRunner(env: NodeJS.ProcessEnv): Runner {
   return async (engine, args) => {
     if (isAntigravityAuthProbe(engine.bin, args)) {
-      const home = env.HOME;
-      return { code: 0, stdout: antigravityAuthStdout(home === undefined || home.length === 0 ? "" : home) };
+      return { code: 0, stdout: await antigravityLocalAuthStdout(engine, env) };
     }
     const located = await resolveEngine(engine, env);
     if (!located.found) return { code: null, stdout: "", checked: located.checked };

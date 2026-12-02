@@ -184,7 +184,7 @@ describe('Sidebar roster', () => {
     resetBotGroupsCache()
   })
 
-  it('opens New bot from the Created bots section action', async () => {
+  it('opens New bot from the Bots section action', async () => {
     const onNewBot = vi.fn()
     await renderSidebar({ onNewBot })
     const roster = screen.getByRole('navigation', { name: 'Bots' })
@@ -196,7 +196,7 @@ describe('Sidebar roster', () => {
   it('shows created bots by default and collapses them independently of pinned bots', async () => {
     pinAgent('chief')
     await renderSidebar()
-    const toggle = screen.getByRole('button', { name: 'Created bots' })
+    const toggle = screen.getByRole('button', { name: 'Bots' })
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByRole('button', { name: /Research/ })).toBeTruthy()
 
@@ -237,7 +237,7 @@ describe('Sidebar roster', () => {
 
   it('reorders sidebar categories and restores the order across reload', async () => {
     await renderSidebar()
-    const createdToggle = screen.getByRole('button', { name: 'Created bots' })
+    const createdToggle = screen.getByRole('button', { name: 'Bots' })
     const groupsToggle = screen.getByRole('button', { name: 'Groups' })
     const created = createdToggle.closest('.sidebar-category')
     const groupsHeader = groupsToggle.closest('.sidebar-section-header')
@@ -257,9 +257,9 @@ describe('Sidebar roster', () => {
     await renderSidebar()
     expect(
       screen
-        .getAllByRole('button', { name: /^(Created bots|Groups)$/ })
+        .getAllByRole('button', { name: /^(Bots|Groups)$/ })
         .map((button) => button.textContent),
-    ).toEqual(['Groups', 'Created bots'])
+    ).toEqual(['Groups', 'Bots'])
   })
 
   it('badges each bot with the unread replies across its chats', async () => {
@@ -312,19 +312,38 @@ describe('Sidebar roster', () => {
     expect(within(pinned).getByRole('button', { name: /Research/ })).toBeTruthy()
   })
 
-  it('unpins a bot from the trailing pin button without opening its chat', async () => {
+  it('shows no pin button on a pinned bot and unpins from the context menu', async () => {
     pinAgent('research')
     const { store } = await renderSidebar()
     const currentView = store.getState().view
     const pinned = screen.getByRole('group', { name: 'Pinned bots' })
-    const unpin = within(pinned).getByRole('button', { name: 'Unpin' })
-    expect(unpin.getAttribute('aria-description')).toBe('Research')
-    fireEvent.click(unpin)
+    expect(within(pinned).queryByRole('button', { name: 'Unpin' })).toBeNull()
+
+    fireEvent.contextMenu(within(pinned).getByRole('button', { name: /Research/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Unpin' }))
 
     expect(loadPinnedAgents()).toEqual([])
     expect(store.getState().view).toBe(currentView)
     const bots = screen.getByRole('list', { name: 'Bots' })
     expect(within(bots).getByRole('button', { name: /Research/ })).toBeTruthy()
+  })
+
+  it('renames a bot from the context menu with the name field focused', async () => {
+    await renderSidebar()
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Research/ }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename bot' }))
+    const dialog = await screen.findByRole('dialog')
+    const input = within(dialog).getByDisplayValue('Research')
+    await vi.waitFor(() => expect(document.activeElement).toBe(input))
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('marks Delete bot with the danger tone', async () => {
+    await renderSidebar()
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Research/ }))
+    const item = await screen.findByRole('menuitem', { name: 'Delete bot' })
+    expect(item.getAttribute('data-tone')).toBe('danger')
   })
 
   it('shows Delete bot disabled for the default bot', async () => {
@@ -485,7 +504,7 @@ describe('Sidebar roster', () => {
     expect(screen.queryByText('Found three sources on the topic.')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Expand sidebar' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'New bot' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Created bots' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Bots' })).toBeNull()
     expect(screen.getByRole('button', { name: 'New team' })).toBeTruthy()
     expect(screen.getByRole('separator', { name: '' })).toBeTruthy()
 
@@ -523,7 +542,7 @@ describe('Sidebar roster', () => {
     expect(screen.getByRole('button', { name: /Research/ })).toBe(bot)
     expect(screen.getByRole('button', { name: /^Desk,/ })).toBe(team)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Created bots' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bots' }))
     fireEvent.click(screen.getByRole('button', { name: 'Groups' }))
     setCollapsed(true)
     expect(screen.getByRole('button', { name: /Research/ })).toBeTruthy()

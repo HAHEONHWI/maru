@@ -5,6 +5,9 @@ import {
   discoverOAuthServerInfo,
 } from "@modelcontextprotocol/client";
 import {
+  gatewayResource,
+  parseGatewayUrl,
+  placeholderProduct,
   OAUTH_SCOPES_MAX,
   OAUTH_SCOPE_CHARS_MAX,
   type ConnectionState,
@@ -50,12 +53,13 @@ export async function assertOAuthCredential(
   if (connector.target.transport !== "http") {
     throw new MethodError("invalid_params", "an oauth connector needs a remote url");
   }
-  if (!sameUrl(credential.resource, connector.target.url)) {
+  const expected = oauthResource(connector, credential.issuer);
+  if (expected === null || !sameUrl(credential.resource, expected)) {
     throw new MethodError("invalid_params", "the resource does not match this connector");
   }
   let discovered: Awaited<ReturnType<typeof discoverOAuthServerInfo>>;
   try {
-    discovered = await discoverOAuthServerInfo(connector.target.url, { fetchFn: fetchImpl });
+    discovered = await discoverOAuthServerInfo(expected, { fetchFn: fetchImpl });
   } catch {
     throw new MethodError("invalid_params", "the authorization server could not be discovered");
   }
@@ -64,7 +68,7 @@ export async function assertOAuthCredential(
   if (metadata === undefined || resource === undefined) {
     throw new MethodError("invalid_params", "the authorization server could not be discovered");
   }
-  if (!sameUrl(resource.resource, connector.target.url)) {
+  if (!sameUrl(resource.resource, expected)) {
     throw new MethodError("invalid_params", "the resource does not match this connector");
   }
   const servers = resource.authorization_servers ?? [];
@@ -83,6 +87,14 @@ export async function assertOAuthCredential(
     }
     throw error;
   }
+}
+
+export function oauthResource(connector: Connector, issuer: string | null): string | null {
+  if (connector.target.transport !== "http") return null;
+  const product = placeholderProduct(connector.target.url);
+  if (product === null) return connector.target.url;
+  const gateway = issuer === null ? null : parseGatewayUrl(issuer);
+  return gateway === null ? null : gatewayResource(gateway, product);
 }
 
 export function encodeOAuthSeal(credential: OAuthCredential): string {

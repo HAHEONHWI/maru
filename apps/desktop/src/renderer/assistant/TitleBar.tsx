@@ -18,11 +18,13 @@ import { focusedChatPane, useWorkspaceState } from '../workspace/workspaceStore'
 function ContextChip({
   state,
   agent,
-  onOpen,
+  railOpen,
+  onToggleRail,
 }: {
   state: AssistantState
   agent: Agent | null
-  onOpen?: () => void
+  railOpen: boolean
+  onToggleRail?: () => void
 }) {
   const t = useT()
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
@@ -70,9 +72,15 @@ function ContextChip({
     </>
   )
 
-  if (agent && onOpen && view.kind === 'agent') {
+  if (agent && onToggleRail && view.kind === 'agent') {
     return (
-      <GlassButton className="context-chip" aria-label={agentName} onClick={onOpen}>
+      <GlassButton
+        className="context-chip"
+        aria-label={agentName}
+        aria-controls="bot-info-rail"
+        aria-pressed={railOpen}
+        onClick={onToggleRail}
+      >
         {body}
       </GlassButton>
     )
@@ -90,7 +98,6 @@ type Props = {
   onToggleCollapsed(): void
   onSearch(): void
   onNewBot?(): void
-  onOpenBotInfo?(agentId: string): void
   botRailOpen?: boolean
   onToggleBotRail?(): void
 }
@@ -100,7 +107,6 @@ export function TitleBar({
   onToggleCollapsed,
   onSearch,
   onNewBot,
-  onOpenBotInfo,
   botRailOpen = false,
   onToggleBotRail,
 }: Props) {
@@ -191,26 +197,13 @@ export function TitleBar({
           <ContextChip
             state={state}
             agent={agent}
-            onOpen={
-              agent && onOpenBotInfo && state.view?.kind === 'agent'
-                ? () => onOpenBotInfo(agent.id)
-                : undefined
-            }
+            railOpen={botRailOpen}
+            onToggleRail={onToggleBotRail}
           />
         </div>
         <div className="titlebar-section titlebar-end">
           {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
           <ConversationMenu />
-          {onToggleBotRail && (
-            <IconButton
-              label={t(botRailOpen ? 'sidebar.info.close' : 'sidebar.info.openRail')}
-              icon="info"
-              iconSize={14}
-              aria-controls="bot-info-rail"
-              aria-expanded={botRailOpen}
-              onClick={onToggleBotRail}
-            />
-          )}
           <IconButton
             label={documentsLabel}
             icon="fileText"

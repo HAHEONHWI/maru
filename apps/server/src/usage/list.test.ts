@@ -594,3 +594,88 @@ function grokHost(calls: string[]): SshScript {
     return Promise.resolve({ ok: true, stdout: "", stderr: "" });
   };
 }
+
+describe("a plan reading releases a Claude usage limit that is not there", () => {
+  const LATER = new Date(START + 3 * 60 * 60_000).toISOString();
+
+  function limitSetup(windows: { readonly five?: number; readonly week?: number; readonly model?: number }) {
+    const dir = mkdtempSync(join(tmpdir(), "maru-usage-"));
+    setClaudeHomesRoot(dir);
+    const control = {
+      subscription_type: "team",
+      rate_limits_available: true,
+      rate_limits: {
+        ...(windows.five === undefined ? {} : { five_hour: { utilization: windows.five } }),
+        ...(windows.week === undefined ? {} : { seven_day: { utilization: windows.week } }),
+        ...(windows.model === undefined ? {} : { model_scoped: [{ display_name: "Fable", utilization: windows.model }] }),
+      },
+    };
+    const base = setup(["claude"], {}, {}, { claudeControl: () => Promise.resolve(control) });
+    const db = base.services.db;
+    mkdirSync(join(dir, "claude-accounts", "second"), { recursive: true });
+    for (const id of ["first", "second"]) {
+      db.prepare(
+        "INSERT INTO accounts (id, provider, kind, label, status, skip_until, error, model_list_state) VALUES (?, 'claude', 'agent', ?, 'usage-limit-reached', ?, ?, 'fresh')",
+      ).run(id, `${id}@example.com`, LATER, `Claude usage limit reached, resets at ${LATER}`);
+      db.prepare("INSERT INTO entry_skips (account_id, model_id, skip_until, error) VALUES (?, 'model-a', ?, ?)").run(
+        id,
+        LATER,
+        `Claude usage limit reached, resets at ${LATER}`,
+      );
+    }
+    const accountUsage = (): UsageDeps => ({
+      ...base.services.usage,
+      exec: (_path, args) => Promise.resolve(args[0] === "auth" ? JSON.stringify({ loggedIn: true, email: "second@example.com" }) : ""),
+      claudeControl: () => Promise.resolve(control),
+    });
+    return { ...base, services: { ...base.services, accountUsage } };
+  }
+
+  function account(services: UsageServices, id: string) {
+    return services.db.prepare("SELECT status, skip_until, error FROM accounts WHERE id = ?").get(id);
+  }
+
+  function skips(services: UsageServices, id: string): number {
+    return services.db.prepare("SELECT model_id FROM entry_skips WHERE account_id = ?").all(id).length;
+  }
+
+  it("signs an account back in when its 5-hour and weekly windows are both under the limit", async () => {
+    const { services, frames } = limitSetup({ five: 0.4, week: 11 });
+    await settled(services);
+    for (const id of ["first", "second"]) {
+      expect(account(services, id)).toEqual({ status: "signed-in", skip_until: null, error: null });
+      expect(skips(services, id)).toBe(0);
+    }
+    expect(frames.length).toBeGreaterThan(0);
+  });
+
+  it("keeps the limit while a plan window is full", async () => {
+    const { services } = limitSetup({ five: 100, week: 11 });
+    await settled(services);
+    expect(account(services, "second")).toMatchObject({ status: "usage-limit-reached", skip_until: LATER });
+    expect(skips(services, "second")).toBe(1);
+  });
+
+  it("keeps the limit when the reading lacks the weekly window", async () => {
+    const { services } = limitSetup({ five: 3 });
+    await settled(services);
+    expect(account(services, "second")).toMatchObject({ status: "usage-limit-reached" });
+  });
+
+  it("signs the account in but keeps the model skips while a model window is full", async () => {
+    const { services } = limitSetup({ five: 3, week: 11, model: 100 });
+    await settled(services);
+    expect(account(services, "second")).toMatchObject({ status: "signed-in" });
+    expect(skips(services, "second")).toBe(1);
+  });
+
+  it("keeps a limit that was marked after the reading started", async () => {
+    const { services } = limitSetup({ five: 3, week: 11 });
+    services.db
+      .prepare("INSERT INTO events (type, ref, created_at) VALUES ('account', 'second', ?)")
+      .run(new Date(START + 1).toISOString());
+    await settled(services);
+    expect(account(services, "second")).toMatchObject({ status: "usage-limit-reached" });
+    expect(account(services, "first")).toMatchObject({ status: "signed-in" });
+  });
+});

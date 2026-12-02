@@ -35,6 +35,13 @@ All checks ran on a Linux server with 188 GB RAM and 20 cores (Ubuntu 20.04, gli
 
 Maru's parsers (`deviceCodeIn`, `signInLinkIn` and `loginUrlIn` from the built server) were run over each captured output. They found the link and code for Codex, Copilot, Grok and Kiro with `--license free`, the link for Claude, Auggie and Antigravity, and nothing for Kiro without `--license`.
 
+For Antigravity on the local daemon or a joined worker, Maru first checks the
+legacy CLI token file. When that cannot confirm a login, it asks `agy acp` to
+open a session in a temporary empty folder. A successful session confirms the
+saved login, including credentials managed by the OS keyring. The ACP
+authentication-required response means signed out. Other failures leave the
+state unknown. Maru closes the process without sending a prompt.
+
 ## 2. Memory
 
 | Process | Idle RSS | Turn peak RSS | PSS where known | How measured |

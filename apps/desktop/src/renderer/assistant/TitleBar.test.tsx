@@ -128,31 +128,40 @@ describe('TitleBar sidebar toggle', () => {
     expect(screen.getByRole('menuitem', { name: 'Library' })).toBeTruthy()
   })
 
-  it('uses glass only for the bot chip and keeps its Bot info action', () => {
+  it('uses glass only for the bot chip and toggles the bot info panel from it', () => {
     currentView = { kind: 'agent', agentId: 'chief' }
     currentAgent = { id: 'chief', name: 'Chief' }
-    const onOpenBotInfo = vi.fn()
-    render(
+    const onToggleBotRail = vi.fn()
+    const view = (open: boolean) => (
       <UiProvider container={document.body}>
         <TitleBar
           collapsed={false}
           onToggleCollapsed={() => {}}
           onSearch={() => {}}
-          onOpenBotInfo={onOpenBotInfo}
+          botRailOpen={open}
+          onToggleBotRail={onToggleBotRail}
         />
-      </UiProvider>,
+      </UiProvider>
     )
+    const { rerender } = render(view(false))
 
     const chip = screen.getByRole('button', { name: 'Bot' })
     expect(chip.classList.contains('lg-button')).toBe(true)
+    expect(chip.getAttribute('aria-pressed')).toBe('false')
+    expect(chip.getAttribute('aria-controls')).toBe('bot-info-rail')
     expect(
       screen.getByRole('button', { name: 'Collapse sidebar' }).classList.contains('lg-button'),
     ).toBe(false)
     expect(
       screen.getByRole('button', { name: 'Conversation menu' }).classList.contains('lg-button'),
     ).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Show bot info panel' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close bot info' })).toBeNull()
     fireEvent.click(chip)
-    expect(onOpenBotInfo).toHaveBeenCalledWith('chief')
+    expect(onToggleBotRail).toHaveBeenCalledTimes(1)
+
+    rerender(view(true))
+    expect(screen.getByRole('button', { name: 'Bot' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('shows Team Chat separately from the team name and coordinator character', () => {

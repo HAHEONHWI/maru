@@ -77,7 +77,7 @@ async function startServer() {
       connectors: [
         testConnector('gmail', {
           title: 'Gmail',
-          target: { transport: 'http', url: 'https://gateway.example.com/mcp/gmail' },
+          target: { transport: 'http', url: 'https://gateway.invalid/mcp/gmail' },
           auth: 'oauth',
         }),
         testConnector('gmail-mcp', {
@@ -291,7 +291,56 @@ describe('Connect apps dialog', () => {
     expect(await view.findByRole('button', { name: 'Gmail connected' })).toBeTruthy()
   })
 
-  it('connects Gmail through the gateway while the Google MCP switch is off', async () => {
+  it('asks for a gateway URL while the Google MCP switch is off and signs in there', async () => {
+    const urls: string[] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        urls.push(input.serverUrl)
+        return {
+          ok: true,
+          credential: {
+            ...CREDENTIAL,
+            issuer: 'https://gateway.example.com',
+            resource: input.serverUrl,
+          },
+        }
+      }),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    const connect = await view.findByRole('button', { name: 'Connect Gmail' })
+    expect(view.queryByText(/Choose Advanced, then Go to Maru/)).toBeNull()
+    expect(view.queryByRole('switch', { name: 'Use my own Google client' })).toBeNull()
+    await click(connect)
+    expect((await view.findByRole('alert')).textContent).toBe(
+      'Enter the URL of a Google gateway you host or were invited to.',
+    )
+    fireEvent.change(view.getByLabelText('Gateway URL'), {
+      target: { value: 'gateway.example.com' },
+    })
+    await click(view.getByRole('button', { name: 'Retry Gmail' }))
+    expect((await view.findByRole('alert')).textContent).toBe(
+      "Enter the gateway's https address, such as https://gateway.example.com.",
+    )
+    expect(urls).toEqual([])
+    fireEvent.change(view.getByLabelText('Gateway URL'), {
+      target: { value: 'https://gateway.example.com' },
+    })
+    await click(view.getByRole('button', { name: 'Retry Gmail' }))
+    await vi.waitFor(() => {
+      expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'primary' })
+    })
+    expect(urls).toEqual(['https://gateway.example.com/mcp/gmail'])
+    expect(view.queryByRole('link', { name: 'Open Google Cloud console' })).toBeNull()
+  })
+
+  it('signs in through a typed gateway even when the Google MCP switch is on', async () => {
+    vi.stubEnv('MARU_GOOGLE_MCP', '1')
     const urls: string[] = []
     const server = await startServer()
     const api = apiOf(
@@ -306,15 +355,39 @@ describe('Connect apps dialog', () => {
     )
     await view.findByRole('button', { name: 'Gmail' })
     await click(view.getByRole('button', { name: 'Gmail' }))
-    const connect = await view.findByRole('button', { name: 'Connect Gmail' })
-    expect(view.queryByText(/Choose Advanced, then Go to Maru/)).toBeNull()
+    expect(await view.findByRole('switch', { name: 'Use my own Google client' })).toBeTruthy()
+    fireEvent.change(view.getByLabelText('Gateway URL'), {
+      target: { value: 'https://gateway.example.com/mcp/gmail' },
+    })
     expect(view.queryByRole('switch', { name: 'Use my own Google client' })).toBeNull()
-    await click(connect)
+    await click(view.getByRole('button', { name: 'Connect Gmail' }))
     await vi.waitFor(() => {
       expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'primary' })
     })
     expect(urls).toEqual(['https://gateway.example.com/mcp/gmail'])
-    expect(view.queryByRole('link', { name: 'Open Google Cloud console' })).toBeNull()
+  })
+
+  it('opens Gmail with the gateway of an invite link filled', async () => {
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => ({
+        ok: true,
+        credential: { ...CREDENTIAL, resource: input.serverUrl },
+      })),
+    )
+    const view = openWindow(
+      <ConnectAppsDialog
+        api={api}
+        open
+        invite="https://gateway.example.com"
+        onOpenChange={() => undefined}
+      />,
+      api,
+    )
+    const field = await view.findByLabelText('Gateway URL')
+    expect((field as HTMLInputElement).value).toBe('https://gateway.example.com')
+    expect(view.getByRole('button', { name: 'Connect Gmail' })).toBeTruthy()
+    expect(server.connectionAdds).toEqual([])
   })
 
   it('keeps a failed sign-in on the page with Retry', async () => {
@@ -330,6 +403,9 @@ describe('Connect apps dialog', () => {
     )
     await view.findByRole('button', { name: 'Gmail' })
     await click(view.getByRole('button', { name: 'Gmail' }))
+    fireEvent.change(await view.findByLabelText('Gateway URL'), {
+      target: { value: 'https://gateway.example.com' },
+    })
     await click(await view.findByRole('button', { name: 'Connect Gmail' }))
     expect((await view.findByRole('alert')).textContent).toContain('The window was closed.')
     expect(view.getByRole('button', { name: 'Retry Gmail' })).toBeTruthy()
