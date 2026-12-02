@@ -91,6 +91,18 @@ export const STATES = [
   },
   { id: "bot-info", scenario: "server", enter: ["bot-info"] },
   { id: "bot-info-rail", scenario: "default", enter: ["bot-info-rail"] },
+  { id: "title-chip-info-closed", scenario: "default", enter: ["bot-info-rail", "closed"] },
+  { id: "bot-menu", scenario: "default", enter: ["bot-menu", "Study"] },
+  {
+    id: "team-menu",
+    scenario: "group",
+    enter: ["team-menu", "Design review, 3 bots"],
+  },
+  {
+    id: "team-rename",
+    scenario: "group",
+    enter: ["team-rename", "Design review, 3 bots"],
+  },
   { id: "bot-info-rail-library", scenario: "default", enter: ["bot-info-rail", "library"] },
   { id: "bot-info-rail-soul", scenario: "default", enter: ["bot-info-rail", "soul"], reveal: ".bot-info-soul-history" },
   { id: "chat-soul-change", scenario: "soul", enter: null, reveal: ".system-line-soul" },
@@ -1337,6 +1349,28 @@ export async function enterState(action, arg, mac) {
       };
       tick();
     });
+  const openBotInfoDialog = async (name) => {
+    const bot = [...document.querySelectorAll(".sidebar button")].find((button) =>
+      (button.getAttribute("aria-label") || "").startsWith(name),
+    );
+    if (!bot) throw new Error(`no sidebar button matching ${name}`);
+    bot.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 24,
+        clientY: 24,
+      }),
+    );
+    const item = await wait(
+      () =>
+        [...document.querySelectorAll("[role='menuitem']")].find(
+          (el) => el.textContent.trim() === "Bot info",
+        ),
+      "Bot info menu item",
+    );
+    item.click();
+  };
   const chord = (key, code, altKey = false) =>
     window.dispatchEvent(
       new KeyboardEvent("keydown", {
@@ -2604,10 +2638,11 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector('.titlebar [aria-controls="bot-info-rail"]'),
       "bot info rail toggle",
     );
-    if (toggle.getAttribute("aria-expanded") === "true") {
+    if (toggle.getAttribute("aria-pressed") === "true") {
       toggle.click();
-      await wait(() => toggle.getAttribute("aria-expanded") === "false", "bot info rail closed");
+      await wait(() => toggle.getAttribute("aria-pressed") === "false", "bot info rail closed");
     }
+    if (arg === "closed") return true;
     toggle.click();
     const rail = await wait(() => document.querySelector("#bot-info-rail"), "bot info rail");
     if (arg === "library" || arg === "soul") {
@@ -2632,21 +2667,47 @@ export async function enterState(action, arg, mac) {
       "Operations server bot",
     );
     bot.click();
-    const pill = await wait(
-      () => {
-        const chip = document.querySelector(".titlebar button.context-chip");
-        return chip && (chip.getAttribute("aria-label") || "").startsWith("Operations")
-          ? chip
-          : null;
-      },
-      "Operations title pill",
-    );
-    pill.click();
+    await openBotInfoDialog("Operations");
     await wait(
       () => document.querySelector(".bot-info [aria-label='Routines']"),
       "bot info routines",
     );
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "bot-menu" || action === "team-menu" || action === "team-rename") {
+    const target = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith(arg),
+        ),
+      `${arg} sidebar row`,
+    );
+    target.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 24,
+        clientY: 24,
+      }),
+    );
+    const find = (name) =>
+      [...document.querySelectorAll("[role='menuitem']")].find(
+        (el) => el.textContent.trim() === name,
+      );
+    if (action !== "team-rename") {
+      const danger = await wait(
+        () => find(action === "team-menu" ? "Delete team" : "Delete bot"),
+        "delete menu item",
+      );
+      if (danger.getAttribute("data-tone") !== "danger") {
+        throw new Error("delete menu item is not in the danger tone");
+      }
+      return true;
+    }
+    const rename = await wait(() => find("Rename team"), "Rename team menu item");
+    rename.click();
+    await wait(() => document.querySelector(".group-dialog input"), "team rename dialog");
     return true;
   }
   if (action === "edit-bot") {
@@ -2668,9 +2729,9 @@ export async function enterState(action, arg, mac) {
     const item = await wait(
       () =>
         [...document.querySelectorAll("[role='menuitem']")].find(
-          (el) => el.textContent.trim() === "Edit agent",
+          (el) => el.textContent.trim() === "Rename bot",
         ),
-      "Edit agent menu item",
+      "Rename bot menu item",
     );
     item.click();
     await wait(() => document.querySelector(".new-bot-dialog .new-bot-preview"), "bot edit dialog");
@@ -2695,16 +2756,7 @@ export async function enterState(action, arg, mac) {
       if (arg === "running") globalThis.__maruRoutinePace = "hang";
       else delete globalThis.__maruRoutinePace;
       const before = document.querySelectorAll(".thread-scroll .message-routine").length;
-      const pill = await wait(
-        () => {
-          const chip = document.querySelector(".titlebar button.context-chip");
-          return chip && (chip.getAttribute("aria-label") || "").startsWith("Operations")
-            ? chip
-            : null;
-        },
-        "Operations title pill",
-      );
-      pill.click();
+      await openBotInfoDialog("Operations");
       const run = await wait(
         () => document.querySelector(".bot-info button[aria-label='Run Morning digest now']"),
         "Run Morning digest now",
@@ -2752,16 +2804,7 @@ export async function enterState(action, arg, mac) {
       }[arg];
       if (!routine) throw new Error(`unknown routine kind ${arg}`);
       const [name, fields] = routine;
-      const pill = await wait(
-        () => {
-          const chip = document.querySelector(".titlebar button.context-chip");
-          return chip && (chip.getAttribute("aria-label") || "").startsWith("Operations")
-            ? chip
-            : null;
-        },
-        "Operations title pill",
-      );
-      pill.click();
+      await openBotInfoDialog("Operations");
       await wait(
         () => document.querySelector(".bot-info [aria-label='Routines']"),
         "bot info routines",

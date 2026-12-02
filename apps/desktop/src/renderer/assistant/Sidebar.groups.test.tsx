@@ -169,7 +169,7 @@ describe('Sidebar groups', () => {
     const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
 
     fireEvent.contextMenu(row)
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit team' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename team' }))
     const edit = screen.getByRole('dialog', { name: 'Edit team' })
     fireEvent.change(within(edit).getByDisplayValue('Desk'), { target: { value: 'Front desk' } })
     fireEvent.click(within(edit).getByRole('button', { name: 'Save' }))
@@ -235,7 +235,7 @@ describe('Sidebar groups', () => {
 
       fireEvent.click(within(createDialog).getByRole('button', { name: 'Cancel' }))
       fireEvent.contextMenu(await screen.findByRole('button', { name: 'Desk, 2 bots' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit team' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename team' }))
       const editDialog = screen.getByRole('dialog', { name: 'Edit team' })
       const editInput = within(editDialog).getByDisplayValue('Desk')
       const editInputStyle = getComputedStyle(editInput)

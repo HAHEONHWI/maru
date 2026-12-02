@@ -314,7 +314,7 @@ function GroupRow({
               {t('common.open')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
-              {t('sidebar.editTeam')}
+              {t('sidebar.renameTeam')}
             </DropdownMenu.Item>
             <DropdownMenu.Item
               className="menu-item"
@@ -452,7 +452,7 @@ function BotMenu({
               {t('sidebar.botInfo')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
-              {t('sidebar.editAgent')}
+              {t('sidebar.renameBot')}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item
@@ -494,7 +494,7 @@ function PinnedRow({
   onInfo(): void
   onDelete(): void
 }) {
-  const t = useT()
+  useT()
   const state = useAssistantState()
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
@@ -563,16 +563,6 @@ function PinnedRow({
           {!rail && <span className="pinned-bot-name">{appearance.displayName}</span>}
         </button>
       </Hint>
-      {!rail && (
-        <IconButton
-          className="icon-button pinned-bot-unpin"
-          label={t('sidebar.unpin')}
-          aria-description={appearance.displayName}
-          icon="pin"
-          iconSize={12}
-          onClick={() => unpinAgent(agent.id)}
-        />
-      )}
     </BotMenu>
   )
 }
