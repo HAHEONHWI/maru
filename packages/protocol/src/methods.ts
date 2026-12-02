@@ -22,6 +22,9 @@ import {
   secretCard,
   soul,
   soulApply,
+  handoffMode,
+  handoffDefault,
+  handoffRoute,
   soulChange,
   soulSection,
   soulText,
@@ -259,7 +262,7 @@ export const METHODS = {
     result: object({ templates: array(botTemplate) }),
   },
   "bot.update": {
-    params: object({ id, key }, { name: label, ...botSettings, checkIn: nullable(checkInMinutes) }),
+    params: object({ id, key }, { name: label, ...botSettings, checkIn: nullable(checkInMinutes), handoff: nullable(handoffMode) }),
     result: bot,
   },
   "bot.delete": {
@@ -311,6 +314,14 @@ export const METHODS = {
   "bot.soul.resolve": {
     params: object({ id, change: id, decision: oneOf(["approve", "deny"] as const), key }),
     result: object({ change: soulChange }),
+  },
+  "handoff.answer": {
+    params: object({ message: id, choice: oneOf(["hand", "keep"] as const), key }),
+    result: object({ route: handoffRoute }),
+  },
+  "handoff.undo": {
+    params: object({ message: id, bot: id, key }),
+    result: object({ route: handoffRoute }),
   },
   "profile.read": {
     params: empty,
@@ -693,7 +704,7 @@ export const METHODS = {
         device: nullable(id),
         folder: nullable(filePath),
       },
-      { ...watermark, tasks: taskModels, resume: boolean, soulApply },
+      { ...watermark, tasks: taskModels, resume: boolean, soulApply, handoff: object({ default: handoffDefault }) },
     ),
   },
   "settings.update": {
@@ -709,6 +720,7 @@ export const METHODS = {
         image: nullable(chainEntry),
         resume: boolean,
         soulApply,
+        handoff: object({ default: handoffDefault }),
       },
     ),
     result: settings,
