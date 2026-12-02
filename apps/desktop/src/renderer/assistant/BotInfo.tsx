@@ -1,23 +1,30 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Switch from '@radix-ui/react-switch'
 import * as Tabs from '@radix-ui/react-tabs'
+import { HANDOFF_MODES, type HandoffMode } from '@chaeyn/maru-protocol'
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Agent } from '../../shared/assistant'
+import { DEFAULT_CHOICE } from '../../shared/session-settings'
 import type { MemoryItemSummary } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
 import { useResolvedAppearance } from './agentAppearance'
 import { AgentAvatar, Avatar } from './Avatar'
 import { botComputerStore, isComputerActive, useBotComputerStore } from './botComputerModel'
+import { ChoiceMenu } from './ChatControls'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
 import { EditAgentDialog } from './EditAgentDialog'
+import { getHandoffApi } from './handoffClient'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
 import { RoutineDialog } from './RoutineDialog'
 import { RoutineRow } from './RoutineRow'
 import { SoulPanel } from './SoulPanel'
 import { selectRoutines } from './store'
 import type { SettingsSection } from './Sidebar'
+import { showToast } from './toasts'
 import { IconButton } from './ui'
-import { useT } from '../i18n'
+import { useServerSettings } from './useServerSettings'
+import { useServerFeature } from '../update/useServerFeature'
+import { useT, type MessageKey } from '../i18n'
 import './bot-computer.css'
 
 const WORK_TYPES: readonly { type: MemoryType; label: string }[] = [
@@ -133,6 +140,71 @@ function BotRoutines({ agentId }: { agentId: string }) {
   )
 }
 
+const HANDOFF_LABEL: Record<HandoffMode, MessageKey> = {
+  ask: 'sidebar.info.handoffAsk',
+  auto: 'sidebar.info.handoffAuto',
+  off: 'sidebar.info.handoffOff',
+}
+
+type SavedHandoff = {
+  readonly from: HandoffMode | undefined
+  readonly mode: HandoffMode | undefined
+}
+
+function BotHandoff({ agent }: { agent: Agent }) {
+  const t = useT()
+  const feature = useServerFeature('handoff.answer')
+  const { serverSettings = null } = useAssistant()
+  const settings = useServerSettings(serverSettings)
+  const [saved, setSaved] = useState<SavedHandoff | null>(null)
+  const [saving, setSaving] = useState(false)
+  const api = getHandoffApi()
+  if (feature.kind === 'missing' || !api) return null
+  const mode = saved && saved.from === agent.handoff ? saved.mode : agent.handoff
+  const fallback =
+    settings.state === 'ready' || settings.state === 'offline'
+      ? settings.defaults?.handoff
+      : undefined
+  const select = async (id: string) => {
+    setSaving(true)
+    const result = await api.setMode(agent.id, HANDOFF_MODES.find((known) => known === id) ?? null)
+    setSaving(false)
+    if (result.ok) setSaved({ from: agent.handoff, mode: result.value ?? undefined })
+    else {
+      showToast(t('system.defaults.couldntSave', { error: result.error }), undefined, {
+        tone: 'error',
+      })
+    }
+  }
+  return (
+    <Section title={t('sidebar.info.handoff')}>
+      <ChoiceMenu
+        name={t('sidebar.info.handoffName')}
+        text={t(mode ? HANDOFF_LABEL[mode] : 'sidebar.info.handoffDefault')}
+        availability={
+          feature.kind === 'checking'
+            ? { ok: false, reason: t('common.loading') }
+            : saving
+              ? { ok: false, reason: t('common.saving') }
+              : { ok: true }
+        }
+        items={[
+          {
+            id: DEFAULT_CHOICE,
+            label: t('sidebar.info.handoffDefault'),
+            ...(fallback ? { detail: t(HANDOFF_LABEL[fallback]) } : {}),
+          },
+          ...HANDOFF_MODES.map((known) => ({ id: known, label: t(HANDOFF_LABEL[known]) })),
+        ]}
+        value={mode ?? DEFAULT_CHOICE}
+        align="start"
+        side="bottom"
+        onSelect={(id) => void select(id)}
+      />
+    </Section>
+  )
+}
+
 export function BotInfoRail({
   agent,
   onClose,
@@ -201,6 +273,7 @@ export function BotInfoRail({
           </Section>
         </Tabs.Content>
         <Tabs.Content className="rail-scroll bot-info-rail-content" value="soul">
+          <BotHandoff agent={agent} />
           <Section title={t('sidebar.info.soul')}>
             <SoulPanel bot={agent.id} />
           </Section>

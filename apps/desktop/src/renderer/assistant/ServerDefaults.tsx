@@ -1,9 +1,8 @@
 import * as Switch from '@radix-ui/react-switch'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   SERVER_EFFORTS,
   type ServerDefaultsPatch,
-  type ServerSettingsApi,
   type ServerSettingsSnapshot,
 } from '../../shared/server-settings'
 import { DEFAULT_CHOICE, thinkingLabel, type Availability } from '../../shared/session-settings'
@@ -13,22 +12,9 @@ import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
 import { Group, Row } from './ui'
 import { useServerDevices } from './useServerDevices'
+import { useServerSettings } from './useServerSettings'
+import { useServerFeature } from '../update/useServerFeature'
 import { t, useT } from '../i18n'
-
-function useServerSettings(api: ServerSettingsApi | null): ServerSettingsSnapshot {
-  const [snapshot, setSnapshot] = useState<ServerSettingsSnapshot>({ state: 'off' })
-  useEffect(() => {
-    if (!api) return
-    let live = true
-    const off = api.onChange((next) => live && setSnapshot(next))
-    void api.snapshot().then((next) => live && setSnapshot(next))
-    return () => {
-      live = false
-      off()
-    }
-  }, [api])
-  return snapshot
-}
 
 function availabilityOf(snapshot: ServerSettingsSnapshot, saving: boolean): Availability {
   switch (snapshot.state) {
@@ -49,6 +35,7 @@ export function ServerDefaults() {
   const { serverSettings = null } = useAssistant()
   const snapshot = useServerSettings(serverSettings)
   const devices = useServerDevices()
+  const handoff = useServerFeature('handoff.answer')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -163,6 +150,35 @@ export function ServerDefaults() {
           onSelect={(id) => void save({ soulApply: id === 'approve' ? 'approve' : 'auto' })}
         />
       </Row>
+      {handoff.kind === 'ready' && (
+        <Row
+          label={t('system.defaults.handoff')}
+          description={t('system.defaults.handoffDescription')}
+        >
+          <ChoiceMenu
+            name={t('system.defaults.handoffName')}
+            icon="settings"
+            text={
+              defaults
+                ? t(
+                    defaults.handoff === 'auto'
+                      ? 'system.defaults.handoffAuto'
+                      : 'system.defaults.handoffAsk',
+                  )
+                : t('common.loading')
+            }
+            availability={availability}
+            items={[
+              { id: 'ask', label: t('system.defaults.handoffAsk') },
+              { id: 'auto', label: t('system.defaults.handoffAuto') },
+            ]}
+            value={defaults?.handoff ?? ''}
+            align="end"
+            side="bottom"
+            onSelect={(id) => void save({ handoff: id === 'auto' ? 'auto' : 'ask' })}
+          />
+        </Row>
+      )}
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />

@@ -48,6 +48,7 @@ import { seedBotGroups } from './groups'
 import { applyQueueAction } from './messageQueueModel'
 import { workStepsFixture } from './workStepsFixture'
 import { usageLimitFixture } from './usageLimitFixture'
+import { FAKE_HANDOFF_ROUTES, type FakeHandoffKind } from './handoffClient'
 
 export const FAKE_UPLOAD_HOLD_PREFIX = 'uploading-'
 export const FAKE_UPLOAD_FAIL_PREFIX = 'failing-'
@@ -1349,6 +1350,12 @@ function seedDraftCards(start: number): Message[] {
 
 const LONG_THREAD_KEY = 'agent:chief:main'
 
+const FAKE_HANDOFF_ASKS: Record<FakeHandoffKind, string> = {
+  one: 'Can you check my essay outline for history class?',
+  two: 'Find two recent papers on sleep and memory, and draft a short post for the team blog.',
+  auto: 'Here is the feedback on my physics homework. What should I fix first?',
+}
+
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))
 
 function demoModel(
@@ -1495,6 +1502,7 @@ export type FakeAssistantOptions = {
   lineBreaks?: boolean
   newerKind?: boolean
   soulChange?: boolean
+  handoff?: FakeHandoffKind
   uuidBots?: boolean
   queued?: boolean
   terminalWait?: boolean
@@ -1585,6 +1593,14 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       msg('system', 'SOUL change waits for approval: Where my outputs live', at(0, 18, 5), {
         soul: { bot: 'chief', change: 'soul-3', section: 'outputs', status: 'pending' },
       }),
+    ]
+  }
+  if (!empty && options.handoff) {
+    const route = FAKE_HANDOFF_ROUTES[options.handoff]
+    const text = route.parts.map((part) => `${part.name}: ${part.reason}`).join('\n')
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', FAKE_HANDOFF_ASKS[options.handoff], at(0, 18, 2), { id: route.message }),
+      msg('system', text, at(0, 18, 3), { route }),
     ]
   }
   if (!empty && options.newerKind === true) {
