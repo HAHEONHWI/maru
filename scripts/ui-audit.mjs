@@ -267,6 +267,12 @@ export const STATES = [
     enter: ["settings-search"],
   },
   {
+    id: "settings-advanced-collapsed",
+    scenario: "default",
+    localizedEntry: true,
+    enter: ["settings-advanced-collapsed"],
+  },
+  {
     id: "settings-general-server",
     scenario: "server-settings",
     enter: ["settings", "General"],
@@ -4138,6 +4144,19 @@ export async function enterState(action, arg, mac) {
     return wait(
       () => document.querySelectorAll(".modal [role='tab']").length === 1,
       "one matching settings tab",
+    );
+  }
+  if (action === "settings-advanced-collapsed") {
+    const korean = document.documentElement.lang === "ko";
+    await enterState("settings", korean ? "일반" : "General", mac);
+    const toggle = await wait(
+      () => document.querySelector(".modal-advanced-toggle"),
+      "advanced toggle",
+    );
+    if (toggle.getAttribute("aria-expanded") === "true") toggle.click();
+    return wait(
+      () => toggle.getAttribute("aria-expanded") === "false",
+      "advanced collapsed",
     );
   }
   if (action === "settings") {
