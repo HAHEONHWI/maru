@@ -1494,6 +1494,7 @@ export type FakeAssistantOptions = {
   wideReply?: boolean
   lineBreaks?: boolean
   newerKind?: boolean
+  soulChange?: boolean
   uuidBots?: boolean
   queued?: boolean
   terminalWait?: boolean
@@ -1572,6 +1573,18 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         'What: launch checklist is ready\nDue: Friday 5 pm\nLink: https://example.com/launch/checklist',
         at(0, 18, 3),
       ),
+    ]
+  }
+  if (!empty && options.soulChange === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'From now on, put the links first in the weekly report.', at(0, 18, 2)),
+      msg('system', 'Updated SOUL: How I work', at(0, 18, 3), {
+        soul: { bot: 'chief', change: 'soul-2', section: 'how-i-work', status: 'applied' },
+      }),
+      msg('assistant', 'Got it. Links go first from this week on.', at(0, 18, 4)),
+      msg('system', 'SOUL change waits for approval: Where my outputs live', at(0, 18, 5), {
+        soul: { bot: 'chief', change: 'soul-3', section: 'outputs', status: 'pending' },
+      }),
     ]
   }
   if (!empty && options.newerKind === true) {

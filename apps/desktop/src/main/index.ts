@@ -72,6 +72,8 @@ import { createTaskModelsService } from './server/task-models'
 import { registerTaskModelsIpc } from './server/task-models-ipc'
 import { createVaultService } from './server/vault'
 import { registerVaultIpc } from './server/vault-ipc'
+import { createSoulService } from './server/soul'
+import { registerSoulIpc } from './server/soul-ipc'
 import { registerSecretsIpc } from './server/secrets-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerLinuxDesktopIpc } from './server/linux-desktop-ipc'
@@ -564,6 +566,10 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     service: createVaultService(maruServerAccountSource(maruServer)),
   })
+  const stopSoulIpc = registerSoulIpc({
+    ipc: ipcMain,
+    service: createSoulService(maruServerAccountSource(maruServer)),
+  })
   const stopSecretsIpc = registerSecretsIpc({
     ipc: ipcMain,
     source: maruServerAccountSource(maruServer),
@@ -572,6 +578,7 @@ async function runApp(): Promise<void> {
   app.on('will-quit', () => {
     stopSecretsIpc()
     stopVaultIpc()
+    stopSoulIpc()
     stopTaskModelsIpc()
     taskModels.stop()
     stopServerSettingsIpc()

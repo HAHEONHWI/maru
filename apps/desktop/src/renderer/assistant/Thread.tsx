@@ -34,6 +34,7 @@ import { providerMarkId } from './provider-mark-paths'
 import { ProviderMark } from './provider-marks'
 import { Bubble } from './MessageBubble'
 import { SystemEvent } from './SystemEvent'
+import { SoulChangeRow } from './SoulChangeRow'
 import {
   EMPTY_MENTION_MEMBERS,
   ThreadContext,
@@ -272,6 +273,7 @@ const Item = memo(function Item({
         </div>
       )
     case 'system-line':
+      if (item.message.soul) return <SoulChangeRow event={item.message.soul} />
       return item.modelChange ? (
         <p className="system-line system-line-model-change">
           <span>

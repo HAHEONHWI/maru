@@ -13,6 +13,7 @@ import { EditAgentDialog } from './EditAgentDialog'
 import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
 import { RoutineDialog } from './RoutineDialog'
 import { RoutineRow } from './RoutineRow'
+import { SoulPanel } from './SoulPanel'
 import { selectRoutines } from './store'
 import type { SettingsSection } from './Sidebar'
 import { IconButton } from './ui'
@@ -161,6 +162,7 @@ export function BotInfoRail({
         <Tabs.List className="bot-info-rail-tabs" aria-label={t('sidebar.botInfo')}>
           <Tabs.Trigger value="activity">{t('sidebar.info.activity')}</Tabs.Trigger>
           <Tabs.Trigger value="library">{t('composer.library')}</Tabs.Trigger>
+          <Tabs.Trigger value="soul">{t('sidebar.info.soul')}</Tabs.Trigger>
         </Tabs.List>
         <Tabs.Content className="rail-scroll bot-info-rail-content" value="activity">
           <BotRoutines agentId={agent.id} />
@@ -196,6 +198,11 @@ export function BotInfoRail({
             <button type="button" className="link-button" onClick={onOpenMemory}>
               {t('sidebar.info.openMemory')}
             </button>
+          </Section>
+        </Tabs.Content>
+        <Tabs.Content className="rail-scroll bot-info-rail-content" value="soul">
+          <Section title={t('sidebar.info.soul')}>
+            <SoulPanel bot={agent.id} />
           </Section>
         </Tabs.Content>
       </Tabs.Root>

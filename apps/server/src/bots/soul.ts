@@ -45,6 +45,12 @@ const PROMPT_READ_CAP = SOUL_CAP * 4;
 const UNTRUSTED_CAP = 2_000_000;
 const HISTORY_LIMIT = 50;
 const locks = new Map<string, Promise<unknown>>();
+const ROW_LINES: Readonly<Record<SoulChange["status"], string>> = {
+  applied: "Updated SOUL",
+  pending: "SOUL change waits for approval",
+  rejected: "Declined SOUL change",
+  reverted: "Reverted SOUL",
+};
 
 export function soulFile(dataDir: string, botId: string): string {
   return join(botFolder(dataDir, botId), "memory", "SOUL.md");
@@ -360,14 +366,8 @@ function noteChange(host: SoulHost, change: SoulChange, status: SoulChange["stat
   const conversationId = mainConversation(host.db, change.bot);
   if (conversationId === null) return;
   const heading = SOUL_HEADINGS[change.section];
-  const line =
-    status === "pending"
-      ? `SOUL change waits for approval: ${heading}`
-      : status === "rejected"
-        ? `Declined SOUL change: ${heading}`
-        : change.source === "revert"
-          ? `Reverted SOUL: ${heading}`
-          : `Updated SOUL: ${heading}`;
+  const shown = status === "applied" && change.source === "revert" ? "reverted" : status;
+  const line = `${ROW_LINES[shown]}: ${heading}`;
   const now = host.now().toISOString();
   withTransaction(host.db, () => {
     const id = randomUUID();
@@ -378,7 +378,7 @@ function noteChange(host: SoulHost, change: SoulChange, status: SoulChange["stat
       authorBotId: null,
       turnId: null,
       text: line,
-      data: { type: "soul-change", soul: { change: change.id, section: change.section, status } },
+      data: { type: "soul-change", soul: { bot: change.bot, change: change.id, section: change.section, status: shown } },
       createdAt: now,
       unread: false,
     });

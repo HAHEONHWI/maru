@@ -85,7 +85,7 @@ describe("maru soul set", () => {
     expect(readFileSync(soulFile(host.dataDir, botId), "utf8")).toContain("## How I work\n- Short reports.\n");
     expect(readSoul(host, botId).sections["how-i-work"]).toBe("- Short reports.");
     const rows = readConversationPage(host.db, { conversation: conversationId }).messages.filter((row) => row.kind === "event");
-    expect(rows.at(-1)).toMatchObject({ type: "soul-change", text: "Updated SOUL: How I work", soul: { change: change.id, status: "applied" } });
+    expect(rows.at(-1)).toMatchObject({ type: "soul-change", text: "Updated SOUL: How I work", soul: { bot: botId, change: change.id, status: "applied" } });
     const again = await updateSoul(host, caller, { section: "how-i-work", text: "- Short reports.", key: "k1" });
     expect(again.id).toBe(change.id);
   });

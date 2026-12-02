@@ -241,7 +241,7 @@ export const sampleMessages: readonly Message[] = [
     seq: 8,
     type: "soul-change",
     text: "Updated SOUL: How I work",
-    soul: { change: "soul-1", section: "how-i-work", status: "applied" },
+    soul: { bot: "bot-test", change: "soul-1", section: "how-i-work", status: "applied" },
   },
   {
     ...messageBase,

@@ -405,7 +405,7 @@ export const soulSections = object({
 export type SoulSections = Infer<typeof soulSections>;
 export const soul = object({ text, sections: soulSections, extra: text, bytes: count, cap: count });
 export type Soul = Infer<typeof soul>;
-export const soulEvent = object({ change: id, section: soulSection, status: oneOf(SOUL_STATUSES) });
+export const soulEvent = object({ bot: id, change: id, section: soulSection, status: oneOf(SOUL_STATUSES) });
 export type SoulEvent = Infer<typeof soulEvent>;
 
 export const message = tagged("kind", {

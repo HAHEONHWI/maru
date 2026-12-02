@@ -1,4 +1,4 @@
-import type { Attachment } from '@chaeyn/maru-protocol'
+import type { Attachment, SoulEvent } from '@chaeyn/maru-protocol'
 import type { BotTemplateView } from './bot-templates'
 import { t } from './i18n'
 import type {
@@ -313,6 +313,7 @@ export type Message = {
   handoffReply?: { bot: string; name: string; conversation: string }
   handoffInbound?: boolean
   queuePosition?: number
+  soul?: SoulEvent
 }
 
 export type BotExchange = {
