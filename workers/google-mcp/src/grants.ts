@@ -15,6 +15,7 @@ import {
 import { ACCESS_TTL_SECONDS, REFRESH_TTL_SECONDS, type GatewayEnv } from "./env.js";
 import { isProps, type GoogleProps } from "./google.js";
 import type { Kv } from "./kv.js";
+import { recordGrant } from "./allow.js";
 
 export type ClientRecord = {
   readonly clientId: string;
@@ -141,6 +142,7 @@ export async function issueCode(env: GatewayEnv, txn: TxnRecord, props: GooglePr
   };
   await env.kv.put(`grant:${grantId}`, JSON.stringify(grant), REFRESH_TTL_SECONDS);
   await env.kv.put(`refresh:${refreshHash}`, grantId, REFRESH_TTL_SECONDS);
+  await recordGrant(env.kv, props.email, grantId);
   const codeRecord: CodeRecord = {
     grantId,
     clientId: txn.clientId,

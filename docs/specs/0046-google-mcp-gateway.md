@@ -158,13 +158,13 @@ Owner decision 2026-12-02 (#1347, [ADR 0027](../adr/0027-google-gateway-invite-o
 
 ### The owner's script
 
-`workers/google-mcp/scripts/allow-list.mjs`, run from `workers/google-mcp`:
+`workers/google-mcp/scripts/allow-list.ts`, run from `workers/google-mcp`:
 
 | Command | What it does |
 | --- | --- |
-| `node scripts/allow-list.mjs add <email or @domain> [--note <text>]` | Writes `allow:<hash>` with `{ "note", "added" }`. The note is the owner's own reminder, such as a first name; the script refuses a note that contains `@` |
-| `node scripts/allow-list.mjs remove <email or @domain>` | Deletes `allow:<hash>`, then each grant in `account:<hash>` (its `grant:`, `refresh:`, and `access:` keys), then the index |
-| `node scripts/allow-list.mjs list` | Prints each entry's hash, note, and date |
+| `node scripts/allow-list.ts add <email or @domain> [--note <text>]` | Writes `allow:<hash>` with `{ "note", "added" }`. The note is the owner's own reminder, such as a first name; the script refuses a note that contains `@` |
+| `node scripts/allow-list.ts remove <email or @domain>` | Deletes `allow:<hash>`, then each grant in `account:<hash>` (its `grant:`, `refresh:`, and `access:` keys), then the index |
+| `node scripts/allow-list.ts list` | Prints each entry's hash, note, and date |
 
 The script runs `npx wrangler kv key ... --binding OAUTH_KV --remote` (`--local` for `wrangler dev`). `MARU_WRANGLER` overrides the Wrangler command, for tests. It writes nothing but the keys above.
 
@@ -242,7 +242,7 @@ The repository ships no Google client id, client secret, or account id.
 3. Later: an unverified app serves at most 100 users. Before that, submit the app for verification; Gmail and Drive are restricted scopes, so it needs a CASA security assessment (yearly).
 4. Install `gwscli`, run `gwscli auth setup` and `gwscli auth login gmail send_message people get_user_profile`, then `node plugins/maru-mail-send/skills/maru-mail-send/scripts/send.mjs --accounts` (prints the account) and a `--preview`.
 5. Before 2027-02-01, move every gateway account to the `-mcp` connectors as in [The cut-over](#the-cut-over-on-2027-02-01). After that date, deploy the Worker once, then remove the gateway code.
-6. Gateway access: before deploying the Worker with the allow list, add every invited account with `node scripts/allow-list.mjs add <email>` from `workers/google-mcp`, then deploy. Accounts not on the list stop working at their next refresh. Send each invited person `maru://connect/google?gateway=<your gateway URL>`.
+6. Gateway access: before deploying the Worker with the allow list, add every invited account with `node scripts/allow-list.ts add <email>` from `workers/google-mcp`, then deploy. Accounts not on the list stop working at their next refresh. Send each invited person `maru://connect/google?gateway=<your gateway URL>`.
 
 ### Verified live by the owner (2026-11-27)
 

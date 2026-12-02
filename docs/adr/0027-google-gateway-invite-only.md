@@ -13,7 +13,7 @@ The catalog Gmail, Google Calendar, and Google Drive connectors pointed at the m
 1. **No hosted URL by default.** The catalog gateway connectors point at a placeholder address on the reserved `.invalid` domain, which never resolves. A fresh install reaches a gateway only after the person types its URL or opens an invite link.
 2. **The gateway is chosen per connection.** A gateway connection keeps the gateway's issuer (`connections.issuer`, already stored by the OAuth sign-in). The server calls `<issuer>/mcp/<product>` for it. No new column, no new protocol method.
 3. **The gateway admits only allow-listed accounts.** After Google sign-in, `/callback` compares the verified email with an allow list in the Worker's KV and issues no grant for an account that is not on it. The token endpoint and the MCP routes check the list again, so removing an account stops its grants at once. The list holds SHA-256 hashes of the normalised email or `@domain`, not the addresses.
-4. **The owner manages the list with a script** (`workers/google-mcp/scripts/allow-list.mjs`) over Wrangler's KV commands. Removing an entry also deletes the grants recorded for it. There is no admin route on the Worker.
+4. **The owner manages the list with a script** (`workers/google-mcp/scripts/allow-list.ts`) over Wrangler's KV commands. Removing an entry also deletes the grants recorded for it. There is no admin route on the Worker.
 
 ## Consequences
 

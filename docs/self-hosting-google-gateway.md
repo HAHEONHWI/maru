@@ -31,10 +31,10 @@ npx wrangler secret put COOKIE_KEY
 The gateway admits only the Google accounts on its allow list, and an empty list admits nobody. Add your own account first:
 
 ```sh
-node scripts/allow-list.mjs add you@example.com --note me
-node scripts/allow-list.mjs add @example.com --note "whole domain"
-node scripts/allow-list.mjs list
-node scripts/allow-list.mjs remove someone@example.com
+node scripts/allow-list.ts add you@example.com --note me
+node scripts/allow-list.ts add @example.com --note "whole domain"
+node scripts/allow-list.ts list
+node scripts/allow-list.ts remove someone@example.com
 ```
 
 `remove` also revokes the grants that account holds, and the gateway refuses that account at its next refresh or tool call. KV stores a SHA-256 hash of each entry, not the address, so `list` prints hashes and your notes. Add `--local` to work on the `wrangler dev` namespace.

@@ -1,3 +1,4 @@
+import { INVITE_ONLY, isAllowed } from "./allow.js";
 import { definitions, invoke, redactText, type Product } from "../../../catalog/google/server/tools.mjs";
 import { randomId } from "./crypto.js";
 import type { GatewayEnv } from "./env.js";
@@ -19,6 +20,10 @@ export async function handleMcp(request: Request, env: GatewayEnv, product: Prod
   const access = await openAccess(env, token);
   if (access === null || access.resource !== resourceFor(env, product) || access.props.product !== product) {
     return unauthorized(env, product, "sign in again");
+  }
+  if (!(await isAllowed(env.kv, access.props.email))) {
+    await revokeAccess(env, access);
+    return unauthorized(env, product, INVITE_ONLY);
   }
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") return json({ error: "unsupported_media_type" }, 415);

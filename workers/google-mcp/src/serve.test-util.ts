@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { addEntry } from "./allow.js";
 import type { GatewayEnv } from "./env.js";
 import { handle } from "./handler.js";
 import { MemoryKv } from "./kv.js";
@@ -26,6 +27,7 @@ export type EnvOverrides = {
   readonly tokenUrl?: string;
   readonly authorizeUrl?: string;
   readonly userInfoUrl?: string;
+  readonly allow?: readonly string[];
 };
 
 export function testEnv(overrides: EnvOverrides = {}): { readonly env: GatewayEnv; readonly kv: MemoryKv } {
@@ -89,6 +91,7 @@ export async function startGateway(overrides: EnvOverrides = {}): Promise<Gatewa
   if (env === undefined || kv === undefined) throw new Error("the gateway did not bind");
   const readyEnv = env;
   const readyKv = kv;
+  for (const entry of overrides.allow ?? ["@example.com"]) await addEntry(readyKv, entry, "", "2026-01-01T00:00:00.000Z");
   return {
     issuer,
     env: readyEnv,
