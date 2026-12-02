@@ -457,6 +457,17 @@ const appMenu: AppMenuApi = {
       ipcRenderer.removeListener(APP_MENU_CHANNELS.action, forward)
     }
   },
+  onInvite: (listener) => {
+    const forward = () => listener()
+    ipcRenderer.on(APP_MENU_CHANNELS.invite, forward)
+    return () => {
+      ipcRenderer.removeListener(APP_MENU_CHANNELS.invite, forward)
+    }
+  },
+  takeInvite: () =>
+    ipcRenderer
+      .invoke(APP_MENU_CHANNELS.takeInvite)
+      .then((value: unknown) => (typeof value === 'string' ? value : null)),
 }
 
 const localFiles: LocalFilesApi = {

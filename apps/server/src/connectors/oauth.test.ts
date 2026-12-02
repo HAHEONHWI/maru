@@ -322,6 +322,54 @@ describe("oauth connections", () => {
     expect(await secrets.get("connection/desk-1")).toBeNull();
   });
 
+  it("signs a placeholder gateway connector in to the connection's own gateway and calls it there", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    addConnector(
+      db,
+      { id: "gmail", title: "Gmail", auth: "oauth", target: { transport: "http", url: "https://gateway.invalid/mcp/gmail" } },
+      NOW,
+    );
+    const issuer = scriptedIssuer(`${ORIGIN}/mcp/gmail`);
+    const targets: string[] = [];
+    const mcp: McpClient = {
+      listTools(input) {
+        if (input.target.transport === "http") targets.push(input.target.url);
+        return Promise.resolve({ ok: true, tools: [tool] });
+      },
+      callTool(input) {
+        if (input.target.transport === "http") targets.push(input.target.url);
+        return Promise.resolve({ ok: true, result: { content: [] } });
+      },
+    };
+    const added = await addConnection(db, secrets, gmailParams("gmail-home", "home", ACCESS, REFRESH), NOW, {
+      fetch: issuer.fetch,
+      mcp,
+    });
+    expect(added).toMatchObject({ state: "connected", issuer: ORIGIN });
+    expect(await callConnection(db, secrets, mcp, "gmail-home", "gmail_search_messages", {}, NOW, issuer.fetch)).toMatchObject({
+      ok: true,
+    });
+    expect(targets).toEqual([`${ORIGIN}/mcp/gmail`, `${ORIGIN}/mcp/gmail`]);
+
+    const drive = gmailParams("gmail-drive", "drive", ACCESS, REFRESH);
+    drive.oauth.resource = `${ORIGIN}/mcp/drive`;
+    expect((await refusal(addConnection(db, secrets, drive, NOW, { fetch: issuer.fetch, mcp }))).message).toContain(
+      "the resource does not match",
+    );
+    const foreign = gmailParams("gmail-foreign", "foreign", ACCESS, REFRESH);
+    foreign.oauth.resource = "https://other.example.com/mcp/gmail";
+    expect((await refusal(addConnection(db, secrets, foreign, NOW, { fetch: issuer.fetch, mcp }))).message).toContain(
+      "the resource does not match",
+    );
+    const placeholder = gmailParams("gmail-none", "none", ACCESS, REFRESH);
+    placeholder.oauth.issuer = "https://gateway.invalid";
+    placeholder.oauth.resource = "https://gateway.invalid/mcp/gmail";
+    expect((await refusal(addConnection(db, secrets, placeholder, NOW, { fetch: issuer.fetch, mcp }))).message).toContain(
+      "the resource does not match",
+    );
+  });
+
   it("keeps two Gmail accounts on separate seals and leaves the other when one is removed", async () => {
     const db = open();
     const secrets = memorySecrets();

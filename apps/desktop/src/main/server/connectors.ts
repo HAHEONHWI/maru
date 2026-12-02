@@ -26,6 +26,13 @@ import {
   type ServerCustomConnector,
   type ServerThisMac,
 } from '../../shared/server-connectors'
+import {
+  GATEWAY_INVALID,
+  GATEWAY_NEEDED,
+  gatewayResource,
+  parseGatewayUrl,
+  placeholderProduct,
+} from '../../shared/google-workspace'
 import type { ServerSettingsSource } from './settings'
 import { findThisMac, type ThisMacPlace } from './this-mac'
 
@@ -81,6 +88,25 @@ function targetText(connector: Connector): string {
   const target = connector.target
   if (target.transport === 'http') return target.url
   return [target.command, ...target.args].join(' ')
+}
+
+function signInTarget(
+  connector: Connector,
+  url: string,
+  input: ServerConnectInput,
+  existing: Connection | undefined,
+): { url: string; reuse: boolean } | { error: string } {
+  const product = placeholderProduct(url)
+  if (product === null) return { url, reuse: true }
+  const typed = input.gateway?.trim() ?? ''
+  const remembered =
+    existing?.issuer ?? connector.connections.find((item) => item.issuer !== null)?.issuer ?? ''
+  const source = typed === '' ? remembered : typed
+  if (source === '') return { error: `${connector.title}: ${GATEWAY_NEEDED}` }
+  const gateway = parseGatewayUrl(source)
+  if (gateway === null) return { error: GATEWAY_INVALID }
+  const reuse = existing?.issuer !== undefined && parseGatewayUrl(existing.issuer ?? '') === gateway
+  return { url: gatewayResource(gateway, product), reuse }
 }
 
 function toView(connector: Connector): ServerConnector {
@@ -293,7 +319,9 @@ export function createServerConnectorsService(
     const existing =
       connector.connections.find((item) => item.id === input.connection) ??
       connector.connections.find((item) => item.label === input.label)
-    const clientId = input.clientId ?? existing?.clientId ?? undefined
+    const target = signInTarget(connector, connector.target.url, input, existing)
+    if ('error' in target) return { ok: false, error: target.error }
+    const clientId = input.clientId ?? (target.reuse ? existing?.clientId : undefined) ?? undefined
     const scope = existing && existing.scopes.length > 0 ? existing.scopes.join(' ') : undefined
     signing?.abort()
     const controller = new AbortController()
@@ -303,7 +331,7 @@ export function createServerConnectorsService(
       settle = resolve
     })
     const outcome = await signInOAuthOnce(connector, input, controller, result, {
-      url: connector.target.url,
+      url: target.url,
       clientId,
       scope,
     })

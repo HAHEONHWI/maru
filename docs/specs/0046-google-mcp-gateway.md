@@ -1,8 +1,8 @@
 # 0046. Google Workspace MCP
 
 - Status: accepted; the Google MCP path is built and switched off until the February 2027 cut-over
-- Date: 2026-11-28 (first version 2026-11-25, as the Google MCP gateway; reworked 2026-11-27 and 2026-11-28 after the owner's live test)
-- Issues: #847, #1012, #1058
+- Date: 2026-12-02 (first version 2026-11-25, as the Google MCP gateway; reworked 2026-11-27 and 2026-11-28 after the owner's live test; gateway access 2026-12-02)
+- Issues: #847, #1012, #1058, #1347
 
 ## Goal
 
@@ -15,7 +15,7 @@ The Google MCP path is in the repository and tested, but it does not ship as act
 With the switch off:
 
 - `readPlugin` drops the `gmail-mcp`, `calendar-mcp`, and `drive-mcp` connectors (a connector of that id on a `*.googleapis.com` URL) from the three Google plugins. The catalog, Connect apps, Settings, the in-place update, and the `google` split see only the gateway connectors, which work exactly as before this change. The plugin hash then carries a marker, so turning the switch on later re-runs the in-place update and inserts the `-mcp` connectors without a version bump.
-- The desktop shows no unverified-app note, no "Use my own Google client" switch, and no client guide; Connect apps connects Gmail, Calendar, and Drive through the gateway connector.
+- The desktop shows no unverified-app note, no "Use my own Google client" switch, and no client guide; Connect apps connects Gmail, Calendar, and Drive through the gateway connector, on the gateway URL the person gives ([Gateway access](#gateway-access)).
 - `scripts/google-client.mjs` writes no default client, so the desktop build workflows need no `MARU_GOOGLE_CLIENT_ID` or `MARU_GOOGLE_CLIENT_SECRET` and do not fail without them.
 - The 30-day removal of Workspace data (see [Data from Workspace](#data-from-workspace)) does not run, as on earlier releases.
 - `maru-brief` reads mail and calendar through the gateway connections: the `-mcp` connections it would prefer do not exist.
@@ -106,9 +106,9 @@ The catalog lists Google's tool names as the servers publish them on the `-mcp` 
 
 ## Two connectors until 2027-02-01
 
-- Each Google plugin has two connectors. `gmail`, `calendar`, and `drive` stay on the gateway (`https://google.maru.chaeyn.com/mcp/<product>`) with the gateway's tool names (`gmail_search_messages`, `calendar_list_events`, `drive_search_files`, ...), exactly as on releases before this change. `gmail-mcp`, `calendar-mcp`, and `drive-mcp` are new, on Google's servers above. Both are listed in Settings and both are callable by a bot.
+- Each Google plugin has two connectors. `gmail`, `calendar`, and `drive` stay on a gateway (the one each connection signed in to, see [Gateway access](#gateway-access)) with the gateway's tool names (`gmail_search_messages`, `calendar_list_events`, `drive_search_files`, ...), exactly as on releases before this change. `gmail-mcp`, `calendar-mcp`, and `drive-mcp` are new, on Google's servers above. Both are listed in Settings and both are callable by a bot.
 - The plugins move to `1.1.0`, so the in-place catalog update of spec [0028](0028-connectors.md) §3 inserts the `-mcp` connectors on the next daemon start. Gateway connections, their sealed credentials, ids, labels, notes, defaults, and tool rules are not touched; nobody becomes `needs_auth`. The old `google` plugin split (spec [0028](0028-connectors.md) §3) lands the gateway connectors and adds the `-mcp` connectors beside them.
-- Connect apps connects a Google plugin through its `-mcp` connector. Settings can still add a gateway account until the cut-over.
+- Connect apps connects a Google plugin through its `-mcp` connector when the Gateway URL field is empty, and through the gateway connector when it is filled. Settings can still add a gateway account until the cut-over.
 - Skills prefer the `-mcp` connection of an account when it is connected, otherwise the gateway connection.
 - The `stdio` bridge `catalog/google/server/google.mjs` stays for a custom client until the cut-over, like the gateway.
 
@@ -117,6 +117,60 @@ The catalog lists Google's tool names as the servers publish them on the `-mcp` 
 - From 2027-02-01 the gateway's Google routes (`/register`, `/authorize`, `/token`, `/callback`, `/mcp/*`, and both well-known documents) answer `410`, and `/token` answers `invalid_grant`. A gateway connection then turns `needs_auth` on its next refresh and its tools stop working. `/oauth/client-metadata.json`, `/privacy`, and `/` stay, because Notion and other servers read Maru's client metadata document there.
 - What the person does before that date: for every Google account on `gmail`, `calendar`, or `drive`, create a personal-mode agentic client (Owner steps 1) and add the account to `gmail-mcp`, `calendar-mcp`, and `drive-mcp`; move routines and prompts that name `gmail/<label>` to `gmail-mcp/<label>` (the tool names differ); then sign the gateway connections out.
 - What the owner does after that date: deploy the Worker once so the retired routes answer `410`, then remove the gateway connectors, `catalog/google/server/google.mjs`, `tools.mjs`, and the Worker's Google code in one pull request.
+
+## Gateway access
+
+Owner decision 2026-12-02 (#1347, [ADR 0027](../adr/0027-google-gateway-invite-only.md)): a Maru install uses no hosted gateway unless told to, and the hosted gateway admits only invited Google accounts.
+
+### Catalog default
+
+- The gateway connectors `gmail`, `calendar`, and `drive` point at `https://gateway.invalid/mcp/<product>` in the catalog (`GOOGLE_GATEWAY_PLACEHOLDER` in `packages/protocol/src/google-mcp.ts`). The `.invalid` domain is reserved and never resolves, so a fresh install never reaches any gateway on its own.
+- The in-place catalog update writes the placeholder over the old hosted URL in the connector row. Gateway connections keep their seals, ids, labels, and state.
+- The default way to connect is the person's own Google client on the `-mcp` connectors when the Google MCP switch is on, or a gateway URL the person hosts or was invited to.
+
+### The gateway of a connection
+
+- A gateway connection remembers its gateway in `connections.issuer`, which the OAuth sign-in already stores (the gateway's issuer is its origin). For a connector on the placeholder, the server calls `<issuer origin>/mcp/<product>` instead of the connector URL, for tool lists, tests, and calls. Connections on other connectors are unchanged.
+- `connection.add` accepts an OAuth credential for a placeholder connector when its resource is `<issuer origin>/mcp/<product>` on https (or http on a loopback address) and discovery on that resource names the same issuer and token endpoint. Any other resource is refused as before.
+- Existing connections on the hosted gateway keep their issuer, so they keep working without a new sign-in while the account is on that gateway's allow list.
+
+### Connect apps
+
+- The detail of Gmail, Google Calendar, or Google Drive has a **Gateway URL** field. The value is the gateway's origin (`https://gateway.example.com`); a path other than `/` or `/mcp/<product>`, a query, a user name, or a scheme other than https (http only on a loopback address) is refused with "Enter the gateway's https address, such as `https://gateway.example.com`."
+- Empty: with the Google MCP switch on, Connect apps connects through the `-mcp` connector with Maru's or the person's own client, as above. With the switch off, Connect apps says "Enter the URL of a Google gateway you host or were invited to." It does not start a sign-in.
+- Filled: Connect apps signs in to the plugin's gateway connector at `<gateway>/mcp/<product>` (dynamic registration and OAuth as before). The field keeps its value while the person moves between the three Google apps.
+- Card Connect in the store opens the detail instead of signing in at once when a gateway URL is needed.
+- Settings, Add account or Sign in again on a gateway connector uses the gateway of that connection, otherwise the gateway of another connection of the connector. With none, it refuses with "Connect it from Connect apps with a gateway URL first."
+
+### Invite link
+
+- `maru://connect/google?gateway=<url>` opens Connect apps on Gmail with the Gateway URL field filled. The link only fills the field; the person still presses Connect. A link whose `gateway` is not a valid gateway URL opens nothing.
+- The main process reads the link in `sign-in-return.ts` (the same `maru://` handler as the sign-in return) and sends the URL to the renderer on `app-menu:connect-google`.
+
+### Allow list
+
+- After Google sign-in, `/callback` reads the account's email from Google's userinfo and requires `email_verified: true`. It normalises the email (trimmed, lower case) and looks up `allow:<sha256 hex of the email>` and `allow:<sha256 hex of @domain>` in KV.
+- Not on the list: the gateway issues no code and no grant, drops Google's tokens, logs `callback refused: account not on the allow list` (no email), and redirects to Maru's loopback callback with `error=access_denied` and `error_description=This gateway is invite-only. Ask its owner to add your account.` Maru's sign-in shows a callback `error_description` (printable ASCII, at most 200 characters) as the error, so Connect apps and the browser page show that sentence.
+- On the list: the grant is issued as before, and its id is added to `account:<hash of the email>` and `account:<hash of @domain>` (at most 100 ids each, the oldest dropped).
+- The token endpoint's refresh and every MCP call check the list again with the email in the grant. An account that is no longer listed has its grant revoked: the refresh answers `invalid_grant`, and the MCP call answers `401`. Maru then shows the connection as `needs_auth`.
+- The list is fail-closed. A gateway with an empty list admits nobody, including a self-hoster who has not added their own account.
+- KV holds hashes, not addresses. The hash is unsalted, so it hides addresses from a casual read but not from someone who guesses them.
+
+### The owner's script
+
+`workers/google-mcp/scripts/allow-list.ts`, run from `workers/google-mcp`:
+
+| Command | What it does |
+| --- | --- |
+| `node scripts/allow-list.ts add <email or @domain> [--note <text>]` | Writes `allow:<hash>` with `{ "note", "added" }`. The note is the owner's own reminder, such as a first name; the script refuses a note that contains `@` |
+| `node scripts/allow-list.ts remove <email or @domain>` | Deletes `allow:<hash>`, then each grant in `account:<hash>` (its `grant:`, `refresh:`, and `access:` keys), then the index |
+| `node scripts/allow-list.ts list` | Prints each entry's hash, note, and date |
+
+The script runs `npx wrangler kv key ... --binding OAUTH_KV --remote` (`--local` for `wrangler dev`). `MARU_WRANGLER` overrides the Wrangler command, for tests. It writes nothing but the keys above.
+
+### Privacy note for invited people
+
+Mail, events, and file content pass through the gateway on their way between Google and the person's Maru. The gateway stores no content. Google's tokens are sealed in a grant that only the token in the person's Maru can open. The gateway's owner can see which hashed accounts are invited and, in Cloudflare's logs, which routes were called.
 
 ## Local agent paths
 
@@ -188,6 +242,7 @@ The repository ships no Google client id, client secret, or account id.
 3. Later: an unverified app serves at most 100 users. Before that, submit the app for verification; Gmail and Drive are restricted scopes, so it needs a CASA security assessment (yearly).
 4. Install `gwscli`, run `gwscli auth setup` and `gwscli auth login gmail send_message people get_user_profile`, then `node plugins/maru-mail-send/skills/maru-mail-send/scripts/send.mjs --accounts` (prints the account) and a `--preview`.
 5. Before 2027-02-01, move every gateway account to the `-mcp` connectors as in [The cut-over](#the-cut-over-on-2027-02-01). After that date, deploy the Worker once, then remove the gateway code.
+6. Gateway access: before deploying the Worker with the allow list, add every invited account with `node scripts/allow-list.ts add <email>` from `workers/google-mcp`, then deploy. Accounts not on the list stop working at their next refresh. Send each invited person `maru://connect/google?gateway=<your gateway URL>`.
 
 ### Verified live by the owner (2026-11-27)
 
@@ -210,6 +265,9 @@ Tests use fakes and never call Google:
 - Readable mail (`workers/google-mcp/src/message.test.ts`, `apps/server/src/connectors/google-mail.test.ts`): a styled HTML mail with many font spans, a base64url multipart message with an attachment, a non-UTF-8 charset (EUC-KR, plain and quoted-printable), a raw MIME message, and a body longer than the limit, with the offset that reads the rest.
 - Data (`apps/server/src/connectors/workspace-data.test.ts`, `apps/server/src/daily/daily.test.ts`): results older than the window are removed and newer or other services' results stay; sign-out removes one account's results; removing the connector removes all.
 - Gateway (`workers/google-mcp`): the Google routes answer before 2027-02-01 and are retired from that date; the client metadata document stays.
+- Gateway access (`workers/google-mcp/src/allow.test.ts`, `handler.test.ts`, `allow-list.test.ts`): an allow-listed email signs in; a domain entry admits its accounts; another email is refused with the sentence, no code, no grant, and no email in the log or KV; an unverified email is refused; a removed email's grants are revoked by the script and refused at refresh and on an MCP call; the script's `add`, `remove`, and `list` run against a fake Wrangler.
+- Gateway of a connection (`apps/server/src/connectors/*.test.ts`, `apps/server/src/plugins/update.test.ts`): a placeholder connector calls the connection's own gateway; a credential for another product or on a foreign origin is refused; an update to the placeholder keeps a hosted-gateway connection connected and calling the hosted gateway.
+- Desktop (`ConnectApps.server.test.tsx`, `apps/desktop/src/main/server/connectors.test.ts`, `sign-in-return.test.ts`): an empty Gateway URL uses the own client with the switch on and refuses with the switch off; a filled field signs in at `<gateway>/mcp/<product>`; a bad URL is refused; Settings reuses a connection's gateway; the invite link fills the field; `npm run ui:audit` covers `connect-apps-gateway`.
 - Desktop: Settings and Connect apps sign a `-mcp` connector in with one click and the unverified-app note; with no default client they turn on the own-client switch and show the guide, require both fields, and pass them to the sign-in; `npm run ui:audit` covers `connectors-google`, `connectors-google-own`, `connect-apps-detail`, `connect-apps-own-client`, and `connect-apps-needs-client` when the switch is on; with it off it covers `connectors-google` (a gateway Google account form) and `connect-apps-detail` (Gmail through the gateway).
 - Switch (`packages/protocol/src/google-mcp.test.ts`, `apps/server/src/plugins/*.test.ts`, the desktop tests, `scripts/google-client.test.mjs`): off by default; with it off the catalog lists only the gateway connectors, an update adds no `-mcp` connector and adds it once the switch is on, the desktop shows no Google client UI and connects through the gateway, the build writes no client, and old Workspace data is kept. The tests above run with `MARU_GOOGLE_MCP=1`.
 - Build: `scripts/google-client.test.mjs` fills the client file only when the switch is on and both values are set.

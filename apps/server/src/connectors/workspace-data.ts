@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { googleMcpEnabled } from "@chaeyn/maru-protocol";
+import { GOOGLE_GATEWAY_PLACEHOLDER, googleMcpEnabled } from "@chaeyn/maru-protocol";
 import { appendEvent } from "../db/database.js";
 import { text } from "../db/rows.js";
 
@@ -19,7 +19,7 @@ export function isWorkspaceUrl(value: string | null): boolean {
     return false;
   }
   if (url.protocol !== "https:") return false;
-  if (url.hostname === RETIRED_GATEWAY) return url.pathname.startsWith("/mcp/");
+  if (url.hostname === RETIRED_GATEWAY || url.origin === GOOGLE_GATEWAY_PLACEHOLDER) return url.pathname.startsWith("/mcp/");
   return url.hostname.endsWith(".googleapis.com") && url.pathname.startsWith("/mcp/");
 }
 

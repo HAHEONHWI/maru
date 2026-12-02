@@ -1,4 +1,5 @@
 import { isProduct, type Product } from "../../../catalog/google/server/tools.mjs";
+import { INVITE_ONLY, isAllowed, revokeGrant } from "./allow.js";
 import { openValue, randomId, signValue } from "./crypto.js";
 import {
   AUTHORIZE_LIMIT,
@@ -232,6 +233,10 @@ export async function handleCallback(request: Request, env: GatewayEnv): Promise
     }
     return redirect(errorRedirect(env, txn, "access_denied"), clear);
   }
+  if (!(await isAllowed(env.kv, props.email))) {
+    console.log("callback refused: account not on the allow list");
+    return redirect(errorRedirect(env, txn, "access_denied", INVITE_ONLY), clear);
+  }
   const code = await issueCode(env, txn, props, CODE_TTL_SECONDS);
   const done = new URL(txn.redirectUri);
   done.searchParams.set("code", code);
@@ -265,6 +270,10 @@ export async function handleToken(request: Request, env: GatewayEnv): Promise<Re
     if (loaded === "missing" || loaded === "expired") {
       if (loaded === "expired") await revokeRefresh(env, refreshToken);
       return oauthError("invalid_grant", "sign in again", 400);
+    }
+    if (!(await isAllowed(env.kv, loaded.props.email))) {
+      await revokeGrant(env.kv, loaded.grantId);
+      return oauthError("invalid_grant", INVITE_ONLY, 400);
     }
     try {
       const fresh = await ensureFresh(env, loaded.props);
@@ -318,9 +327,10 @@ function failAuthorize(
   return oauthError(error, "the authorization request was refused", 400);
 }
 
-function errorRedirect(env: GatewayEnv, txn: TxnRecord, error: string): string {
+function errorRedirect(env: GatewayEnv, txn: TxnRecord, error: string, description?: string): string {
   const url = new URL(txn.redirectUri);
   url.searchParams.set("error", error);
+  if (description !== undefined) url.searchParams.set("error_description", description);
   url.searchParams.set("state", txn.maruState);
   url.searchParams.set("iss", env.issuer);
   return url.href;

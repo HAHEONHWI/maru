@@ -5,7 +5,11 @@ import type {
   ServerConnectorAuth,
   ServerThisMac,
 } from '../../shared/server-connectors'
-import { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '../../shared/google-workspace'
+import {
+  GOOGLE_GATEWAY_CONNECTORS,
+  GOOGLE_MCP_CONNECTORS,
+  googleMcpEnabled,
+} from '../../shared/google-workspace'
 import { t, type MessageKey } from '../i18n'
 
 export const CONNECT_APP_CHIPS = [
@@ -261,6 +265,24 @@ export function passwordConnector(plugin: ServerCatalogPlugin): CatalogConnector
     plugin.connectors.find((connector) => !(connector.id in DEVICE_FIELDS)) ??
     null
   )
+}
+
+const GOOGLE_GATEWAY_PLUGINS: Readonly<Record<string, string>> = {
+  gmail: 'gmail',
+  'google-calendar': 'calendar',
+  'google-drive': 'drive',
+}
+
+export const GATEWAY_INVITE_PLUGIN = 'gmail'
+
+export function gatewayConnector(plugin: ServerCatalogPlugin): CatalogConnector | null {
+  const id = GOOGLE_GATEWAY_PLUGINS[plugin.id]
+  if (id === undefined || !GOOGLE_GATEWAY_CONNECTORS.has(id)) return null
+  return plugin.connectors.find((connector) => connector.id === id) ?? null
+}
+
+export function needsGateway(plugin: ServerCatalogPlugin, gateway: string): boolean {
+  return gatewayConnector(plugin) !== null && !googleMcpEnabled() && gateway.trim() === ''
 }
 
 export function macLabel(name: string): string {

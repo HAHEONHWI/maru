@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "gmail": {
-      "url": "https://google.maru.chaeyn.com/mcp/gmail"
+      "url": "https://gateway.invalid/mcp/gmail"
     },
     "gmail-mcp": {
       "url": "https://gmailmcp.googleapis.com/mcp/v1self"

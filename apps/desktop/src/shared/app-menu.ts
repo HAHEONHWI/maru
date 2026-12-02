@@ -1,5 +1,7 @@
 export const APP_MENU_CHANNELS = {
   action: 'app-menu:action',
+  invite: 'app-menu:invite',
+  takeInvite: 'app-menu:take-invite',
 } as const
 
 export type AppMenuAction =
@@ -14,6 +16,8 @@ export type AppMenuAction =
 
 export type AppMenuApi = {
   onAction(listener: (action: AppMenuAction) => void): () => void
+  onInvite(listener: () => void): () => void
+  takeInvite(): Promise<string | null>
 }
 
 export function parseAppMenuAction(raw: unknown): AppMenuAction | null {

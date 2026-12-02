@@ -2,7 +2,11 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useRef, useState } from 'react'
-import { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '../../shared/google-workspace'
+import {
+  GOOGLE_MCP_CONNECTORS,
+  googleMcpEnabled,
+  parseGatewayUrl,
+} from '../../shared/google-workspace'
 import type {
   ServerCatalogPlugin,
   ServerConnector,
@@ -19,9 +23,12 @@ import {
   includedItems,
   isPluginConnected,
   DEVICE_FIELDS,
+  GATEWAY_INVITE_PLUGIN,
+  gatewayConnector,
   IPHONE_CONNECTOR,
   macConnection,
   macConnector,
+  needsGateway,
   needsThisMac,
   macLabel,
   passwordConnector,
@@ -62,10 +69,12 @@ export function ConnectAppsDialog({
   api,
   open,
   onOpenChange,
+  invite = null,
 }: {
   api: ServerConnectorsApi | null
   open: boolean
   onOpenChange(open: boolean): void
+  invite?: string | null
 }) {
   const container = usePortalContainer()
   return (
@@ -73,7 +82,14 @@ export function ConnectAppsDialog({
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="connect-apps" aria-describedby={undefined}>
-            {open ? <ConnectAppsBody api={api} onClose={() => onOpenChange(false)} /> : null}
+            {open ? (
+              <ConnectAppsBody
+                key={invite ?? ''}
+                api={api}
+                invite={invite}
+                onClose={() => onOpenChange(false)}
+              />
+            ) : null}
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>
@@ -81,7 +97,15 @@ export function ConnectAppsDialog({
   )
 }
 
-function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; onClose(): void }) {
+function ConnectAppsBody({
+  api,
+  invite,
+  onClose,
+}: {
+  api: ServerConnectorsApi | null
+  invite: string | null
+  onClose(): void
+}) {
   const t = useT()
   const snapshot = useServerConnectors(api)
   const connectors: readonly ServerConnector[] =
@@ -89,8 +113,12 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
   const [catalog, setCatalog] = useState<CatalogState>({ kind: 'loading' })
   const [query, setQuery] = useState('')
   const [chip, setChip] = useState<ConnectAppChip>('all')
-  const [view, setView] = useState<'store' | 'detail' | 'connected'>('store')
-  const [pluginId, setPluginId] = useState<string | null>(null)
+  const [view, setView] = useState<'store' | 'detail' | 'connected'>(
+    invite === null ? 'store' : 'detail',
+  )
+  const [pluginId, setPluginId] = useState<string | null>(
+    invite === null ? null : GATEWAY_INVITE_PLUGIN,
+  )
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState<string | null>(null)
   const [fields, setFields] = useState<Record<string, string>>({})
@@ -98,6 +126,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
   const [toast, setToast] = useState<string | null>(null)
   const [thisMac, setThisMac] = useState<ServerThisMac | null>(null)
   const [way, setWay] = useState<ConnectWay>('mac')
+  const [gateway, setGateway] = useState(invite ?? '')
   const ticket = useRef(0)
 
   useEffect(() => {
@@ -134,6 +163,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
   }, [toast])
 
   const plugins = catalog.kind === 'ready' ? catalog.plugins : []
+
   const selected = plugins.find((plugin) => plugin.id === pluginId) ?? null
   const linked = connectedApps(plugins, connectors)
 
@@ -151,6 +181,27 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         plugin: plugin.id,
         fields: [{ field: DEVICE_FIELDS[mac.id] ?? 'mac', value: thisMac.device }],
       })
+      return
+    }
+    const viaGateway = gatewayConnector(plugin)
+    const typed = gateway.trim()
+    if (viaGateway !== null && typed !== '') {
+      if (parseGatewayUrl(typed) === null) {
+        setPhase('error')
+        setError(t('connectors.google.gatewayInvalid'))
+        return
+      }
+      await run(plugin, {
+        connector: viaGateway.id,
+        label: 'primary',
+        plugin: plugin.id,
+        gateway: typed,
+      })
+      return
+    }
+    if (needsGateway(plugin, typed)) {
+      setPhase('error')
+      setError(t('connectors.google.gatewayNeeded'))
       return
     }
     const connector = passwordConnector(plugin)
@@ -233,6 +284,8 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
         phase={phase}
         error={error}
         fields={fields}
+        gateway={gateway}
+        onGateway={setGateway}
         ownClient={ownClient}
         onOwnClient={setOwnClient}
         thisMac={thisMac}
@@ -263,6 +316,7 @@ function ConnectAppsBody({ api, onClose }: { api: ServerConnectorsApi | null; on
             plugin,
             macConnector(plugin, thisMac) === null &&
               !needsThisMac(plugin) &&
+              !needsGateway(plugin, gateway) &&
               passwordConnector(plugin)?.auth !== 'key',
           )
         }
@@ -422,6 +476,8 @@ function AppDetail({
   phase,
   error,
   fields,
+  gateway,
+  onGateway,
   ownClient,
   onOwnClient,
   thisMac,
@@ -435,6 +491,8 @@ function AppDetail({
   phase: Phase
   error: string | null
   fields: Record<string, string>
+  gateway: string
+  onGateway(value: string): void
   ownClient: boolean
   onOwnClient(on: boolean): void
   thisMac: ServerThisMac | null
@@ -454,7 +512,9 @@ function AppDetail({
     (mac === null
       ? isPluginConnected(plugin, connectors)
       : wayConnected(plugin, connectors, way, thisMac))
-  const connector = onMac ? null : passwordConnector(plugin)
+  const viaGateway = onMac ? null : gatewayConnector(plugin)
+  const gatewayTyped = viaGateway !== null && gateway.trim() !== ''
+  const connector = onMac ? null : gatewayTyped ? viaGateway : passwordConnector(plugin)
   const fresh = onMac && phase === 'idle' && !connected
   const label = fresh && !iphone ? t('connectors.apps.allowOnMac') : actionLabel(phase, connected)
   const name = fresh
@@ -514,6 +574,29 @@ function AppDetail({
               />
             </label>
           ))}
+        </div>
+      ) : null}
+      {viaGateway !== null && !connected ? (
+        <div className="connect-apps-fields connect-apps-gateway">
+          <label>
+            {t('connectors.google.gatewayUrl')}
+            <input
+              aria-label={t('connectors.google.gatewayUrl')}
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://gateway.example.com"
+              disabled={phase === 'connecting'}
+              value={gateway}
+              onChange={(event) => onGateway(event.target.value)}
+            />
+          </label>
+          <p className="connect-apps-description connect-apps-way-note">
+            {googleMcpEnabled()
+              ? t('connectors.google.gatewayHintOwn')
+              : t('connectors.google.gatewayHint')}
+          </p>
         </div>
       ) : null}
       {connector !== null && !connected && googleClient(connector) ? (

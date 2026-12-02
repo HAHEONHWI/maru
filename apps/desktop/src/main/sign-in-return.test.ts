@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { APP_MENU_CHANNELS } from '../shared/app-menu'
 import {
   createSignInReturn,
+  inviteGateway,
   isReturnUrl,
   returnTarget,
   returnUrlInArgv,
@@ -84,5 +85,36 @@ describe('sign-in return URL', () => {
   it('registers the maru scheme in the packaged app', () => {
     const builder = readFileSync(join(__dirname, '../../electron-builder.yml'), 'utf8')
     expect(builder).toMatch(/protocols:\n\s+- name: Maru\n\s+schemes:\n\s+- maru\n/)
+  })
+
+  it('keeps the gateway of an invite link for the renderer and tells it to look', () => {
+    expect(inviteGateway('maru://connect/google?gateway=https://gateway.example.com')).toBe(
+      'https://gateway.example.com',
+    )
+    expect(inviteGateway('maru://connect/google?gateway=http://gateway.example.com')).toBeNull()
+    expect(inviteGateway('maru://connect/slack?gateway=https://gateway.example.com')).toBeNull()
+    expect(inviteGateway('maru://connect/google')).toBeNull()
+    const { window, sent } = fakeWindow()
+    const handler = createSignInReturn({
+      getWindow: () => window,
+      focusApp: () => undefined,
+      channel: APP_MENU_CHANNELS.action,
+    })
+    expect(handler.takeInvite()).toBeNull()
+    expect(handler.open('maru://connect/google?gateway=https%3A%2F%2Fgateway.example.com%2F')).toBe(
+      true,
+    )
+    expect(sent).toEqual([[APP_MENU_CHANNELS.invite]])
+    expect(handler.takeInvite()).toBe('https://gateway.example.com')
+    expect(handler.takeInvite()).toBeNull()
+    handler.open('maru://connect/google?gateway=javascript:alert(1)')
+    expect(handler.takeInvite()).toBeNull()
+    const closed = createSignInReturn({
+      getWindow: () => null,
+      focusApp: () => undefined,
+      channel: APP_MENU_CHANNELS.action,
+    })
+    closed.open('maru://connect/google?gateway=https://gateway.example.com')
+    expect(closed.takeInvite()).toBe('https://gateway.example.com')
   })
 })

@@ -31,7 +31,8 @@ export function privacyPage(): string {
 <title>Privacy</title>
 <h1>Privacy</h1>
 <p>Maru's Google gateway passes tool calls for Gmail, Calendar, and Drive to Google. A call includes the arguments the user's own Maru sent and the answer Google returned.</p>
-<p>The gateway stores an encrypted grant in Cloudflare KV. The encryption key is wrapped by the token the user's Maru holds. The stored bytes cannot be read without that token. There is no user database and no separate copy of a Google token.</p>
+<p>The gateway stores an encrypted grant in Cloudflare KV. The encryption key is wrapped by the token the user's Maru holds. The stored bytes cannot be read without that token. There is no separate copy of a Google token.</p>
+<p>The gateway is invite-only. Its owner keeps a list of invited Google accounts as SHA-256 hashes of the address or domain, and the gateway links each grant to that hash so the owner can revoke it. Mail, events, and file content pass through the gateway and are not stored.</p>
 <p>Gmail and Drive use restricted Google scopes. Until a security assessment is finished, they work only for test users added on the Google consent screen. Calendar uses sensitive scopes and can be used more widely after app verification.</p>
 <p>The paths <code>/.well-known/oauth-authorization-server</code>, <code>/.well-known/oauth-protected-resource</code>, <code>/register</code>, <code>/authorize</code>, <code>/token</code>, <code>/callback</code>, and <code>/mcp/</code> are reserved for this gateway.</p>`;
 }

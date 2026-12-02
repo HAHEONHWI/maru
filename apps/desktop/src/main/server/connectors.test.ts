@@ -498,6 +498,69 @@ describe('desktop connector sign-in', () => {
     expect(find(client, 'notes')?.connections[0]?.account).toBe('school@example.com')
   })
 
+  it('signs a gateway connector in to the typed or remembered gateway and never to the placeholder', async () => {
+    const server = await startServer()
+    server.setConnector(
+      testConnector('gmail', {
+        title: 'Gmail',
+        target: { transport: 'http', url: 'https://gateway.invalid/mcp/gmail' },
+      }),
+    )
+    const asked: { url: string; clientId: string | undefined }[] = []
+    const client = openClient(async (input) => {
+      asked.push({ url: input.serverUrl, clientId: input.clientId })
+      return {
+        ok: true,
+        credential: {
+          ...CREDENTIAL,
+          issuer: 'https://gateway.example.com',
+          resource: 'https://gateway.example.com/mcp/gmail',
+          account: 'ada@example.com',
+        },
+      }
+    })
+    await pair(server, client)
+    expect(await client.connectors.connect({ connector: 'gmail', label: 'home' })).toEqual({
+      ok: false,
+      error: 'Gmail: Connect it from Connect apps with a gateway URL first.',
+    })
+    expect(
+      await client.connectors.connect({
+        connector: 'gmail',
+        label: 'home',
+        gateway: 'gateway.example.com',
+      }),
+    ).toEqual({
+      ok: false,
+      error: "Enter the gateway's https address, such as https://gateway.example.com.",
+    })
+    expect(asked).toEqual([])
+    expect(
+      await client.connectors.connect({
+        connector: 'gmail',
+        label: 'home',
+        gateway: 'https://gateway.example.com/',
+      }),
+    ).toMatchObject({ ok: true })
+    expect(asked.at(-1)?.url).toBe('https://gateway.example.com/mcp/gmail')
+    expect(await client.connectors.connect({ connector: 'gmail', label: 'school' })).toMatchObject({
+      ok: true,
+    })
+    expect(asked.at(-1)?.url).toBe('https://gateway.example.com/mcp/gmail')
+    expect(
+      await client.connectors.connect({
+        connector: 'gmail',
+        label: 'home',
+        gateway: 'https://other.example.com',
+      }),
+    ).toMatchObject({ ok: true })
+    expect(asked.at(-1)).toEqual({
+      url: 'https://other.example.com/mcp/gmail',
+      clientId: undefined,
+    })
+    expect(asked.every((item) => !item.url.includes('gateway.invalid'))).toBe(true)
+  })
+
   it('names a blank Google label from the mailbox and keeps the first account', async () => {
     const gateway = 'https://google.maru.chaeyn.com/mcp/gmail'
     const server = await startServer()

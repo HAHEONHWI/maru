@@ -33,6 +33,7 @@ describe("Google Workspace data", () => {
     expect(isWorkspaceUrl("https://gmailmcp.googleapis.com/mcp/v1self")).toBe(true);
     expect(isWorkspaceUrl("https://people.googleapis.com/mcp/v1")).toBe(true);
     expect(isWorkspaceUrl("https://google.maru.chaeyn.com/mcp/drive")).toBe(true);
+    expect(isWorkspaceUrl("https://gateway.invalid/mcp/gmail")).toBe(true);
     expect(isWorkspaceUrl("https://google.maru.chaeyn.com/oauth/client-metadata.json")).toBe(false);
     expect(isWorkspaceUrl("https://www.googleapis.com/gmail/v1/users/me/messages")).toBe(false);
     expect(isWorkspaceUrl("https://mcp.notion.com/mcp")).toBe(false);

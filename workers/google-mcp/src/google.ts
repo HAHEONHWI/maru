@@ -145,8 +145,9 @@ async function readEmail(env: GatewayEnv, accessToken: string): Promise<string> 
     throw new GoogleAuthError("temporary", "the Google account did not return an email");
   }
   if (typeof parsed !== "object" || parsed === null) throw new GoogleAuthError("invalid_grant", "sign in to Google again");
-  const email = (parsed as Record<string, unknown>).email;
-  if (typeof email !== "string" || email.length === 0 || email.length > 320) {
+  const record = parsed as Record<string, unknown>;
+  const email = record.email;
+  if (typeof email !== "string" || email.length === 0 || email.length > 320 || record.email_verified !== true) {
     throw new GoogleAuthError("invalid_grant", "sign in to Google again");
   }
   return email;
