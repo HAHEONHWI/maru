@@ -8,6 +8,7 @@ import { MethodError } from "../protocol/errors.js";
 import { botFolder, contained } from "../permissions/paths.js";
 import { listSkills } from "../skills/skills.js";
 import type { TurnSources } from "../loop/context.js";
+import { soulPromptText } from "./soul.js";
 
 const OUTSIDE = "that path is outside the bot folder";
 const LIST_CAP = 10_000;
@@ -157,6 +158,7 @@ export function readTurnSources(dataDir: string, botId: string): TurnSources {
   const facts = readCapped(join(root, "memory", "facts.md"), memoryRoot(root));
   return {
     instructions: instructions.text,
+    soul: soulPromptText(dataDir, botId),
     profile: profile.text,
     facts: facts.text,
     brief: "",

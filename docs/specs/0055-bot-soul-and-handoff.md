@@ -1,6 +1,6 @@
 # 0055. Bots keep their own SOUL and hand out-of-scope requests to the right bot
 
-- Status: draft (design only, nothing built)
+- Status: Part A phases 2, 3, and 5 built (#1312). Phase 4 and Part B not built
 - Issue: #1312 (SOUL), #1313 (hand-off)
 - Related: ADR [0024](../adr/0024-bot-soul-and-scope-handoff.md), spec [0052](0052-notes-vault.md) (bot memory in the vault, git), spec [0018](0018-agent-first-conversations.md) (bot-to-bot messages, direct-chat handoff), spec [0043](0043-task-models.md) (Fast tier, compaction model), spec [0003](0003-approvals-and-safety.md) (approvals), spec [0039](0039-choice-card.md) (cards), spec [0048](0048-joint-update.md) (feature lists)
 
@@ -41,8 +41,8 @@ Both open owner decisions are settings with the same data and the same code path
 
 | Setting | Where | Values | Default |
 | --- | --- | --- | --- |
-| `soul.apply` | `settings` table, account-wide, `settings.update` | `auto`: a change applies at once with a muted row, View and Revert. `approve`: a change waits on an approval card. | `auto` (proposed) |
-| `handoff.default` | `settings` table, account-wide, `settings.update` | `ask`, `auto` | `ask` (proposed) |
+| `soul.apply` | `settings` table, account-wide, `settings.update { soulApply }` | `auto`: a change applies at once with a muted row, View and Revert. `approve`: a change waits until the person approves it. | `auto` (decided 2026-12-02) |
+| `handoff.default` | `settings` table, account-wide, `settings.update` | `ask`, `auto` | `ask` (decided 2026-12-02) |
 | `bot.handoff` | per bot, optional field on `bot` (`bot.update`) | `ask`, `auto`, `off`, or omitted to follow `handoff.default` | omitted |
 
 If the owner picks an approval card for every SOUL change, the default of `soul.apply` becomes `approve`. If the owner picks automatic hand-off for every bot, the default of `handoff.default` becomes `auto`. Nothing else changes.
@@ -109,7 +109,7 @@ Applying a change is one step, whichever path asked for it:
 2. If the section's text is not `before`, refuse with `conflict` ("SOUL changed since; read it again").
 3. Put in `after`, check the cap, and write the file.
 4. Commit only that file to the vault with the bot as author and the message `soul: <section>` (spec 0052 §5). When git is missing, the file is still written and the record is still the history.
-5. Set `status` to `applied` and append a `soul-change` event row in the bot's `main`.
+5. Set `status` to `applied` and append a `soul-change` event row in the bot's `main`. The row carries `soul: { bot, change, section, status }`, where `status` is `reverted` for a revert change.
 
 The server keeps the last applied text per bot. When it loads a `SOUL.md` that differs from it, it stores one `outside` change for each section that differs, so edits made in Obsidian show in the history too.
 
@@ -126,7 +126,11 @@ which calls `bot.soul.update { id, section, text }` with the turn token. The ser
 1. Refuses a standing section in a turn that the person did not start (routine, wake, check-in, Worker report, bot-to-bot message, hand-off). The message names the section and says to ask the person.
 2. Refuses text that repeats untrusted text. Untrusted text is every tool result and every bot-to-bot message in the turn so far. Both sides are folded to lower case with runs of whitespace made into one space. The text is refused when it shares a run of 60 or more characters with untrusted text. The message says that SOUL cannot quote tool output and asks the bot to write the point in its own words.
 3. Refuses a change that would make the file larger than `SOUL_CAP`. The message gives the new size and the cap, and asks the bot to shorten that section or another one first.
-4. Stores the change with `before` set to the current text. With `soul.apply = auto`, it applies the change (A3) and stores it as `applied`. With `approve`, it stores it as `pending` and raises an approval of kind `soul-change` (spec 0003) that shows the section and a diff. Approve applies the change. Deny sets it to `rejected`. The bot gets `applied` or `pending` back, so in `approve` mode it says in its reply that the change waits for approval.
+4. Stores the change with `before` set to the current text. With `soul.apply = auto`, it applies the change (A3) and stores it as `applied`. With `approve`, it stores it as `pending` and appends a `soul-change` row that says the change waits for approval. The person decides with `bot.soul.resolve` from Bot info → SOUL or `maru soul approve|deny`. Approve applies the change. Deny sets it to `rejected`. The bot gets `applied` or `pending` back, so in `approve` mode it says in its reply that the change waits for approval.
+
+A pending change does not use the approval table of spec 0003. Those approvals hold the turn open and are denied when the turn ends, and a SOUL change has to wait past the turn that proposed it.
+
+The same `key` returns the change that key already made, so a retried call does not store a second change.
 
 A turn may set a section more than once. Each call is its own change.
 
@@ -145,26 +149,27 @@ It is told to keep each section short, to rewrite a section rather than append t
 
 - **New bot.** When a bot is created, a Fast-tier call drafts Role, In scope, and Out of scope from the bot's name and `instructions.md`. It is stored as a `draft` change and follows `soul.apply`. It skips A4 steps 1 and 2, because its only input is what the person wrote. When Fast has no model, the file starts as the empty template, and the first turn's Soul section asks the bot to fill those three sections from its instructions.
 - **Compaction.** When compaction folds a range of history (spec 0043, Fast model), a second Fast call reads the person's messages and the bot's final replies in that range, never tool results, together with the current SOUL. It returns at most three `{ section, text }` proposals. Each one goes through A4 steps 2 to 4 with source `compaction`. A proposal for a standing section is allowed only when the range has a message from the person.
-- **Import.** The importer writes the source's `SOUL.md` to `memory/SOUL.md` and stops joining it into `instructions.md`. Its sections are matched by heading name. Everything else goes into `extra`. One `import` change is stored as `applied`. An imported file over the cap is kept as it is, and the next `maru soul set` must shorten it first.
+- **Import.** The importer writes the source's `SOUL.md` to `memory/SOUL.md` as it is and stops joining it into `instructions.md`. Its sections are matched by heading name when it is read. Everything else goes into `extra`. The first read takes the file as the starting text, so history starts there. An imported file over the cap is kept as it is, and the next `maru soul set` must shorten it first.
 
 ### A7. Protocol and CLI
 
 | Method | Caller | Does |
 | --- | --- | --- |
-| `bot.soul.get { id }` | app, bot | `{ text, sections, extra, bytes, cap }` |
-| `bot.soul.update { id, section, text }` | bot (turn token) | A4 |
-| `bot.soul.history { id, limit? }` | app | change rows, newest first |
-| `bot.soul.revert { id, change }` | app | Stores and applies a `revert` change with `before` and `after` swapped from that change. Refused with `conflict` when the section changed since then. |
+| `bot.soul.get { id? }` | app, bot | `{ text, sections, extra, bytes, cap }`. A bot may omit `id` for its own SOUL. |
+| `bot.soul.update { id?, section, text, key }` | bot (turn token) | A4. Only for the calling bot's own SOUL. |
+| `bot.soul.history { id?, limit? }` | app, bot | change rows, newest first |
+| `bot.soul.revert { id, change, key }` | app | Stores and applies a `revert` change with `before` and `after` swapped from that change, and marks that change `reverted`. Refused with `conflict` when the section changed since then. A bot cannot call it. |
+| `bot.soul.resolve { id, change, decision, key }` | app | `approve` or `deny` for a `pending` change (A4). A bot cannot call it. |
 
-The approval card uses the existing `approval.resolve`. The methods appear in the feature list from the dispatch table (spec 0048). The app checks `useServerFeature("bot.soul.get")` before it shows the SOUL tab, and shows the `UpdateNeeded` notice otherwise.
+Section ids are `role`, `in-scope`, `out-of-scope`, `ongoing-work`, `how-i-work`, and `outputs` (Where my outputs live). The methods appear in the feature list from the dispatch table (spec 0048). The app checks `useServerFeature("bot.soul.get")` before it shows the SOUL tab, and shows the `UpdateNeeded` notice otherwise.
 
-CLI: `maru soul [show]`, `maru soul set <section> <text>`, `maru soul history`.
+CLI: `maru soul [show] [--bot <id>]`, `maru soul set <section> <text>`, `maru soul history [--bot <id>]`, `maru soul revert <bot> <change>`, `maru soul approve|deny <bot> <change>`, and `maru settings set --soul-apply auto|approve`.
 
 ### A8. Desktop
 
 - **Bot info → SOUL.** The rendered file, its size against the cap, and a History list: section, source, time, and Revert on each applied change.
-- **Change row.** A muted event row in the bot's chat, `Updated SOUL: <section>`, with View (opens the diff) and Revert. A pending change is an approval card with the diff and Approve or Deny.
-- **Settings → Bots.** `SOUL changes`: `Apply and show them` or `Ask me first`.
+- **Change row.** A muted event row in the bot's chat, `Updated SOUL: <section>`, with View (opens the diff) and Revert. A pending change is the row `SOUL change waits for approval: <section>` with View, and Approve or Deny in Bot info → SOUL.
+- **Settings → General → Maru Server bots.** `SOUL changes`: `Apply and show them` or `Ask me first`.
 
 ## Part B. Hand-off of out-of-scope requests (#1313)
 
@@ -192,7 +197,7 @@ One Fast-tier call with a 4 second limit. It gets:
 - for each other live bot (at most 30), its name and scope,
 - the last 20 hand-off choices the person made with this bot (B4), as examples.
 
-A bot's scope is its SOUL Role, In scope, and Out of scope sections. A bot without them uses its name and the first 600 characters of `instructions.md`.
+A bot's scope is its SOUL Role, In scope, and Out of scope sections. A bot without them uses its name and the first 600 characters of `instructions.md`. The server reads it with `soulScope` in `apps/server/src/bots/soul.ts`.
 
 It returns, parsed at the boundary:
 
@@ -321,6 +326,6 @@ Desktop:
 
 ## Open questions
 
-1. Owner decision: should SOUL changes apply automatically with history and revert (`soul.apply = auto`, proposed), or should every change wait on an approval card (`approve`)?
-2. Owner decision: should out-of-scope hand-off ask with a card by default and hand over automatically only for bots set to `auto` (`handoff.default = ask`, proposed), or should it be automatic for every bot (`handoff.default = auto`)?
+1. Decided 2026-12-02: SOUL changes apply automatically with history and revert (`soul.apply = auto`). `approve` stays as a setting.
+2. Decided 2026-12-02: out-of-scope hand-off asks with a card by default (`handoff.default = ask`), and automatic hand-off is a per-bot setting.
 3. Is 60 characters the right length for the copied-text guard? It is short enough to catch a copied instruction and long enough to allow a shared name or path. The tests in phase 3 should check it against real mail and web samples.

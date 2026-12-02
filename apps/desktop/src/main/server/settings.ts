@@ -38,13 +38,14 @@ function errorText(error: unknown): string {
 }
 
 function toDefaults(
-  settings: Pick<Settings, 'permission' | 'effort' | 'device' | 'resume'>,
+  settings: Pick<Settings, 'permission' | 'effort' | 'device' | 'resume' | 'soulApply'>,
 ): ServerDefaults {
   return {
     permission: settings.permission,
     effort: settings.effort,
     device: settings.device,
     resume: settings.resume !== false,
+    soulApply: settings.soulApply ?? 'auto',
   }
 }
 
@@ -77,7 +78,9 @@ export function createServerSettingsService(
     for (const listener of listeners) listener(next)
   }
 
-  const replace = (settings: Pick<Settings, 'permission' | 'effort' | 'device' | 'resume'>) => {
+  const replace = (
+    settings: Pick<Settings, 'permission' | 'effort' | 'device' | 'resume' | 'soulApply'>,
+  ) => {
     defaults = toDefaults(settings)
     error = null
     emit()

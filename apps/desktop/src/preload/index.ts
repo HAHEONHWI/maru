@@ -92,6 +92,7 @@ import {
   type TaskModelsSnapshot,
 } from '../shared/task-models'
 import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
+import { SOUL_CHANNELS, type SoulApi } from '../shared/soul'
 import {
   IMPORT_CHANNELS,
   type ImportApi,
@@ -309,6 +310,13 @@ const vault: VaultApi = {
   read: (path) => ipcRenderer.invoke(VAULT_CHANNELS.read, path),
   write: (input) => ipcRenderer.invoke(VAULT_CHANNELS.write, input),
   search: (query) => ipcRenderer.invoke(VAULT_CHANNELS.search, query),
+}
+
+const soul: SoulApi = {
+  get: (bot) => ipcRenderer.invoke(SOUL_CHANNELS.get, bot),
+  revert: (bot, change) => ipcRenderer.invoke(SOUL_CHANNELS.revert, bot, change),
+  resolve: (bot, change, decision) =>
+    ipcRenderer.invoke(SOUL_CHANNELS.resolve, bot, change, decision),
 }
 
 const serverDevices: ServerDevicesApi = {
@@ -594,6 +602,7 @@ const bridge: MaruBridge = {
   serverSettings,
   taskModels,
   vault,
+  soul,
   serverDevices,
   linuxDesktop,
   macComputer,

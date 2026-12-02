@@ -145,6 +145,8 @@ export function deleteBot(db: DatabaseSync, id: string, now: string, key?: strin
     }
     db.prepare("DELETE FROM workers WHERE bot_id = ?").run(id);
     db.prepare("DELETE FROM wakes WHERE bot_id = ?").run(id);
+    db.prepare("DELETE FROM soul_changes WHERE bot_id = ?").run(id);
+    db.prepare("DELETE FROM souls WHERE bot_id = ?").run(id);
     if (conversations.length > 0) {
       const marks = conversations.map(() => "?").join(", ");
       db.prepare(`DELETE FROM workers WHERE conversation_id IN (${marks})`).run(...conversations);

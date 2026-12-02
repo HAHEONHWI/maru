@@ -16,6 +16,7 @@ export type ServerDefaults = {
   effort: string | null
   device: string | null
   resume: boolean
+  soulApply: 'auto' | 'approve'
 }
 
 export type ServerSettingsSnapshot =
@@ -88,7 +89,7 @@ export function serverBotAppearanceParams(edit: Pick<ServerBotEdit, 'avatarId' |
 
 export function parseDefaultsPatch(raw: unknown): ServerDefaultsPatch | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
-  const { permission, effort, device } = raw as Record<string, unknown>
+  const { permission, effort, device, resume, soulApply } = raw as Record<string, unknown>
   const patch: ServerDefaultsPatch = {}
   if (permission !== undefined) {
     if (!isPermissionMode(permission)) return null
@@ -103,6 +104,14 @@ export function parseDefaultsPatch(raw: unknown): ServerDefaultsPatch | null {
     if (device !== null && (typeof device !== 'string' || device === '' || device.length > 128))
       return null
     patch.device = device
+  }
+  if (resume !== undefined) {
+    if (typeof resume !== 'boolean') return null
+    patch.resume = resume
+  }
+  if (soulApply !== undefined) {
+    if (soulApply !== 'auto' && soulApply !== 'approve') return null
+    patch.soulApply = soulApply
   }
   return Object.keys(patch).length > 0 ? patch : null
 }

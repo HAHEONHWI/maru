@@ -106,6 +106,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       wideReply: query.get('fakeWide') === '1',
       lineBreaks: query.get('fakeLines') === '1',
       newerKind: query.get('fakeNewer') === '1',
+      soulChange: query.get('fakeSoul') === '1',
       uuidBots: query.get('fakeUuidBots') === '1',
       queued: query.get('fakeQueue') === '1',
       terminalWait: query.get('fakeTerminalWait') === '1',

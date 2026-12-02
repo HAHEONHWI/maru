@@ -139,6 +139,30 @@ export function ServerDefaults() {
           <Switch.Thumb className="switch-thumb" />
         </Switch.Root>
       </Row>
+      <Row label={t('system.defaults.soul')} description={t('system.defaults.soulDescription')}>
+        <ChoiceMenu
+          name={t('system.defaults.soulName')}
+          icon="settings"
+          text={
+            defaults
+              ? t(
+                  defaults.soulApply === 'approve'
+                    ? 'system.defaults.soulApprove'
+                    : 'system.defaults.soulAuto',
+                )
+              : t('common.loading')
+          }
+          availability={availability}
+          items={[
+            { id: 'auto', label: t('system.defaults.soulAuto') },
+            { id: 'approve', label: t('system.defaults.soulApprove') },
+          ]}
+          value={defaults?.soulApply ?? ''}
+          align="end"
+          side="bottom"
+          onSelect={(id) => void save({ soulApply: id === 'approve' ? 'approve' : 'auto' })}
+        />
+      </Row>
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />
