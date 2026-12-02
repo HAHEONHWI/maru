@@ -688,7 +688,7 @@ describe('createAssistantStore', () => {
       })),
       openSession: vi.fn(async (key: string | null) => (key === childKey ? [task] : [])),
       readSession: vi.fn(async (key: string) => (key === childKey ? [task] : [])),
-      send: vi.fn(async () => ({ ok: true as const, runId: 'run-2' })),
+      send: vi.fn<AssistantApi['send']>(async () => ({ ok: true as const, runId: 'run-2' })),
       abort: vi.fn(async () => undefined),
       controls: vi.fn(() => new Promise<never>(() => undefined)),
       patchSession: vi.fn<AssistantApi['patchSession']>(async () => ({
@@ -702,7 +702,7 @@ describe('createAssistantStore', () => {
       runRoutine: vi.fn(async () => ({ ok: true as const })),
       deleteAgent: vi.fn(async () => ({ ok: false as const, error: 'unavailable' })),
       openRoutineSession: vi.fn(async () => ({ ok: false as const, error: 'No session yet' })),
-      subscribe: vi.fn(() => () => undefined),
+      subscribe: vi.fn<AssistantApi['subscribe']>(() => () => undefined),
     } satisfies AssistantApi
     return api
   }
@@ -715,13 +715,15 @@ describe('createAssistantStore', () => {
     return { api, store }
   }
 
-  it('shows model and permission changes while keeping reasoning changes out of the timeline', async () => {
+  it('puts one model change directly before the next message and keeps reasoning changes out', async () => {
     const { api, store } = await started()
     const sol = 'chatgpt/gpt-6.2-sol'
     const luna = 'chatgpt/gpt-6-luna'
+    const astra = 'chatgpt/gpt-6.2-astra'
     const models = [
       { ref: sol, name: 'GPT-6.2 Sol · ChatGPT', short: 'GPT-6.2 Sol' },
       { ref: luna, name: 'GPT-6 Luna · ChatGPT', short: 'GPT-6 Luna' },
+      { ref: astra, name: 'GPT-6.2 Astra · ChatGPT', short: 'GPT-6.2 Astra' },
     ].map((model) => ({
       ...model,
       provider: 'chatgpt',
@@ -739,52 +741,66 @@ describe('createAssistantStore', () => {
       },
     }))
 
-    await store.patchSession(mainKey, { model: sol })
-    await store.patchSession(
-      mainKey,
-      { model: luna, thinkingLevel: 'max' },
-      { models, settings: { ...NO_OVERRIDES, model: sol }, defaults },
-    )
-    await store.patchSession(
-      mainKey,
-      { model: luna },
-      { models, settings: { ...NO_OVERRIDES, model: luna }, defaults },
-    )
-    await store.patchSession(mainKey, { model: null, thinkingLevel: null })
-    await expect(store.patchSession(mainKey, { thinkingLevel: 'high' })).resolves.toMatchObject({
-      ok: true,
-      view: { settings: { thinkingLevel: 'high' } },
+    const selected = (model: string) => ({
+      models,
+      settings: { ...NO_OVERRIDES, model },
+      defaults,
     })
-    await store.patchSession(mainKey, { thinkingLevel: null })
-    await store.patchSession(mainKey, { permissionMode: 'guarded', thinkingLevel: 'max' })
+    const timeline = () => selectTimeline(store.getState(), Date.now())
+    const modelNotices = () =>
+      timeline().filter((item) => item.kind === 'system-line' && item.modelChange)
 
-    const notices = selectTimeline(store.getState(), Date.now()).filter((item) =>
-      item.key.startsWith('settings-'),
-    )
-    expect(notices).toMatchObject([
-      {
-        kind: 'system-line',
-        modelChange: { after: { name: 'GPT-6.2 Sol', provider: 'chatgpt' } },
-        message: { text: 'Model changed to GPT-6.2 Sol.' },
-      },
-      {
-        kind: 'system-line',
-        modelChange: {
-          before: { name: 'GPT-6.2 Sol', provider: 'chatgpt' },
-          after: { name: 'GPT-6 Luna', provider: 'chatgpt' },
-        },
-        message: { text: 'Model changed from GPT-6.2 Sol to GPT-6 Luna.' },
-      },
-      { kind: 'system-line', message: { text: 'Model reset to agent default.' } },
-      {
+    await store.patchSession(mainKey, { model: sol }, selected(luna))
+    await store.patchSession(mainKey, { model: luna }, selected(sol))
+    await store.send('Keep the original model', [], mainKey)
+    expect(modelNotices()).toEqual([])
+
+    await store.patchSession(mainKey, { model: sol }, selected(luna))
+    await store.patchSession(mainKey, { model: astra, thinkingLevel: 'max' }, selected(sol))
+    await store.patchSession(mainKey, { thinkingLevel: null })
+    await store.patchSession(mainKey, { permissionMode: 'guarded' })
+    expect(modelNotices()).toEqual([])
+    expect(timeline()).toContainEqual(
+      expect.objectContaining({
         kind: 'system-event',
         event: {
           kind: 'settings',
           label: 'Settings changed · Permission set to Ask first',
           rawText: 'Permission set to Ask first',
         },
+      }),
+    )
+
+    const nextText = 'Start with the new model'
+    await store.send(nextText, [], mainKey)
+    expect(modelNotices()).toMatchObject([
+      {
+        modelChange: {
+          before: { name: 'GPT-6 Luna', provider: 'chatgpt' },
+          after: { name: 'GPT-6.2 Astra', provider: 'chatgpt' },
+        },
       },
     ])
+    const clientKey = api.send.mock.lastCall?.[0].clientKey
+    const push = api.subscribe.mock.lastCall?.[0]
+    expect(clientKey).toBeTruthy()
+    expect(push).toBeDefined()
+    for (const acknowledged of [false, true]) {
+      if (acknowledged && clientKey) {
+        push?.({
+          type: 'message',
+          sessionKey: mainKey,
+          message: message(clientKey, 'user', nextText, 1),
+        })
+      }
+      const items = timeline()
+      const at = items.findIndex((item) => item.kind === 'bubble' && item.message.text === nextText)
+      expect(at).toBeGreaterThan(0)
+      expect(items[at - 1]).toMatchObject({ kind: 'system-line', modelChange: expect.any(Object) })
+      expect(modelNotices()).toHaveLength(1)
+    }
+    await store.send('Keep chatting', [], mainKey)
+    expect(modelNotices()).toHaveLength(1)
   })
 
   it('reads a child’s history without moving the open conversation', async () => {

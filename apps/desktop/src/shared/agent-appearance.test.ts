@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   AVATAR_COLORS,
   AVATAR_IDS,
-  appearanceSlot,
   avatarColor,
+  colorSlotOf,
   defaultAvatarId,
   defaultColorSlot,
   mentionColor,
@@ -15,8 +15,8 @@ import {
 describe('agent appearance', () => {
   it('picks a stable default avatar and color for an agent id', () => {
     expect(defaultAvatarId('main')).toBe(defaultAvatarId('main'))
-    expect(defaultColorSlot('main')).toBe(appearanceSlot('color:main', 10))
-    expect(defaultColorSlot('research')).toBe(appearanceSlot('color:research', 10))
+    expect(defaultColorSlot('main')).toBe(1)
+    expect(defaultColorSlot('research')).toBe(3)
     expect(defaultAvatarId('main')).not.toBe(defaultAvatarId('research'))
   })
 
@@ -43,6 +43,7 @@ describe('agent appearance', () => {
       }),
     ).toEqual({ main: { avatarId: 'square', colorSlot: 2, displayName: 'Chief' } })
     expect(parseAgentAppearanceOverride({ avatarId: 'nope' })).toBe('unknown avatar')
+    expect(parseAgentAppearanceOverride({ colorSlot: 11 })).toEqual({ colorSlot: 11 })
     expect(parseAgentAppearanceOverride({ colorSlot: 99 })).toBe('color out of range')
     expect(parseAgentAppearanceMap({ agents: [] })).toBe('agents must be an object')
   })
@@ -60,22 +61,36 @@ describe('agent appearance', () => {
     })
   })
 
-  it('offers twelve shapes and eleven colours with darker eyes', () => {
+  it('offers the avatar palette in order', () => {
     expect(AVATAR_IDS).toHaveLength(12)
-    expect(AVATAR_COLORS).toHaveLength(11)
-    expect(avatarColor(11).body).toBe('#EE7C37')
-    expect(parseAgentAppearanceOverride({ colorSlot: 11 })).toEqual({ colorSlot: 11 })
-    expect(avatarColor(1)).toEqual({ body: '#3B82F6', eye: '#1E3A8A' })
-    expect(avatarColor(2)).toEqual({ body: '#8B5CF6', eye: '#3F296F' })
+    expect(AVATAR_COLORS.map(({ slot }) => slot)).toEqual([1, 5, 2, 10, 4, 8, 7, 3, 11])
+    expect(AVATAR_COLORS.map(({ body }) => body)).toEqual([
+      '#66CDF9',
+      '#FEB4D3',
+      '#C7A7F5',
+      '#F54F50',
+      '#FEE176',
+      '#DADBEA',
+      '#353438',
+      '#9AF6BE',
+      '#EE7C37',
+    ])
+    expect(avatarColor(7)).toMatchObject({ eye: '#F4F3F7', lightEyes: true })
     expect(avatarColor(99)).toEqual(avatarColor(1))
     expect(mentionColor('research', 'Research', { colorSlot: 5 })).toBe(avatarColor(5).body)
     expect(mentionColor('research', 'Research', undefined)).toBe(
       avatarColor(defaultColorSlot('research')).body,
     )
-    for (const { body, eye } of AVATAR_COLORS) {
-      const brightness = (hex: string) =>
-        [1, 3, 5].reduce((sum, at) => sum + Number.parseInt(hex.slice(at, at + 2), 16), 0)
-      expect(brightness(eye)).toBeLessThan(brightness(body) * 0.55)
-    }
+  })
+
+  it('resolves previously saved slot numbers and hex colors to the current palette', () => {
+    expect(resolveAgentAppearance('main', 'Chief', { colorSlot: 6 }).colorSlot).toBe(3)
+    expect(resolveAgentAppearance('main', 'Chief', { colorSlot: 9 }).colorSlot).toBe(3)
+    expect(colorSlotOf('#0d9488')).toBe(3)
+    expect(colorSlotOf('#5a940c')).toBe(3)
+    expect(colorSlotOf('#8b5cf6')).toBe(2)
+    expect(colorSlotOf('#ef4444')).toBe(10)
+    expect(colorSlotOf('#ffffff')).toBeUndefined()
+    for (const { slot, body } of AVATAR_COLORS) expect(colorSlotOf(body.toLowerCase())).toBe(slot)
   })
 })

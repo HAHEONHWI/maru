@@ -689,7 +689,6 @@ describe('Settings → Connectors visibility', () => {
         <UiProvider container={null}>
           <SettingsModal
             section="connectors"
-            versions={null}
             connection={null}
             onSectionChange={vi.fn()}
             onClose={vi.fn()}

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
 import { NO_OVERRIDES, type ControlsView } from '../../shared/session-settings'
+import { UPDATER_DEFAULTS, type UpdaterSnapshot } from '../../shared/updater'
 import { AssistantContext } from './context'
-import { appearanceStore, chatDefaultsStore } from './settings'
+import { chatDefaultsStore } from './settings'
 import { SettingsModal } from './SettingsModal'
 import type { SettingsSection } from './Sidebar'
 import { createAssistantStore } from './store'
@@ -78,6 +80,17 @@ function api(): AssistantApi {
 async function renderSettings(section: SettingsSection = 'general') {
   const store = createAssistantStore(api())
   store.start()
+  function Settings() {
+    const [selected, setSelected] = useState(section)
+    return (
+      <SettingsModal
+        section={selected}
+        connection={null}
+        onSectionChange={setSelected}
+        onClose={vi.fn()}
+      />
+    )
+  }
   render(
     <AssistantContext.Provider
       value={{
@@ -92,13 +105,7 @@ async function renderSettings(section: SettingsSection = 'general') {
       }}
     >
       <UiProvider container={null}>
-        <SettingsModal
-          section={section}
-          versions={null}
-          connection={null}
-          onSectionChange={vi.fn()}
-          onClose={vi.fn()}
-        />
+        <Settings />
       </UiProvider>
     </AssistantContext.Provider>,
   )
@@ -109,6 +116,57 @@ const root = document.documentElement
 const savedAppearance = () => JSON.parse(window.localStorage.getItem('maru.appearance') ?? 'null')
 
 describe('SettingsModal', () => {
+  it('finds a settings section by a control label and opens the result with Enter', async () => {
+    await renderSettings()
+    const search = screen.getByRole('searchbox', { name: 'Search settings' }) as HTMLInputElement
+
+    fireEvent.change(search, { target: { value: 'no matching settings' } })
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
+    expect(screen.getByRole('status').textContent).toBe('No settings found.')
+
+    fireEvent.change(search, { target: { value: 'sound' } })
+    expect(screen.getAllByRole('tab')).toEqual([screen.getByRole('tab', { name: 'Notifications' })])
+    fireEvent.keyDown(search, { key: 'Enter' })
+
+    expect(search.value).toBe('')
+    expect(screen.getByRole('tab', { name: 'General' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Notifications', selected: true })).toBeTruthy()
+    const panel = screen.getByRole('tabpanel', { name: 'Notifications' })
+    expect(within(panel).getByRole('switch', { name: 'Play a sound' })).toBeTruthy()
+  })
+
+  it('shows the installed version and update controls in the Updates tab', async () => {
+    const snapshot: UpdaterSnapshot = {
+      currentVersion: '0.4.2-beta.1',
+      status: { kind: 'idle' },
+      settings: UPDATER_DEFAULTS,
+      allowed: true,
+      gate: { kind: 'hidden' },
+      server: null,
+      devices: [],
+    }
+    Object.assign(window, {
+      maru: {
+        updater: {
+          get: async () => snapshot,
+          onChange: () => () => undefined,
+        },
+      },
+    })
+    await renderSettings()
+
+    expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull()
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Updates' }), { key: 'Enter' })
+
+    const panel = screen.getByRole('tabpanel', { name: 'Updates' })
+    expect(await within(panel).findByText('0.4.2-beta.1 · Beta build')).toBeTruthy()
+    expect(within(panel).getByRole('radiogroup', { name: 'Update channel' })).toBeTruthy()
+    expect(
+      within(panel).getByRole('switch', { name: 'Check for updates automatically' }),
+    ).toBeTruthy()
+    expect(within(panel).getByRole('button', { name: 'Check for updates' })).toBeTruthy()
+  })
+
   it('switches the theme on <html> and remembers the choice', async () => {
     await renderSettings()
 
@@ -138,19 +196,10 @@ describe('SettingsModal', () => {
     vi.unstubAllGlobals()
   })
 
-  it('applies a swatch or a valid custom hex as the accent', async () => {
+  it('does not offer a manual accent picker', async () => {
     await renderSettings()
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Green' }))
-    expect(root.style.getPropertyValue('--accent')).toBe('#3fbf7f')
-
-    const hex = screen.getByRole('textbox', { name: 'Custom accent hex' })
-    fireEvent.change(hex, { target: { value: '#12' } })
-    expect(root.style.getPropertyValue('--accent')).toBe('#3fbf7f')
-
-    fireEvent.change(hex, { target: { value: '#FF8800' } })
-    expect(root.style.getPropertyValue('--accent')).toBe('#ff8800')
-    expect(savedAppearance()).toMatchObject({ accent: '#ff8800' })
+    expect(screen.queryByRole('radiogroup', { name: 'Accent color' })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Custom accent hex' })).toBeNull()
   })
 
   it('remembers Solid or Transparent and asks the window to match', async () => {
@@ -166,16 +215,6 @@ describe('SettingsModal', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Solid' }))
     expect(root.dataset['material']).toBe('solid')
     expect(setWindowMaterial).toHaveBeenCalledWith('solid', root.dataset['theme'])
-  })
-
-  it('keeps a saved accent that is not one of the eight swatches', async () => {
-    appearanceStore.set({ theme: 'dark', accent: '#112233', material: 'solid' })
-    await renderSettings()
-
-    expect(screen.getByRole('radio', { name: 'White' })).toBeTruthy()
-    expect(screen.getByRole('radio', { name: 'Pink' })).toBeTruthy()
-    expect(screen.getByRole('radio', { name: 'Blue' }).getAttribute('aria-checked')).toBe('false')
-    expect(root.style.getPropertyValue('--accent')).toBe('#112233')
   })
 
   it('does not offer a permission picker for new chats', async () => {

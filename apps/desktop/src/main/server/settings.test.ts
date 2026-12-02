@@ -149,11 +149,11 @@ describe('server settings service', () => {
       id: 'helper',
       key: expect.any(String),
       name: 'Researcher',
-      appearance: { avatar: 'star', color: '#059669' },
+      appearance: { avatar: 'star', color: '#9AF6BE' },
     })
     expect(server.bots()[0]).toMatchObject({
       name: 'Researcher',
-      appearance: { emoji: '🤖', role: 'Helper', avatar: 'star', color: '#059669' },
+      appearance: { emoji: '🤖', role: 'Helper', avatar: 'star', color: '#9AF6BE' },
     })
     await vi.waitFor(() =>
       expect(device.connection.roster().bots[0]?.appearance.avatar).toBe('star'),

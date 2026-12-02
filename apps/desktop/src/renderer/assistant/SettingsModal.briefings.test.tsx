@@ -70,7 +70,6 @@ async function renderSettings(agents: Agent[], routines: Routine[]) {
       <UiProvider container={null}>
         <SettingsModal
           section="general"
-          versions={null}
           connection={null}
           onSectionChange={vi.fn()}
           onClose={vi.fn()}

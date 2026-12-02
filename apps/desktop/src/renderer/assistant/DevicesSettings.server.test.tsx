@@ -310,7 +310,6 @@ describe('Settings navigation', () => {
         <UiProvider container={null}>
           <SettingsModal
             section={section}
-            versions={null}
             connection={null}
             onSectionChange={vi.fn()}
             onClose={vi.fn()}

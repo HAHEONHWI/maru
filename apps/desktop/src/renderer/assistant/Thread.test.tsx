@@ -398,6 +398,7 @@ describe('Thread team activity row', () => {
     expect(button.textContent).not.toContain('is typing')
     expect(button.querySelector('.avatar svg')).toBeTruthy()
     expect(button.querySelector('.typing-row-dots')).toBeNull()
+    expect(button.querySelector('[data-thinking]')).toBeNull()
     expect(screen.queryByText('Thinking…')).toBeNull()
     expect(screen.queryByText(/Working for/)).toBeNull()
     expect(screen.queryByRole('list', { name: 'Steps' })).toBeNull()
@@ -462,8 +463,9 @@ describe('Thread team activity row', () => {
         },
       ])
     })
-    const thinkingButton = screen.getByRole('button', { name: 'Research: Working' })
+    const thinkingButton = screen.getByRole('button', { name: 'Research: Thinking…' })
     expect(thinkingButton.querySelector('.typing-row-dots')).toBeNull()
+    expect(thinkingButton.querySelector('.typing-row-label[data-thinking]')).toBeTruthy()
 
     act(() => {
       rerenderItems([
@@ -475,7 +477,7 @@ describe('Thread team activity row', () => {
         },
       ])
     })
-    const waitingButton = screen.getByRole('button', { name: 'Research: Working' })
+    const waitingButton = screen.getByRole('button', { name: 'Research: Thinking…' })
     expect(waitingButton.querySelector('.typing-row-dots')).toBeNull()
 
     act(() => {
@@ -491,6 +493,7 @@ describe('Thread team activity row', () => {
     })
     const streamingButton = screen.getByRole('button', { name: 'Research: Working' })
     expect(streamingButton.querySelectorAll('.typing-row-dot')).toHaveLength(3)
+    expect(streamingButton.querySelector('[data-thinking]')).toBeNull()
 
     act(() => {
       rerenderItems([
@@ -613,26 +616,22 @@ describe('Thread team activity row', () => {
     expect(button.querySelector('.typing-row-label')?.textContent).toBe('Searching "launch dates"')
   })
 
-  it('falls back to Working when no step label exists yet and reveals thinking on toggle', () => {
-    renderThread(
-      [
-        bubble('u1', 'user', 'Please review the layout.'),
-        { kind: 'typing', key: 'typing-research', agentId: 'research' },
-      ],
+  it('shows Thinking once and exposes a distinct progress message when it arrives', () => {
+    const userBubble = bubble('u1', 'user', 'Please review the layout.')
+    const pending = { kind: 'typing', key: 'typing-research', agentId: 'research' } as const
+    const { rerenderItems } = renderThread(
+      [userBubble, pending],
       [{ id: 'research', name: 'Research' }],
     )
-    const button = screen.getByRole('button', { name: 'Research: Working' })
-    expect(button.textContent).toContain('Working')
-    expect(button.textContent).not.toContain('is typing')
-    expect(button.querySelector('.avatar svg')).toBeTruthy()
-    expect(button.querySelector('.typing-row-dots')).toBeNull()
-    expect(screen.queryByText('Thinking…')).toBeNull()
+    const button = screen.getByRole('button', { name: 'Research: Thinking…' })
+    expect(button.querySelector('.typing-row-label[data-thinking]')?.textContent).toBe('Thinking…')
+    expect(button.hasAttribute('disabled')).toBe(true)
 
+    rerenderItems([userBubble, { ...pending, progress: 'Retrying 1/3' }])
+    expect(button.hasAttribute('disabled')).toBe(false)
     fireEvent.click(button)
-    expect(screen.getByText('Thinking…')).toBeTruthy()
-
-    fireEvent.click(button)
-    expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(screen.getByText('Retrying 1/3')).toBeTruthy()
+    expect(screen.getAllByText('Thinking…')).toHaveLength(1)
   })
 
   it('renders no activity row when no bot is working', () => {

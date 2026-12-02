@@ -37,6 +37,7 @@ const SETTINGS_TABS = [
   "Setup check",
   "Cleanup",
   "Usage",
+  "Updates",
 ];
 
 const PLAN_TEXT = {
@@ -212,7 +213,7 @@ export const STATES = [
   {
     id: "new-bot",
     scenario: "default",
-    enter: ["click", ".titlebar button[aria-label='New bot']"],
+    enter: ["click", ".titlebar-new-bot"],
   },
   { id: "edit-bot", scenario: "default", enter: ["edit-bot", "Chief"] },
   { id: "edit-bot-server", scenario: "server", enter: ["edit-bot", "Operations"] },
@@ -246,6 +247,12 @@ export const STATES = [
     scenario: "default",
     enter: ["settings", tab],
   })),
+  {
+    id: "settings-search",
+    scenario: "default",
+    localizedEntry: true,
+    enter: ["settings-search"],
+  },
   {
     id: "settings-general-server",
     scenario: "server-settings",
@@ -4072,15 +4079,27 @@ export async function enterState(action, arg, mac) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
+  if (action === "settings-search") {
+    const korean = document.documentElement.lang === "ko";
+    await enterState("settings", korean ? "일반" : "General", mac);
+    const input = await wait(() => document.querySelector(".modal-search-input"), "settings search");
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setValue.call(input, korean ? "소리" : "sound");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return wait(
+      () => document.querySelectorAll(".modal [role='tab']").length === 1,
+      "one matching settings tab",
+    );
+  }
   if (action === "settings") {
     chord(",", "Comma");
-    return wait(
-      () =>
-        [...document.querySelectorAll(".modal [role='tab']")].find(
-          (tab) => tab.textContent.trim() === arg,
-        ),
-      `settings tab ${arg}`,
-    ).then((tab) => {
+    await wait(() => document.querySelector(".modal-nav"), "settings navigation");
+    const findTab = () =>
+      [...document.querySelectorAll(".modal [role='tab']")].find(
+        (tab) => tab.textContent.trim() === arg,
+      );
+    if (!findTab()) document.querySelector(".modal-advanced-toggle")?.click();
+    return wait(findTab, `settings tab ${arg}`).then((tab) => {
       tab.dispatchEvent(
         new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
       );
@@ -4612,7 +4631,7 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
             format: "png",
           });
           const file = shotName(name, state.id, size.id, theme, lang);
-          if (lang !== "en") await cdp.evaluate(setLanguage, "en");
+          if (lang !== "en" && !state.localizedEntry) await cdp.evaluate(setLanguage, "en");
           const png = Buffer.from(data, "base64");
           writeFileSync(path.join(options.out, "shots", file), png);
           const hash = createHash("sha256").update(png).digest("hex");

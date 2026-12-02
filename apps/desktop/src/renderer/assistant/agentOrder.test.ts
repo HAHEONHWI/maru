@@ -75,9 +75,12 @@ describe('agentOrder', () => {
   })
 
   it('reorders and moves ids within bounds while preserving hidden stored ids', () => {
-    expect(reorderIds(['a', 'b', 'c', 'd'], 'a', 'c')).toEqual(['b', 'c', 'a', 'd'])
-    expect(reorderIds(['a', 'b', 'c', 'd'], 'd', 'b')).toEqual(['a', 'd', 'b', 'c'])
-    expect(reorderIds(['a', 'b'], 'a', 'a')).toEqual(['a', 'b'])
+    const ids = ['a', 'b', 'c', 'd']
+    expect(reorderIds(ids, 'a', 'c', 'after')).toEqual(['b', 'c', 'a', 'd'])
+    expect(reorderIds(ids, 'a', 'c', 'before')).toEqual(['b', 'a', 'c', 'd'])
+    expect(reorderIds(ids, 'd', 'b', 'before')).toEqual(['a', 'd', 'b', 'c'])
+    expect(reorderIds(ids, 'd', 'b', 'after')).toEqual(['a', 'b', 'd', 'c'])
+    expect(reorderIds(ids, 'a', 'a', 'before')).toEqual(ids)
     expect(moveIdBy(['a', 'b', 'c'], 'b', -1)).toEqual(['b', 'a', 'c'])
     expect(moveIdBy(['a', 'b', 'c'], 'b', 1)).toEqual(['a', 'c', 'b'])
     expect(moveIdBy(['a', 'b', 'c'], 'a', -1)).toEqual(['a', 'b', 'c'])

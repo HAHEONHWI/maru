@@ -143,7 +143,7 @@ describe('handover to Maru Server', () => {
     ])
     expect(server.conversation(DESK.sessionKey).kind).toBe('team')
     const bots = new Map(server.bots().map((bot) => [bot.id, bot]))
-    expect(bots.get('main')?.appearance).toMatchObject({ avatar: 'gem', color: '#8B5CF6' })
+    expect(bots.get('main')?.appearance).toMatchObject({ avatar: 'gem', color: '#C7A7F5' })
     expect(bots.get('main')?.appearance.emoji).toBe('🤖')
     expect(bots.get('helper')?.name).toBe('Help')
     expect(JSON.parse(on.records.text() ?? '{}')).toEqual({
@@ -235,7 +235,7 @@ describe('handover to Maru Server', () => {
 
   it('skips an appearance the server bot already has', async () => {
     const server = await startServer()
-    server.updateBot('main', { appearance: { avatar: 'gem', color: '#8B5CF6' } })
+    server.updateBot('main', { appearance: { avatar: 'gem', color: '#C7A7F5' } })
     const app = launch(disk(), {
       groups: [],
       appearance: { main: { avatarId: 'gem', colorSlot: 2 } },
