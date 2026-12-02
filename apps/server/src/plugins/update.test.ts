@@ -17,6 +17,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import type { SecretStore } from "../secrets/store.js";
 import { shippedCatalogRoot } from "./catalog.js";
 import { installPlugin, removePlugin } from "./install.js";
+import { readPlugin } from "./read.js";
 import { updateInstalledCatalogPlugins } from "./update.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -403,6 +404,30 @@ describe("catalog plugin update", () => {
     await updateInstalledCatalogPlugins(lagging.db, secrets, lagging.data, NOW, ACTOR, { catalogRoot: lagging.catalog });
     expect(listed(lagging.db, "notes").guidelines).toBe("Read and write.");
     expect(listed(lagging.db, "notes").toolRules.map((rule) => rule.name)).toEqual(["list_items", "create_item"]);
+  });
+
+  it("replaces an earlier catalog guideline on an install already at the shipped release, and keeps the person's text", async () => {
+    const root = shippedCatalogRoot();
+    if (root === null) throw new Error("shipped catalog missing");
+    const earlier = readPlugin(join(root, "icloud")).connectors.find((item) => item.id === "icloud")?.guidelines;
+    if (earlier === undefined) throw new Error("icloud guideline missing");
+    const world = worldOf();
+    const secrets = memorySecrets();
+    const shipped: PluginSpec = {
+      id: "icloud",
+      version: "1.0.0",
+      title: "iCloud",
+      connectors: [{ id: "icloud", title: "iCloud", auth: "none", url: "https://example.com/icloud", guidelines: "Mail can be sent." }],
+    };
+    writeCatalog(world.catalog, [shipped]);
+    installCopied(world.db, world.data, join(world.catalog, "icloud"), "icloud", "catalog");
+    world.db.prepare("UPDATE connectors SET guidelines = ? WHERE id = 'icloud'").run(earlier);
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
+    expect(listed(world.db, "icloud").guidelines).toBe("Mail can be sent.");
+
+    world.db.prepare("UPDATE connectors SET guidelines = 'My own words.' WHERE id = 'icloud'").run();
+    await updateInstalledCatalogPlugins(world.db, secrets, world.data, NOW, ACTOR, { catalogRoot: world.catalog });
+    expect(listed(world.db, "icloud").guidelines).toBe("My own words.");
   });
 
   it("does not downgrade a newer install, and updates when the same version's files differ", async () => {
