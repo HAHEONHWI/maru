@@ -2,198 +2,100 @@
 
 > 마루 — the central floor of a hanok that every room opens onto.
 
-**Your own AI bots, on your machines.**  
+**Your own AI bots, on your machines.**
 Chat, terminals, files, and notes, with the subscriptions you already have.
 
-It is an open-source (Apache-2.0) workspace with its own server, **Maru Server**: desktop, web, and iOS clients talk to **your** server and workers.
+Maru is an open-source (Apache-2.0) AI workspace with its own server, **Maru Server**, that runs on a computer you own. The desktop app talks to your server; your bots, memory, and keys stay there.
 
-## Wedge
+Website: [maru.chaeyn.com](https://maru.chaeyn.com)
 
-| | |
-| --- | --- |
-| **On-premises** | Bots, memory, and tools run on infrastructure you control. No hosted-bot lock-in. |
-| **AI Agent Bots** | Packages you *run* (standard Agent Skills / `SKILL.md` + Maru Bot templates), not only chat threads. |
-| **CLI code-tool UX** | Intent → execute on a real machine → leave an artifact (briefing, patch, file, run log). Chat is the surface, not the finish line. |
-| **Across your machines** | One control plane routes work (e.g. Mac app + home-server worker). Re-explaining context while hopping devices is a **failure signal**. |
+## What you get
 
-Multi-device routing is a **differentiator**, not the category name. We lead with on-prem + CLI-like bots; orchestration is how that promise holds when you have more than one node.
+**AI workspace**
 
-Longer write-up: [docs/POSITIONING.md](docs/POSITIONING.md) · product plan: [docs/PRODUCT.md](docs/PRODUCT.md).
+- Chat with bots, with live work traces, attachments up to 1 GiB, and an artifact pane.
+- Terminals that survive quitting the app (tmux), locally and over ssh.
+- Notes in an Obsidian-compatible vault, readable and writable by every bot.
 
-## Compared to nearby tools
+**Personal assistant**
 
-| | Grok Bot | OpenMausBot | Hermes Agent | OpenClaw | Coding harnesses (e.g. OmO / Claude Code) | **Maru** |
-| --- | --- | --- | --- | --- | --- | --- |
-| In short | hosted assistant bot | open Grok-like chat app | strong open agent | open agent runtime | single-machine multi-agent coding | **on-prem bot control plane + workspace** |
-| Source | closed | open (Apache-2.0) | open (MIT) | open (MIT) | open / product mix | open (MIT) |
-| Agents run on | hosted service | local models + cloud computer per bot | your machine | your server | one dev machine (typical) | **your nodes** via Maru Server |
-| Bot / skill packages | in-app | connected apps | skills, tools | plugins, skills | harness-specific | **Maru Bots + standard skills** |
-| Multi-device job continuity | app-bound | chat-first | out of scope | runtime only | usually single host | **control plane goal** (MVP: app + home server) |
-| Terminal / editor / live runs | no | chat-first | out of scope | out of scope | terminal-centric | built in (live runs, Claude Code attach) |
+- Routines on a schedule, and Workers for long jobs on any of your machines.
+- Connectors: Gmail, Google Calendar, Google Drive, Notion, GitHub, Slack, Figma, Cloudflare, Flow, iCloud, and an iPhone through a paired Mac.
+- Approval cards: sending mail, posting, deleting, and other outward actions wait for you.
+- Each bot keeps a SOUL (role, scope, duties) and offers out-of-scope requests to the bot they fit.
+- Computer use on a Linux desktop container and on macOS.
 
-The closest open **chat** alternative is [OpenMausBot](https://github.com/milind-soni/OpenMausBot). Maru differs by staying **on-premises**, shipping a **workspace** (not chat-only), and treating **bots you run like a coding CLI** as the unit of work—with a path to **more than one machine**.
+**Many devices, many subscriptions**
 
-Maru is **not** “a coding-harness clone.” Coding CLIs stay excellent at repo work; Maru is where **personal bots, skills, approvals, and device workers** meet under one plane.
+- One server, many devices: a home server, a GPU box, your Mac. Workers go to the device with free memory.
+- Sign in with the subscriptions you have (Claude, ChatGPT/Codex, Copilot, Cursor, Kiro, Auggie, Grok Build, Antigravity) or add API keys. Each bot has a fallback chain, so a usage limit moves to the next account.
+- Task models (Fast, Standard, Deep, Visual) pick a model per kind of work.
 
-**Status:** pre-alpha. The repository is private and open to a few testers. Only the Beta line (`0.1.0-beta.N`, signed macOS arm64) is published; M1 (hosted-bot replacement dogfood) is in progress. Expect sharp edges.
+## Status
 
-## Documents
-
-- [Install guide](docs/install.md) and [install guide for agents](INSTALL_FOR_AGENTS.md) ([llms.txt](llms.txt))
-- [Positioning](docs/POSITIONING.md) — wedge, failure signals, copy
-- [Product definition](docs/PRODUCT.md) — what we build, why, and in what order
-- [Future features](docs/FUTURE.md) — ideas outside the current milestones
-- [Architecture decision records](docs/adr/)
-- [Specs](docs/specs/) — written before code
-- [Skills](skills/) — the skills every Maru Server ships with ([maru](skills/maru/SKILL.md), [maru-jobs](skills/maru-jobs/SKILL.md))
-- [Optional plugins](plugins/) — plugins that are not in the built-in catalog, such as [maru-brief](plugins/maru-brief/skills/maru-brief/SKILL.md) for briefings and alerts and [maru-mail-send](plugins/maru-mail-send/skills/maru-mail-send/SKILL.md) for approval-gated Gmail send; install one with `maru plugin install --folder plugins/<name>`
+Stable releases are published for the macOS arm64 desktop app (current: see [releases](https://releases.maru.chaeyn.com/desktop/0/latest/latest-mac.yml) and the [changelog](CHANGELOG.md)). Maru Server runs on macOS and Linux. The project is young: expect changes between minor versions.
 
 ## Install
 
-Follow [docs/install.md](docs/install.md). An AI coding agent can do it for you: give it this repository's link and ask it to install Maru on your Mac. It follows [INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md).
+Full guide: [docs/install.md](docs/install.md). An AI coding agent can follow [INSTALL_FOR_AGENTS.md](INSTALL_FOR_AGENTS.md) ([llms.txt](llms.txt)).
 
-During pre-alpha only the Beta line is published, and the repository is private, so install from a checkout:
+**1. Maru Server** on the computer that stays on (a home server, or your Mac). Needs Node 24+ and npm; on Linux also `make`, `python3`, and a C++ compiler.
 
 ```sh
-MARU_CHANNEL=beta sh scripts/install.sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service
+maru status
 ```
 
-The public `curl -fsSL https://maru.chaeyn.com/install.sh | sh` path and the stable feed [`desktop/0/latest/`](https://releases.maru.chaeyn.com/desktop/0/latest/) open with the first stable release. The landing page serves `scripts/install.sh`. The script detects OS/arch, downloads the matching asset from the public release host [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com) (`desktop/0/latest/` by default; `MARU_CHANNEL=beta` selects `desktop/0/beta/`; `MARU_VERSION` selects `desktop/<tag>/`), verifies the SHA-512 checksum that `latest-mac.yml` lists for the app zip, and installs without sudo when the destination is writable. No GitHub token is required for install.
+The installer builds the server from the release source into `~/.local/share/maru-server` and links `~/.local/bin/maru`. It downloads the release source from GitHub, so while the repository is private, install from a checkout: `MARU_SERVER_SOURCE=<checkout> sh scripts/install.sh --server --service`.
 
-### Replacing an older build
+**2. Desktop app** (macOS, Apple Silicon):
 
-Quit Maru and run `MARU_CHANNEL=beta sh install.sh`, which replaces `Maru.app` in Applications with the build from [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/). Do this for any install on 0.6.0 or older, and for a desktop already on 0.7.0-beta.x. Those builds do not move onto this line by themselves. The app id stays `com.chaeyn.maru`, so data, pairing, and saved secrets stay on this Mac. Beta uses `desktop/0/beta/`.
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh
+```
 
-Supported desktop release assets today: **macOS arm64** (the installer uses the ZIP; each version folder also has one DMG for manual downloads). On Linux, install Maru Server with `sh install.sh --server`. Overrides: `MARU_VERSION`, `MARU_CHANNEL`, `MARU_INSTALL_DIR`, `--dry-run`, and `--no-deps` (skip host tools such as `tmux`). After the app install, the script installs missing required host tools when it can; on macOS it uses Homebrew when present and otherwise prints the Homebrew install one-liner. See [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md) and [docs/specs/0022-required-tools-setup.md](docs/specs/0022-required-tools-setup.md).
+It downloads the signed and notarized app from [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com), checks its SHA-512, and installs it into Applications. `MARU_CHANNEL=beta` installs the Beta line.
 
-In the app, **Settings → Setup check** lists required and optional tools for this computer and each runs location, with Install or Copy command for anything missing.
+**3. Pair and sign in.** On the server, run `maru device pair <name>` and enter the code in the app. Then connect a model account on the **Models** page and send your first message.
 
-On a new install the chat area shows **Get started**: connect Maru Server, connect a model account, and create your first bot from a starter template. The steps tick off by themselves and can be skipped ([spec 0032](docs/specs/0032-get-started-and-bot-templates.md)).
+The app updates itself. If it cannot connect, **Settings → Connection → Diagnostics** names the cause and has **Copy diagnostics**.
+
+## How it's built
+
+| Part | Where |
+| --- | --- |
+| Desktop app (Electron, React) | [`apps/desktop`](apps/desktop) |
+| Maru Server (Node, SQLite) and the `maru` CLI | [`apps/server`](apps/server) |
+| Protocol, runner, sign-in, shared packages | [`packages/`](packages) |
+| Connector catalog | [`catalog/`](catalog) |
+| Built-in skills and optional plugins | [`skills/`](skills), [`plugins/`](plugins) |
+| Cloudflare Workers (installer, Google gateway) | [`workers/`](workers) |
+| Landing page | [`apps/web`](apps/web) |
+
+Agent CLIs are driven over the Agent Client Protocol (ACP) with their own tools turned off; Maru's tools reach them as an MCP server, so every action goes through Maru's permissions and approvals.
+
+Design and decisions: [product](docs/PRODUCT.md), [specs](docs/specs/) (written before code), [ADRs](docs/adr/), [design system](DESIGN.md).
 
 ## Development
 
-Requires Node.js 24 or later (see `.nvmrc` and `packageManager` in `package.json`).
+Requires Node.js 24 or later (`.nvmrc`).
 
 ```sh
 npm ci
-npm run check                          # same checks as CI (fail-fast)
-npm test                               # full test suite (check uses test:changed)
-npm run dev -w @chaeyn/maru-desktop    # start the desktop app with hot reload
+npm run check                          # the same checks as CI
+npm run dev -w @chaeyn/maru-desktop    # the desktop app with hot reload
 ```
 
 On Linux, if Electron aborts with a `chrome-sandbox` error, make `node_modules/electron/dist/chrome-sandbox` owned by root with mode 4755.
 
-Packaged builds (each run deletes `apps/desktop/out/` first so a stale compile cannot be packaged; the build commit stamp used by `--diag` and `main.log` is embedded at compile time):
+How to check a change without cutting a release, and how releases are made: [docs/releasing.md](docs/releasing.md).
 
-```sh
-npm run dist:mac:dev                  # Mac arm64: sign only, no notarization → release/Maru-<version>-arm64-mac.zip and .dmg
-npm run dist:mac -w @chaeyn/maru-desktop     # Mac arm64: sign + notarize (release / tagged builds)
-npm run dist -w @chaeyn/maru-desktop         # current platform (macOS arm64)
-```
-
-Artifacts write to `apps/desktop/release/`.
-
-- **Local / install-script Mac builds** (`dist:mac:dev`): Developer ID **sign only**. Builds installed via `curl | sh` do not carry the quarantine flag, so Gatekeeper does not require notarization; signing still gives a stable Keychain identity for `safeStorage` and device pairing. A browser-downloaded unsigned or signed-but-not-notarized app is blocked by Gatekeeper until you clear quarantine or right-click → Open.
-- **Release / tagged builds** (`dist:mac` and the `desktop-build` workflow): **sign + notarize**. The workflow fails if the Apple signing secrets are missing, so a public build is never unsigned.
-
-## Run Maru on your Mac
-
-Apple Silicon only for the packaged app today.
-
-1. **Install a build.** Prefer the [Install](#install) steps. Or download the signed macOS arm64 Beta zip that `latest-mac.yml` in [`releases.maru.chaeyn.com/desktop/0/beta/`](https://releases.maru.chaeyn.com/desktop/0/beta/) names (or the DMG next to it), or a [desktop-build](https://github.com/chaeyn/maru/actions/workflows/desktop-build.yml) Actions artifact. Open the zip or DMG and move Maru into Applications. Or run from source:
-
-   ```sh
-   npm ci
-   npm run dev -w @chaeyn/maru-desktop
-   ```
-
-2. **Local packaging.** Prefer `npm run dist:mac:dev` on a Mac with a Developer ID certificate in the Keychain (sign only, no notarization). That matches the install-script path: no quarantine flag, so Gatekeeper does not demand notarization, while signing keeps a stable Keychain identity. If you download a non-notarized zip in a browser, Gatekeeper blocks it; use right-click → Open → Open, or clear the quarantine flag:
-
-   ```sh
-   xattr -dr com.apple.quarantine /Applications/Maru.app
-   ```
-
-   A fully unsigned package (no Developer ID) needs the same Gatekeeper bypass.
-
-3. **Install Maru Server.** Maru Server runs on the machine that is always on: a home server, or the same computer as the app.
-
-   ```sh
-   curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server
-   ```
-
-   It needs Node 24 or newer and npm, and on Linux a C++ compiler; the script does not install them. It builds the server from source into `~/.local/share/maru-server` and links `~/.local/bin/maru`. It downloads the source of the release from GitHub, which needs a public repository; until then, point the script at your checkout:
-
-   ```sh
-   MARU_SERVER_SOURCE=<checkout> sh scripts/install.sh --server
-   ```
-
-   Then start the server as a user service and check it:
-
-   ```sh
-   maru service install
-   maru status
-   ```
-
-   `--service` on the installer runs `maru service install` for you. Details: [docs/specs/0007-one-line-installer.md](docs/specs/0007-one-line-installer.md).
-
-4. **Pair the app.** On the server, print a one-time code:
-
-   ```sh
-   maru device pair <name>
-   ```
-
-   The code works once, for ten minutes. In the app, open **Settings → Connection** and enter the Server address and the Pairing code. The address is the URL the app can reach: `http://127.0.0.1:<port>` on the same machine, or a `wss://` address published with Cloudflare Tunnel + Access or Tailscale (spec 0027 §2.10). For Cloudflare Access the app sends a service token: the Client ID and Client Secret fields in Connection, or `MARU_CF_ACCESS_CLIENT_ID` and `MARU_CF_ACCESS_CLIENT_SECRET`.
-
-   The server stores only the device's public key. Revoke a device with its id:
-
-   ```sh
-   maru device revoke <id>
-   ```
-
-5. **If Maru does not connect.** The main window, **Settings → Connection**, and the approvals card name the cause (for example "Can’t reach Maru Server." or "Cloudflare Access rejected the request.") with the next step. **Settings → Connection → Diagnostics** has **Copy diagnostics** and **Open logs folder**. The log is `~/Library/Application Support/Maru/logs/main.log` (`~/.config/Maru/logs/main.log` on Linux) and never holds tokens or Access secrets.
-
-   From a terminal, `--diag` prints the build, the resolved connection without secrets, secure storage and device identity status, and the result of one real connect attempt, then exits:
-
-   ```sh
-   /Applications/Maru.app/Contents/MacOS/Maru --diag
-   ```
-
-   It reads the same environment variables and saved settings as the app. Exit code 0 means Maru Server answered. Compare the `build` commit with the commit you expect: two builds with the same version can differ.
-
-**Coming from OpenClaw.** `maru import openclaw` imports bots, conversations, routines and media, with a dry run and a report. See [docs/specs/0027-phase4-import-checklist.md](docs/specs/0027-phase4-import-checklist.md).
-
-## Work on this Mac and your home server
-
-Maru lists terminals and agent runs from two kinds of location side by side: **This Mac** (the computer Maru runs on) and any number of ssh hosts, such as a home server. Each row carries a location badge. A run is one tmux window plus one folder under the runs folder (`started_at`, `meta.txt`, `prompt.txt`, `tty.log`, and `result.md` when the run is done).
-
-1. **Make ssh work without a prompt** (for remote hosts). Maru runs ssh with `BatchMode=yes`, so it needs key-based login and a known host key. Add an alias to `~/.ssh/config` and connect once in a terminal to accept the key:
-
-   ```text
-   Host home-server
-     HostName <server address>
-     User <you>
-   ```
-
-   ```sh
-   ssh home-server true
-   ```
-
-2. **Add the host.** Open **Settings → Workspaces** (or the command palette, "Workspaces settings"). This Mac is always there, with the tmux session `maru-runs` and the runs folder `~/.maru/runs`. Select **Add host** and enter the alias. A remote host defaults to the same tmux session and runs folder, where `~/` is that host's home. Pick the **Default location** for new terminals, then **Save**. `MARU_RUNS_HOST`, `MARU_RUNS_TMUX_SESSION`, and `MARU_RUNS_ROOT` set a default remote host until you save. Settings from an older Maru carry over.
-
-3. **Open a terminal.** In the command palette, select **New terminal**, pick a location and a folder (recent folders are one click away), and select **Open**. The terminal is a window of a `maru-term` tmux session on that machine, so it survives quitting Maru. Install tmux from **Settings → Setup check** (or `brew install tmux` on a Mac with Homebrew). Without tmux, Maru opens a plain shell, says it ends when Maru quits, and links to Setup check.
-
-4. **Watch a run.** Start agent work with **New Worker** from a Worker card or the command palette **Workers** action. Open a Worker's live terminal from its Worker pane, or open any run or terminal with **Open run in pane…** in the command palette. Maru starts **watching**: a read-only tmux client, so keys and paste never reach the run. Select **Take control** to type into it, and select it again to go back to watching. **Stop** sends Ctrl-C to the run's window after you confirm. The separate Runs list and **New run** button were removed on 2026-11-23 because Workers cover them.
-
-Maru refreshes every 3 seconds while the Workers pane or a run pane is open. Each remote host costs one ssh command for runs and one for terminals over a shared connection (`ControlMaster`, socket under the app's user data folder). If a host fails, only that host's line says why, such as an unknown host key or a refused key. Maru reads tmux and the agent CLIs from your login shell's PATH, so Homebrew installs work even when Maru starts from the Dock.
-
-**Agents acting on this Mac.** Settings → Devices also shows whether this Mac is paired to Maru Server as a device, which is what lets agents run commands here. Pairing itself happens in the Maru app and is stored by Maru Server.
-
-**Run finished → bot session.** When a run ends on this computer or a remote host, Maru Server posts **one** message to the owning bot’s conversation (`owner_session` in that run’s `meta.txt`). The message names the run id, location, outcome (succeeded / failed / stopped / interrupted), the `result.md` path, and an optional first-line summary. It does not include the prompt, `tty.log`, tokens, or other secrets. Desktop marks `.reported` after a successful send and reuses a stable `idempotencyKey`, so a restart does not deliver duplicates. Local runs use the runs-folder watch; remote hosts are scanned on a short interval because ssh has no filesystem events. Details: [spec 0005](docs/specs/0005-background-runs.md).
+Coming from OpenClaw: `maru import openclaw` imports bots, conversations, routines, and media, with a dry run and a report.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: [SECURITY.md](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Questions and ideas go to GitHub Discussions. Security issues: [SECURITY.md](SECURITY.md).
 
 ## License
 
-[Apache License 2.0](LICENSE)
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
