@@ -52,7 +52,7 @@ Docs-only planning work is usually `type:docs` + `area:docs` + `priority:p2`.
 
 ## Screenshots
 
-- UI change: attach shots.
+- UI change: attach shots. Never push a branch that only holds screenshots or other images (for example `assets/*` or `docs/*-assets`) to this repository. Put PR screenshots in a secret gist or attach them to the PR on GitHub, and link them from the PR body.
 - Docs/CI-only: `N/A (docs)` or similar.
 
 ## Pre-submit agent script (mental)
