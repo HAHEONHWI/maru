@@ -28,7 +28,7 @@ import {
 } from '../workspace/workspaceStore'
 import { SIDEBAR_WIDTH } from './panelWidths'
 import { NewBotDialog } from './NewBotDialog'
-import { agentAppearanceStore } from './agentAppearance'
+import { useAgentAppearanceSync, useBotAccent } from './agentAppearance'
 import { notificationSettingsStore } from './notificationPrefs'
 import { appearanceStore, resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
@@ -63,7 +63,7 @@ type Overlay =
   | { kind: 'settings'; section: SettingsSection; memoryAgentId?: string }
 
 function Panel() {
-  const { store, platform, versions, connection, workspaceLayout } = useAssistant()
+  const { store, platform, connection, workspaceLayout } = useAssistant()
   const state = useAssistantState()
   const serverView = useMaruServerView(connection?.maruServer)
   const [collapsed, setCollapsed] = useState(false)
@@ -75,9 +75,11 @@ function Panel() {
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
   const workspace = useWorkspaceState()
+  const currentAgent = selectCurrentAgent(state)
+  useBotAccent(currentAgent)
   const focusedPane = findPane(workspace.tree, workspace.maximizedPaneId ?? workspace.focusedPaneId)
   const railAgent =
-    focusedPane?.kind === 'chat' && state.view?.kind === 'agent' ? selectCurrentAgent(state) : null
+    focusedPane?.kind === 'chat' && state.view?.kind === 'agent' ? currentAgent : null
   const [wideWindow, setWideWindow] = useState(
     () => window.matchMedia?.('(min-width: 900px)').matches ?? false,
   )
@@ -112,13 +114,7 @@ function Panel() {
   useLegacyGroupsMigration(store, botConnection(state.index, serverView).connected)
   useEffect(() => appearanceStore.start(), [])
   useEffect(() => notificationSettingsStore.start(), [])
-  useEffect(() => {
-    let stop = () => {}
-    void agentAppearanceStore.start().then((unsubscribe) => {
-      stop = unsubscribe
-    })
-    return () => stop()
-  }, [])
+  useAgentAppearanceSync()
   useEffect(() => {
     if (!workspaceLayout) return
     let cancelled = false
@@ -274,6 +270,7 @@ function Panel() {
             collapsed={sidebarCollapsed}
             onOpenSettings={openSettings}
             onOpenBotInfo={openBotInfo}
+            onNewBot={openNewBot}
             width={sidebar.width}
             widthMin={sidebar.min}
             widthMax={sidebar.max}
@@ -310,7 +307,6 @@ function Panel() {
             <SettingsModal
               section={overlay.section}
               memoryAgentId={overlay.memoryAgentId}
-              versions={versions}
               connection={connection}
               onSectionChange={openSettings}
               onClose={close}

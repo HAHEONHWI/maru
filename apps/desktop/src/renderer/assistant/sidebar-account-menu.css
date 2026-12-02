@@ -1,0 +1,29 @@
+.menu.sidebar-account-menu {
+  width: max-content;
+  min-width: min(132px, var(--radix-dropdown-menu-content-available-width, 132px));
+  max-width: min(160px, var(--radix-dropdown-menu-content-available-width, 160px));
+  padding: var(--space-0) var(--space-1);
+  font-size: var(--text-sm);
+  line-height: var(--leading-tight);
+}
+
+.sidebar-account-menu > .menu-item {
+  gap: var(--space-1-5);
+  min-height: var(--size-control-sm);
+  padding: var(--space-0) var(--space-1-5);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.sidebar-account-menu > .menu-item[data-highlighted] {
+  background: var(--bg-hover);
+}
+
+.sidebar-account-menu-shortcut {
+  flex-shrink: 0;
+  margin-inline-start: var(--space-1);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}

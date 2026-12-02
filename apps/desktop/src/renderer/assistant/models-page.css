@@ -11,12 +11,13 @@
     var(--size-swatch)
     minmax(0, 1fr)
     var(--size-swatch)
-    calc(var(--space-8) * 6)
+    fit-content(min(35%, calc(var(--space-8) * 6)))
     auto;
   gap: var(--space-2);
   align-items: center;
   min-height: var(--size-titlebar-compact);
-  padding: var(--space-2) var(--space-3);
+  margin-inline: var(--space-4);
+  padding: var(--space-2) 0;
   border-top: var(--hairline) solid var(--border-secondary-translucent);
 }
 
@@ -30,13 +31,17 @@
   color: var(--text-secondary);
 }
 
-.models-name {
+.models-name,
+.models-row .models-kind {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.models-name {
   color: var(--text-primary);
   font-size: var(--text-sm);
   line-height: var(--leading-tight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .models-kind,

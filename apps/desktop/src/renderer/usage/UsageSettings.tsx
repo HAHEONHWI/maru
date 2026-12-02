@@ -126,7 +126,14 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
       ) : (
         <>
           <header className="usage-head">
-            <h2 className="usage-title">Usage · all agents</h2>
+            <div className="usage-title-block">
+              <h3 className="usage-title">Usage · all agents</h3>
+              {list && (
+                <p className="usage-checked" data-checked={list.checkedAt}>
+                  {updatedLabel(list.checkedAt, clock)}
+                </p>
+              )}
+            </div>
             <div className="usage-controls">
               <IconButton
                 label="Refresh usage"
@@ -161,11 +168,6 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
               </RadioGroup.Root>
             </div>
           </header>
-          {list && (
-            <p className="usage-checked" data-checked={list.checkedAt}>
-              {updatedLabel(list.checkedAt, clock)}
-            </p>
-          )}
           {failed && (
             <p className="usage-error" role="alert">
               {load.reason}
@@ -321,10 +323,10 @@ function AgentDetail({
           onClick={onBack}
         />
         <div className="usage-title-block">
-          <h2 className="usage-title">
+          <h3 className="usage-title">
             <AgentMark agent={first.agent} />
             {name}
-          </h2>
+          </h3>
           <p className="usage-checked">{updatedLabel(newest, clock)}</p>
         </div>
       </header>
@@ -351,7 +353,7 @@ function SeatCard({ seat, clock }: { seat: UsageAgentView; clock: number }) {
   const away = offlineLabel(seat, clock)
   return (
     <article className="usage-account" data-offline={seat.offline ? 'true' : undefined}>
-      <h3 className="usage-account-title">{title}</h3>
+      <h4 className="usage-account-title">{title}</h4>
       {meta && <p className="usage-device">{meta}</p>}
       {away && <p className="usage-note">{away}</p>}
       {seat.refreshing && !blocked && <p className="usage-refreshing">Refreshing…</p>}

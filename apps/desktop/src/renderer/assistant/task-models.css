@@ -1,7 +1,7 @@
 .task-model-split {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: inherit;
   gap: var(--space-1);
   width: 100%;
   min-width: 0;
@@ -11,19 +11,29 @@
   max-width: 100%;
 }
 
+.modal-settings-groups .settings-card > .task-model-block {
+  margin-inline: var(--space-4);
+}
+
+.modal-settings-groups .task-model-block > .settings-row {
+  padding: var(--space-4) 0;
+}
+
 .settings-card > .task-model-block + .task-model-block {
   border-top: var(--hairline) solid var(--border-secondary-translucent);
 }
 
-.task-model-block:has(.task-model-change, .task-model-warning) > .settings-row {
+.modal-settings-groups
+  .task-model-block:has(.task-model-change, .task-model-warning)
+  > .settings-row {
   padding-bottom: 0;
 }
 
 .task-model-change,
 .task-model-warning {
   margin: 0;
-  padding: 0 var(--space-4) var(--space-3);
-  font-size: var(--text-sm);
+  padding: 0 0 var(--space-4);
+  font-size: var(--text-2xs);
   line-height: var(--leading);
 }
 

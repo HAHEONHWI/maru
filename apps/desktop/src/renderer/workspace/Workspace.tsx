@@ -33,7 +33,7 @@ import { TabStrip } from './TabStrip'
 import { cancelTabDrag, useTabDrag } from './tabDrag'
 import { focusPaneContent } from './focusPaneContent'
 import { useWorkspaceKeyboard } from './useWorkspaceKeyboard'
-import { workspaceFits } from './workspaceFit'
+import { workspaceFits, type WorkspaceSize } from './workspaceFit'
 import {
   bindChatPane,
   dismissWorkspaceLoadNotice,
@@ -286,25 +286,25 @@ export function Workspace({
   const keyshortcuts = useWorkspaceKeyboard()
   const [hosts] = useState(createPaneHosts)
   const root = useRef<HTMLDivElement>(null)
-  const [size, setSize] = useState({ width: 0, height: 0 })
+  const lastSize = useRef<WorkspaceSize>({ width: 0, height: 0 })
+  const [fits, setFits] = useState(true)
 
   useLayoutEffect(() => {
     const element = root.current
     if (!element || typeof ResizeObserver !== 'function') return
+
+    setFits(workspaceFits(workspace.tree, lastSize.current))
     const observer = new ResizeObserver((entries) => {
       const box = entries.at(-1)?.contentRect
       if (!box) return
-      setSize((previous) =>
-        previous.width === box.width && previous.height === box.height
-          ? previous
-          : { width: box.width, height: box.height },
-      )
+      lastSize.current = box
+      setFits(workspaceFits(workspace.tree, box))
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [])
+  }, [workspace.tree])
 
-  const tooSmall = !workspace.maximizedPaneId && !workspaceFits(workspace.tree, size)
+  const tooSmall = !workspace.maximizedPaneId && !fits
 
   useEffect(() => cancelTabDrag, [])
 

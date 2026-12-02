@@ -50,12 +50,16 @@ const LEGACY_AVATAR_IDS: Readonly<Record<string, AvatarId>> = {
   moon: 'bean',
 }
 
-export type AvatarColor = { body: string; eye: string }
+export type AvatarColor = {
+  slot: number
+  label: MessageKey
+  body: string
+  eye: string
+  lightEyes: boolean
+}
 
-const BLUE: AvatarColor = { body: '#3B82F6', eye: '#1E3A8A' }
-
-const DEFAULT_AVATAR_BODIES = [
-  BLUE.body,
+const LEGACY_AVATAR_BODIES = [
+  '#3B82F6',
   '#8B5CF6',
   '#059669',
   '#CC6A08',
@@ -67,27 +71,47 @@ const DEFAULT_AVATAR_BODIES = [
   '#EF4444',
 ] as const
 
-export function avatarEyeColor(body: string): string {
-  if (body === BLUE.body) return BLUE.eye
+function createAvatarColor(
+  slot: number,
+  label: MessageKey,
+  body: string,
+  lightEyes = false,
+): AvatarColor {
   const channel = (offset: number) =>
     Math.round(Number.parseInt(body.slice(offset, offset + 2), 16) * 0.45)
       .toString(16)
       .padStart(2, '0')
-  return `#${channel(1)}${channel(3)}${channel(5)}`.toUpperCase()
+  const eye = lightEyes ? '#F4F3F7' : `#${channel(1)}${channel(3)}${channel(5)}`.toUpperCase()
+  return { slot, label, body, eye, lightEyes }
 }
 
-export const AVATAR_COLORS: readonly AvatarColor[] = [...DEFAULT_AVATAR_BODIES, '#EE7C37'].map(
-  (body) => ({
-    body,
-    eye: avatarEyeColor(body),
-  }),
-)
+const SKY_BLUE = createAvatarColor(1, 'sidebar.avatarColor.skyBlue', '#66CDF9')
 
-export const AVATAR_COLOR_COUNT = AVATAR_COLORS.length
+export const AVATAR_COLORS: readonly AvatarColor[] = [
+  SKY_BLUE,
+  createAvatarColor(5, 'sidebar.avatarColor.pink', '#FEB4D3'),
+  createAvatarColor(2, 'sidebar.avatarColor.lavender', '#C7A7F5'),
+  createAvatarColor(10, 'sidebar.avatarColor.red', '#F54F50'),
+  createAvatarColor(4, 'sidebar.avatarColor.yellow', '#FEE176'),
+  createAvatarColor(8, 'sidebar.avatarColor.lightGray', '#DADBEA'),
+  createAvatarColor(7, 'sidebar.avatarColor.charcoal', '#353438', true),
+  createAvatarColor(3, 'sidebar.avatarColor.mint', '#9AF6BE'),
+  createAvatarColor(11, 'sidebar.avatarColor.orange', '#EE7C37'),
+]
 
 export function avatarColor(slot: number): AvatarColor {
-  return AVATAR_COLORS[slot - 1] ?? BLUE
+  const displaySlot = slot === 6 || slot === 9 ? 3 : slot
+  return AVATAR_COLORS.find((color) => color.slot === displaySlot) ?? SKY_BLUE
 }
+
+export function colorSlotOf(color: string | undefined): number | undefined {
+  const hex = color?.toUpperCase()
+  const current = AVATAR_COLORS.find((entry) => entry.body === hex)
+  if (current) return current.slot
+  const legacyIndex = LEGACY_AVATAR_BODIES.findIndex((body) => body === hex)
+  return legacyIndex < 0 ? undefined : avatarColor(legacyIndex + 1).slot
+}
+
 export const DISPLAY_NAME_MAX = 48
 
 export type AgentAppearanceOverride = {
@@ -138,7 +162,7 @@ export function isColorSlot(value: unknown): value is number {
     typeof value === 'number' &&
     Number.isInteger(value) &&
     value >= 1 &&
-    value <= AVATAR_COLOR_COUNT
+    (value <= LEGACY_AVATAR_BODIES.length || AVATAR_COLORS.some(({ slot }) => slot === value))
   )
 }
 
@@ -147,7 +171,7 @@ export function defaultAvatarId(agentId: string): AvatarId {
 }
 
 export function defaultColorSlot(agentId: string): number {
-  return appearanceSlot(`color:${agentId}`, DEFAULT_AVATAR_BODIES.length)
+  return avatarColor(appearanceSlot(`color:${agentId}`, LEGACY_AVATAR_BODIES.length)).slot
 }
 
 export function resolveAgentAppearance(
@@ -160,7 +184,7 @@ export function resolveAgentAppearance(
     avatarId: parseAvatarId(override?.avatarId) ?? defaultAvatarId(agentId),
     colorSlot:
       override?.colorSlot !== undefined && isColorSlot(override.colorSlot)
-        ? override.colorSlot
+        ? avatarColor(override.colorSlot).slot
         : defaultColorSlot(agentId),
     displayName: displayName && displayName.length > 0 ? displayName : agentName,
   }

@@ -19,7 +19,7 @@ Each agent shows a friendly avatar icon and color instead of an emoji on a dark 
 
 | In                                                               | Out                                                |
 | ---------------------------------------------------------------- | -------------------------------------------------- |
-| Twelve SVG avatar shapes and eleven color choices               | Syncing appearance to the Gateway or other devices |
+| Twelve SVG avatar shapes and nine avatar colors                | Syncing appearance to the Gateway or other devices |
 | Local overrides in main-process `agent-appearance.json`          | Creating or deleting agents                        |
 | Edit agent dialog (avatar, color, display name)                  | Editing Gateway emoji or workspace files           |
 | Context menu / right-click on a tile; edit from the agent header | Custom image uploads                               |
@@ -33,7 +33,7 @@ Per-agent override (optional fields):
 ```ts
 type AgentAppearanceOverride = {
   avatarId?: AvatarId;
-  colorSlot?: number; // 1..11
+  colorSlot?: number; // Stable slot in 1..11, including legacy slots
   displayName?: string; // trimmed; empty clears the override
 };
 ```
@@ -59,9 +59,9 @@ Main owns the file. The renderer never writes it.
 
 ### UI
 
-- **Avatar**: one of twelve base silhouettes with two oval eyes (`bot-avatars/avatar-NN.svg`, traced from owner-approved Grok artwork). The palette slot fills the body; the eyes are that colour mixed with 55% black. No background tile or resting ring. A running turn may add a temporary ring around the box (spec 0018). Ids from the first avatar set (`plain`, `spects`, …) are parsed into the closest new shape, so saved overrides keep working.
+- **Avatar**: one of twelve base silhouettes with two oval eyes (`bot-avatars/avatar-NN.svg`, traced from owner-approved Grok artwork). The nine palette colors are sky blue, pink, lavender, red, yellow, light gray, charcoal, mint, and orange (`#EE7C37`). Orange is an explicit choice and keeps the existing default color assignment stable. The charcoal face uses light eyes. Legacy teal and lime slots resolve to mint, and older hex values still resolve to their replacement colors. No background tile or resting ring. A running turn may add a temporary ring around the box (spec 0018). Ids from the first avatar set (`plain`, `spects`, …) are parsed into the closest new shape, so saved overrides keep working.
 - **Edit agent**: Radix Dialog opened from the tile context menu (right-click / long-press menu) or Bot info. Preview, name field, avatar grid, color swatches, Save / Reset.
-- Same resolved name and avatar everywhere the agent appears. The larger bot information avatar adds body lighting, eye reflections, cheek marks, and idle motion. Its eyes follow a nearby pointer. It stays still when reduced motion is requested.
+- The desktop uses the same dimensional character across bot avatar surfaces, including message authors, the title bar, lists, pickers, and the previews in New bot and Edit bot. It uses the resolved silhouette and palette with soft contour lighting, eye reflections, and cheek marks. The larger avatars in Bot info and an empty bot conversation add idle motion. The eyes and cheek marks move together when following the pointer in that bot’s conversation, Bot info rail, or workspace side of the title bar, or when glancing while idle. The avatars stay still when reduced motion is requested.
 
 ### Security
 

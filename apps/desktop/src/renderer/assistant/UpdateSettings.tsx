@@ -96,14 +96,16 @@ export function UpdateSettings() {
 
   return (
     <Group title={t('system.updates.title')}>
-      {betaBuild ? (
-        <Row
-          label={t('system.updates.build')}
-          description={t('system.updates.betaBuildDescription')}
-        >
-          <span className="settings-value">{t('system.updates.betaBuild')}</span>
-        </Row>
-      ) : null}
+      <Row
+        label={t('settings.version')}
+        description={t(betaBuild ? 'settings.version.beta' : 'settings.version.installed')}
+      >
+        <span className="settings-value">
+          {betaBuild
+            ? t('settings.version.betaLabel', { version: snapshot.currentVersion })
+            : snapshot.currentVersion}
+        </span>
+      </Row>
       <Row
         label={t('system.updates.channel')}
         description={channelDescription(snapshot.settings.channel)}
@@ -140,14 +142,7 @@ export function UpdateSettings() {
           <Switch.Thumb className="switch-thumb" />
         </Switch.Root>
       </Row>
-      <Row
-        label={t('system.updates.manual')}
-        description={
-          disabled
-            ? statusText
-            : t('system.updates.installedVersion', { version: snapshot.currentVersion })
-        }
-      >
+      <Row label={t('system.updates.manual')} description={t('system.updates.manualDescription')}>
         <div className="update-settings-actions">
           <button
             type="button"

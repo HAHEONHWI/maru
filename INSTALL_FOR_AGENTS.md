@@ -264,7 +264,7 @@ The user does this in the app. Never ask for API keys in chat.
 
 ## Step 9. Updates
 
-Ask the user to open **Settings → General → Updates** and set **Channel** to **Beta**, so the app keeps updating from the Beta feed.
+Ask the user to open **Settings → Updates** and set **Channel** to **Beta**, so the app keeps updating from the Beta feed.
 
 The server does not update itself during the private pre-alpha. To update it, repeat Step 4 (`git pull`) and the install command of Step 6a or 6b. The installer prints the command that restarts the service.
 

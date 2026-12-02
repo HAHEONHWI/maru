@@ -22,7 +22,7 @@ import {
   type BrowserHistoryEntry,
   type BrowserOpenUrlEvent,
 } from '../shared/browser'
-import type { MaruBridge } from '../shared/bridge'
+import { LOCAL_ACCOUNT_NAME_CHANNEL, type MaruBridge } from '../shared/bridge'
 import {
   ARTIFACT_LIST_CHANNELS,
   type ArtifactListApi,
@@ -578,6 +578,10 @@ const media: MediaApi = {
 
 const bridge: MaruBridge = {
   platform: process.platform,
+  localAccountName:
+    process.platform === 'darwin'
+      ? () => ipcRenderer.invoke(LOCAL_ACCOUNT_NAME_CHANNEL) as Promise<string | null>
+      : undefined,
   versions: {
     electron: process.versions.electron,
     chrome: process.versions.chrome,

@@ -1,6 +1,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .assistant {
-    transition: --sidebar-surface var(--duration-slow) var(--easing);
+    transition:
+      --sidebar-surface var(--duration-slower) ease-in-out,
+      background-color var(--duration-slower) ease-in-out;
   }
 
   .assistant:not([data-popout])::before {
@@ -10,14 +12,18 @@
   .titlebar {
     transition:
       background-size var(--duration-slow) var(--easing),
-      grid-template-columns var(--duration-slow) var(--easing);
+      grid-template-columns var(--duration-slow) var(--easing),
+      --titlebar-chrome-fill var(--duration-slower) ease-in-out,
+      --titlebar-window-fill var(--duration-slower) ease-in-out;
+  }
+
+  .titlebar-center {
+    transition: left var(--duration-slow) var(--easing);
   }
 }
 
 .sidebar {
-  transition:
-    width var(--duration-slow) var(--easing),
-    background-color var(--duration-slow) var(--easing);
+  transition: width var(--duration-slow) var(--easing);
   will-change: width;
 }
 
@@ -29,7 +35,6 @@
 .sidebar[data-roster-layout='rail'] .bot-rail-stack,
 .sidebar[data-roster-layout='rail'] .bot-rail-divider,
 .sidebar[data-roster-layout='rail'] .sidebar-rail-actions,
-.sidebar:not([data-roster-layout='rail']) .agent-grid,
 .sidebar:not([data-roster-layout='rail']) .bot-list,
 .sidebar:not([data-roster-layout='rail']) .groups-section,
 .sidebar:not([data-roster-layout='rail']) .hidden-bots {
@@ -39,6 +44,7 @@
 .assistant[data-resizing='true'],
 .assistant[data-resizing='true']::before,
 .assistant[data-resizing='true'] .titlebar,
+.assistant[data-resizing='true'] .titlebar-center,
 .assistant[data-resizing='true'] .sidebar,
 .assistant[data-resizing='true'] .sidebar * {
   transition: none;
@@ -93,6 +99,36 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(settings-theme)::view-transition {
+    pointer-events: none;
+  }
+
+  :root:active-view-transition-type(settings-theme)::view-transition-group(root) {
+    animation-duration: 280ms;
+    animation-timing-function: ease-in-out;
+  }
+
+  .modal-body[data-state='active']:not([hidden]) {
+    animation: motion-fade-in var(--duration-normal) var(--easing-standard);
+  }
+
+  .modal-nav-item {
+    transition:
+      background-color var(--duration-fast) var(--easing-standard),
+      color var(--duration-fast) var(--easing-standard);
+  }
+
+  .modal-settings-groups .switch {
+    --duration-toggle: var(--duration-normal);
+  }
+
+  .modal-settings-groups .segment {
+    transition:
+      background-color var(--duration-normal) var(--easing-standard),
+      color var(--duration-normal) var(--easing-standard),
+      box-shadow var(--duration-normal) var(--easing-standard);
+  }
+
   .scroll-to-bottom {
     transition:
       opacity var(--duration-slow) var(--easing-standard),
@@ -201,7 +237,8 @@
   }
 
   .conversation-main .work-live-step[data-pending],
-  .conversation-main .work-toggle[data-thinking] {
+  .conversation-main .work-toggle[data-thinking],
+  .typing-row-label[data-thinking] {
     --work-shimmer-peak: color-mix(in srgb, var(--ink-light) 72%, var(--text-primary));
   }
 
@@ -209,6 +246,7 @@
   .work-step-group-toggle[data-running] > .work-step-group-label,
   .step[data-status='running'] > .step-row > .step-title,
   .work-live-step[data-status='running'] > .step-title,
+  .typing-row-label[data-thinking],
   .conversation-main
     .work-live-status:not([data-dismissed])
     .work-live-step[data-pending]

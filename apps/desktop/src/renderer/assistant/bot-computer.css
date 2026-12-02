@@ -223,13 +223,12 @@
   font-size: var(--text-sm);
 }
 
-.bot-info-rail {
-  --bot-info-rail-width: 320px;
+.right-rail.bot-info-rail {
   display: flex;
   flex: none;
   flex-direction: column;
   min-height: 0;
-  width: calc(var(--bot-info-rail-width) - var(--space-6));
+  width: calc(var(--right-rail-width) - 2 * var(--space-3));
   margin: var(--space-2) var(--space-3) var(--space-3);
   overflow: hidden;
   border: 0;
@@ -320,45 +319,45 @@
   background: var(--bg-hover);
 }
 
-@media (max-width: 899px) {
+@media (width < 900px) {
   .assistant[data-rail='open'] .assistant-body {
     position: relative;
   }
 
-  .bot-info-rail {
+  .right-rail.bot-info-rail {
     position: absolute;
     inset-block: 0;
     inset-inline-end: 0;
     z-index: 4;
-    width: min(calc(var(--bot-info-rail-width) - var(--space-6)), 85%);
+    width: min(calc(var(--right-rail-width) - 2 * var(--space-3)), 85%);
   }
 }
 
 .avatar-character-shadow {
-  filter: drop-shadow(0 3px 4px rgb(24 44 68 / 0.12));
+  filter: drop-shadow(0 2px 4px rgb(24 44 68 / 0.06));
 }
 
 .avatar-character-cheeks {
-  filter: drop-shadow(0 0.7px 1px rgb(37 63 83 / 0.24));
+  filter: drop-shadow(0 0.5px 0.8px rgb(37 63 83 / 0.1));
 }
 
-.avatar-character-gaze {
-  filter: drop-shadow(0 1px 1.4px rgb(29 47 72 / 0.3));
+.avatar-character-eye {
+  filter: drop-shadow(0 0.7px 1px rgb(29 47 72 / 0.15));
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .avatar-character-body {
+  .avatar-character[data-animated] .avatar-character-body {
     transform-box: fill-box;
     transform-origin: center 72%;
     animation: avatar-character-breathe 4.8s ease-in-out infinite;
   }
 
-  .avatar-character-gaze {
+  .avatar-character[data-animated] .avatar-character-gaze {
     transform: translate(var(--avatar-pointer-x, 0px), var(--avatar-pointer-y, 0px));
     transition: transform 160ms ease-out;
   }
 
-  .avatar-character-idle-glance {
+  .avatar-character[data-animated] .avatar-character-idle-glance {
     animation: avatar-character-glance 9.3s ease-in-out infinite;
   }
 
@@ -366,7 +365,7 @@
     animation: none;
   }
 
-  .avatar-character-eye {
+  .avatar-character[data-animated] .avatar-character-eye {
     transform-box: fill-box;
     transform-origin: center;
     animation: avatar-character-blink 7.4s ease-in-out infinite;

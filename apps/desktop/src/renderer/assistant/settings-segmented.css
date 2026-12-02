@@ -1,0 +1,68 @@
+.settings-segmented {
+  --settings-segment-direction: 1;
+
+  position: relative;
+  isolation: isolate;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.settings-segmented:dir(rtl) {
+  --settings-segment-direction: -1;
+}
+
+.settings-segmented::before {
+  position: absolute;
+  z-index: -1;
+  inset-block: var(--space-0);
+  inset-inline-start: var(--space-0);
+  inline-size: calc((100% - 2 * var(--space-0)) / var(--settings-segment-count));
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  box-shadow:
+    inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
+    var(--shadow-sm);
+  transform: translateX(
+    calc(var(--settings-segment-direction) * var(--settings-segment-position) * 100%)
+  );
+  pointer-events: none;
+  content: '';
+}
+
+.settings-segmented > .segment {
+  flex: 1 1 0;
+}
+
+.settings-segmented > .segment[data-state='checked'] {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+}
+
+.settings-segmented > .segment[data-preview] {
+  color: var(--text-primary);
+  cursor: grab;
+}
+
+.settings-segmented > .segment:focus-visible {
+  outline: var(--hairline) solid var(--border-primary-translucent);
+  outline-offset: calc(-1 * var(--hairline));
+}
+
+.settings-segmented[data-dragging] > .segment {
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-segmented:not([data-dragging]) {
+    --settings-segment-transition: 360ms cubic-bezier(0.28, 0.18, 0.27, 1);
+  }
+
+  .settings-segmented:not([data-dragging])::before {
+    transition: transform var(--settings-segment-transition);
+  }
+
+  .settings-segmented:not([data-dragging]) > .segment {
+    transition: color var(--settings-segment-transition);
+  }
+}

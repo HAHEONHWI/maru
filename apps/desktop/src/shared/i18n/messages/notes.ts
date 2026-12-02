@@ -27,8 +27,7 @@ export const notes = defineMessages(
     'notes.settings.section': 'Notes',
     'notes.settings.vault': 'Vault',
     'notes.settings.folder': 'Folder',
-    'notes.settings.folderDescription':
-      'Where Maru Server keeps notes. Obsidian can open this folder.',
+    'notes.settings.folderDescription': 'Server notes folder, compatible with Obsidian.',
     'notes.settings.history': 'History',
     'notes.settings.gitOn': 'Every change is a git commit',
     'notes.settings.gitOff': 'Off, git is not available',
@@ -72,8 +71,7 @@ export const notes = defineMessages(
     'notes.settings.section': '노트',
     'notes.settings.vault': '보관함',
     'notes.settings.folder': '폴더',
-    'notes.settings.folderDescription':
-      'Maru Server가 노트를 두는 곳이에요. Obsidian으로 이 폴더를 열 수 있어요.',
+    'notes.settings.folderDescription': 'Obsidian에서 열 수 있는 서버 노트 폴더예요.',
     'notes.settings.history': '기록',
     'notes.settings.gitOn': '모든 변경을 git 커밋으로 남겨요',
     'notes.settings.gitOff': '꺼짐, git을 쓸 수 없어요',

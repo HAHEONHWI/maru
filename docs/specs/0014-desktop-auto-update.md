@@ -22,9 +22,9 @@ A build below the feed floor is forced to update (spec [0045](0045-shared-releas
   newer release is ready without hunting Release pages or holding a token.
 - The download does not interrupt my work; I restart when I choose.
 - If an agent run is still active, Maru warns before restarting for an update.
-- In Settings → General → Updates I can pick Stable or Beta, check now, and
+- In Settings → Updates I can pick Stable or Beta, check now, and
   turn automatic checks off.
-- A Beta build shows a clear channel label in Settings / About.
+- A Beta build shows a clear channel label in Settings / Updates.
 - `install.sh` installs the zip that the stable feed names, from the same
   host; `MARU_CHANNEL=beta` installs from the Beta feed.
 
@@ -229,11 +229,9 @@ when those secrets are absent. That workflow is not the public stable release. T
   Stages without progress use a spinner. On failure the icon comes back and
   a dialog shows the error.
 - Restart with active assistant or workspace runs opens a confirm dialog.
-- Settings → General → Updates: channel segmented control (Stable / Beta),
-  automatic-check Switch, "Check for updates" button, short status line, and a
-  Beta build row when the installed version matches.
-- Settings → General → About: version line; appends the channel label for
-  Beta installs.
+- Settings → Updates: installed version with a Beta label for Beta builds,
+  channel segmented control (Stable / Beta), automatic-check Switch,
+  "Check for updates" button, and short status line.
 
 ### Installer
 

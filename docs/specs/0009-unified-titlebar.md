@@ -14,7 +14,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 - I want to drag the window from the top bar, and still click the controls in it.
 - I want sidebar toggle, search (⌘K / Ctrl+K), and new chat next to the traffic lights (or at the left of the toolbar on Linux/Windows).
 - I want the current agent (avatar and name) centered as one pill that opens bot info.
-- I do not want a right-sidebar toggle on the title bar.
+- I want the bot activity and document-search buttons to have distinct icons on the title bar.
 - I do not want the same icons duplicated in the sidebar header.
 
 ## Scope
@@ -25,7 +25,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 | Full-width title bar with drag / no-drag regions | Changing ⌘K / agent number shortcuts |
 | Move sidebar header icons into the title bar | Session sharing |
 | Centered bot pill that opens bot info | Linux/Windows frameless chrome |
-| No activity-rail toggle | A right sidebar |
+| Bot info panel and document search | A generic right-sidebar toggle |
 
 ## Design
 
@@ -38,21 +38,21 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ```text
 ┌─ title bar (full width) ──────────────────────────────────────┐
-│ [traffic] toggle search compose │  [avatar name]  │     more │
+│ [traffic] toggle search +       │  [avatar name]  │     more │
 ├─ sidebar ───────┬─ conversation ──────────────────────────────┤
 ```
 
-- The assistant root is a column: title bar, then a row body (sidebar | workspace). There is no right sidebar.
-- Title bar height is `--size-topbar`. On macOS the left control group starts at `--titlebar-traffic-inset` so it clears the traffic lights. Native fullscreen uses the normal `--space-3` left padding while the lights are hidden. Leaving fullscreen restores the traffic-light inset. The chip is centered within the workspace portion of the bar, with equal space reserved on either side for the right controls.
+- The assistant root is a column: title bar, then a row body (sidebar | workspace | optional Bot info panel).
+- Title bar height is `--size-topbar`. On macOS the left control group starts at `--titlebar-traffic-inset` so it clears the traffic lights. Native fullscreen uses the normal `--space-3` left padding while the lights are hidden. Leaving fullscreen restores the traffic-light inset. The chip follows the center of the visible chat pane, including when another pane is alongside it or Bot info is docked. When the sidebar is collapsed, it moves to the center of the full window. The chip slides between positions unless reduced motion is requested. A narrow-window Bot info overlay takes no chat width.
 - The title bar above the sidebar uses the sidebar surface, and the workspace side fades downward. A 48px gradient at the open chat's top edge strengthens over the first 36px of scrolling and gently eases into the pane without shifting the toolbar or the main layout.
 - The title bar is `-webkit-app-region: drag`. Buttons, the context chip, and menu triggers are `no-drag`.
-- Sidebar no longer has a top icon row. Conversation no longer has its own top bar.
+- The title bar has a `+` button next to Search for New bot in both sidebar layouts. Conversation no longer has its own top bar.
 - Keyboard shortcuts stay on the panel: ⌘K / Ctrl+K opens the command palette; ⌘1–9 / Ctrl+1–9 select agents.
 
 ### Center chip
 
 - For a bot conversation the avatar and name are one button. Rest uses the neutral `--bg-hover` fill, the radius is `--radius-full`, hover uses `--bg-active`, and pressed uses `--bg-secondary-active`. Clicking it opens Bot info.
-- A team chip stays a static label. It does not open Bot info.
+- In a team conversation, `Team Chat` sits at the left edge of the workspace toolbar, clear of the sidebar controls. Its visible inset matches the rightmost icon's visible inset in the expanded layout. The centered chip uses the same resting pill style as a bot conversation and shows the team coordinator's character avatar beside the team name. The team chip is static.
 
 ### Conversation menu
 
@@ -62,7 +62,7 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 ### Right actions
 
-- The title bar has no activity toggle and no separate Bot info button. Bot info opens from the center pill.
+- The center pill opens Bot info. The info button toggles the Activity and Library panel for an active bot. The document button opens document search.
 
 ## Security
 

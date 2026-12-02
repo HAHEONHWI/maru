@@ -1,16 +1,24 @@
 import { useEffect, useRef } from 'react'
 
-const FOLLOW_DISTANCE = 1.3
 const MAX_EYE_OFFSET = 4.4
+const GAZE_AREA = '[data-avatar-gaze-agent]'
 
-export function useAvatarGaze() {
+export function useAvatarGaze(animated: boolean) {
   const avatarRef = useRef<SVGSVGElement>(null)
 
   useEffect(() => {
     const avatar = avatarRef.current
-    if (!avatar) return
+    if (!avatar || !animated) return
+    const agentId = avatar.closest<HTMLElement>(GAZE_AREA)?.dataset.avatarGazeAgent
+    if (!agentId) return
 
-    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const isInGazeArea = (target: EventTarget | null) =>
+      target instanceof Element &&
+      target.closest<HTMLElement>(GAZE_AREA)?.dataset.avatarGazeAgent === agentId
+
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (!reducedMotion) return
+
     let frame: number | null = null
     let pointerX = 0
     let pointerY = 0
@@ -32,7 +40,7 @@ export function useAvatarGaze() {
       const x = pointerX - (left + width / 2)
       const y = pointerY - (top + height / 2)
       const distance = Math.hypot(x, y)
-      if (width === 0 || distance > width * FOLLOW_DISTANCE) {
+      if (width === 0) {
         clearGaze()
         return
       }
@@ -44,7 +52,11 @@ export function useAvatarGaze() {
     }
 
     const onPointerMove = (event: PointerEvent) => {
-      if (reducedMotion.matches || (event.pointerType !== 'mouse' && event.pointerType !== 'pen')) {
+      if (
+        !isInGazeArea(event.target) ||
+        reducedMotion.matches ||
+        (event.pointerType !== 'mouse' && event.pointerType !== 'pen')
+      ) {
         clearGaze()
         return
       }
@@ -55,7 +67,7 @@ export function useAvatarGaze() {
     }
 
     const onPointerOut = (event: PointerEvent) => {
-      if (event.relatedTarget === null) clearGaze()
+      if (!isInGazeArea(event.relatedTarget)) clearGaze()
     }
 
     window.addEventListener('pointermove', onPointerMove, { passive: true })
@@ -72,7 +84,7 @@ export function useAvatarGaze() {
       reducedMotion.removeEventListener('change', clearGaze)
       clearGaze()
     }
-  }, [])
+  }, [animated])
 
   return avatarRef
 }
