@@ -444,7 +444,7 @@ describe('Sidebar roster', () => {
   })
 
   it.each([220, 272])(
-    'shows compact pinned rows at the top of the roster at %ipx',
+    'shows pinned avatars in a responsive grid at the top of the roster at %ipx',
     async (width) => {
       const style = document.createElement('style')
       style.textContent = readFileSync(join(__dirname, 'panel.css'), 'utf8')
@@ -455,15 +455,15 @@ describe('Sidebar roster', () => {
         const roster = screen.getByRole('navigation', { name: 'Bots' })
         const pinned = within(roster).getByRole('group', { name: 'Pinned bots' })
         expect(roster.firstElementChild).toBe(pinned)
-        expect(getComputedStyle(pinned).flexDirection).toBe('column')
+        expect(getComputedStyle(pinned).display).toBe('grid')
 
         const rows = pinned.querySelectorAll('.pinned-bot-row')
         expect(
           Array.from(rows, (row) => row.querySelector('.pinned-bot-name')?.textContent),
         ).toEqual(['Chief', 'Research'])
         for (const row of rows) {
-          expect(row.querySelector('.avatar[data-size="xs"]')).toBeTruthy()
-          expect(getComputedStyle(row).width).toBe('100%')
+          expect(row.querySelector('.avatar[data-size="lg"]')).toBeTruthy()
+          expect(getComputedStyle(row).flexDirection).toBe('column')
         }
 
         const writing = screen.getByRole('button', { name: /Writing/ })
@@ -565,7 +565,7 @@ describe('Sidebar roster', () => {
 
     const research = within(pinnedGroup()).getByRole('button', { name: /Research/ })
     const chief = within(pinnedGroup()).getByRole('button', { name: /Chief/ })
-    vi.spyOn(chief, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 30))
+    vi.spyOn(chief, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 80, 80))
     const writing = within(screen.getByRole('list', { name: 'Bots' })).getByRole('button', {
       name: /Writing/,
     })
@@ -578,8 +578,20 @@ describe('Sidebar roster', () => {
     expect(loadPinnedAgents()).toEqual(['chief', 'research'])
 
     fireEvent.dragStart(research)
-    fireEvent(chief, new MouseEvent('dragover', { bubbles: true, cancelable: true, clientY: 8 }))
-    fireEvent(chief, new MouseEvent('drop', { bubbles: true, cancelable: true, clientY: 8 }))
+    fireEvent(
+      chief,
+      new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 70, clientY: 30 }),
+    )
+    expect(chief.getAttribute('data-drop-target')).toBe('after')
+    fireEvent(
+      chief,
+      new MouseEvent('dragover', { bubbles: true, cancelable: true, clientX: 32, clientY: 90 }),
+    )
+    expect(chief.getAttribute('data-drop-target')).toBe('before')
+    fireEvent(
+      chief,
+      new MouseEvent('drop', { bubbles: true, cancelable: true, clientX: 32, clientY: 90 }),
+    )
     fireEvent.dragEnd(research)
 
     expect(pinnedNames()).toEqual(['Research', 'Chief'])

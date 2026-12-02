@@ -28,17 +28,22 @@ function hasDecl(body: string, property: string, value: string): boolean {
 }
 
 describe('sidebar roster CSS contracts', () => {
-  it('lays out pinned bots in one column and truncates long names', () => {
-    const list = blockBody(panelCss, '.bot-list')
-    expect(hasDecl(list, 'display', 'flex')).toBe(true)
-    expect(hasDecl(list, 'flex-direction', 'column')).toBe(true)
+  it('fits pinned bots into two or three columns and truncates long names', () => {
+    const grid = blockBody(panelCss, '.pinned-bot-grid')
+    const wideGrid = blockBody(panelCss, ".sidebar[data-roster-layout='wide'] .pinned-bot-grid")
+    expect(hasDecl(grid, 'display', 'grid')).toBe(true)
+    expect(hasDecl(grid, 'grid-template-columns', 'repeat(2, minmax(0, 1fr))')).toBe(true)
+    expect(hasDecl(wideGrid, 'grid-template-columns', 'repeat(3, minmax(0, 1fr))')).toBe(true)
 
     const row = blockBody(panelCss, '.pinned-bot-row')
     expect(hasDecl(row, 'display', 'flex')).toBe(true)
+    expect(hasDecl(row, 'flex-direction', 'column')).toBe(true)
+    expect(hasDecl(row, 'align-items', 'center')).toBe(true)
     expect(hasDecl(row, 'width', '100%')).toBe(true)
 
     const name = blockBody(panelCss, '.pinned-bot-name')
     expect(hasDecl(name, 'min-width', '0')).toBe(true)
+    expect(hasDecl(name, 'max-inline-size', '100%')).toBe(true)
     expect(hasDecl(name, 'overflow', 'hidden')).toBe(true)
     expect(hasDecl(name, 'text-overflow', 'ellipsis')).toBe(true)
     expect(hasDecl(name, 'white-space', 'nowrap')).toBe(true)
