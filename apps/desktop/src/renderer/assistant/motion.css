@@ -23,22 +23,38 @@
 }
 
 .sidebar {
-  transition: width var(--duration-slow) var(--easing);
-  will-change: width;
+  transition: width var(--sidebar-layout-duration, var(--duration-slow)) var(--easing);
 }
 
 .sidebar-scroll,
 .sidebar-bottom {
-  transition: padding var(--duration-slow) var(--easing);
+  transition: padding var(--sidebar-layout-duration, var(--duration-slow)) var(--easing);
 }
 
 .sidebar[data-roster-layout='rail'] .bot-rail-stack,
 .sidebar[data-roster-layout='rail'] .bot-rail-divider,
-.sidebar[data-roster-layout='rail'] .sidebar-rail-actions,
-.sidebar:not([data-roster-layout='rail']) .bot-list,
-.sidebar:not([data-roster-layout='rail']) .groups-section,
-.sidebar:not([data-roster-layout='rail']) .hidden-bots {
+.sidebar[data-roster-layout='rail'] .sidebar-rail-actions {
   animation: motion-fade-in var(--duration) var(--easing);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .assistant[data-sidebar='expanded'] {
+    --sidebar-layout-duration: 0s;
+  }
+
+  .assistant[data-sidebar='expanded']:not([data-popout])::before {
+    transition-duration: var(--sidebar-layout-duration);
+  }
+
+  .assistant[data-sidebar='expanded'] .titlebar {
+    transition:
+      --titlebar-chrome-fill var(--duration-slower) ease-in-out,
+      --titlebar-window-fill var(--duration-slower) ease-in-out;
+  }
+
+  .assistant[data-sidebar='expanded'] .sidebar-scroll {
+    animation: motion-sidebar-reveal var(--duration-normal) var(--easing);
+  }
 }
 
 .assistant[data-resizing='true'],
@@ -331,6 +347,13 @@
 
 .connection-banner {
   animation: motion-banner-in var(--duration) var(--easing-emphasized);
+}
+
+@keyframes motion-sidebar-reveal {
+  from {
+    opacity: 0.75;
+    transform: translateX(calc(-1 * var(--space-1)));
+  }
 }
 
 @keyframes motion-fade-in {

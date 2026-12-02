@@ -722,20 +722,32 @@ html:lang(ko)
   overflow-y: auto;
 }
 
+.pinned-bot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.sidebar[data-roster-layout='wide'] .pinned-bot-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .pinned-bot-item {
   position: relative;
+  min-width: 0;
 }
 
 .pinned-bot-row {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   width: 100%;
   min-width: 0;
-  min-height: var(--size-control);
-  padding-inline: var(--space-2) var(--size-control);
+  padding: var(--space-3) var(--space-1) var(--space-2);
   border-radius: var(--radius-lg);
   font-size: var(--text-sm);
+  text-align: center;
   transition: background var(--duration-fast) var(--easing);
 }
 
@@ -753,13 +765,14 @@ html:lang(ko)
 .pinned-bot-avatar .count-badge {
   position: absolute;
   z-index: 1;
-  top: calc(var(--space-1) * -1);
-  right: calc(var(--space-1) * -1);
+  inset-block-end: calc(var(--space-1) * -1);
+  inset-inline-end: calc(var(--space-1) * -1);
   box-shadow: 0 0 0 2px var(--bg-sidebar);
 }
 
 .pinned-bot-name {
   min-width: 0;
+  max-inline-size: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -771,11 +784,10 @@ html:lang(ko)
 
 .pinned-bot-unpin {
   position: absolute;
-  inset-block: 0;
+  inset-block-start: var(--space-0);
   inset-inline-end: var(--space-0);
   width: var(--size-control-sm);
   height: var(--size-control-sm);
-  margin-block: auto;
   border-radius: var(--radius-full);
   color: var(--text-quaternary);
   opacity: 0;
@@ -997,25 +1009,36 @@ html:lang(ko)
 :is(.pinned-bot-row, .bot-row, .bot-rail-item, .sidebar-category)[data-drop-target]::after {
   position: absolute;
   z-index: 1;
-  inset-inline: var(--space-2);
-  height: var(--space-0);
   border-radius: var(--radius-full);
   background: var(--accent);
   content: '';
   pointer-events: none;
 }
 
-:is(
-    .pinned-bot-row,
-    .bot-row,
-    .bot-rail-item,
-    .sidebar-category
-  )[data-drop-target='before']::after {
+:is(.bot-row, .bot-rail-item, .sidebar-category)[data-drop-target]::after {
+  inset-inline: var(--space-2);
+  height: var(--space-0);
+}
+
+:is(.bot-row, .bot-rail-item, .sidebar-category)[data-drop-target='before']::after {
   inset-block-start: calc(var(--space-0) * -1);
 }
 
-:is(.pinned-bot-row, .bot-row, .bot-rail-item, .sidebar-category)[data-drop-target='after']::after {
+:is(.bot-row, .bot-rail-item, .sidebar-category)[data-drop-target='after']::after {
   inset-block-end: calc(var(--space-0) * -1);
+}
+
+.pinned-bot-row[data-drop-target]::after {
+  inset-block: var(--space-2);
+  width: var(--space-0);
+}
+
+.pinned-bot-row[data-drop-target='before']::after {
+  inset-inline-start: calc(var(--space-0) * -1);
+}
+
+.pinned-bot-row[data-drop-target='after']::after {
+  inset-inline-end: calc(var(--space-0) * -1);
 }
 
 .group-stack {
