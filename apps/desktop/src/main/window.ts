@@ -3,7 +3,7 @@ import { THEME_SURFACES } from '../shared/themeSurfaces'
 import type { ResolvedTheme, WindowMaterial } from '../shared/window-material'
 import type { WindowBounds } from '../shared/workspace-layout'
 
-const TRAFFIC_LIGHT_POSITION = { x: 16, y: 18 }
+const TRAFFIC_LIGHT_POSITION = { x: 16, y: 19 }
 const PANE_TRAFFIC_LIGHT_POSITION = { x: 12, y: 9 }
 
 export const DEFAULT_WINDOW_WIDTH = 1200
@@ -128,6 +128,8 @@ export function mainWindowOptions(
   }
   if (platform === 'darwin') {
     options.titleBarStyle = 'hiddenInset'
+    options.transparent = true
+    options.visualEffectState = 'active'
     options.trafficLightPosition = TRAFFIC_LIGHT_POSITION
   }
   return options
@@ -164,15 +166,17 @@ export function paneWindowOptions(
   }
   if (platform === 'darwin') {
     options.titleBarStyle = 'hiddenInset'
+    options.transparent = true
     options.trafficLightPosition = PANE_TRAFFIC_LIGHT_POSITION
   }
   return options
 }
 
 type MaterialWindow = {
-  setVibrancy: (type: 'under-window' | null) => void
   setBackgroundColor: (color: string) => void
 }
+
+const windowBackgrounds = new WeakMap<MaterialWindow, string>()
 
 export function applyWindowMaterial(
   window: MaterialWindow,
@@ -181,11 +185,8 @@ export function applyWindowMaterial(
   platform: NodeJS.Platform,
 ): void {
   if (platform !== 'darwin') return
-  if (material === 'transparent') {
-    window.setBackgroundColor('#00000000')
-    window.setVibrancy('under-window')
-    return
-  }
-  window.setVibrancy(null)
-  window.setBackgroundColor(THEME_SURFACES[theme].bg)
+  const color = material === 'transparent' ? '#00000000' : THEME_SURFACES[theme].bg
+  if (windowBackgrounds.get(window) === color) return
+  window.setBackgroundColor(color)
+  windowBackgrounds.set(window, color)
 }

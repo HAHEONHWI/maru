@@ -38,6 +38,8 @@ Semantic colours are one ink (a neutral step or a hue ramp) at a per-theme opaci
 
 `--accent` uses the active bot’s avatar colour. `--on-accent` is the contrasting ink for filled controls. `--accent-text` uses the same hue, mixed toward black in light theme and white in dark theme. Geist, Geist Mono, and `--tracking-hangul-extra` stay. Transparent material clears `--chrome-bg` and tints the bar and sidebar at 82% in dark theme and 80% in light theme. The title bar blends into the opaque workspace surface. The docked panel and its gutter stay on that surface. The sidebar keeps its tint when collapsed. Changing material blends the chrome over 300ms.
 
+On macOS 26 or later, the main window attaches a regular native Liquid Glass view below the web content. Earlier systems and builds without the native view use active `popover` vibrancy. Windowed Transparent mode applies the theme’s sidebar tint to the expanded sidebar and outer corners. The workspace, title bar over it, docked panel, and gutter are opaque. Solid mode and fullscreen use an opaque sidebar, and the collapsed rail uses the opaque workspace fill. The window shell owns the animated sidebar color.
+
 The `shadow/card` colour is `--shadow-tint-card`. `--shadow-card` stays the card elevation (`--shadow-base`) because existing rules use it as a `box-shadow`. `--shadow-md` is the popup shadow plus a hairline, which is what menus already draw.
 
 Light mode overrides `--shadow-sm`, `--shadow-base`, `--shadow-lg`, `--shadow-xl`, and `--shadow-popup` with a lower opacity and a shorter blur. The shared values stay the dark theme. Popovers and modals keep that lighter shadow. A settings card in light mode has no drop shadow, only the hairline.
@@ -226,6 +228,7 @@ Group titles use the colour solid, icons use it at `--group-icon-mix` (70%), and
 | `--brown-6` | `#e8ddd3` | `#5a3c21` |
 | `--brown-7` | `#704925` | `#714a25` |
 | `--bg-pane` | `#161616` | `#ffffff` |
+| `--bg-sidebar-translucent` | `color-mix(in srgb, var(--bg-sidebar) 65%, transparent)` | `rgb(224 224 224 / 0.4)` |
 | `--bg-chrome` | `#121212` | `#fcfcfc` |
 | `--bg-sidebar` | `#0e0e0e` | `#fafafb` |
 | `--bg-elevated` | `#1f1f1f` | `#ffffff` |

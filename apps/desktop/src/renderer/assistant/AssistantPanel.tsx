@@ -30,7 +30,7 @@ import { SIDEBAR_WIDTH } from './panelWidths'
 import { NewBotDialog } from './NewBotDialog'
 import { useAgentAppearanceSync, useBotAccent } from './agentAppearance'
 import { notificationSettingsStore } from './notificationPrefs'
-import { appearanceStore, resolveTheme, useAppearance } from './settings'
+import { resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import type { LastChatStore } from './lastChat'
@@ -112,7 +112,6 @@ function Panel() {
   useEffect(() => store.start(), [store])
   useLegacyQueueFlush(store, botConnection(state.index, serverView).connected)
   useLegacyGroupsMigration(store, botConnection(state.index, serverView).connected)
-  useEffect(() => appearanceStore.start(), [])
   useEffect(() => notificationSettingsStore.start(), [])
   useAgentAppearanceSync()
   useEffect(() => {

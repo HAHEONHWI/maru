@@ -33,6 +33,8 @@ Use the desktop window chrome as a real toolbar. The empty macOS title strip bec
 
 - On `darwin`, `BrowserWindow` uses `titleBarStyle: 'hiddenInset'` and a `trafficLightPosition` that vertically centers the lights in `--size-topbar`.
 - On Linux and Windows the OS keeps a normal frame; the same toolbar renders inside the client area.
+- On macOS 26 or later the main window attaches a single regular Liquid Glass view under the Electron content before the window is shown. Earlier systems or builds without the native view use active `popover` vibrancy. In windowed mode, Transparent material applies the theme’s `--bg-sidebar-translucent` tint over the native backdrop on the expanded sidebar, the area above it, and the rounded workspace cutouts. Fullscreen and Solid material use an opaque sidebar fill. The collapsed rail and the area above it use the workspace fill in both modes. The workspace and its title bar, the docked Bot info panel, and the settings dialog use opaque surfaces.
+- The empty macOS title bar drags the window. In the collapsed layout, its drag region starts after the leading controls that extend beyond the rail.
 
 ### Renderer layout
 
