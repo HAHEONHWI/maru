@@ -91,6 +91,12 @@ export const STATES = [
   { id: "bot-info", scenario: "server", enter: ["bot-info"] },
   { id: "bot-info-rail", scenario: "default", enter: ["bot-info-rail"] },
   { id: "bot-info-rail-library", scenario: "default", enter: ["bot-info-rail", "library"] },
+  {
+    id: "bot-info-rail-long-routines",
+    scenario: "long-routines",
+    enter: ["bot-info-rail"],
+    reveal: ".routine-row",
+  },
   { id: "reply-reference", scenario: "default", enter: null, reveal: ".reply-quote" },
   { id: "reply-strip", scenario: "default", enter: ["reply-strip"] },
   { id: "chat-bot2", scenario: "default", enter: ["bot", 2] },
@@ -271,6 +277,7 @@ export const STATES = [
   { id: "memory-korean-view", scenario: "memory-korean", enter: ["memory", "Facts:view"] },
   { id: "memory-from-bot-info", scenario: "server", enter: ["memory-from-bot-info"], reveal: ".memory-settings-panel .settings-group:last-child" },
   { id: "chat-long", scenario: "long", enter: null },
+  { id: "chat-history-loaded", scenario: "older", enter: ["history-loaded"] },
   {
     id: "chat-imported",
     scenario: "imported",
@@ -1016,6 +1023,12 @@ export const STATES = [
     reveal: ".run-error",
   },
   {
+    id: "chat-model-fallback",
+    scenario: "usage-limit",
+    enter: ["usage-limit"],
+    reveal: ".system-line",
+  },
+  {
     id: "chat-failure-toast",
     scenario: "usage-limit",
     enter: ["usage-limit", "live"],
@@ -1047,6 +1060,8 @@ export const SCENARIOS = {
   "install-running": { messages: 0, query: { fakeServerInstall: "running" } },
   "install-failed": { messages: 0, query: { fakeServerInstall: "fail" } },
   long: { messages: 300 },
+  older: { messages: 300, query: { fakeOlder: "1" } },
+  "long-routines": { messages: 0, query: { fakeLongRoutines: "1" } },
   group: { messages: 0, query: { fakeGroup: "1" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   "server-settings": { messages: 0, query: { fakeServer: "1", fakeServerSettings: "1" } },
@@ -1347,6 +1362,17 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector(".message-queue-text[data-editing]"),
       "queued message in edit mode",
     ).then(() => true);
+  }
+  if (action === "history-loaded") {
+    const scroller = await wait(() => document.querySelector(".thread-scroll"), "thread scroller");
+    await wait(() => document.querySelectorAll(".message").length > 0, "thread rows");
+    scroller.scrollTop = 0;
+    scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+    await wait(
+      () => document.querySelectorAll(".message").length > 100 && !document.querySelector(".history-older"),
+      "older page loaded and loading row gone",
+    );
+    return true;
   }
   if (action === "bot-image") {
     chord(String(arg), `Digit${arg}`, true);

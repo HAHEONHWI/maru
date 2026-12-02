@@ -73,6 +73,21 @@ const CLASSES: readonly {
 const PHASES: readonly Phase[] = ["before", "mid", "between"];
 
 describe("fallback chain", () => {
+  it("writes the switch row once while the same model keeps answering", async () => {
+    const db = open();
+    const { conversationId } = seedPair(db);
+    const calls: string[] = [];
+    const host = makeHost(db, failingThen("model-a", classified("auth", "skip", "boom", null), answer("from-b"), calls), {
+      wait: () => Promise.resolve(),
+    });
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "one" });
+    await settle(db, first.turn);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "two" });
+    await settle(db, second.turn);
+    expect(readTurn(db, conversationId, second.turn).state).toBe("done");
+    expect(texts(db, conversationId).filter((line) => line.startsWith("Switched to model-b"))).toHaveLength(1);
+  });
+
   it.each(PHASES.flatMap((phase) => CLASSES.map((item) => ({ ...item, phase }))))(
     "$phase $failure follows the failure table",
     async ({ failure, action, reachesNext, waits, phase }) => {

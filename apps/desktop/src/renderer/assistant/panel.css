@@ -314,7 +314,6 @@ html:lang(ko)
 }
 
 .menu-item-title,
-.routine-row-title,
 .library-row-title,
 .palette-row-title,
 .palette-row-detail,
@@ -4464,7 +4463,8 @@ html:lang(ko) .composer-input {
 
 .routine-row-main {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--space-2);
 }
 
@@ -4499,11 +4499,28 @@ html:lang(ko) .composer-input {
   font-size: var(--text-sm);
 }
 
+.routine-row-title {
+  display: -webkit-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
 .routine-row-detail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
+  display: block;
+  overflow-wrap: break-word;
+}
+
+.routine-row-detail > svg {
+  display: inline-block;
+  margin-inline-end: var(--space-1);
+  vertical-align: -2px;
+}
+
+.routine-row-part {
+  display: inline;
 }
 
 .routine-row-open {
@@ -4536,9 +4553,13 @@ html:lang(ko) .composer-input {
 
 .routine-row-actions {
   display: flex;
-  flex-shrink: 0;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+.routine-row-actions .switch {
+  margin-inline-start: auto;
 }
 
 .routine-run-button {

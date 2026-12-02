@@ -976,6 +976,31 @@ const SERVER_BOT: Agent = {
 
 const SERVER_BOT_KEY = 'agent:ops:main'
 
+function longRoutines(): Routine[] {
+  const base = { enabled: true, cronExpr: null, tz: 'Asia/Seoul', lastStatus: null } as const
+  const long = [
+    {
+      name: 'Summarize every unread thread from the partner channels and draft replies for review',
+      schedule: 'Weekends at 9:00 AM and Saturdays at 5:30 PM (Asia/Seoul)',
+    },
+    {
+      name: 'Nightly reconciliation of the invoices export against the ledger',
+      schedule: 'Every weekday at 11:45 PM (Asia/Seoul)',
+    },
+  ]
+  return ['briefing', 'chief'].flatMap((agentId) =>
+    long.map((routine, index) => ({
+      ...base,
+      ...routine,
+      id: `long-${agentId}-${String(index)}`,
+      agentId,
+      nextRunAt: at(-1, 9, 0),
+      lastStatus: index === 0 ? null : ('ok' as const),
+      sessionKey: `agent:${agentId}:cron:long-${String(index)}`,
+    })),
+  )
+}
+
 function serverRoutines(): Routine[] {
   const base = {
     agentId: SERVER_BOT.id,
@@ -1459,6 +1484,8 @@ export type FakeAssistantOptions = {
   empty?: boolean
   longThread?: number
   importedHistory?: boolean
+  longRoutines?: boolean
+  olderPaging?: boolean
   groupThread?: boolean
   serverBot?: boolean
   server?: MaruServerStatus
@@ -1481,6 +1508,9 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     botList.splice(at, 0, ...uuidMentionBots)
   }
   let routineList: Routine[] = empty ? [] : [...routines]
+  if (!empty && options.longRoutines === true) routineList = [...routineList, ...longRoutines()]
+  const olderPaging = !empty && options.olderPaging === true
+  const pagedCut = new Map<string, number>()
   const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
   const groupThread = !empty && options.groupThread === true
   const serverBot = !empty && options.serverBot === true
@@ -2104,7 +2134,18 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
               reply,
             ]
       }
-      return transcripts[sessionKey] ?? []
+      const opened = transcripts[sessionKey] ?? []
+      if (olderPaging && opened.length > 60) {
+        pagedCut.set(sessionKey, opened.length - 20)
+        return { messages: opened.slice(-20), hasMore: true }
+      }
+      return opened
+    },
+    async loadOlder(sessionKey) {
+      await new Promise((resolve) => window.setTimeout(resolve, 400))
+      const cut = pagedCut.get(sessionKey) ?? 0
+      pagedCut.delete(sessionKey)
+      return { messages: (transcripts[sessionKey] ?? []).slice(0, cut), hasMore: false }
     },
     async readSession(sessionKey) {
       return transcripts[sessionKey] ?? []

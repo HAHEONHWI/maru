@@ -4,6 +4,7 @@ import {
   MANIFEST_DEFAULT_CHAT,
   compactModelName,
   displayModelName,
+  modelIdName,
   shownEffort,
   shownModelRef,
 } from './chat-default'
@@ -67,5 +68,14 @@ describe('chat default', () => {
     expect(shownEffort(null, null, ['low', 'medium', 'high'])).toBe('medium')
     expect(shownEffort(null, null, [])).toBe('medium')
     expect(shownEffort(null, null, ['low', 'high'])).toBe('low')
+  })
+})
+
+describe('modelIdName', () => {
+  it('turns a model id into its display name', () => {
+    expect(modelIdName('claude-opus-5-5')).toBe('Claude Opus 5.5')
+    expect(modelIdName('claude-sonnet-5')).toBe('Claude Sonnet 5')
+    expect(modelIdName('gpt-5.1')).toBe('GPT-5.1')
+    expect(modelIdName('local-model')).toBe('local-model')
   })
 })

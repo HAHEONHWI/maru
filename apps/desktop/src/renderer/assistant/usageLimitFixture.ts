@@ -51,6 +51,15 @@ export function usageLimitFixture(now: number): UsageLimitFixture {
           attempt('Claude', 'claude-sonnet', 'failed', limited),
           attempt('Work key', 'gpt-mini', 'failed', 'rate limit'),
         ]),
+        {
+          ...message(
+            'limits-switch',
+            `Switched to claude-opus-5-5 because ${limited}`,
+            earlier + 8_000,
+          ),
+          role: 'system',
+          modelFallback: true,
+        },
         message('limits-user-2', 'Write the morning brief.', later),
         failed('limits-error-2', later + 3_000, 'turn-limits-2', [
           attempt('Claude', 'claude-sonnet', 'skipped', limited),
