@@ -161,7 +161,9 @@ describe('shell layout CSS contracts', () => {
 
   it("pads the sidebar scroller so the first bot's focus ring is not clipped in either layout", () => {
     const clearance = 'var(--focus-ring-clearance)'
-    expect(blockBody(panelCss, '.sidebar-scroll')).toContain('padding: var(--space-3) ')
+    expect(blockBody(panelCss, '.sidebar-scroll')).toContain(
+      `padding: max(var(--space-1), ${clearance}) `,
+    )
     expect(blockBody(panelCss, ".assistant[data-sidebar='collapsed'] .sidebar-scroll")).toContain(
       `padding: max(var(--space-2), ${clearance}) `,
     )
