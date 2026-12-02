@@ -8,12 +8,17 @@ import {
   settingValue,
   type KeyField,
   type SettingValue,
+  toolRule,
+  type ToolRule,
 } from "@chaeyn/maru-protocol";
 import { writeAudit } from "../approvals/audit.js";
+import { testConnection, type McpClient } from "../connectors/connectors.js";
 import { parseOAuthSeal } from "../connectors/oauth.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
+import { canonicalJson } from "../permissions/canonical.js";
 import { errorCode } from "../daemon/errors.js";
+import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
 import { loadCatalog, shippedCatalogRoot, type CatalogEntry } from "./catalog.js";
 import { insertPluginConnector, replaceTree, storedCwd } from "./install.js";
@@ -22,6 +27,7 @@ import { readPlugin, type ParsedConnector, type PluginManifest } from "./read.js
 export type PluginUpdateOptions = {
   readonly catalogRoot?: string | null;
   readonly log?: (message: string) => void;
+  readonly mcp?: McpClient;
 };
 
 type InstalledPlugin = {
@@ -63,7 +69,8 @@ export async function updateInstalledCatalogPlugins(
     const shipped = catalog.get(installed.id);
     if (shipped === undefined) continue;
     try {
-      await updateOne(db, secrets, dataDir, now, actor, installed, shipped);
+      const updated = await updateOne(db, secrets, dataDir, now, actor, installed, shipped);
+      if (updated && options.mcp !== undefined) await relistTools(db, secrets, options.mcp, installed.id, now);
     } catch (error) {
       const detail = error instanceof Error ? error.message : "plugin update failed";
       options.log?.(`${installed.id}: ${detail}`);
@@ -79,29 +86,63 @@ async function updateOne(
   actor: string,
   installed: InstalledPlugin,
   shipped: CatalogEntry,
-): Promise<void> {
+): Promise<boolean> {
   const order = compareReleaseVersions(installed.version, shipped.version);
   if (order === 1) {
     await dropStaleSecrets(db, secrets, installed.id, now);
-    return;
+    return false;
   }
   const manifest = readPlugin(shipped.dir);
-  if (manifest.id !== shipped.id) return;
+  if (manifest.id !== shipped.id) return false;
   if (order !== -1 && installed.hash === manifest.hash) {
     await dropStaleSecrets(db, secrets, installed.id, now);
-    return;
+    return false;
   }
+  const baseline = installedBaseline(dataDir, installed);
   const skills = copyPlugin(dataDir, shipped.dir, manifest, installed.skills);
   const patches = await planPatches(db, secrets, manifest);
   if (!secrets.locked()) await applySecrets(secrets, patches.secrets);
   withTransaction(db, () => {
     writePluginRow(db, manifest, skills);
-    for (const connector of manifest.connectors) writeConnector(db, dataDir, manifest.id, connector, now);
+    for (const connector of manifest.connectors) {
+      writeConnector(db, dataDir, manifest.id, connector, baseline.get(connector.id), now);
+    }
     for (const patch of patches.connections) writeConnection(db, patch, now);
     appendEvent(db, { type: "plugin", ref: manifest.id, createdAt: now });
     writeAudit(db, now, actor, "plugin.update", manifest.id);
   });
   await dropStaleSecrets(db, secrets, manifest.id, now);
+  return true;
+}
+
+function installedBaseline(dataDir: string, installed: InstalledPlugin): ReadonlyMap<string, ParsedConnector> {
+  try {
+    const previous = readPlugin(join(dataDir, "plugins", installed.id));
+    if (previous.hash !== installed.hash) return new Map();
+    return new Map(previous.connectors.map((connector) => [connector.id, connector]));
+  } catch (error) {
+    if (error instanceof MethodError) return new Map();
+    throw error;
+  }
+}
+
+async function relistTools(db: DatabaseSync, secrets: SecretStore, mcp: McpClient, pluginId: string, now: string): Promise<void> {
+  const ids = db
+    .prepare(
+      `SELECT connections.id AS id FROM connections
+       JOIN connectors ON connectors.id = connections.connector_id
+       WHERE connectors.plugin_id = ? AND connectors.enabled = 1 AND connections.state = 'connected'
+       ORDER BY connections.id`,
+    )
+    .all(pluginId)
+    .map((row) => text(row, "id"));
+  for (const id of ids) {
+    try {
+      await testConnection(db, secrets, mcp, id, now);
+    } catch {
+      continue;
+    }
+  }
 }
 
 function copyPlugin(dataDir: string, source: string, manifest: PluginManifest, previousSkills: readonly string[]): string[] {
@@ -262,7 +303,14 @@ function writePluginRow(db: DatabaseSync, manifest: PluginManifest, skills: read
   );
 }
 
-function writeConnector(db: DatabaseSync, dataDir: string, pluginId: string, connector: ParsedConnector, now: string): void {
+function writeConnector(
+  db: DatabaseSync,
+  dataDir: string,
+  pluginId: string,
+  connector: ParsedConnector,
+  baseline: ParsedConnector | undefined,
+  now: string,
+): void {
   const owner = db.prepare("SELECT plugin_id FROM connectors WHERE id = ?").get(connector.id);
   if (owner === undefined) {
     insertPluginConnector(db, pluginId, { ...connector, trustReadOnly: true }, dataDir);
@@ -298,7 +346,54 @@ function writeConnector(db: DatabaseSync, dataDir: string, pluginId: string, con
       pluginId,
     );
   }
+  refreshRules(db, connector, baseline);
   appendEvent(db, { type: "connector", ref: connector.id, createdAt: now });
+}
+
+function refreshRules(db: DatabaseSync, connector: ParsedConnector, baseline: ParsedConnector | undefined): void {
+  const row = db.prepare("SELECT guidelines, tool_rules FROM connectors WHERE id = ?").get(connector.id);
+  if (row === undefined) return;
+  const guidelines = text(row, "guidelines");
+  const edited = baseline !== undefined && guidelines !== baseline.guidelines;
+  const nextGuidelines = edited ? guidelines : connector.guidelines;
+  const nextRules = mergeRules(storedRules(text(row, "tool_rules")), baseline?.toolRules, connector.toolRules);
+  db.prepare("UPDATE connectors SET guidelines = ?, tool_rules = ? WHERE id = ?").run(
+    nextGuidelines,
+    JSON.stringify(nextRules),
+    connector.id,
+  );
+}
+
+function mergeRules(
+  stored: readonly ToolRule[],
+  baseline: readonly ToolRule[] | undefined,
+  shipped: readonly ToolRule[],
+): ToolRule[] {
+  const before = new Map((baseline ?? []).map((rule) => [rule.name, rule]));
+  const next = new Map(shipped.map((rule) => [rule.name, rule]));
+  const merged: ToolRule[] = [];
+  for (const mine of stored) {
+    const rule = next.get(mine.name);
+    if (rule === undefined) {
+      if (baseline !== undefined && !before.has(mine.name)) merged.push(mine);
+      continue;
+    }
+    const original = before.get(mine.name);
+    merged.push(original === undefined || canonicalJson(mine) === canonicalJson(original) ? rule : mine);
+    next.delete(mine.name);
+  }
+  return [...merged, ...next.values()];
+}
+
+function storedRules(value: string): ToolRule[] {
+  const parsed = JSON.parse(value) as unknown;
+  if (!Array.isArray(parsed)) return [];
+  const rules: ToolRule[] = [];
+  for (const item of parsed) {
+    const checked = parse(toolRule, item);
+    if (checked.ok) rules.push(checked.value);
+  }
+  return rules;
 }
 
 function writeConnection(db: DatabaseSync, patch: ConnectionPatch, now: string): void {
