@@ -256,9 +256,7 @@ describe('Sidebar roster', () => {
     cleanup()
     await renderSidebar()
     expect(
-      screen
-        .getAllByRole('button', { name: /^(Bots|Teams)$/ })
-        .map((button) => button.textContent),
+      screen.getAllByRole('button', { name: /^(Bots|Teams)$/ }).map((button) => button.textContent),
     ).toEqual(['Teams', 'Bots'])
   })
 
