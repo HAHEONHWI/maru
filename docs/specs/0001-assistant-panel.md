@@ -32,7 +32,7 @@ What used to mean moving between a separate chat room for each bot is brought in
 | Showing and handling approval prompts | UI for **creating** agents (managed through settings and templates; **deleting** is M2, spec 0018) |
 | Agent status display | |
 
-M2 ([0018](0018-agent-first-conversations.md)): each bot has one conversation, `agent:<id>:main`. The old Maru chat list (Previous chats / Recent) is hidden. The sidebar is a roster with a compact list of pinned bots and a list of unpinned ones, and the status set is idle · thinking · working · waiting · blocked · done.
+M2 ([0018](0018-agent-first-conversations.md)): each bot has one conversation, `agent:<id>:main`. The old Maru chat list (Previous chats / Recent) is hidden. The sidebar is a roster with a grid of pinned bots and a list of unpinned ones, and the status set is idle · thinking · working · waiting · blocked · done.
 
 ## Design
 

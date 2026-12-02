@@ -152,8 +152,15 @@ type BotReorderProps = {
   onKeyDown(event: KeyboardEvent<HTMLButtonElement>): void
 }
 
-function botDropPosition(event: DragEvent<HTMLButtonElement>): BotDropPosition {
-  const { top, height } = event.currentTarget.getBoundingClientRect()
+function botDropPosition(
+  event: DragEvent<HTMLButtonElement>,
+  section: BotSection,
+  layout: RosterLayout,
+): BotDropPosition {
+  const { left, width, top, height } = event.currentTarget.getBoundingClientRect()
+  if (section === 'pinned' && layout !== 'rail') {
+    return event.clientX >= left + width / 2 ? 'after' : 'before'
+  }
   return event.clientY >= top + height / 2 ? 'after' : 'before'
 }
 
@@ -546,7 +553,7 @@ function PinnedRow({
             <AgentAvatar
               id={agent.id}
               name={agent.name}
-              size={rail ? 'md' : 'xs'}
+              size={rail ? 'md' : 'lg'}
               variant="character"
             />
             <BotComputerMark agent={agent} />
@@ -1019,7 +1026,7 @@ export function Sidebar({
         setDropTarget(null)
         return
       }
-      const position = botDropPosition(event)
+      const position = botDropPosition(event, section, layout)
       setDropTarget((current) =>
         current?.section === section && current.agentId === agentId && current.position === position
           ? current
@@ -1038,7 +1045,7 @@ export function Sidebar({
       clearDrag()
       if (!active || active.section !== section || active.agentId === agentId) return
       event.preventDefault()
-      reorderSection(section, active.agentId, agentId, botDropPosition(event))
+      reorderSection(section, active.agentId, agentId, botDropPosition(event, section, layout))
     },
     onDragEnd: clearDrag,
     onKeyDown: (event) => {
@@ -1221,7 +1228,7 @@ export function Sidebar({
       <nav className="sidebar-scroll" aria-label={t('sidebar.bots')}>
         {pinned.length > 0 && (
           <div
-            className={layout === 'rail' ? 'bot-rail-stack' : 'bot-list'}
+            className={layout === 'rail' ? 'bot-rail-stack' : 'pinned-bot-grid'}
             role="group"
             aria-label={t('sidebar.pinnedBots')}
           >

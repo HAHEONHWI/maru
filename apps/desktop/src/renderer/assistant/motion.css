@@ -35,6 +35,7 @@
 .sidebar[data-roster-layout='rail'] .bot-rail-stack,
 .sidebar[data-roster-layout='rail'] .bot-rail-divider,
 .sidebar[data-roster-layout='rail'] .sidebar-rail-actions,
+.sidebar:not([data-roster-layout='rail']) .pinned-bot-grid,
 .sidebar:not([data-roster-layout='rail']) .bot-list,
 .sidebar:not([data-roster-layout='rail']) .groups-section,
 .sidebar:not([data-roster-layout='rail']) .hidden-bots {
