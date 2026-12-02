@@ -398,7 +398,6 @@ html:lang(ko)
   outline: none;
 }
 
-.message:focus-visible > .bubble,
 .message:focus-visible > .message-images > .attachment-thumb {
   outline: var(--hairline) solid var(--border-primary-translucent);
   outline-offset: var(--focus-ring-offset);
@@ -2089,10 +2088,6 @@ html:lang(ko) .system-line-model-name {
   background: var(--bg-danger-secondary);
 }
 
-.message[data-delivery='sending'] .bubble {
-  opacity: 0.6;
-}
-
 .message[data-delivery='failed'] .bubble {
   box-shadow: inset 0 0 0 var(--hairline) var(--text-danger-primary);
 }
@@ -2178,7 +2173,6 @@ button.mention-chip:focus-visible {
   > .message-actions,
 .message[data-toolbar-keyboard] > .message-actions,
 .message:has(> .message-actions [aria-expanded='true']) > .message-actions,
-.message[data-delivery='sending'] > .message-actions,
 .message[data-delivery='failed'] > .message-actions,
 .message[data-delivery='unconfirmed'] > .message-actions {
   opacity: 1;
@@ -2382,6 +2376,9 @@ button.mention-chip:focus-visible {
   margin: var(--space-2) 0 var(--space-1);
 }
 
+.thread
+  > .work[data-run='done'][data-state='closed']
+  + .message[data-role='assistant']:not([data-progress-note]),
 .work:has(> .work-toggle[data-summary]) + .message[data-progress-note] {
   margin-top: var(--space-1);
 }
@@ -2802,7 +2799,9 @@ button.mention-chip:focus-visible {
 }
 
 .conversation-main .markdown a:focus-visible {
-  outline: var(--hairline) solid var(--border-primary-translucent);
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .conversation-main :is(.bubble, .work-report) .markdown .md-link {
