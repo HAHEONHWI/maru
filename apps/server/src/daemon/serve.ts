@@ -104,6 +104,7 @@ import {
   type DataPaths,
 } from "./paths.js";
 import { setClaudeHomesRoot } from "../accounts/claude-homes.js";
+import { setAdapterRoot } from "../providers/agent/adapter.js";
 import type { DaemonStatus } from "./status.js";
 import { attachWebSocket, type WebSocketHub } from "./websocket.js";
 import { releaseFeedUrl, startReleaseCheck } from "../release/check.js";
@@ -189,6 +190,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
   await readOrCreateHostId(join(paths.root, HOST_ID_FILENAME));
   ensureShippedSkills(paths.root);
   setClaudeHomesRoot(paths.root);
+  setAdapterRoot(paths.root);
 
   const started = await openListeners(options, paths, host);
   let closed = false;
@@ -204,6 +206,7 @@ export async function startDaemon(options: ServeOptions): Promise<RunningDaemon>
     await closeQuietly(() => closeAgentProcesses("daemon stop"));
     setAgentLog(null);
     setClaudeHomesRoot(null);
+    setAdapterRoot(null);
     await closeQuietly(() => started.sockets.close());
     await closeQuietly(() => closeServer(started.tcp));
     await closeQuietly(() => closeServer(started.unix));
