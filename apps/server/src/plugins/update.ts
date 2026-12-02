@@ -20,8 +20,8 @@ import { canonicalJson } from "../permissions/canonical.js";
 import { errorCode } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
+import { GUIDELINE_HASHES_BEFORE_ORIGIN, guidelineHash } from "./earlier-guidelines.js";
 import { loadCatalog, shippedCatalogRoot, type CatalogEntry } from "./catalog.js";
-import { shippedGuideline } from "./catalog-guidelines.js";
 import { insertPluginConnector, replaceTree, storedCwd } from "./install.js";
 import { readPlugin, type ParsedConnector, type PluginManifest } from "./read.js";
 
@@ -96,7 +96,7 @@ async function updateOne(
   const manifest = readPlugin(shipped.dir);
   if (manifest.id !== shipped.id) return false;
   if (order !== -1 && installed.hash === manifest.hash) {
-    refreshShippedGuidelines(db, manifest, now);
+    settleGuidelines(db, manifest);
     await dropStaleSecrets(db, secrets, installed.id, now);
     return false;
   }
@@ -353,30 +353,43 @@ function writeConnector(
 }
 
 function refreshRules(db: DatabaseSync, connector: ParsedConnector, baseline: ParsedConnector | undefined): void {
-  const row = db.prepare("SELECT guidelines, tool_rules FROM connectors WHERE id = ?").get(connector.id);
+  const row = db.prepare("SELECT guidelines, guidelines_origin, tool_rules FROM connectors WHERE id = ?").get(connector.id);
   if (row === undefined) return;
   const guidelines = text(row, "guidelines");
-  const edited =
-    baseline !== undefined && guidelines !== baseline.guidelines && !shippedGuideline(connector.id, guidelines);
-  const nextGuidelines = edited ? guidelines : connector.guidelines;
+  const edited = guidelinesEdited(guidelines, textOrNull(row, "guidelines_origin"), baseline);
   const nextRules = mergeRules(storedRules(text(row, "tool_rules")), baseline?.toolRules, connector.toolRules);
-  db.prepare("UPDATE connectors SET guidelines = ?, tool_rules = ? WHERE id = ?").run(
-    nextGuidelines,
+  db.prepare("UPDATE connectors SET guidelines = ?, guidelines_origin = ?, tool_rules = ? WHERE id = ?").run(
+    edited ? guidelines : connector.guidelines,
+    edited ? textOrNull(row, "guidelines_origin") : guidelineHash(connector.guidelines),
     JSON.stringify(nextRules),
     connector.id,
   );
 }
 
-// A plugin already at the shipped release can still hold a guideline from an earlier catalog copy.
-function refreshShippedGuidelines(db: DatabaseSync, manifest: PluginManifest, now: string): void {
-  for (const connector of manifest.connectors) {
-    const row = db.prepare("SELECT guidelines FROM connectors WHERE id = ? AND plugin_id = ?").get(connector.id, manifest.id);
-    if (row === undefined) continue;
-    const guidelines = text(row, "guidelines");
-    if (guidelines === connector.guidelines || !shippedGuideline(connector.id, guidelines)) continue;
-    db.prepare("UPDATE connectors SET guidelines = ? WHERE id = ?").run(connector.guidelines, connector.id);
-    appendEvent(db, { type: "connector", ref: connector.id, createdAt: now });
-  }
+function settleGuidelines(db: DatabaseSync, manifest: PluginManifest): void {
+  withTransaction(db, () => {
+    for (const connector of manifest.connectors) {
+      const row = db
+        .prepare("SELECT guidelines, guidelines_origin FROM connectors WHERE id = ? AND plugin_id = ?")
+        .get(connector.id, manifest.id);
+      if (row === undefined || textOrNull(row, "guidelines_origin") !== null) continue;
+      const stored = text(row, "guidelines");
+      const hash = guidelineHash(stored);
+      if (stored !== connector.guidelines && !GUIDELINE_HASHES_BEFORE_ORIGIN.has(hash)) continue;
+      db.prepare("UPDATE connectors SET guidelines = ?, guidelines_origin = ? WHERE id = ?").run(
+        connector.guidelines,
+        guidelineHash(connector.guidelines),
+        connector.id,
+      );
+    }
+  });
+}
+
+function guidelinesEdited(stored: string, origin: string | null, baseline: ParsedConnector | undefined): boolean {
+  const hash = guidelineHash(stored);
+  if (origin !== null) return hash !== origin;
+  if (baseline !== undefined && stored === baseline.guidelines) return false;
+  return !GUIDELINE_HASHES_BEFORE_ORIGIN.has(hash);
 }
 
 function mergeRules(

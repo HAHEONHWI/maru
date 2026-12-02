@@ -11,6 +11,7 @@ import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
 import { loadCatalog, shippedCatalogRoot } from "./catalog.js";
+import { guidelineHash } from "./earlier-guidelines.js";
 import { readPlugin, type ParsedConnector, type PluginManifest } from "./read.js";
 import { catalogPluginsForSearch } from "./search.js";
 
@@ -295,8 +296,8 @@ export function insertPluginConnector(db: DatabaseSync, pluginId: string, connec
     db.prepare(
       `INSERT INTO connectors (
         id, title, plugin_id, transport, url, command, args, cwd, auth,
-        key_fields, guidelines, tool_rules, trust_read_only, default_connection_id, enabled
-      ) VALUES (?, ?, ?, 'http', ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, 1)`,
+        key_fields, guidelines, guidelines_origin, tool_rules, trust_read_only, default_connection_id, enabled
+      ) VALUES (?, ?, ?, 'http', ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, NULL, 1)`,
     ).run(
       connector.id,
       connector.title,
@@ -305,6 +306,7 @@ export function insertPluginConnector(db: DatabaseSync, pluginId: string, connec
       connector.auth,
       JSON.stringify(connector.keyFields),
       connector.guidelines,
+      guidelineHash(connector.guidelines),
       JSON.stringify(connector.toolRules),
       trust,
     );
@@ -313,8 +315,8 @@ export function insertPluginConnector(db: DatabaseSync, pluginId: string, connec
   db.prepare(
     `INSERT INTO connectors (
       id, title, plugin_id, transport, url, command, args, cwd, auth,
-      key_fields, guidelines, tool_rules, trust_read_only, default_connection_id, enabled
-    ) VALUES (?, ?, ?, 'stdio', NULL, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)`,
+      key_fields, guidelines, guidelines_origin, tool_rules, trust_read_only, default_connection_id, enabled
+    ) VALUES (?, ?, ?, 'stdio', NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)`,
   ).run(
     connector.id,
     connector.title,
@@ -325,6 +327,7 @@ export function insertPluginConnector(db: DatabaseSync, pluginId: string, connec
     connector.auth,
     JSON.stringify(connector.keyFields),
     connector.guidelines,
+    guidelineHash(connector.guidelines),
     JSON.stringify(connector.toolRules),
     trust,
   );
