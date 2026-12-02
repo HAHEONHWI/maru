@@ -13,3 +13,15 @@ export class AgentError extends Error {
     this.data = data;
   }
 }
+
+const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const NOISE = [/^npm (?:error|ERR!)(?:\s+\S+)?$/, /A complete log of this run/, /This is related to npm not being able/];
+
+export function lastOutputLine(output: string): string | undefined {
+  const line = output
+    .split(/\r?\n/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0 && !NOISE.some((pattern) => pattern.test(part)))
+    .at(-1);
+  return line?.replace(EMAIL_PATTERN, "[email]").slice(0, 300);
+}
