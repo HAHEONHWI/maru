@@ -34,7 +34,7 @@ export function parseSoulArgs(argv: readonly string[]): SoulArgs {
     const section = SOUL_SECTIONS.find((item) => item === name);
     if (section === undefined) throw new UsageError(`usage: maru soul set <section> <text>; section is one of ${SOUL_SECTIONS.join(", ")}`);
     const text = words.join(" ").trim();
-    if (Buffer.byteLength(text, "utf8") > SOUL_CAP) throw new UsageError(`the text is over ${SOUL_CAP} bytes`);
+    if (Buffer.byteLength(text, "utf8") > SOUL_CAP) throw new UsageError(`the text is over ${String(SOUL_CAP)} bytes`);
     return { action: "set", section, text };
   }
   if (first === "revert" || first === "approve" || first === "deny") {
@@ -52,7 +52,7 @@ export async function runSoul(args: SoulArgs, socketPath: string, options: RunOp
   switch (args.action) {
     case "show": {
       const soul = await callMethod(socketPath, "bot.soul.get", args.bot === undefined ? {} : { id: args.bot }, undefined, env);
-      return { exitCode: 0, stdout: `${soul.text.trimEnd()}\n\n${soul.bytes} of ${soul.cap} bytes\n`, stderr: "" };
+      return { exitCode: 0, stdout: `${soul.text.trimEnd()}\n\n${String(soul.bytes)} of ${String(soul.cap)} bytes\n`, stderr: "" };
     }
     case "history": {
       const listed = await callMethod(socketPath, "bot.soul.history", args.bot === undefined ? {} : { id: args.bot }, undefined, env);

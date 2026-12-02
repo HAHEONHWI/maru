@@ -303,7 +303,7 @@ function assertFits(current: ParsedSoul, section: SoulSection, after: string): v
   if (next > SOUL_CAP && next > before) {
     throw new MethodError(
       "invalid_params",
-      `SOUL would be ${next} bytes and the cap is ${SOUL_CAP}. Shorten this section or another one first.`,
+      `SOUL would be ${String(next)} bytes and the cap is ${String(SOUL_CAP)}. Shorten this section or another one first.`,
     );
   }
 }

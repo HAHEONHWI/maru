@@ -116,7 +116,7 @@ describe("maru soul set", () => {
     const { host, botId, conversationId } = seed();
     const caller = turn(host.db, botId, conversationId, "user");
     await expect(updateSoul(host, caller, { section: "outputs", text: "x".repeat(SOUL_CAP), key: "k1" })).rejects.toThrow(
-      new RegExp(`the cap is ${SOUL_CAP}`),
+      new RegExp(`the cap is ${String(SOUL_CAP)}`),
     );
   });
 
@@ -207,7 +207,7 @@ function seed(): { host: SoulHost; botId: string; conversationId: string } & { d
 
 function turn(db: DatabaseSync, botId: string, conversationId: string, trigger: string): Caller {
   seq += 1;
-  const turnId = `turn-${seq}`;
+  const turnId = `turn-${String(seq)}`;
   db.prepare("INSERT INTO turns (id, conversation_id, trigger, status, started_at) VALUES (?, ?, ?, 'running', ?)").run(
     turnId,
     conversationId,
@@ -220,13 +220,13 @@ function turn(db: DatabaseSync, botId: string, conversationId: string, trigger: 
 function step(db: DatabaseSync, conversationId: string, turnId: string, result: string): void {
   seq += 1;
   insertMessage(db, {
-    id: `step-${seq}`,
+    id: `step-${String(seq)}`,
     conversationId,
     kind: "step",
     authorBotId: null,
     turnId,
     text: "",
-    data: { tool: "mail_read", status: "done", summary: "read mail", callId: `call-${seq}`, arguments: "{}", batch: "b", result },
+    data: { tool: "mail_read", status: "done", summary: "read mail", callId: `call-${String(seq)}`, arguments: "{}", batch: "b", result },
     createdAt: NOW,
     unread: false,
   });

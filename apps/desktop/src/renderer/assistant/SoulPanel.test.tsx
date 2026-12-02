@@ -39,7 +39,9 @@ describe('SOUL tab', () => {
     expect(screen.getByText(/School assignments/)).toBeTruthy()
     expect(screen.getByText(/of 4096 bytes/)).toBeTruthy()
     expect(screen.getByText(/Waits for approval/)).toBeTruthy()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Revert' })[0]!)
+    const [revert] = screen.getAllByRole('button', { name: 'Revert' })
+    if (!revert) throw new Error('no Revert button')
+    fireEvent.click(revert)
     expect(await screen.findByText(/revert, Applied/)).toBeTruthy()
     const after = await api.get('bot-1')
     expect(after.ok && after.value.changes.find((row) => row.id === 'soul-2')?.status).toBe(
