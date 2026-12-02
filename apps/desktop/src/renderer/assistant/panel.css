@@ -398,7 +398,6 @@ html:lang(ko)
   outline: none;
 }
 
-.message:focus-visible > .bubble,
 .message:focus-visible > .message-images > .attachment-thumb {
   outline: var(--hairline) solid var(--border-primary-translucent);
   outline-offset: var(--focus-ring-offset);
@@ -2802,7 +2801,9 @@ button.mention-chip:focus-visible {
 }
 
 .conversation-main .markdown a:focus-visible {
-  outline: var(--hairline) solid var(--border-primary-translucent);
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
 }
 
 .conversation-main :is(.bubble, .work-report) .markdown .md-link {
