@@ -133,7 +133,7 @@ exec ${shQuote(process.execPath)} "$@"
       join(loginBin, "grok"),
       `#!/bin/sh
 echo "$0" > "$MARU_FAKE_DIR/grok-path"
-command -v node > "$MARU_FAKE_DIR/node-path"
+printf %s "$PATH" > "$MARU_FAKE_DIR/agent-path"
 echo "$@" >> "$MARU_FAKE_DIR/argv"
 if [ "$1" = "agent" ] && [ "$2" = "stdio" ]; then
   exec node ${shQuote(agent)}
@@ -271,7 +271,7 @@ describe("ACP Workers on an ssh device", () => {
     expect(started).toMatchObject({ engine: "grok", device: "dev-ssh", folder: world.work, tmux: null, capabilities: LIVE });
     expect(readFileSync(join(world.fakeDir, "ssh-argv"), "utf8")).toContain("BatchMode=yes");
     expect(readFileSync(join(world.fakeDir, "grok-path"), "utf8")).toContain("login-bin");
-    expect(readFileSync(join(world.fakeDir, "node-path"), "utf8")).toContain(".nvm/versions/node");
+    expect(readFileSync(join(world.fakeDir, "agent-path"), "utf8").split(":")).toContain(join(world.box, "remote-home", ".nvm/versions/node/v24.0.0/bin"));
     expect(mark(world, "cwd")).toBe(world.work);
 
     const done = await settled(world, "wrk-ssh", (worker) => worker.status === "done", "the first turn to end");
