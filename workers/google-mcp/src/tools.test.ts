@@ -90,3 +90,63 @@ describe("shared Google tools", () => {
     await expect(invoke("calendar", "calendar_update_event", { event_id: "evt" }, api)).rejects.toThrow(/field to change/);
   });
 });
+
+describe("gmail_create_draft attachments", () => {
+  const PDF = Buffer.from("%PDF-1.4 synthetic");
+
+  function sent(calls: { path: string; body: string }[]): string {
+    const body = JSON.parse(calls[0]?.body ?? "{}") as { message: { raw: string } };
+    return Buffer.from(body.message.raw, "base64url").toString("utf8");
+  }
+
+  function recorder(calls: { path: string; body: string }[]): (path: string, init?: { body?: string }) => Promise<unknown> {
+    return (path, init) => {
+      calls.push({ path, body: init?.body ?? "" });
+      return Promise.resolve({ id: "d-1" });
+    };
+  }
+
+  it("builds multipart/mixed with a PDF and a Korean-named HWP", async () => {
+    const calls: { path: string; body: string }[] = [];
+    await invoke(
+      "gmail",
+      "gmail_create_draft",
+      {
+        to: "test@example.com",
+        subject: "보고서",
+        body: "첨부 확인",
+        attachments: [
+          { name: "report.pdf", type: "application/pdf", data: PDF.toString("base64") },
+          { name: "회의 안내.hwp", type: "application/x-hwp", data: HWP.toString("base64") },
+        ],
+      },
+      recorder(calls),
+    );
+    const mime = sent(calls);
+    expect(mime).toContain("Content-Type: multipart/mixed; boundary=");
+    expect(mime).toContain('Content-Type: application/pdf; name="report.pdf"');
+    expect(mime).toContain('filename="report.pdf"');
+    expect(mime).toContain("filename*=UTF-8''%ED%9A%8C%EC%9D%98%20%EC%95%88%EB%82%B4.hwp");
+    expect(mime).toContain("Content-Type: application/x-hwp");
+    expect(mime).toContain(PDF.toString("base64"));
+    expect(mime).toContain(HWP.toString("base64"));
+    expect(mime).toContain(Buffer.from("첨부 확인").toString("base64"));
+  });
+
+  it("refuses a message over 25 MB before calling the API", async () => {
+    const calls: { path: string; body: string }[] = [];
+    const big = Buffer.alloc(26 * 1024 * 1024).toString("base64");
+    await expect(
+      invoke("gmail", "gmail_create_draft", { to: "test@example.com", body: "x", attachments: [{ name: "big.bin", data: big }] }, recorder(calls)),
+    ).rejects.toThrow(/limit is 25\.0 MB|Gmail's limit is 25\.0 MB/);
+    expect(calls).toEqual([]);
+  });
+
+  it("stays a plain text message without attachments", async () => {
+    const calls: { path: string; body: string }[] = [];
+    await invoke("gmail", "gmail_create_draft", { to: "test@example.com", subject: "Hi", body: "hello" }, recorder(calls));
+    const mime = sent(calls);
+    expect(mime).toContain('Content-Type: text/plain; charset="UTF-8"');
+    expect(mime).not.toContain("multipart");
+  });
+});
