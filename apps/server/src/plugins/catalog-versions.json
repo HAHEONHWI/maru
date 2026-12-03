@@ -24,8 +24,8 @@
     "hash": "09238b8ed633d3fd3df53b28b778b5ef4850f263f09b1162776abd07ca69338a"
   },
   "google-drive": {
-    "version": "1.1.1",
-    "hash": "22c35ce34c0fe1d33b7dc90badc7e4bd612190425a2e9e2f556baecabb891546"
+    "version": "1.2.0",
+    "hash": "b31f476de85cabebfa2e7f651dc2d0ccd6bed0779112de0c86f9c85b116d3a97"
   },
   "icloud": {
     "version": "1.1.0",

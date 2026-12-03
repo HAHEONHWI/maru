@@ -150,3 +150,156 @@ describe("gmail_create_draft attachments", () => {
     expect(mime).not.toContain("multipart");
   });
 });
+
+type DriveCall = { method: string; path: string; body: unknown };
+
+function fakeDrive(calls: DriveCall[], answer: (call: DriveCall) => unknown = () => ({ id: "perm-1" })) {
+  return (path: string, init?: { method?: string; body?: string }): Promise<unknown> => {
+    const call = { method: init?.method ?? "GET", path, body: init?.body === undefined ? undefined : (JSON.parse(init.body) as unknown) };
+    calls.push(call);
+    try {
+      return Promise.resolve(answer(call));
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
+  };
+}
+
+function refusal(status: number, reason: string, message: string): Error {
+  return new Error(`the Google API answered ${String(status)}: ${JSON.stringify({ error: { code: status, message, errors: [{ reason, message }] } })}`);
+}
+
+describe("Drive permissions", () => {
+  it("lists the permission tools", () => {
+    expect(definitions("drive").map((tool) => tool.name)).toEqual([
+      "drive_search_files",
+      "drive_get_file",
+      "drive_list_permissions",
+      "drive_get_sharing_link",
+      "drive_share_file",
+      "drive_update_permission",
+      "drive_remove_permission",
+      "drive_transfer_ownership",
+      "drive_delete_file",
+    ]);
+  });
+
+  it("shares a folder with anyone who has the link", async () => {
+    const calls: DriveCall[] = [];
+    await invoke("drive", "drive_share_file", { file_id: "folder-1", type: "anyone", role: "reader" }, fakeDrive(calls));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe("POST");
+    expect(calls[0]?.path).toMatch(/^\/drive\/v3\/files\/folder-1\/permissions\?supportsAllDrives=true&fields=/);
+    expect(calls[0]?.body).toEqual({ type: "anyone", role: "reader", allowFileDiscovery: false });
+  });
+
+  it("shares with a domain and refuses a domain share without a domain", async () => {
+    const calls: DriveCall[] = [];
+    await invoke("drive", "drive_share_file", { file_id: "f", type: "domain", domain: "Example.com", role: "commenter", allow_discovery: true }, fakeDrive(calls));
+    expect(calls[0]?.body).toEqual({ type: "domain", role: "commenter", domain: "example.com", allowFileDiscovery: true });
+    await expect(invoke("drive", "drive_share_file", { file_id: "f", type: "domain" }, fakeDrive(calls))).rejects.toThrow("the argument domain is required");
+    await expect(invoke("drive", "drive_share_file", { file_id: "f", type: "anyone", email: "test@example.com" }, fakeDrive(calls))).rejects.toThrow(
+      "type anyone takes no email",
+    );
+    await expect(invoke("drive", "drive_share_file", { file_id: "f", type: "anyone", role: "owner" }, fakeDrive(calls))).rejects.toThrow(
+      /drive_transfer_ownership/,
+    );
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps an email share as it was, with notification options for people and groups", async () => {
+    const calls: DriveCall[] = [];
+    await invoke("drive", "drive_share_file", { file_id: "f", email: "test@example.com", role: "writer" }, fakeDrive(calls));
+    expect(calls[0]?.body).toEqual({ type: "user", role: "writer", emailAddress: "test@example.com" });
+    await invoke(
+      "drive",
+      "drive_share_file",
+      { file_id: "f", type: "group", email: "team@example.com", expiration_time: "2026-12-31T23:59:00Z", message: "For review" },
+      fakeDrive(calls),
+    );
+    expect(calls[1]?.body).toEqual({ type: "group", role: "reader", emailAddress: "team@example.com", expirationTime: "2026-12-31T23:59:00Z" });
+    expect(new URL(`https://x${calls[1]?.path ?? ""}`).searchParams.get("emailMessage")).toBe("For review");
+    await expect(invoke("drive", "drive_share_file", { file_id: "f", type: "anyone", message: "hi" }, fakeDrive(calls))).rejects.toThrow(
+      "type anyone sends no notification",
+    );
+  });
+
+  it("lists, updates, and removes permissions on shared drives too", async () => {
+    const calls: DriveCall[] = [];
+    await invoke("drive", "drive_list_permissions", { file_id: "f" }, fakeDrive(calls, () => ({ permissions: [] })));
+    await invoke("drive", "drive_update_permission", { file_id: "f", permission_id: "p 1", role: "reader" }, fakeDrive(calls));
+    const removed = await invoke("drive", "drive_remove_permission", { file_id: "f", permission_id: "p-2" }, fakeDrive(calls, () => null));
+    expect(calls.map((call) => `${call.method} ${call.path.split("?")[0] ?? ""}`)).toEqual([
+      "GET /drive/v3/files/f/permissions",
+      "PATCH /drive/v3/files/f/permissions/p%201",
+      "DELETE /drive/v3/files/f/permissions/p-2",
+    ]);
+    expect(calls.every((call) => call.path.includes("supportsAllDrives=true"))).toBe(true);
+    expect(decodeURIComponent(calls[0]?.path ?? "")).toContain("permissionDetails(inherited");
+    expect(calls[1]?.body).toEqual({ role: "reader" });
+    expect(removed).toEqual({ removed: "p-2" });
+    await expect(invoke("drive", "drive_update_permission", { file_id: "f", permission_id: "p" }, fakeDrive(calls))).rejects.toThrow(/a role or an expiration_time/);
+  });
+
+  it("reads the sharing link", async () => {
+    const link = await invoke(
+      "drive",
+      "drive_get_sharing_link",
+      { file_id: "f" },
+      fakeDrive([], () => ({ id: "f", name: "Plan", mimeType: "application/pdf", webViewLink: "https://drive.example.com/f" })),
+    );
+    expect(link).toEqual({ id: "f", name: "Plan", mimeType: "application/pdf", link: "https://drive.example.com/f" });
+  });
+
+  it("transfers ownership, and asks a personal account's new owner to accept", async () => {
+    const direct: DriveCall[] = [];
+    expect(await invoke("drive", "drive_transfer_ownership", { file_id: "f", email: "new@example.com" }, fakeDrive(direct))).toMatchObject({ transfer: "done" });
+    expect(direct[0]?.path).toContain("transferOwnership=true");
+    expect(direct[0]?.body).toEqual({ type: "user", role: "owner", emailAddress: "new@example.com" });
+
+    const pending: DriveCall[] = [];
+    const result = await invoke(
+      "drive",
+      "drive_transfer_ownership",
+      { file_id: "f", email: "new@example.com" },
+      fakeDrive(pending, (call) => {
+        if (call.path.includes("transferOwnership=true")) {
+          throw refusal(403, "consentRequiredForOwnershipTransfer", "Consent is required to transfer ownership of a file to another user.");
+        }
+        if (call.method === "GET") return { permissions: [{ id: "perm-9", type: "user", role: "writer", emailAddress: "New@example.com" }] };
+        return { id: "perm-9", pendingOwner: true };
+      }),
+    );
+    expect(result).toMatchObject({ transfer: "pending" });
+    expect(pending.map((call) => call.method)).toEqual(["POST", "GET", "PATCH"]);
+    expect(pending[2]?.path.split("?")[0]).toBe("/drive/v3/files/f/permissions/perm-9");
+    expect(pending[2]?.body).toEqual({ role: "writer", pendingOwner: true });
+  });
+
+  it("explains a policy refusal in a sentence instead of raw JSON", async () => {
+    const refused = invoke(
+      "drive",
+      "drive_share_file",
+      { file_id: "f", type: "anyone" },
+      fakeDrive([], () => {
+        throw refusal(403, "publishOutNotPermitted", "Sharing outside of the domain is not permitted by your administrator.");
+      }),
+    );
+    await expect(refused).rejects.toThrow("Drive refused the change: the domain's sharing policy does not allow it.");
+    const gateway = invoke(
+      "drive",
+      "drive_remove_permission",
+      { file_id: "f", permission_id: "p" },
+      fakeDrive([], () => {
+        throw new Error("the Google API answered 404: File not found: f.");
+      }),
+    );
+    await expect(gateway).rejects.toThrow("Drive refused the change: the file or permission was not found.");
+    const token = new Error("the Google API answered 401");
+    await expect(
+      invoke("drive", "drive_list_permissions", { file_id: "f" }, fakeDrive([], () => {
+        throw token;
+      })),
+    ).rejects.toBe(token);
+  });
+});
