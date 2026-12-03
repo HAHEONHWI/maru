@@ -67,6 +67,7 @@ import { workerRequestHandlers } from "./worker-requests.js";
 import { deviceWorkHandlers } from "./work-requests.js";
 import { createMacICloud, icloudRequestHandlers } from "../icloud-mac/device.js";
 import { createIphoneDevice, iphoneRequestHandlers } from "../iphone/device.js";
+import { computerRequestHandlers, createMacComputer } from "../computer/device.js";
 import { desktopRequestHandlers } from "./desktop-requests.js";
 import type { McpClient } from "../connectors/connectors.js";
 import type { CommandRunner } from "../desktop/runner.js";
@@ -174,6 +175,12 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
           logger.write(level, event, fields);
         },
         ...(options.iphoneRun === undefined ? {} : { run: options.iphoneRun }),
+        ...(options.platform === undefined ? {} : { platform: options.platform }),
+      }),
+    ),
+    ...computerRequestHandlers(
+      createMacComputer({
+        ...(options.desktopRun === undefined ? {} : { run: options.desktopRun }),
         ...(options.platform === undefined ? {} : { platform: options.platform }),
       }),
     ),

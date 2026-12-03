@@ -152,6 +152,8 @@ export const SETTINGS_METHODS = [
   "desktop.stop",
   "desktop.remove",
   "desktop.call",
+  "computer.status",
+  "computer.grant",
   "primary.check",
   "primary.move",
   "primary.status",
@@ -360,6 +362,8 @@ export const MARU_COMMANDS = [
   { command: "maru desktop stop", method: "desktop.stop" },
   { command: "maru desktop rm", method: "desktop.remove" },
   { command: "maru desktop tool", method: "desktop.call" },
+  { command: "maru computer status", method: "computer.status" },
+  { command: "maru computer grant", method: "computer.grant" },
 ] as const satisfies readonly MaruCommand[];
 
 export function missingSettingsCommands(

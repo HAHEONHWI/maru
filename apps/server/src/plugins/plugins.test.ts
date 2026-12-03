@@ -371,6 +371,7 @@ describe("plugins", () => {
       "google-drive",
       "icloud",
       "iphone",
+      "mac",
       "notion",
       "slack",
     ]);

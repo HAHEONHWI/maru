@@ -35,6 +35,10 @@
     "version": "1.0.0",
     "hash": "343bb2e043d32374635ea92b3a3257801199997ff80a775edd0190ac5e04012d"
   },
+  "mac": {
+    "version": "1.0.0",
+    "hash": "69a8b95d90ee51bd40ca099876e8d139ed3fb6b2ae88cf3a03a1f6044c73ac38"
+  },
   "notion": {
     "version": "1.0.0",
     "hash": "5649418ed0805fda6edcc55cf68e5e5dc9acb01987fbe7c0478d5e8b362bc0c4"

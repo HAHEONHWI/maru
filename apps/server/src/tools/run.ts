@@ -23,6 +23,8 @@ import { desktopCallEffect } from "../desktop/effects.js";
 import { NOTES_CONNECTOR, notesCallEffect } from "../vault/effects.js";
 import { iphoneCallEffect } from "../iphone/tools.js";
 import { IPHONE_CONNECTOR } from "../iphone/route.js";
+import { macCallEffect } from "../computer/tools.js";
+import { MAC_CONNECTOR } from "../computer/route.js";
 import { moveApprovalNote } from "../vault/tools.js";
 import type { Vault } from "../vault/vault.js";
 import { effectFor, isPublishShareInvite, ruleEffect } from "../permissions/effect.js";
@@ -249,7 +251,9 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
         ? notesCallEffect(inspected.tool.name)
         : inspected.connector.id === IPHONE_CONNECTOR
           ? iphoneCallEffect(inspected.tool.name, inspected.arguments)
-          : null;
+          : inspected.connector.id === MAC_CONNECTOR
+            ? macCallEffect(inspected.tool.name, inspected.arguments)
+            : null;
   const effect = outbound ?? storedEffect;
   const mode = readResolvedMode(env.db, call.conversationId);
   const reviewed = reviewRequired(effect, inspected.tool.name) ? await connectorReview(env, call, inspected) : null;

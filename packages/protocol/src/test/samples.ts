@@ -1973,6 +1973,17 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ bot: "bot-1", key: "k-desktop-rm" }],
     result: [{}],
   },
+  "computer.status": {
+    params: [{ device: "dev-1" }],
+    result: [
+      { device: "dev-1", installed: true, version: "0.62.1", pinned: true, accessibility: "granted", screenRecording: "denied", reason: "Press Grant." },
+      { device: "dev-1", installed: false, version: null, pinned: false, accessibility: "unknown", screenRecording: "unknown", reason: null },
+    ],
+  },
+  "computer.grant": {
+    params: [{ device: "dev-1", key: "k-computer-grant" }],
+    result: [{ ok: true, text: "permissions guide started" }],
+  },
   "desktop.call": {
     params: [
       { bot: "bot-1", name: "snapshot", key: "k-desktop-call" },

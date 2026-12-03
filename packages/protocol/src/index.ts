@@ -6,6 +6,7 @@ export * from "./frames.js";
 export * from "./device-requests.js";
 export * from "./exec.js";
 export * from "./device-work.js";
+export * from "./computer.js";
 export * from "./settings-parity.js";
 export * from "./media.js";
 export * from "./unicode.js";

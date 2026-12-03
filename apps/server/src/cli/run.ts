@@ -19,6 +19,7 @@ import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type Conver
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
 import { fetchStatus, formatStatus } from "./client.js";
 import { DESKTOP_USAGE, parseDesktopArgs, runDesktop, type DesktopArgs } from "./desktop.js";
+import { COMPUTER_USAGE, parseComputerArgs, runComputer, type ComputerArgs } from "./computer.js";
 import { DOC_USAGE, parseDocArgs, runDoc, type DocArgs } from "./doc.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { runDeviceExec } from "./device-exec.js";
@@ -81,6 +82,7 @@ export const COMMANDS = {
   prefs: "client",
   bot: "client",
   desktop: "client",
+  computer: "client",
   profile: "client",
   vault: "client",
   mcp: "client",
@@ -121,7 +123,7 @@ ${USAGE_COMMAND_USAGE}${MEDIA_COMMAND_USAGE}  unlock                            
   import synthetic --label <label> [--kind notion|obsidian]
   import obsidian --label <label> --from <vault folder> [--dry-run]
   import notion --label <label> [--inventory <export.zip>] [--dry-run] [--forget]
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${SOUL_USAGE}${HANDOFF_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${PROFILE_USAGE}${VAULT_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${SECRET_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${SOUL_USAGE}${HANDOFF_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${COMPUTER_USAGE}${PROFILE_USAGE}${VAULT_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${SECRET_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -194,6 +196,7 @@ type Parsed =
   | { readonly command: "prefs"; readonly prefs: PrefsArgs }
   | { readonly command: "bot"; readonly bot: BotArgs }
   | { readonly command: "desktop"; readonly desktop: DesktopArgs }
+  | { readonly command: "computer"; readonly computer: ComputerArgs }
   | { readonly command: "profile"; readonly profile: ProfileArgs }
   | { readonly command: "vault"; readonly vault: VaultArgs }
   | { readonly command: "mcp"; readonly mcp: McpArgs }
@@ -247,6 +250,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "prefs") return { command, prefs: parsePrefsArgs(argv.slice(1)) };
   if (command === "bot") return { command, bot: parseBotArgs(argv.slice(1)) };
   if (command === "desktop") return { command, desktop: parseDesktopArgs(argv.slice(1)) };
+  if (command === "computer") return { command, computer: parseComputerArgs(argv.slice(1)) };
   if (command === "profile") return { command, profile: parseProfileArgs(argv.slice(1)) };
   if (command === "vault") return { command, vault: parseVaultArgs(argv.slice(1)) };
   if (command === "mcp") return { command, mcp: parseMcpArgs(argv.slice(1)) };
@@ -394,6 +398,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
         stdout: await runDesktop(parsed.desktop, dataPaths(dataDir).socketPath, env, options.signal),
         stderr: "",
       };
+    }
+    if (parsed.command === "computer") {
+      return { exitCode: 0, stdout: await runComputer(parsed.computer, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "profile") {
       return { exitCode: 0, stdout: await runProfile(parsed.profile, dataPaths(dataDir).socketPath, env), stderr: "" };

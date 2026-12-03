@@ -120,6 +120,7 @@ import {
   usageList,
   releaseVersion,
 } from "./model.js";
+import { COMPUTER_METHODS } from "./computer.js";
 import { DESKTOP_METHODS } from "./desktop-methods.js";
 import { DEVICE_WORK_METHODS } from "./device-work.js";
 import { execParams, execResult } from "./exec.js";
@@ -1142,6 +1143,7 @@ export const METHODS = {
     }),
   },
   ...DESKTOP_METHODS,
+  ...COMPUTER_METHODS,
   ...DEVICE_WORK_METHODS,
 } as const satisfies Record<string, { readonly params: Schema<unknown>; readonly result: Schema<unknown> }>;
 

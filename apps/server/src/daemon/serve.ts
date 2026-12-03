@@ -59,6 +59,8 @@ import { createMacICloud } from "../icloud-mac/device.js";
 import { withMacICloud } from "../icloud-mac/route.js";
 import { createIphoneDevice } from "../iphone/device.js";
 import { withIphoneDevice } from "../iphone/route.js";
+import { createMacComputer } from "../computer/device.js";
+import { withMacComputer } from "../computer/route.js";
 import { deviceAsks } from "../join/ask.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
@@ -277,7 +279,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       },
     });
   const icloudPlatform = options.platform ?? process.platform;
-  const mcp = withIphoneDevice(withMacICloud(inner, {
+  const mcp = withMacComputer(withIphoneDevice(withMacICloud(inner, {
     db: () => db,
     asks: () => deviceAsks(db),
     local:
@@ -303,6 +305,13 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
             },
             ...(options.iphoneRun === undefined ? {} : { run: options.iphoneRun }),
           })
+        : null,
+  }), {
+    db: () => db,
+    asks: () => deviceAsks(db),
+    local:
+      icloudPlatform === "darwin"
+        ? createMacComputer({ platform: icloudPlatform, ...(options.desktopRun === undefined ? {} : { run: options.desktopRun }) })
         : null,
   });
   const runEnv = runEnvOf(options.runEnv ?? process.env);
