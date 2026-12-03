@@ -769,6 +769,16 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ message: "msg-user", choice: "hand", key: "k-h1" }, { message: "msg-user", choice: "keep", key: "k-h2" }],
     result: [{ route: sampleRoute }, { route: { ...sampleRoute, parts: [{ ...sampleRoutePart, state: "kept" }] } }],
   },
+  "handoff.hold": {
+    params: [
+      { message: "msg-user", hold: true, key: "k-h4" },
+      { message: "msg-user", hold: false, key: "k-h5" },
+    ],
+    result: [
+      { route: sampleRoute },
+      { route: { ...sampleRoute, recommendation: "hand", seconds: 30, expiresAt: at } },
+    ],
+  },
   "handoff.undo": {
     params: [{ message: "msg-user", bot: "school", key: "k-h3" }],
     result: [{ route: { ...sampleRoute, mode: "auto", parts: [{ ...sampleRoutePart, state: "undone", conversation: "conv-school" }] } }],

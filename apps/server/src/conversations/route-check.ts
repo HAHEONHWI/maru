@@ -1,3 +1,4 @@
+import type { HandoffChoice } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
 import type { LoopHost } from "../loop/engine.js";
 import { SELF } from "./route-state.js";
@@ -35,7 +36,14 @@ export interface RoutePartVerdict {
   readonly reason: string;
 }
 
-export type Route = { readonly kind: "keep" } | { readonly kind: "split"; readonly parts: readonly RoutePartVerdict[] };
+export type Route =
+  | { readonly kind: "keep" }
+  | {
+      readonly kind: "split";
+      readonly parts: readonly RoutePartVerdict[];
+      readonly recommend?: HandoffChoice;
+      readonly confident?: boolean;
+    };
 
 const KEEP: Route = { kind: "keep" };
 
@@ -44,7 +52,8 @@ const ROUTE_SYSTEM = [
   "Each bot has a scope. Keep the message with the current bot unless a part of it is clearly outside the current bot's scope and inside another bot's scope.",
   "Answer with JSON only.",
   'To keep it: {"route":"keep"}',
-  'To hand parts over: {"route":"split","parts":[{"bot":"<bot id, or self for the current bot>","text":"<the exact text of this part, copied from the message>","topic":"<a few words, at most 60 characters>","reason":"<one short line>"}]}',
+  'To hand parts over: {"route":"split","parts":[{"bot":"<bot id, or self for the current bot>","text":"<the exact text of this part, copied from the message>","topic":"<a few words, at most 60 characters>","reason":"<one short line>"}],"recommend":"hand or keep","confidence":"high or low"}',
+  "recommend is what you advise when the person does not answer: hand to hand the other bots' parts over, keep to leave the whole message with the current bot. Use confidence low when you are unsure.",
   "In a split, each part's text is copied exactly from the message, the parts follow the message order, and together they cover the whole message.",
   "Earlier choices of the person show what they wanted before: handed means they agreed, kept and undone mean the message should have stayed.",
 ].join("\n");
@@ -112,7 +121,13 @@ export function parseRoute(answer: string, message: string, live: ReadonlySet<st
   }
   if (!parts.some((part) => part.target !== SELF)) return KEEP;
   const ordered = placeParts(message, parts);
-  return ordered === null ? KEEP : { kind: "split", parts: mergeSelf(ordered) };
+  if (ordered === null) return KEEP;
+  return {
+    kind: "split",
+    parts: mergeSelf(ordered),
+    recommend: raw["recommend"] === "keep" ? "keep" : "hand",
+    confident: raw["confidence"] !== "low",
+  };
 }
 
 function verdictPart(value: unknown, live: ReadonlySet<string>): RoutePartVerdict | null {

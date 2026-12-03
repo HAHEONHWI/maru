@@ -39,6 +39,53 @@ describe('hand-off service', () => {
     })
   })
 
+  it('pauses and restarts the countdown of a card', async () => {
+    const { call, source: server } = source(() => ({ route }))
+    const service = createHandoffService(server, () => 'k-4')
+    await service.hold('msg-user', true)
+    expect(call).toHaveBeenLastCalledWith('handoff.hold', {
+      message: 'msg-user',
+      hold: true,
+      key: 'k-4',
+    })
+    await service.hold('msg-user', false)
+    expect(call).toHaveBeenLastCalledWith('handoff.hold', {
+      message: 'msg-user',
+      hold: false,
+      key: 'k-4',
+    })
+  })
+
+  it('turns the countdown of one bot on or off through bot.update', async () => {
+    const { call, source: server } = source((_method, params) => {
+      const { handoffCountdown } = params as { handoffCountdown: boolean }
+      return {
+        id: 'study',
+        name: 'Study',
+        ...(handoffCountdown ? {} : { handoffCountdown: false }),
+      }
+    })
+    const service = createHandoffService(server, () => 'k-5')
+    expect(await service.setCountdown('study', false)).toEqual({ ok: true, value: false })
+    expect(await service.setCountdown('study', true)).toEqual({ ok: true, value: true })
+    expect(call).toHaveBeenLastCalledWith('bot.update', {
+      id: 'study',
+      key: 'k-5',
+      handoffCountdown: true,
+    })
+  })
+
+  it('tells the person to update an older server that has no countdown', async () => {
+    const { source: server } = source((method) => {
+      throw new FeatureMissingError({ side: 'server', feature: method })
+    })
+    expect(await createHandoffService(server).hold('msg-user', false)).toMatchObject({
+      ok: false,
+      code: 'outdated',
+      missing: { side: 'server', feature: 'handoff.hold' },
+    })
+  })
+
   it('sets and clears the per-bot mode through bot.update', async () => {
     const { call, source: server } = source((_method, params) => {
       const { handoff } = params as { handoff: string | null }
@@ -82,6 +129,8 @@ describe('hand-off IPC', () => {
     const service = {
       answer: vi.fn(async () => ({ ok: true as const, value: route })),
       undo: vi.fn(async () => ({ ok: true as const, value: route })),
+      hold: vi.fn(async () => ({ ok: true as const, value: route })),
+      setCountdown: vi.fn(async () => ({ ok: true as const, value: true })),
       setMode: vi.fn(async () => ({ ok: true as const, value: null })),
     } satisfies HandoffApi
     const stop = registerHandoffIpc({ ipc: ipc as never, service })
@@ -95,6 +144,10 @@ describe('hand-off IPC', () => {
     await invoke(HANDOFF_CHANNELS.answer, 'msg-user', 'keep')
     await invoke(HANDOFF_CHANNELS.undo, 'msg-user', 'study')
     await invoke(HANDOFF_CHANNELS.setMode, 'study', null)
+    await invoke(HANDOFF_CHANNELS.hold, 'msg-user', true)
+    await invoke(HANDOFF_CHANNELS.setCountdown, 'study', false)
+    expect(service.hold).toHaveBeenCalledWith('msg-user', true)
+    expect(service.setCountdown).toHaveBeenCalledWith('study', false)
     expect(service.answer).toHaveBeenCalledWith('msg-user', 'keep')
     expect(service.undo).toHaveBeenCalledWith('msg-user', 'study')
     expect(service.setMode).toHaveBeenCalledWith('study', null)
@@ -106,6 +159,8 @@ describe('hand-off IPC', () => {
     expect(await invoke(HANDOFF_CHANNELS.setMode, 'study', 'sometimes')).toMatchObject({
       ok: false,
     })
+    expect(await invoke(HANDOFF_CHANNELS.hold, 'msg-user', 'yes')).toMatchObject({ ok: false })
+    expect(service.hold).not.toHaveBeenCalled()
     const fromView = handlers.get(HANDOFF_CHANNELS.undo)?.(
       { sender: { getType: () => 'webview' } },
       'msg-user',

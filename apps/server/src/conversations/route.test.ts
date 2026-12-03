@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -42,6 +43,8 @@ describe("out-of-scope hand-off", () => {
       message: "msg-1",
       mode: "ask",
       parts: [{ bot: "school", name: "School", topic: "history essay", reason: "school work", state: "offered" }],
+      recommendation: "hand",
+      seconds: 30,
     });
 
     const answered = ok<"handoff.answer">(await world.a.call("handoff.answer", { message: "msg-1", choice: "hand", key: "k-1" }));
@@ -155,15 +158,173 @@ describe("out-of-scope hand-off", () => {
 
   it("reads and writes the account default and the per-bot mode", async () => {
     const world = await boot();
-    expect(ok<"settings.get">(await world.a.call("settings.get", {})).handoff).toEqual({ default: "ask" });
+    expect(ok<"settings.get">(await world.a.call("settings.get", {})).handoff).toEqual({ default: "ask", afterSeconds: 30 });
     const updated = await callMethod(world.daemon.socketPath, "settings.update", { key: "k-d", handoff: { default: "auto" } });
-    expect(updated.handoff).toEqual({ default: "auto" });
+    expect(updated.handoff).toEqual({ default: "auto", afterSeconds: 30 });
+    const slower = await callMethod(world.daemon.socketPath, "settings.update", { key: "k-d2", handoff: { afterSeconds: 90 } });
+    expect(slower.handoff).toEqual({ default: "auto", afterSeconds: 90 });
     const bot = await callMethod(world.daemon.socketPath, "bot.update", { id: "dev", key: "k-b", handoff: "off" });
     expect(bot.handoff).toBe("off");
     const cleared = await callMethod(world.daemon.socketPath, "bot.update", { id: "dev", key: "k-c", handoff: null });
     expect(cleared.handoff).toBeUndefined();
   });
 });
+
+describe("hand-off countdown", () => {
+  const SECOND = 1000;
+
+  it("hands over at 30 seconds when nobody answers, and the row offers Undo", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }]);
+    const sent = await send(world, "msg-c1", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, sent.turn);
+    const offered = routeRow(await read(world.a, world.dev)).route;
+    expect(offered).toMatchObject({ recommendation: "hand", seconds: 30 });
+    expect(offered?.expiresAt).toBeUndefined();
+
+    world.holdSchool = true;
+    const started = clock.at;
+    const counting = ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c1", hold: false, key: "k-c1" }));
+    expect(counting.route.expiresAt).toBe(new Date(started + 30 * SECOND).toISOString());
+
+    clock.at = started + 29 * SECOND;
+    await tick(world);
+    expect(routeRow(await read(world.a, world.dev)).route?.parts[0]?.state).toBe("offered");
+
+    clock.at = started + 30 * SECOND;
+    await tick(world);
+    await untilHeld(world);
+    const row = routeRow(await read(world.a, world.dev));
+    expect(row.text).toBe("Handed to School: school work");
+    expect(row.route?.parts[0]).toMatchObject({ state: "handed", conversation: world.school });
+    expect(row.route?.expiresAt).toBeUndefined();
+    expect(choices(world.db)).toEqual([{ topic: "history essay", target: "school", choice: "handed" }]);
+    const undone = ok<"handoff.undo">(await world.a.call("handoff.undo", { message: "msg-c1", bot: "school", key: "k-c2" }));
+    expect(undone.route.parts[0]?.state).toBe("undone");
+    world.holdSchool = false;
+    await untilQuiet(world.db);
+  });
+
+  it("stops the countdown when the person answers", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }]);
+    const sent = await send(world, "msg-c2", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, sent.turn);
+    ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c2", hold: false, key: "k-c3" }));
+    ok<"handoff.answer">(await world.a.call("handoff.answer", { message: "msg-c2", choice: "keep", key: "k-c4" }));
+    await untilQuiet(world.db);
+    clock.at += 60 * SECOND;
+    await tick(world);
+    await untilQuiet(world.db);
+    expect(routeRow(await read(world.a, world.dev)).route?.parts[0]?.state).toBe("kept");
+    expect(countType(world.db, "bot-message")).toBe(0);
+  });
+
+  it("pauses when the person sends another message in the chat", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }]);
+    const sent = await send(world, "msg-c3", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, sent.turn);
+    ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c3", hold: false, key: "k-c5" }));
+    const next = await send(world, "msg-c4", "Lead, what is left on the parser?");
+    await settleRouting();
+    await untilDone(world.db, next.turn);
+    expect(routeRow(await read(world.a, world.dev)).route?.expiresAt).toBeUndefined();
+    const resumed = ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c3", hold: false, key: "k-c6" }));
+    expect(resumed.route.expiresAt).toBeUndefined();
+    clock.at += 120 * SECOND;
+    await tick(world);
+    expect(routeRow(await read(world.a, world.dev)).route?.parts[0]?.state).toBe("offered");
+    expect(countType(world.db, "bot-message")).toBe(0);
+  });
+
+  it("pauses while the chat is hidden and restarts the full time when it comes back", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }]);
+    const sent = await send(world, "msg-c5", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, sent.turn);
+    ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c5", hold: false, key: "k-c7" }));
+    clock.at += 20 * SECOND;
+    const held = ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c5", hold: true, key: "k-c8" }));
+    expect(held.route.expiresAt).toBeUndefined();
+    clock.at += 600 * SECOND;
+    await tick(world);
+    expect(routeRow(await read(world.a, world.dev)).route?.parts[0]?.state).toBe("offered");
+    const back = clock.at;
+    const resumed = ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c5", hold: false, key: "k-c9" }));
+    expect(resumed.route.expiresAt).toBe(new Date(back + 30 * SECOND).toISOString());
+  });
+
+  it("waits for an explicit choice when the check is not confident or names several bots", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }], { confidence: "low" });
+    const low = await send(world, "msg-c6", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, low.turn);
+    const route = routeRow(await read(world.a, world.dev)).route;
+    expect(route?.seconds).toBeUndefined();
+    const attempt = ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c6", hold: false, key: "k-c10" }));
+    expect(attempt.route.expiresAt).toBeUndefined();
+    clock.at += 120 * SECOND;
+    await tick(world);
+    expect(routeRow(await read(world.a, world.dev)).route?.parts[0]?.state).toBe("offered");
+  });
+
+  it("waits for an explicit choice when the countdown is off for the bot", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    await callMethod(world.daemon.socketPath, "bot.update", { id: "dev", key: "k-c11", handoffCountdown: false });
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }]);
+    const sent = await send(world, "msg-c7", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, sent.turn);
+    expect(routeRow(await read(world.a, world.dev)).route?.seconds).toBeUndefined();
+  });
+
+  it("uses the account seconds value", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    await callMethod(world.daemon.socketPath, "settings.update", { key: "k-c12", handoff: { afterSeconds: 10 } });
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }]);
+    const sent = await send(world, "msg-c8", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, sent.turn);
+    const started = clock.at;
+    const counting = ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c8", hold: false, key: "k-c13" }));
+    expect(counting.route.expiresAt).toBe(new Date(started + 10 * SECOND).toISOString());
+  });
+
+  it("closes the card and lets the bot answer when the check recommends keeping the message", async () => {
+    const clock: Clock = { at: Date.now() };
+    const world = await boot(clock);
+    world.answer = split([{ bot: "school", text: HOMEWORK, topic: "history essay", reason: "school work" }], { recommend: "keep" });
+    const sent = await send(world, "msg-c9", HOMEWORK);
+    await settleRouting();
+    await untilDone(world.db, sent.turn);
+    expect(routeRow(await read(world.a, world.dev)).route?.recommendation).toBe("keep");
+    ok<"handoff.hold">(await world.a.call("handoff.hold", { message: "msg-c9", hold: false, key: "k-c14" }));
+    clock.at += 30 * SECOND;
+    await tick(world);
+    await untilQuiet(world.db);
+    expect(routeRow(await read(world.a, world.dev)).text).toBe("Kept here instead of School");
+    expect(blob(world.turns().at(-1))).toContain("French revolution");
+    expect(countType(world.db, "bot-message")).toBe(0);
+  });
+});
+
+async function tick(world: World): Promise<void> {
+  await callMethod(world.daemon.socketPath, "bot.update", { id: "dev", key: randomUUID(), checkIn: null });
+  await settleRouting();
+}
 
 describe("parseRoute", () => {
   const live = new Set(["school"]);
@@ -173,7 +334,17 @@ describe("parseRoute", () => {
     expect(parseRoute(answer, "Essay help?", live)).toEqual({
       kind: "split",
       parts: [{ target: "school", text: "Essay help?", topic: "essay", reason: "school" }],
+      recommend: "hand",
+      confident: true,
     });
+  });
+
+  it("reads the recommendation and the confidence of the check", () => {
+    const answer = (extra: Record<string, unknown>) =>
+      JSON.stringify({ route: "split", parts: [{ bot: "school", text: "Essay help?", topic: "essay", reason: "" }], ...extra });
+    expect(parseRoute(answer({ recommend: "keep", confidence: "low" }), "Essay help?", live)).toMatchObject({ recommend: "keep", confident: false });
+    expect(parseRoute(answer({ recommend: "hand", confidence: "high" }), "Essay help?", live)).toMatchObject({ recommend: "hand", confident: true });
+    expect(parseRoute(answer({ recommend: "later" }), "Essay help?", live)).toMatchObject({ recommend: "hand" });
   });
 
   it("keeps a message whose parts do not cover it, name a bot that is not live, or stay with the bot", () => {
@@ -212,11 +383,15 @@ interface World {
   turns(): ModelRequest[];
 }
 
-function split(parts: { bot: string; text: string; topic: string; reason: string }[]): string {
-  return JSON.stringify({ route: "split", parts });
+function split(parts: { bot: string; text: string; topic: string; reason: string }[], extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({ route: "split", parts, ...extra });
 }
 
-async function boot(): Promise<World> {
+interface Clock {
+  at: number;
+}
+
+async function boot(clock?: Clock): Promise<World> {
   const captured: ModelRequest[] = [];
   const { home, dataDir } = tempHome();
   const world = { captured, answer: '{"route":"keep"}', holdSchool: false, routeCalls: 0 } as {
@@ -231,6 +406,7 @@ async function boot(): Promise<World> {
     port: 0,
     platform: "linux",
     stderr: () => undefined,
+    ...(clock === undefined ? {} : { now: () => new Date(clock.at) }),
     loadProvider: () => Promise.resolve({ provider: provider(world), account: account() }),
   });
   running.push(daemon);

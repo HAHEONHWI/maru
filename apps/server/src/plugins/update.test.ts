@@ -108,7 +108,7 @@ describe("catalog plugin update", () => {
     const lines = listedPlugins.stdout.split("\n");
     expect(lines).toContain("gmail  Gmail  Mail.  installed 1.1.2  shipped 1.1.2");
     expect(lines).toContain("google-calendar  Google Calendar  Calendar.  installed 1.1.1  shipped 1.1.1");
-    expect(lines).toContain("google-drive  Google Drive  Files.  installed 1.1.1  shipped 1.1.1");
+    expect(lines).toContain("google-drive  Google Drive  Files.  installed 1.2.0  shipped 1.2.0");
     expect(lines).not.toContain("google  Google  Mail, calendar, and files.  installed 1.1.0  shipped 1.1.0");
     expect(lines).toContain("slack  Slack  Team chat.  installed 1.0.0  shipped 1.0.0");
     expect(lines).toContain("notion  Notion  Notes and docs.  shipped 1.0.0");
@@ -143,7 +143,7 @@ describe("catalog plugin update", () => {
       expect(connection(after, "gmail-off")).toMatchObject({ state: "disabled", notes: "left off", settings: [] });
       expect(pluginRow(after, "gmail")).toEqual({ version: "1.1.2", source: "catalog", installedAt: NOW });
       expect(pluginRow(after, "google-calendar")).toEqual({ version: "1.1.1", source: "catalog", installedAt: NOW });
-      expect(pluginRow(after, "google-drive")).toEqual({ version: "1.1.1", source: "catalog", installedAt: NOW });
+      expect(pluginRow(after, "google-drive")).toEqual({ version: "1.2.0", source: "catalog", installedAt: NOW });
       expect(countSql(after, "SELECT count(*) AS n FROM plugins WHERE id = 'google'")).toBe(0);
       expect(existsSync(join(dataDir, "plugins", "google"))).toBe(false);
       expect(existsSync(join(dataDir, "skills", "google-workspace"))).toBe(false);

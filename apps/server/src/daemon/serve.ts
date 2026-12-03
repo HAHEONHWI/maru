@@ -49,6 +49,7 @@ import { startManifestRefresh } from "../models/manifest.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
 import { skillLoopJob } from "../skills/loop.js";
+import { routeExpiryJob } from "../conversations/route.js";
 import { readSettings } from "../settings/settings.js";
 import { skillLoopHost } from "../skills/host.js";
 import { createSkillReflector } from "../skills/reflector.js";
@@ -494,7 +495,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
           },
         });
     const skills = skillLoopHost(services);
-    const stopScheduler = startScheduler(services, undefined, [skillLoopJob(skills)], () => move.refusal() !== null);
+    const stopScheduler = startScheduler(services, undefined, [skillLoopJob(skills), routeExpiryJob(services)], () => move.refusal() !== null);
     const reflector = createSkillReflector(skills);
     const stopHooks = startHooks(services);
     const stopDaily = startDailyJob(services);

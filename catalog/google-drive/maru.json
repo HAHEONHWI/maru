@@ -4,7 +4,7 @@
       "server": "drive",
       "title": "Google Drive",
       "auth": "oauth",
-      "guidelines": "Search Drive before opening a file, and read the file before changing who can see it. Sharing and deleting are irreversible, so name the file and the person first.",
+      "guidelines": "Search Drive before opening a file, and list its permissions with drive_list_permissions before changing who can see it. Prefer sharing the folder over each file. Sharing by link, with a domain, or with edit rights outside the user's domain, and ownership transfer, always stop at a card the user approves; never make an item public another way. Name the item and who gets access first.",
       "fields": [],
       "tools": {
         "drive_search_files": {
@@ -13,7 +13,26 @@
         "drive_get_file": {
           "effect": "read"
         },
+        "drive_list_permissions": {
+          "effect": "read"
+        },
+        "drive_get_sharing_link": {
+          "effect": "read"
+        },
         "drive_share_file": {
+          "effect": "send",
+          "draft": {
+            "to": "email",
+            "body": "message"
+          }
+        },
+        "drive_update_permission": {
+          "effect": "write"
+        },
+        "drive_remove_permission": {
+          "effect": "write"
+        },
+        "drive_transfer_ownership": {
           "effect": "irreversible"
         },
         "drive_delete_file": {

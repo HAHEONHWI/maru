@@ -1,22 +1,34 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { handoffDefault, parse, type HandoffDefault, type HandoffMode, type HandoffRoute, type Params } from "@chaeyn/maru-protocol";
+import {
+  HANDOFF_SECONDS_DEFAULT,
+  handoffDefault,
+  handoffSeconds,
+  parse,
+  type HandoffChoice,
+  type HandoffDefault,
+  type HandoffMode,
+  type HandoffRoute,
+  type Params,
+} from "@chaeyn/maru-protocol";
 import { readBot } from "../bots/bots.js";
 import { readTurnSources } from "../bots/files.js";
 import { deliverBotMessage } from "../bots/message.js";
 import { soulScope } from "../bots/soul.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
+import { noteSchedule, type SchedulerJob } from "../routines/scheduler.js";
 import { launchHeld, onRouteGate, startTurn, withdrawTurn, endTurnWithChoice, type DirectPost, type LoopHost } from "../loop/engine.js";
 import { backgroundTarget } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 import { insertMessage } from "./messages.js";
-import { checkRoute, type PastChoice, type RosterBot, type Route, type RoutePartVerdict } from "./route-check.js";
-import { cardText, publicRoute, SELF, storedRoute, withParts, type StoredPart, type StoredRoute } from "./route-state.js";
+import { checkRoute, type PastChoice, type RosterBot, type Route } from "./route-check.js";
+import { cardText, publicRoute, SELF, storedRoute, withExpiry, withParts, type StoredPart, type StoredRoute } from "./route-state.js";
 import { namedMembers } from "./teams.js";
 
 const CHOICE_EXAMPLES = 20;
 const SETTING_KEY = "handoff.default";
+const SECONDS_KEY = "handoff.afterSeconds";
 
 type Checker = (host: LoopHost, input: Parameters<typeof checkRoute>[1]) => Promise<Route>;
 
@@ -38,6 +50,7 @@ interface Loaded {
 let registered = false;
 let checker: Checker = checkRoute;
 const pending = new Set<Promise<void>>();
+const counting = new WeakMap<DatabaseSync, Map<string, number>>();
 
 export function registerRouting(): void {
   if (registered) return;
@@ -69,6 +82,22 @@ export function writeHandoffDefault(db: DatabaseSync, mode: HandoffDefault): boo
   return true;
 }
 
+export function handoffSecondsSetting(db: DatabaseSync): number {
+  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(SECONDS_KEY);
+  if (row === undefined) return HANDOFF_SECONDS_DEFAULT;
+  const parsed = parse(handoffSeconds, JSON.parse(text(row, "value")) as unknown);
+  return parsed.ok ? parsed.value : HANDOFF_SECONDS_DEFAULT;
+}
+
+export function writeHandoffSeconds(db: DatabaseSync, seconds: number): boolean {
+  if (handoffSecondsSetting(db) === seconds) return false;
+  db.prepare(
+    `INSERT INTO settings (key, value) VALUES (?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+  ).run(SECONDS_KEY, JSON.stringify(seconds));
+  return true;
+}
+
 export function effectiveHandoff(db: DatabaseSync, botId: string): HandoffMode {
   return readBot(db, botId)?.handoff ?? handoffDefaultMode(db);
 }
@@ -85,28 +114,87 @@ export function holdForRoute(host: LoopHost, post: DirectPost): boolean {
 }
 
 export function answerRoute(host: LoopHost, params: Params<"handoff.answer">): { route: HandoffRoute } {
+  return { route: applyAnswer(host, params.message, params.choice) };
+}
+
+export function holdRoute(host: LoopHost, params: Params<"handoff.hold">): { route: HandoffRoute } {
   const loaded = requireRoute(host.db, params.message);
+  const route = loaded.route;
+  const open = route.parts.some((part) => part.target !== SELF && part.state === "offered");
+  if (!open || route.seconds === null) return { route: publicRoute(params.message, route) };
+  if (params.hold) {
+    if (route.expiresAt === null) return { route: publicRoute(params.message, route) };
+    return { route: publicRoute(params.message, saveRoute(host, params.message, loaded, route.parts, null)) };
+  }
+  if (route.expiresAt !== null || newerPost(host.db, loaded.conversationId, params.message)) {
+    return { route: publicRoute(params.message, route) };
+  }
+  const expiresAt = new Date(host.now().getTime() + route.seconds * 1000).toISOString();
+  const saved = saveRoute(host, params.message, loaded, route.parts, expiresAt);
+  noteSchedule(host.db);
+  host.hub.flush();
+  return { route: publicRoute(params.message, saved) };
+}
+
+export function routeExpiryJob(host: LoopHost): SchedulerJob {
+  const rows = host.db
+    .prepare("SELECT id, json_extract(data, '$.route.expiresAt') AS at FROM messages WHERE kind = 'user' AND json_extract(data, '$.route.expiresAt') IS NOT NULL")
+    .all();
+  for (const row of rows) {
+    const at = Date.parse(text(row, "at"));
+    if (Number.isFinite(at)) track(host.db, text(row, "id"), at);
+  }
+  return {
+    name: "handoff-countdown",
+    next() {
+      const times = [...(counting.get(host.db)?.values() ?? [])];
+      return times.length === 0 ? null : new Date(Math.min(...times));
+    },
+    run() {
+      expireRoutes(host);
+    },
+  };
+}
+
+export function expireRoutes(host: LoopHost): void {
+  const now = host.now().getTime();
+  const due = [...(counting.get(host.db)?.entries() ?? [])].filter(([, at]) => at <= now).map(([id]) => id);
+  for (const messageId of due) {
+    untrack(host.db, messageId);
+    const loaded = loadRoute(host.db, messageId);
+    if (loaded === null || loaded.route.expiresAt === null) continue;
+    try {
+      applyAnswer(host, messageId, loaded.route.recommendation, true);
+    } catch {
+      continue;
+    }
+  }
+}
+
+function applyAnswer(host: LoopHost, messageId: string, choice: HandoffChoice, automatic = false): HandoffRoute {
+  const found = requireRoute(host.db, messageId);
+  const loaded: Loaded = automatic && choice === "hand" ? { ...found, route: { ...found.route, mode: "auto" } } : found;
   const offered = loaded.route.parts.filter((part) => part.state === "offered");
   if (offered.length === 0) {
     const handed = loaded.route.parts.some((part) => part.state === "handed");
-    if ((params.choice === "hand") === handed) return { route: publicRoute(params.message, loaded.route) };
+    if ((choice === "hand") === handed) return publicRoute(messageId, loaded.route);
     throw new MethodError("conflict", "this hand-off is already decided");
   }
   const now = host.now().toISOString();
   const parts = loaded.route.parts.map((part) => {
     if (part.state !== "offered") return part;
-    if (params.choice === "keep") {
+    if (choice === "keep") {
       recordChoice(host.db, loaded.botId, part, "kept", now);
       return { ...part, state: "kept" as const };
     }
-    return handOver(host, loaded, params.message, part, now);
+    return handOver(host, loaded, messageId, part, now);
   });
-  const route = saveRoute(host, params.message, loaded, parts);
-  if (params.choice === "keep" || parts.some((part) => part.target === SELF || part.state === "kept")) {
+  const route = saveRoute(host, messageId, loaded, parts);
+  if (choice === "keep" || parts.some((part) => part.target === SELF || part.state === "kept")) {
     startTurn(host, { conversationId: loaded.conversationId, trigger: "retry" });
   }
   host.hub.flush();
-  return { route: publicRoute(params.message, route) };
+  return publicRoute(messageId, route);
 }
 
 export function undoRoute(host: LoopHost, params: Params<"handoff.undo">): { route: HandoffRoute } {
@@ -187,10 +275,11 @@ async function decide(host: LoopHost, held: Held): Promise<void> {
     launchHeld(host, held.turnId);
     return;
   }
-  applyRoute(host, held, route.parts);
+  applyRoute(host, held, route);
 }
 
-function applyRoute(host: LoopHost, held: Held, verdict: readonly RoutePartVerdict[]): void {
+function applyRoute(host: LoopHost, held: Held, split: Extract<Route, { kind: "split" }>): void {
+  const verdict = split.parts;
   const mode = effectiveHandoff(host.db, held.botId);
   if (mode === "off") {
     launchHeld(host, held.turnId);
@@ -205,7 +294,21 @@ function applyRoute(host: LoopHost, held: Held, verdict: readonly RoutePartVerdi
     reason: part.reason,
     state: part.target === SELF ? "kept" : "offered",
   }));
-  const route: StoredRoute = withParts({ mode, card: cardId, hidden: true, parts }, parts);
+  const targets = new Set(verdict.filter((part) => part.target !== SELF).map((part) => part.target));
+  const countdown =
+    mode === "ask" && readBot(host.db, held.botId)?.handoffCountdown !== false && split.confident !== false && targets.size === 1;
+  const route: StoredRoute = withParts(
+    {
+      mode,
+      card: cardId,
+      hidden: true,
+      parts,
+      recommendation: split.recommend ?? "hand",
+      seconds: countdown ? handoffSecondsSetting(host.db) : null,
+      expiresAt: null,
+    },
+    parts,
+  );
   const data = parseObject(text(requireRow(host.db, held.messageId), "data"));
   writeRoute(host.db, held.messageId, data, route);
   insertRow(host, held.conversationId, held.botId, cardText(route), { type: "handoff-route", route: publicRoute(held.messageId, route) }, mode === "ask", cardId);
@@ -248,8 +351,15 @@ function handOver(host: LoopHost, loaded: Loaded, messageId: string, part: Store
   return { ...part, state: "handed", ...(row === undefined ? {} : { conversation: text(row, "conversation_id") }) };
 }
 
-function saveRoute(host: LoopHost, messageId: string, loaded: Loaded, parts: readonly StoredPart[]): StoredRoute {
-  const route = withParts(loaded.route, parts);
+function saveRoute(
+  host: LoopHost,
+  messageId: string,
+  loaded: Loaded,
+  parts: readonly StoredPart[],
+  expiresAt?: string | null,
+): StoredRoute {
+  const grouped = withParts(loaded.route, parts);
+  const route = expiresAt === undefined ? grouped : withExpiry(grouped, expiresAt);
   const fresh = parseObject(text(requireRow(host.db, messageId), "data"));
   writeRoute(host.db, messageId, fresh, route);
   const card = host.db.prepare("SELECT data FROM messages WHERE id = ?").get(route.card);
@@ -262,6 +372,9 @@ function saveRoute(host: LoopHost, messageId: string, loaded: Loaded, parts: rea
 }
 
 function writeRoute(db: DatabaseSync, messageId: string, data: Record<string, unknown>, route: StoredRoute): void {
+  const at = route.expiresAt === null ? Number.NaN : Date.parse(route.expiresAt);
+  if (Number.isFinite(at)) track(db, messageId, at);
+  else untrack(db, messageId);
   db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify({ ...data, route }), messageId);
 }
 
@@ -316,6 +429,41 @@ function closeRelay(db: DatabaseSync, deliveredId: string, withdrawnId: string):
     JSON.stringify({ ...data, handoff: { ...relay, reply: withdrawnId } }),
     deliveredId,
   );
+}
+
+function track(db: DatabaseSync, messageId: string, at: number): void {
+  const map = counting.get(db) ?? new Map<string, number>();
+  if (!counting.has(db)) counting.set(db, map);
+  map.set(messageId, at);
+}
+
+function untrack(db: DatabaseSync, messageId: string): void {
+  counting.get(db)?.delete(messageId);
+}
+
+export function pauseOfferedCards(host: LoopHost, conversationId: string): void {
+  const rows = host.db
+    .prepare(
+      `SELECT id FROM messages
+       WHERE conversation_id = ? AND kind = 'user' AND json_extract(data, '$.route.expiresAt') IS NOT NULL`,
+    )
+    .all(conversationId);
+  for (const row of rows) {
+    const loaded = loadRoute(host.db, text(row, "id"));
+    if (loaded !== null) saveRoute(host, text(row, "id"), loaded, loaded.route.parts, null);
+  }
+}
+
+function newerPost(db: DatabaseSync, conversationId: string, messageId: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 FROM messages
+       WHERE conversation_id = ? AND kind = 'user' AND replaced_by IS NULL
+         AND seq > (SELECT seq FROM messages WHERE id = ?)
+       LIMIT 1`,
+    )
+    .get(conversationId, messageId);
+  return row !== undefined;
 }
 
 function stillHeld(db: DatabaseSync, turnId: string): boolean {

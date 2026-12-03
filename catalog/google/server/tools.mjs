@@ -531,6 +531,115 @@ const calendarTools = [
   },
 ];
 
+const SHARE_TYPES = ["user", "group", "domain", "anyone"];
+
+const ROLES = ["reader", "commenter", "writer", "fileOrganizer", "organizer"];
+
+const PERMISSION_FIELDS =
+  "id,type,role,emailAddress,domain,displayName,allowFileDiscovery,expirationTime,pendingOwner,permissionDetails(inherited,inheritedFrom,role,permissionType)";
+
+const DRIVE_REASONS = [
+  [/publishOutNotPermitted|shareOutNotPermitted|shareInNotPermitted|cannotShareTeamDrive\w*With|domain administrator|sharing policy|outside of (the|your) domain/i, "the domain's sharing policy does not allow it"],
+  [/consentRequiredForOwnershipTransfer|consent is required/i, "the new owner must accept the transfer first"],
+  [/ownership\w*(across|different|outside)|cannot transfer ownership|ownershipChangeAcrossDomainNotPermitted|transferOwnership/i, "ownership cannot move to that account"],
+  [/inherited|cannotModifyInheritedTeamDrivePermission|cannotDeleteInherited/i, "the access comes from a parent folder or shared drive; change it there"],
+  [/teamDrive|shared drive|organizer/i, "the shared drive's rules do not allow it"],
+  [/insufficientFilePermissions|insufficient permissions|does not have sufficient permissions/i, "this account cannot change sharing on the item"],
+  [/invalidSharingRequest|no Google account|not a valid/i, "Drive does not accept that address or role"],
+  [/notFound|not found/i, "the file or permission was not found"],
+];
+
+class DriveRefusal extends Error {
+  constructor(message, consent) {
+    super(message);
+    this.consent = consent;
+  }
+}
+
+async function driveApi(api, path, init) {
+  try {
+    return await api(path, init);
+  } catch (error) {
+    throw driveRefusal(error);
+  }
+}
+
+function driveRefusal(error) {
+  const text = error instanceof Error ? error.message : "";
+  const match = /the Google API answered (\d{3})(?::\s*([\s\S]*))?$/.exec(text);
+  if (match === null || match[1] === "401") return error;
+  const detail = driveDetail(match[2] ?? "");
+  const known = DRIVE_REASONS.find(([pattern]) => pattern.test(detail));
+  const reason = known?.[1] ?? (detail.length > 0 ? detail : `Drive answered ${match[1]}`);
+  return new DriveRefusal(`Drive refused the change: ${reason}.`, /consentRequiredForOwnershipTransfer|consent is required/i.test(detail));
+}
+
+function driveDetail(raw) {
+  let detail = raw.trim();
+  try {
+    const parsed = JSON.parse(detail);
+    const inner = parsed?.error;
+    const reason = Array.isArray(inner?.errors) ? inner.errors.map((item) => item?.reason).filter((item) => typeof item === "string") : [];
+    const message = typeof inner?.message === "string" ? inner.message : typeof inner === "string" ? inner : "";
+    detail = [...reason, message].join(" ");
+  } catch {
+    detail = raw;
+  }
+  return detail.replace(/[{}"\[\]]/g, " ").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "").slice(0, 200);
+}
+
+function booleanArg(args, name) {
+  const value = args?.[name];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "boolean") fail(`the argument ${name} must be true or false`);
+  return value;
+}
+
+function emailArg(args) {
+  const email = stringArg(args, "email").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("the argument email must be an address like name@example.com");
+  return email;
+}
+
+function roleArg(args, optional) {
+  const role = stringArg(args, "role", optional);
+  if (role === undefined) return undefined;
+  if (!ROLES.includes(role)) fail(`a role must be one of ${ROLES.join(", ")}; use drive_transfer_ownership to change the owner`);
+  return role;
+}
+
+function expirationArg(args) {
+  const value = stringArg(args, "expiration_time", true);
+  if (value === undefined) return undefined;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(value) || Number.isNaN(Date.parse(value))) {
+    fail("expiration_time must be an RFC 3339 time like 2026-12-31T23:59:00Z");
+  }
+  return value;
+}
+
+function sharePermission(args) {
+  const type = stringArg(args, "type", true) ?? "user";
+  if (!SHARE_TYPES.includes(type)) fail(`a type must be one of ${SHARE_TYPES.join(", ")}`);
+  const role = roleArg(args, true) ?? "reader";
+  const expiration = expirationArg(args);
+  const discovery = booleanArg(args, "allow_discovery");
+  if (type === "user" || type === "group") {
+    if (args.domain !== undefined && args.domain !== null) fail(`type ${type} takes email, not domain`);
+    if (discovery !== undefined) fail("allow_discovery is only for type domain or anyone");
+    return { type, role, emailAddress: emailArg(args), ...(expiration === undefined ? {} : { expirationTime: expiration }) };
+  }
+  if (args.email !== undefined && args.email !== null) fail(`type ${type} takes no email`);
+  if (expiration !== undefined) fail("expiration_time is only for type user or group");
+  const flag = { allowFileDiscovery: discovery ?? false };
+  if (type === "anyone") {
+    if (args.domain !== undefined && args.domain !== null) fail("type anyone takes no domain");
+    return { type, role, ...flag };
+  }
+  const domain = stringArg(args, "domain").trim().toLowerCase();
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(domain)) fail("the argument domain must be a domain like example.com");
+  return { type, role, domain, ...flag };
+}
+
 const driveTools = [
   {
     name: "drive_search_files",
@@ -565,26 +674,165 @@ const driveTools = [
     },
   },
   {
+    name: "drive_list_permissions",
+    description:
+      "List who can open a file or folder: each permission's id, type (user, group, domain, anyone), role, email or domain, expiry, and whether it is inherited from a folder or shared drive. Check this before changing access.",
+    inputSchema: {
+      type: "object",
+      properties: { file_id: { type: "string", description: "A file or folder id" } },
+      required: ["file_id"],
+    },
+    handler: async (args, api) => {
+      const id = stringArg(args, "file_id");
+      const fields = `permissions(${PERMISSION_FIELDS}),nextPageToken`;
+      return driveApi(api, `/drive/v3/files/${encodeURIComponent(id)}/permissions?supportsAllDrives=true&pageSize=100&fields=${encodeURIComponent(fields)}`);
+    },
+  },
+  {
+    name: "drive_get_sharing_link",
+    description: "Read the link that opens a file or folder. Who the link works for depends on its permissions; see drive_list_permissions.",
+    inputSchema: {
+      type: "object",
+      properties: { file_id: { type: "string", description: "A file or folder id" } },
+      required: ["file_id"],
+    },
+    handler: async (args, api) => {
+      const id = stringArg(args, "file_id");
+      const file = await driveApi(api, `/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=${encodeURIComponent("id,name,mimeType,webViewLink")}`);
+      return { id: file?.id ?? id, name: file?.name ?? "", mimeType: file?.mimeType ?? "", link: file?.webViewLink ?? "" };
+    },
+  },
+  {
     name: "drive_share_file",
-    description: "Share a file with another person. This cannot be undone quietly.",
+    description:
+      "Give access to a file or folder; a folder's access applies to everything in it. type user or group needs email, domain needs domain, anyone means everyone with the link. Sharing by link, with a domain, or with edit rights outside the user's domain always waits for the user's approval.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file_id: { type: "string", description: "A file or folder id" },
+        type: { type: "string", enum: [...SHARE_TYPES], description: "Defaults to user" },
+        email: { type: "string", description: "The person's or group's address, for type user or group" },
+        domain: { type: "string", description: "For type domain, for example example.com" },
+        role: { type: "string", enum: [...ROLES], description: "Defaults to reader. fileOrganizer and organizer work only in shared drives" },
+        expiration_time: { type: "string", description: "RFC 3339 time when the access ends, for type user or group" },
+        allow_discovery: { type: "boolean", description: "For type domain or anyone: whether the item shows up in search. Defaults to false" },
+        send_notification: { type: "boolean", description: "For type user or group: whether Google emails them. Defaults to true" },
+        message: { type: "string", description: "For type user or group: text for the notification email" },
+      },
+      required: ["file_id"],
+    },
+    handler: async (args, api) => {
+      const id = stringArg(args, "file_id");
+      const permission = sharePermission(args);
+      const params = new URLSearchParams({ supportsAllDrives: "true", fields: PERMISSION_FIELDS });
+      const notify = booleanArg(args, "send_notification");
+      const message = stringArg(args, "message", true);
+      if (permission.type === "user" || permission.type === "group") {
+        if (notify !== undefined) params.set("sendNotificationEmail", String(notify));
+        if (message !== undefined) {
+          if (notify === false) fail("a message needs send_notification");
+          params.set("emailMessage", message);
+        }
+      } else if (notify !== undefined || message !== undefined) {
+        fail(`type ${permission.type} sends no notification`);
+      }
+      return driveApi(api, `/drive/v3/files/${encodeURIComponent(id)}/permissions?${params.toString()}`, {
+        method: "POST",
+        body: JSON.stringify(permission),
+      });
+    },
+  },
+  {
+    name: "drive_update_permission",
+    description:
+      "Change the role or expiry of one permission from drive_list_permissions. Raising a role waits for the user's approval; lowering it to reader does not.",
     inputSchema: {
       type: "object",
       properties: {
         file_id: { type: "string" },
-        email: { type: "string" },
-        role: { type: "string", description: "reader, commenter, or writer" },
+        permission_id: { type: "string", description: "id from drive_list_permissions" },
+        role: { type: "string", enum: [...ROLES] },
+        expiration_time: { type: "string", description: "RFC 3339 time when the access ends" },
+      },
+      required: ["file_id", "permission_id"],
+    },
+    handler: async (args, api) => {
+      const id = stringArg(args, "file_id");
+      const permissionId = stringArg(args, "permission_id");
+      const role = roleArg(args, true);
+      const expiration = expirationArg(args);
+      if (role === undefined && expiration === undefined) fail("the permission needs a role or an expiration_time to change");
+      const body = { ...(role === undefined ? {} : { role }), ...(expiration === undefined ? {} : { expirationTime: expiration }) };
+      return driveApi(
+        api,
+        `/drive/v3/files/${encodeURIComponent(id)}/permissions/${encodeURIComponent(permissionId)}?supportsAllDrives=true&fields=${encodeURIComponent(PERMISSION_FIELDS)}`,
+        { method: "PATCH", body: JSON.stringify(body) },
+      );
+    },
+  },
+  {
+    name: "drive_remove_permission",
+    description: "Remove one permission from drive_list_permissions. Access given by a parent folder stays until it is removed there.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file_id: { type: "string" },
+        permission_id: { type: "string", description: "id from drive_list_permissions" },
+      },
+      required: ["file_id", "permission_id"],
+    },
+    handler: async (args, api) => {
+      const id = stringArg(args, "file_id");
+      const permissionId = stringArg(args, "permission_id");
+      await driveApi(api, `/drive/v3/files/${encodeURIComponent(id)}/permissions/${encodeURIComponent(permissionId)}?supportsAllDrives=true`, {
+        method: "DELETE",
+      });
+      return { removed: permissionId };
+    },
+  },
+  {
+    name: "drive_transfer_ownership",
+    description:
+      "Make another person the owner of a file or folder. Always waits for the user's approval. In a personal Google account the new owner must accept the transfer in Drive first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        file_id: { type: "string" },
+        email: { type: "string", description: "The new owner's address" },
       },
       required: ["file_id", "email"],
     },
     handler: async (args, api) => {
       const id = stringArg(args, "file_id");
-      const email = stringArg(args, "email");
-      const role = stringArg(args, "role", true) ?? "reader";
-      if (role !== "reader" && role !== "commenter" && role !== "writer") fail("a role must be reader, commenter, or writer");
-      return api(`/drive/v3/files/${encodeURIComponent(id)}/permissions`, {
-        method: "POST",
-        body: JSON.stringify({ type: "user", role, emailAddress: email }),
+      const email = emailArg(args);
+      const base = `/drive/v3/files/${encodeURIComponent(id)}/permissions`;
+      try {
+        const owner = await driveApi(api, `${base}?supportsAllDrives=true&transferOwnership=true&fields=${encodeURIComponent(PERMISSION_FIELDS)}`, {
+          method: "POST",
+          body: JSON.stringify({ type: "user", role: "owner", emailAddress: email }),
+        });
+        return { transfer: "done", permission: owner };
+      } catch (error) {
+        if (!(error instanceof DriveRefusal) || !error.consent) throw error;
+      }
+      const listed = await driveApi(api, `${base}?supportsAllDrives=true&pageSize=100&fields=${encodeURIComponent(`permissions(${PERMISSION_FIELDS})`)}`);
+      const found = (listed?.permissions ?? []).find(
+        (item) => item?.type === "user" && String(item?.emailAddress ?? "").toLowerCase() === email.toLowerCase(),
+      );
+      const permissionId =
+        found?.id ??
+        (
+          await driveApi(api, `${base}?supportsAllDrives=true&fields=${encodeURIComponent(PERMISSION_FIELDS)}`, {
+            method: "POST",
+            body: JSON.stringify({ type: "user", role: "writer", emailAddress: email }),
+          })
+        )?.id;
+      if (typeof permissionId !== "string") fail("Drive did not return the new owner's permission");
+      const pending = await driveApi(api, `${base}/${encodeURIComponent(permissionId)}?supportsAllDrives=true&fields=${encodeURIComponent(PERMISSION_FIELDS)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ role: "writer", pendingOwner: true }),
       });
+      return { transfer: "pending", note: `${email} must accept the transfer in Drive before they own it`, permission: pending };
     },
   },
   {

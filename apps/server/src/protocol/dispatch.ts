@@ -27,7 +27,7 @@ import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBot
 import { readProfile, writeProfile } from "../bots/profile.js";
 import { draftSoul, inBackground, type FastHost } from "../bots/soul-fast.js";
 import { readSoul, resolveSoul, revertSoul, soulHistory, updateSoul } from "../bots/soul.js";
-import { answerRoute, undoRoute } from "../conversations/route.js";
+import { answerRoute, holdRoute, undoRoute } from "../conversations/route.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
 import {
   addConnection,
@@ -270,6 +270,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.soul.revert": async (services, caller, params) => ({ change: await revertSoul(services, caller, params) }),
   "bot.soul.resolve": async (services, caller, params) => ({ change: await resolveSoul(services, caller, params) }),
   "handoff.answer": (services, caller, params) => answerRoute(services, personOnly(caller, params)),
+  "handoff.hold": (services, caller, params) => holdRoute(services, personOnly(caller, params)),
   "handoff.undo": (services, caller, params) => undoRoute(services, personOnly(caller, params)),
   "profile.read": ({ dataDir }) => readProfile(dataDir),
   "profile.write": ({ dataDir }, _caller, params) => writeProfile(dataDir, params),

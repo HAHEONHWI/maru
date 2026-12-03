@@ -17,6 +17,7 @@ export type BotFields = {
   readonly greet?: boolean;
   readonly tier?: TaskTierName | null;
   readonly handoff?: HandoffMode | null;
+  readonly handoffCountdown?: boolean;
 };
 
 export type BotArgs =
@@ -46,6 +47,7 @@ export const BOT_USAGE = `  bot ls                               list bots
   bot set <id> [--name <name>] [same flags as add, except --template and --greet]
                [--check-in <minutes> | --no-check-in]
                [--handoff ask|auto|off|default]  hand over out-of-scope requests
+               [--handoff-countdown on|off]      hand over after the countdown when nobody answers
   bot rm <id>                          archive a bot
   bot message [--urgent] <bot> <text>  message another bot; prints started, queued (position N)
                                        or refused. It waits behind that bot's running turn;
@@ -197,7 +199,8 @@ function hasField(fields: BotFields): boolean {
     fields.device !== undefined ||
     fields.checkIn !== undefined ||
     fields.tier !== undefined ||
-    fields.handoff !== undefined
+    fields.handoff !== undefined ||
+    fields.handoffCountdown !== undefined
   );
 }
 
@@ -225,6 +228,7 @@ function parseFlags(
   let tier: TaskTierName | undefined;
   let clearTier = false;
   let handoff: HandoffMode | null | undefined;
+  let handoffCountdown: boolean | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index];
     if (token === undefined) break;
@@ -377,6 +381,15 @@ function parseFlags(
       index = read.index;
       continue;
     }
+    if (token === "--handoff-countdown" || token.startsWith("--handoff-countdown=")) {
+      if (!allowName) throw new UsageError("unknown option --handoff-countdown: set it with maru bot set");
+      if (handoffCountdown !== undefined) throw new UsageError("--handoff-countdown was given twice");
+      const read = readValue(argv, index, "--handoff-countdown");
+      if (read.value !== "on" && read.value !== "off") throw new UsageError("--handoff-countdown is on or off");
+      handoffCountdown = read.value === "on";
+      index = read.index;
+      continue;
+    }
     if (token === "--greet") {
       if (allowName) throw new UsageError("unknown option --greet");
       greet = true;
@@ -405,6 +418,7 @@ function parseFlags(
       ...(greet ? { greet: true } : {}),
       ...(tier !== undefined ? { tier } : clearTier ? { tier: null } : {}),
       ...(handoff === undefined ? {} : { handoff }),
+      ...(handoffCountdown === undefined ? {} : { handoffCountdown }),
     },
   };
 }

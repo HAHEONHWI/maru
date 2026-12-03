@@ -324,6 +324,8 @@ const soul: SoulApi = {
 const handoff: HandoffApi = {
   answer: (message, choice) => ipcRenderer.invoke(HANDOFF_CHANNELS.answer, message, choice),
   undo: (message, bot) => ipcRenderer.invoke(HANDOFF_CHANNELS.undo, message, bot),
+  hold: (message, hold) => ipcRenderer.invoke(HANDOFF_CHANNELS.hold, message, hold),
+  setCountdown: (bot, on) => ipcRenderer.invoke(HANDOFF_CHANNELS.setCountdown, bot, on),
   setMode: (bot, mode) => ipcRenderer.invoke(HANDOFF_CHANNELS.setMode, bot, mode),
 }
 

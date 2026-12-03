@@ -28,7 +28,7 @@ const settingsKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const deleteKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const BOT_COLUMNS =
-  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, check_in_minutes, model_tier, handoff";
+  "id, name, appearance, orchestrator, fallback_chain, effort, permission_mode, allowlist, device_pin, created_at, check_in_minutes, model_tier, handoff, handoff_countdown";
 
 const NEWEST_SHOWN = `FROM messages WHERE conversation_id = conversations.id AND kind != 'step' AND replaced_by IS NULL
   ORDER BY seq DESC LIMIT 1`;
@@ -215,12 +215,13 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
       checkIn: params.checkIn === undefined ? current.checkIn ?? null : params.checkIn,
       ...(placed.tier === null ? {} : { tier: placed.tier }),
       ...handoffField(params.handoff === undefined ? current.handoff ?? null : params.handoff),
+      ...countdownField(params.handoffCountdown === undefined ? current.handoffCountdown !== false : params.handoffCountdown),
     };
     if (!sameBot(current, next)) {
       db.prepare(
         `UPDATE bots
          SET name = ?, appearance = ?, fallback_chain = ?, effort = ?, permission_mode = ?, allowlist = ?, device_pin = ?, model_tier = ?,
-             handoff = ?
+             handoff = ?, handoff_countdown = ?
          WHERE id = ?`,
       ).run(
         next.name,
@@ -232,6 +233,7 @@ export function updateBot(db: DatabaseSync, params: Params<"bot.update">, now: s
         next.device,
         placed.tier,
         next.handoff ?? null,
+        next.handoffCountdown === false ? 0 : null,
         current.id,
       );
       if ((current.checkIn ?? null) !== next.checkIn) writeCheckIn(db, current.id, next.checkIn ?? null, now);
@@ -312,7 +314,12 @@ function toBot(row: Row): Bot {
     checkIn: intOrNull(row, "check_in_minutes"),
     ...tierField(textOrNull(row, "model_tier")),
     ...handoffField(textOrNull(row, "handoff")),
+    ...countdownField(intOrNull(row, "handoff_countdown") !== 0),
   };
+}
+
+function countdownField(on: boolean): { handoffCountdown: false } | Record<string, never> {
+  return on ? {} : { handoffCountdown: false };
 }
 
 function handoffField(value: string | null): { handoff: HandoffMode } | Record<string, never> {
@@ -395,7 +402,8 @@ function sameBot(current: Bot, next: Bot): boolean {
     current.device === next.device &&
     (current.checkIn ?? null) === (next.checkIn ?? null) &&
     (current.tier ?? null) === (next.tier ?? null) &&
-    (current.handoff ?? null) === (next.handoff ?? null)
+    (current.handoff ?? null) === (next.handoff ?? null) &&
+    (current.handoffCountdown !== false) === (next.handoffCountdown !== false)
   );
 }
 

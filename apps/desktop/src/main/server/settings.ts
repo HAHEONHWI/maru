@@ -50,6 +50,7 @@ function toDefaults(settings: DefaultsSource): ServerDefaults {
     resume: settings.resume !== false,
     soulApply: settings.soulApply ?? 'auto',
     handoff: settings.handoff?.default ?? 'ask',
+    handoffSeconds: settings.handoff?.afterSeconds ?? 30,
   }
 }
 
@@ -155,11 +156,18 @@ export function createServerSettingsService(
       const offline = unavailable()
       if (offline) return offline
       try {
-        const { handoff, ...rest } = patch
+        const { handoff, handoffSeconds, ...rest } = patch
         const settings = await source.call('settings.update', {
           key: newKey(),
           ...rest,
-          ...(handoff ? { handoff: { default: handoff } } : {}),
+          ...(handoff || handoffSeconds
+            ? {
+                handoff: {
+                  ...(handoff ? { default: handoff } : {}),
+                  ...(handoffSeconds ? { afterSeconds: handoffSeconds } : {}),
+                },
+              }
+            : {}),
           ...(patch.permission === 'full' ? { confirm: 'full-access' as const } : {}),
         })
         replace(settings)

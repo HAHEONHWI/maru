@@ -15,7 +15,7 @@ import {
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { namedMembers } from "./teams.js";
-import { noteRouteReply, registerRouting } from "./route.js";
+import { noteRouteReply, pauseOfferedCards, registerRouting } from "./route.js";
 import { clipText, insertMessage } from "./messages.js";
 import { handoffCue, readMentioned, skippedText, type MentionedBot } from "./handoff-fields.js";
 
@@ -52,6 +52,7 @@ export function registerHandoffs(): void {
   registered = true;
   registerRouting();
   onDirectPost((host, post) => {
+    pauseOfferedCards(host, post.conversationId);
     noteMentions(host, post);
   });
   onPartial({

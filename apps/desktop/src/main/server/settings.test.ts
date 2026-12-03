@@ -81,6 +81,7 @@ describe('server settings service', () => {
         resume: true,
         soulApply: 'auto',
         handoff: 'ask',
+        handoffSeconds: 30,
       },
     })
     expect(server.requests.some((request) => request.method === 'settings.get')).toBe(true)
@@ -107,6 +108,7 @@ describe('server settings service', () => {
           resume: true,
           soulApply: 'auto',
           handoff: 'ask',
+          handoffSeconds: 30,
         },
       }),
     )
@@ -127,6 +129,23 @@ describe('server settings service', () => {
     expect(device.settings.snapshot()).toMatchObject({
       state: 'ready',
       defaults: { handoff: 'auto' },
+    })
+  })
+
+  it('saves the account hand-off countdown as handoff.afterSeconds and keeps the default', async () => {
+    const server = await startServer()
+    const device = openDevice()
+    await pair(server, device)
+
+    expect(await device.settings.update({ handoffSeconds: 90 })).toEqual({ ok: true })
+
+    const updates = server.requests.filter((request) => request.method === 'settings.update')
+    expect(updates.map((request) => request.params)).toEqual([
+      { key: expect.any(String), handoff: { afterSeconds: 90 } },
+    ])
+    expect(device.settings.snapshot()).toMatchObject({
+      state: 'ready',
+      defaults: { handoff: 'ask', handoffSeconds: 90 },
     })
   })
 
@@ -164,6 +183,7 @@ describe('server settings service', () => {
         resume: true,
         soulApply: 'auto',
         handoff: 'ask',
+        handoffSeconds: 30,
       },
     })
   })
@@ -250,6 +270,7 @@ describe('server settings service', () => {
         resume: true,
         soulApply: 'auto',
         handoff: 'ask',
+        handoffSeconds: 30,
       },
     })
     expect(await device.settings.update({ effort: 'low' })).toEqual({

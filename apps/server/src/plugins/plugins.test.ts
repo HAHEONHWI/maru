@@ -380,7 +380,7 @@ describe("plugins", () => {
       ["figma", "1.1.0"],
       ["gmail", "1.1.2"],
       ["google-calendar", "1.1.1"],
-      ["google-drive", "1.1.1"],
+      ["google-drive", "1.2.0"],
       ["icloud", "1.1.0"],
     ]);
     expect(catalog.every((entry) => entry.version === (bumped.get(entry.id) ?? "1.0.0"))).toBe(true);
