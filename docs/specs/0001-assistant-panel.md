@@ -1,9 +1,9 @@
 # 0001. Assistant panel
 
 - Status: draft
-- Milestone: M1 (replacing the previous assistant setup); the conversation and roster model is updated in M2 by [0018](0018-agent-first-conversations.md)
+- Milestone: M1 (replacing the previous assistant setup); the conversation and roster model is updated in M2 by [0018](0018-bot-first-conversations.md)
 - Issue: #7, #192 (agent-first conversations, bot-to-bot messages)
-- Related: [PRODUCT.md](../PRODUCT.md) §5·§6, [ADR 0002](../adr/0002-foundational-decisions.md), specs [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-agent-first-conversations.md)
+- Related: [PRODUCT.md](../PRODUCT.md) §5·§6, [ADR 0002](../adr/0002-foundational-decisions.md), specs [0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-bot-first-conversations.md)
 - Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
 ## Goal
@@ -32,7 +32,7 @@ What used to mean moving between a separate chat room for each bot is brought in
 | Showing and handling approval prompts | UI for **creating** agents (managed through settings and templates; **deleting** is M2, spec 0018) |
 | Agent status display | |
 
-M2 ([0018](0018-agent-first-conversations.md)): each bot has one conversation, `agent:<id>:main`. The old Maru chat list (Previous chats / Recent) is hidden. The sidebar is a roster with a grid of pinned bots and a list of unpinned ones, and the status set is idle · thinking · working · waiting · blocked · done.
+M2 ([0018](0018-bot-first-conversations.md)): each bot has one conversation, `agent:<id>:main`. The old Maru chat list (Previous chats / Recent) is hidden. The sidebar is a roster with a grid of pinned bots and a list of unpinned ones, and the status set is idle · thinking · working · waiting · blocked · done.
 
 ## Design
 

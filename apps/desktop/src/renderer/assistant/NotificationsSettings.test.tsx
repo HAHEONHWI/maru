@@ -113,7 +113,7 @@ describe('NotificationsSettings', () => {
   })
 
   it('mutes and unmutes one bot', async () => {
-    const { save } = await renderSettings({ ...NOTIFICATION_DEFAULTS, mutedAgents: ['chief'] })
+    const { save } = await renderSettings({ ...NOTIFICATION_DEFAULTS, mutedBots: ['chief'] })
     expect(switchNamed('Mute Chief').getAttribute('aria-checked')).toBe('true')
     expect(switchNamed('Mute Research').getAttribute('aria-checked')).toBe('false')
 
@@ -121,12 +121,12 @@ describe('NotificationsSettings', () => {
     await act(async () => undefined)
     expect(save).toHaveBeenLastCalledWith({
       ...NOTIFICATION_DEFAULTS,
-      mutedAgents: ['chief', 'research'],
+      mutedBots: ['chief', 'research'],
     })
 
     fireEvent.click(switchNamed('Mute Chief'))
     await act(async () => undefined)
-    expect(save).toHaveBeenLastCalledWith({ ...NOTIFICATION_DEFAULTS, mutedAgents: ['research'] })
+    expect(save).toHaveBeenLastCalledWith({ ...NOTIFICATION_DEFAULTS, mutedBots: ['research'] })
     expect(switchNamed('Mute Chief').getAttribute('aria-checked')).toBe('false')
   })
 

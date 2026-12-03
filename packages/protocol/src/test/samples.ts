@@ -8,7 +8,7 @@ import type {
   SoulSections,
   Approval,
   Bot,
-  BotGroup,
+  BotTeam,
   Connection,
   Connector,
   Conversation,
@@ -375,7 +375,7 @@ export const sampleModelLists: readonly ModelList[] = [
 
 export const sampleSettings: Settings = { permission: "guarded", effort: null, device: null, folder: "/srv/work", soulApply: "auto" };
 
-export const sampleGroup: BotGroup = {
+export const sampleGroup: BotTeam = {
   id: "research",
   name: "Research",
   coordinatorId: "bot-test",
@@ -387,6 +387,7 @@ export const sampleGroup: BotGroup = {
 
 export const samplePrefs: ClientPrefs = {
   pins: ["bot-test", "bot-other"],
+  teams: [sampleGroup],
   groups: [sampleGroup],
   appearance: [{ bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" }],
 };
@@ -1281,6 +1282,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ pins: ["bot-test", "bot-other"], key: "k-40" }, { pins: [], key: "k-41" }],
     result: [{ pins: ["bot-test", "bot-other"] }],
   },
+  "prefs.teams.set": {
+    params: [{ teams: [sampleGroup], key: "k-45" }],
+    result: [{ teams: [sampleGroup] }],
+  },
   "prefs.groups.set": {
     params: [{ groups: [sampleGroup], key: "k-42" }],
     result: [{ groups: [sampleGroup] }],
@@ -2075,7 +2080,7 @@ export const EVENT_SAMPLES: EventSamples = {
   worker: [sampleWorker],
   prefs: [
     { change: "pins", pins: ["bot-test"] },
-    { change: "groups", groups: [sampleGroup] },
+    { change: "groups", groups: [sampleGroup], teams: [sampleGroup] },
     { change: "appearance", bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" },
     { change: "appearance", bot: "bot-test" },
   ],

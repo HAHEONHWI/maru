@@ -3,7 +3,7 @@
 - Status: draft (phases 2–4 on stacked PRs; Closes #212 on part 4)
 - Milestone: M2 (Desktop workspace)
 - Issue: #212
-- Related: [PRODUCT.md](../PRODUCT.md) §4 / §12.4, [DESIGN.md](../../DESIGN.md), specs [0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-agent-first-conversations.md), OpenClaw docs (memory, agent workspace, memory search, dreaming, compaction)
+- Related: [PRODUCT.md](../PRODUCT.md) §4 / §12.4, [DESIGN.md](../../DESIGN.md), specs [0003](0003-approvals-and-safety.md)·[0004](0004-memory-and-profile.md)·[0005](0005-background-runs.md)·[0018](0018-bot-first-conversations.md), OpenClaw docs (memory, agent workspace, memory search, dreaming, compaction)
 - Updated 2026-11-22 for Maru Server (ADR 0013, spec 0027): Gateway mechanisms in this spec are replaced as noted in each section.
 
 ## Decisions
@@ -12,7 +12,7 @@ Owner request for #212 (2026-11-17). Patterns come from public memory-settings U
 
 | # | Topic | Decision |
 | --- | --- | --- |
-| a | Scope | Memory, work files, and artifacts are **per bot** (per bot folder on Maru Server, spec 0027 §3.1). Account-wide tools/skills stay as in [0018](0018-agent-first-conversations.md). |
+| a | Scope | Memory, work files, and artifacts are **per bot** (per bot folder on Maru Server, spec 0027 §3.1). Account-wide tools/skills stay as in [0018](0018-bot-first-conversations.md). |
 | b | Layout | Each bot folder gains a typed folder map under `memory/`, `work/`, `artifacts/`, and `shared/` (see Design). The mapping renames the legacy files into this layout rather than replacing their contents. |
 | c | File mapping | Profile ↔ `profile.md` (shared, outside the bot folders); Facts ↔ `memory/facts.md`; Episodic ↔ `memory/episodic/YYYY-MM-DD.md`. The subfolders (`memory/sites/…`, `work/`, `artifacts/`, `shared/`) are the layout spec 0027 §3.1 creates. |
 | d | Migration | Non-destructive. Legacy `USER.md` / `MEMORY.md` / `memory/*.md` stay readable. Maru adds pointers, copies under the new layout, and a one-line `history.log` entry. Never delete the legacy file during migration. |
@@ -177,7 +177,7 @@ Scheduler placement: one internal daily job on Maru Server, not a routine (spec 
 
 ### Bot speaks up (system events)
 
-Shown once per case in that bot's conversation as a system event row with action buttons (extends [0018](0018-agent-first-conversations.md) system events / #206 rows):
+Shown once per case in that bot's conversation as a system event row with action buttons (extends [0018](0018-bot-first-conversations.md) system events / #206 rows):
 
 | Case | Actions |
 | --- | --- |

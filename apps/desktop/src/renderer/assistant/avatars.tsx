@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { avatarColor, type AvatarId } from '../../shared/agent-appearance'
+import { avatarColor, type AvatarId } from '../../shared/bot-appearance'
 import { AVATAR_SHAPES } from './avatarShapes'
 import { useAvatarGaze } from './useAvatarGaze'
 

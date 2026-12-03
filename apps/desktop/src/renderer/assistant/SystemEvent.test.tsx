@@ -2,9 +2,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Agent, Message } from '../../shared/assistant'
-import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { withDirectTeamPreamble } from '../../shared/teamRouting'
 import { AssistantContext, type AssistantEnvironment } from './context'
-import { resetBotGroupsCache, seedBotGroups } from './groups'
+import { resetBotTeamsCache, seedBotTeams } from './teams'
 import { SystemEvent } from './SystemEvent'
 import { readSystemEvent, type SystemEvent as SystemEventModel } from './sysEvents'
 import type { AssistantState, AssistantStore } from './store'
@@ -12,7 +12,7 @@ import type { AssistantState, AssistantStore } from './store'
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
-  resetBotGroupsCache()
+  resetBotTeamsCache()
 })
 
 function environmentOf(agents: Agent[] = []): AssistantEnvironment {
@@ -208,7 +208,7 @@ describe('SystemEvent', () => {
   })
 
   it('renders a 1:1 direct team opener as a small "from team <name>" label instead of raw preamble', () => {
-    seedBotGroups([
+    seedBotTeams([
       {
         id: 'design-review',
         name: 'Design review',
@@ -222,7 +222,7 @@ describe('SystemEvent', () => {
     const opener: Message = {
       id: 'direct-1',
       role: 'user',
-      text: withDirectGroupPreamble(
+      text: withDirectTeamPreamble(
         { id: 'design-review', name: 'Design review' },
         [
           { id: 'chief', name: 'Chief', displayName: 'Chief' },

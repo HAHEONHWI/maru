@@ -2,12 +2,12 @@ import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
 import { documentShortcutLabel } from '../appShortcuts'
 import { searchDocuments } from '../artifacts/commands'
-import { useResolvedAppearance } from './agentAppearance'
+import { useResolvedAppearance } from './botAppearance'
 import { AgentAvatar, Avatar } from './Avatar'
 import { BotComputerStatus } from './BotComputer'
 import { ConversationMenu } from './ConversationMenu'
 import { shortcutLabel, useAssistant, useAssistantState } from './context'
-import { getBotGroup, loadBotGroups, subscribeBotGroups } from './groups'
+import { getBotTeam, loadBotTeams, subscribeBotTeams } from './teams'
 import { selectCurrentAgent, type AssistantState } from './store'
 import { resolveTheme, useAppearance } from './settings'
 import { GlassButton, IconButton } from './ui'
@@ -28,12 +28,12 @@ function ContextChip({
 }) {
   const t = useT()
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
-  useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
+  useSyncExternalStore(subscribeBotTeams, loadBotTeams, loadBotTeams)
   const view = state.view
   if (!view) return null
 
   if (view.kind === 'group') {
-    const group = getBotGroup(view.groupId)
+    const group = getBotTeam(view.groupId)
     const name = group?.name ?? t('sidebar.titlebar.team')
     return (
       <div
@@ -51,7 +51,7 @@ function ContextChip({
     )
   }
 
-  const agentName = agent ? appearance.displayName : t('sidebar.titlebar.agent')
+  const agentName = agent ? appearance.displayName : t('sidebar.titlebar.bot')
   const subtitle = agent?.activity ?? null
   const body = (
     <>

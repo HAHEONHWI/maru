@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { isHistoricalMaruChat, type Agent, type Session } from '../../shared/assistant'
 import { normalizeAddress } from '../../shared/browser-address'
 import { parseSessionKey, runName, type SessionKey } from '../../shared/runs'
-import { agentAppearanceStore, useResolvedAppearance } from './agentAppearance'
+import { botAppearanceStore, useResolvedAppearance } from './botAppearance'
 import { AgentAvatar } from './Avatar'
 import {
   AGENT_SHORTCUT_COUNT,
@@ -133,7 +133,7 @@ function paneTitle(pane: PaneNode, agents: readonly Agent[]): string {
     if (!pane.ref) return t('sidebar.palette.chatPane')
     const sessionAgent = agents.find((agent) => pane.ref?.includes(`:${agent.id}:`))
     return sessionAgent
-      ? agentAppearanceStore.resolve(sessionAgent.id, sessionAgent.name).displayName
+      ? botAppearanceStore.resolve(sessionAgent.id, sessionAgent.name).displayName
       : t('sidebar.palette.chatPane')
   }
   if (pane.kind === 'terminal')
@@ -211,7 +211,7 @@ function buildRootSections(
           shortcut: index < AGENT_SHORTCUT_COUNT ? botShortcutLabel(platform, index + 1) : null,
         }))
         .filter((item) => {
-          const name = agentAppearanceStore.resolve(item.agent.id, item.agent.name).displayName
+          const name = botAppearanceStore.resolve(item.agent.id, item.agent.name).displayName
           return matches(query, name, item.agent.name, item.preview)
         })
 
@@ -225,7 +225,7 @@ function buildRootSections(
             if (!session.briefing && !session.key.endsWith(':main')) return false
             const agent = byId.get(session.agentId)
             const name = agent
-              ? agentAppearanceStore.resolve(agent.id, agent.name).displayName
+              ? botAppearanceStore.resolve(agent.id, agent.name).displayName
               : session.agentId
             return matches(query, session.title, session.preview, name)
           })

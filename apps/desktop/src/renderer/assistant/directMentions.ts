@@ -1,19 +1,19 @@
-import { resolveAgentAppearance, type AgentAppearanceMap } from '../../shared/agent-appearance'
+import { resolveBotAppearance, type BotAppearanceMap } from '../../shared/bot-appearance'
 import { botDisplayName, readableBotName } from '../../shared/botDisplayName'
-import type { GroupMemberName } from '../../shared/groupRouting'
+import type { TeamMemberName } from '../../shared/teamRouting'
 
 export function directMentionMembers(
   agents: readonly { id: string; name: string }[],
   selfId: string,
-  appearance: AgentAppearanceMap,
-): GroupMemberName[] {
+  appearance: BotAppearanceMap,
+): TeamMemberName[] {
   return agents
     .filter((agent) => agent.id !== selfId)
     .map((agent) => ({
       id: agent.id,
       name: agent.name,
       displayName: botDisplayName(
-        resolveAgentAppearance(agent.id, readableBotName(agent.name) ?? '', appearance[agent.id])
+        resolveBotAppearance(agent.id, readableBotName(agent.name) ?? '', appearance[agent.id])
           .displayName,
         agent.name,
       ),

@@ -11,7 +11,7 @@ import {
   bot,
   botAppearance,
   botFile,
-  botGroups,
+  botTeams,
   botTemplate,
   appearanceFields,
   chain,
@@ -728,15 +728,19 @@ export const METHODS = {
 
   "prefs.get": {
     params: empty,
-    result: object(clientPrefs.required, watermark),
+    result: object(clientPrefs.required, { ...clientPrefs.optional, ...watermark }),
   },
   "prefs.pins.set": {
     params: object({ pins: pinnedBots, key }),
     result: object({ pins: pinnedBots }),
   },
+  "prefs.teams.set": {
+    params: object({ teams: botTeams, key }),
+    result: object({ teams: botTeams }),
+  },
   "prefs.groups.set": {
-    params: object({ groups: botGroups, key }),
-    result: object({ groups: botGroups }),
+    params: object({ groups: botTeams, key }),
+    result: object({ groups: botTeams }),
   },
   "prefs.appearance.set": {
     params: object({ bot: id, key }, appearanceFields),

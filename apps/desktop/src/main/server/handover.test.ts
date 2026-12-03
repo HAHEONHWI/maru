@@ -1,10 +1,10 @@
 import { testDevice } from './test-device'
 import type { RequestFrame } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentAppearanceMap } from '../../shared/agent-appearance'
+import type { BotAppearanceMap } from '../../shared/bot-appearance'
 import { mainSessionKey } from '../../shared/assistant'
-import type { BotGroup } from '../../shared/groups'
-import { NOTIFICATION_DEFAULTS, withAgentMuted, withGroupMuted } from '../../shared/notifications'
+import type { BotTeam } from '../../shared/teamModel'
+import { NOTIFICATION_DEFAULTS, withBotMuted, withTeamMuted } from '../../shared/notifications'
 import type { SettingsFile } from '../connection/config'
 import { FakeMaruServer } from './fake-server'
 import {
@@ -28,7 +28,7 @@ function memoryFile(): SettingsFile & { text: () => string | null } {
   return { read: () => text, write: (next) => (text = next), text: () => text }
 }
 
-function group(id: string, coordinatorId: string, memberIds: string[]): BotGroup {
+function group(id: string, coordinatorId: string, memberIds: string[]): BotTeam {
   return {
     id,
     name: `Team ${id}`,
@@ -55,7 +55,7 @@ function disk(): Disk {
   return { file: memoryFile(), records: memoryFile(), keys: testDevice() }
 }
 
-function launch(on: Disk, local: { groups: BotGroup[]; appearance: AgentAppearanceMap }): Launch {
+function launch(on: Disk, local: { teams: BotTeam[]; appearance: BotAppearanceMap }): Launch {
   const connection = createMaruServerService({
     file: on.file,
     identity: {
@@ -73,7 +73,7 @@ function launch(on: Disk, local: { groups: BotGroup[]; appearance: AgentAppearan
     records: on.records,
     appearance: async () => local.appearance,
   })
-  handover.offerLocal({ pins: [], groups: local.groups })
+  handover.offerLocal({ pins: [], teams: local.teams })
   const quit = () => {
     handover.stop()
     connection.stop()
@@ -102,11 +102,11 @@ function handoverCalls(server: FakeMaruServer): RequestFrame[] {
 }
 
 const LOCAL = {
-  groups: [OPS, DESK],
+  teams: [OPS, DESK],
   appearance: {
     main: { avatarId: 'gem', colorSlot: 2 },
     helper: { displayName: 'Help' },
-  } satisfies AgentAppearanceMap,
+  } satisfies BotAppearanceMap,
 }
 
 describe('handover to Maru Server', () => {
@@ -215,7 +215,7 @@ describe('handover to Maru Server', () => {
     const server = await startServer()
     const on = disk()
     const app = launch(on, {
-      groups: [],
+      teams: [],
       appearance: { later: { colorSlot: 3 }, main: { avatarId: 'star' } },
     })
     await app.connection.pair({ url: server.url, code: server.issueCode() })
@@ -237,7 +237,7 @@ describe('handover to Maru Server', () => {
     const server = await startServer()
     server.updateBot('main', { appearance: { avatar: 'gem', color: '#C7A7F5' } })
     const app = launch(disk(), {
-      groups: [],
+      teams: [],
       appearance: { main: { avatarId: 'gem', colorSlot: 2 } },
     })
     await app.connection.pair({ url: server.url, code: server.issueCode() })
@@ -260,18 +260,18 @@ describe('handover to Maru Server', () => {
     ])
     const pins = ['main', 'helper']
     const hidden = ['scout']
-    const notifications = withGroupMuted(
-      withAgentMuted(NOTIFICATION_DEFAULTS, 'helper', true),
+    const notifications = withTeamMuted(
+      withBotMuted(NOTIFICATION_DEFAULTS, 'helper', true),
       OPS.sessionKey,
       true,
     )
     const layoutRefs = [mainSessionKey('main'), OPS.sessionKey, DESK.sessionKey]
     const drafts = [`chat:${mainSessionKey('helper')}`, `chat:${OPS.sessionKey}`]
 
-    for (const id of [...pins, ...hidden, ...notifications.mutedAgents]) {
+    for (const id of [...pins, ...hidden, ...notifications.mutedBots]) {
       expect(botIds.has(id)).toBe(true)
     }
-    for (const key of [...layoutRefs, ...notifications.mutedGroups]) {
+    for (const key of [...layoutRefs, ...notifications.mutedTeams]) {
       expect(sessionKeys.has(key)).toBe(true)
     }
     for (const draft of drafts) expect(sessionKeys.has(draft.slice('chat:'.length))).toBe(true)

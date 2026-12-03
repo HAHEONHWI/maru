@@ -14,7 +14,7 @@ import {
   type Subagent,
 } from '../../shared/assistant'
 import { parseBotId } from '../../shared/runs'
-import { stripGroupPreamble, stripInterSessionHeader } from '../../shared/groupRouting'
+import { stripTeamPreamble, stripInterSessionHeader } from '../../shared/teamRouting'
 import type { ExchangeItem } from './exchangeFold'
 import type { BriefingFeedItem } from './briefingFeed'
 import { readSystemEvent, type SystemEvent } from './sysEvents'
@@ -649,7 +649,7 @@ export function buildTimeline(input: {
   draft: Run | null
   subagents: Subagent[]
   now: number
-  group?: GroupThread | null
+  group?: TeamThread | null
 }): TimelineItem[] {
   if (input.group) return buildGroupTimeline({ ...input, group: input.group })
   const { entries } = input
@@ -894,7 +894,7 @@ export function buildTimeline(input: {
   return items
 }
 
-export type GroupThread = {
+export type TeamThread = {
   coordinatorId: string
   coordinatorSessionKey?: string
 }
@@ -906,7 +906,7 @@ type GroupVisible =
   | { kind: 'run-error'; message: Message }
 
 function cleanOwnerMessage(message: Message): Message {
-  const text = stripGroupPreamble(message.text)
+  const text = stripTeamPreamble(message.text)
   return text === message.text ? message : { ...message, text }
 }
 
@@ -921,7 +921,7 @@ function handoffEvent(message: Message): SystemEvent | null {
   }
 }
 
-function groupVisible(entry: TimelineEntry, group: GroupThread): GroupVisible | null {
+function groupVisible(entry: TimelineEntry, group: TeamThread): GroupVisible | null {
   const { message, delivery } = entry
   const handed = handoffEvent(message)
   if (handed) return { kind: 'system-event', message, event: handed }
@@ -1051,7 +1051,7 @@ function progressForRuns(runs: readonly Run[]): string | null {
 function typingRows(
   runs: readonly Run[],
   subagents: readonly Subagent[],
-  group: GroupThread,
+  group: TeamThread,
 ): TimelineItem[] {
   const working = new Set<string>()
   const agentRuns = new Map<string, Run[]>()
@@ -1110,7 +1110,7 @@ export function buildGroupTimeline(input: {
   draft: Run | null
   subagents?: Subagent[]
   now: number
-  group: GroupThread
+  group: TeamThread
 }): TimelineItem[] {
   const indexed = input.entries.map((entry, index) => ({ entry, index }))
   indexed.sort((a, b) => a.entry.message.timestamp - b.entry.message.timestamp || a.index - b.index)

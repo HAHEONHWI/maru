@@ -40,23 +40,23 @@ import type { BotTemplateView } from '../../shared/bot-templates'
 import { asSessionHistory, prependOlderMessages } from './olderHistory'
 import {
   hasLeadingMidTurnReplies,
-  mergeGroupThread,
-  readDirectGroupMarker,
-  stripGroupPreamble,
-} from '../../shared/groupRouting'
-import { parseGroupSessionKey } from '../../shared/groups'
+  mergeLocalTeamThread,
+  readDirectTeamMarker,
+  stripTeamPreamble,
+} from '../../shared/teamRouting'
+import { parseTeamSessionKey } from '../../shared/teamModel'
 import { shownModelRef } from '../../shared/chat-default'
-import { agentAppearanceStore } from './agentAppearance'
+import { botAppearanceStore } from './botAppearance'
 import { showToast } from './toasts'
 import { runErrorTitle } from './runError'
 import { usageLimitText } from './usageLimit'
 import {
   followServerTeams,
-  getBotGroup,
-  loadBotGroups,
-  getBotGroupBySessionKey,
-  subscribeBotGroups,
-} from './groups'
+  getBotTeam,
+  loadBotTeams,
+  getBotTeamBySessionKey,
+  subscribeBotTeams,
+} from './teams'
 import {
   isServerTeam,
   mergeTeamThread,
@@ -100,13 +100,13 @@ import {
   buildTimeline,
   firstUnreadId,
   type Delivery,
-  type GroupThread,
+  type TeamThread,
   type ModelChangeName,
   type TimelineEntry,
   type TimelineItem,
 } from './timeline'
-import { clearAgentOrder, loadAgentOrder, saveAgentOrder } from './agentOrder'
-import { clearHiddenAgent, isHidden, hideAgent } from './hiddenAgents'
+import { clearBotOrder, loadBotOrder, saveBotOrder } from './botOrder'
+import { clearHiddenBot, isHidden, hideBot } from './hiddenBots'
 import { runOptimisticMutation } from './optimisticMutation'
 import {
   addPlaceholder,
@@ -123,7 +123,7 @@ import {
   setRoutineOptimistic,
   type OptimisticOverlay,
 } from './optimisticOverlay'
-import { clearPinnedAgent, isPinned, pinAgent } from './pinnedAgents'
+import { clearPinnedBot, isPinned, pinBot } from './pinnedBots'
 import { lastChatSelect, restoreReadiness, type LastChat, type LastChatStore } from './lastChat'
 
 export type UnreadMark =
@@ -328,7 +328,7 @@ function dropMatchedOutbox(
   for (const text of userTexts) {
     const match = remaining.findIndex(
       (entry) =>
-        entry.delivery.state !== 'failed' && stripGroupPreamble(entry.message.text) === text,
+        entry.delivery.state !== 'failed' && stripTeamPreamble(entry.message.text) === text,
     )
     if (match >= 0) remaining.splice(match, 1)
   }
@@ -383,7 +383,7 @@ function reconcileOutbox(
   let next = dropMatchedOutbox(
     dropKeyedOutbox(outbox, new Set(userMessages.map((message) => message.id))),
     sessionKey,
-    userMessages.map((message) => stripGroupPreamble(message.text)),
+    userMessages.map((message) => stripTeamPreamble(message.text)),
   )
 
   if (options.crossSession === false) return next
@@ -392,7 +392,7 @@ function reconcileOutbox(
     .filter((message) => !options.previousIds?.has(message.id))
     .map((message) => message.text)
   for (const outboxKey of Object.keys(next)) {
-    const team = getBotGroupBySessionKey(outboxKey)
+    const team = getBotTeamBySessionKey(outboxKey)
     if (!isServerTeam(team) || !team.memberIds.some((id) => mainSessionKey(id) === sessionKey)) {
       continue
     }
@@ -402,7 +402,7 @@ function reconcileOutbox(
   const bySlug = new Map<string, string[]>()
   for (const message of userMessages) {
     if (options.previousIds?.has(message.id)) continue
-    const marker = readDirectGroupMarker(message.text)
+    const marker = readDirectTeamMarker(message.text)
     if (!marker) continue
     const list = bySlug.get(marker.slug)
     if (list) list.push(marker.userText)
@@ -412,7 +412,7 @@ function reconcileOutbox(
 
   for (const outboxKey of Object.keys(next)) {
     if (outboxKey === sessionKey) continue
-    const slug = parseGroupSessionKey(outboxKey)?.slug
+    const slug = parseTeamSessionKey(outboxKey)?.slug
     if (!slug) continue
     const texts = bySlug.get(slug)
     if (texts) next = dropMatchedOutbox(next, outboxKey, texts)
@@ -1143,7 +1143,7 @@ function groupTimelineFor(
   unreadId: string | null,
   now: number,
 ): TimelineItem[] {
-  const storedGroup = getBotGroup(groupId)
+  const storedGroup = getBotTeam(groupId)
   const memberIds = storedGroup?.memberIds
   const groupTranscript = state.transcripts[sessionKey]
   const groupMessages = groupTranscript?.status === 'ready' ? groupTranscript.messages : []
@@ -1162,7 +1162,7 @@ function groupTimelineFor(
         teamMessages: groupMessages,
         memberMessages,
       })
-    : mergeGroupThread({
+    : mergeLocalTeamThread({
         group: {
           id: groupId,
           sessionKey,
@@ -1181,7 +1181,7 @@ function groupTimelineFor(
     sessionKey: entry.sessionKey,
     ...(entry.postId ? { postId: entry.postId } : {}),
   }))
-  const thread: GroupThread = { coordinatorId, coordinatorSessionKey: sessionKey }
+  const thread: TeamThread = { coordinatorId, coordinatorSessionKey: sessionKey }
   return buildTimeline({
     entries: withoutQueued(
       [...delivered, ...(state.outbox[sessionKey] ?? [])],
@@ -1542,7 +1542,7 @@ export function createAssistantStore(
 
   function openGroupMemberKeys(current: AssistantState): string[] {
     if (current.view?.kind !== 'group') return []
-    const group = getBotGroup(current.view.groupId)
+    const group = getBotTeam(current.view.groupId)
     if (!group) return []
     return group.memberIds.map(mainSessionKey)
   }
@@ -1640,7 +1640,7 @@ export function createAssistantStore(
     )
   }
 
-  function refreshGroupMembers(onlyMissing = false): void {
+  function refreshTeamMembers(onlyMissing = false): void {
     for (const memberKey of openGroupMemberKeys(state)) {
       if (onlyMissing && state.transcripts[memberKey]) continue
       loadMember(memberKey)
@@ -1677,7 +1677,7 @@ export function createAssistantStore(
     restoreSettled = true
     const select =
       readiness === 'ready' && restoring
-        ? lastChatSelect(restoring, selectIndex(state), loadBotGroups())
+        ? lastChatSelect(restoring, selectIndex(state), loadBotTeams())
         : null
     restoring = null
     if (select) state = applyPush(state, select)
@@ -1726,7 +1726,7 @@ export function createAssistantStore(
       const reconnected =
         previous.index.server?.kind !== 'connected' && state.index.server?.kind === 'connected'
       if (groupId !== openGroupId(previous) || event.type === 'snapshot' || reconnected) {
-        refreshGroupMembers()
+        refreshTeamMembers()
       } else {
         const memberKeys = openGroupMemberKeys(state)
         if (event.type === 'run' && memberKeys.includes(event.run.sessionKey)) {
@@ -1761,7 +1761,7 @@ export function createAssistantStore(
             if (epoch !== undefined) void seekMemberMarker(event.sessionKey, epoch)
           } else if (event.message.role === 'assistant' && !state.historyReads[event.sessionKey]) {
             const lastUser = transcript.messages.findLast((row) => row.role === 'user')
-            const direct = lastUser ? readDirectGroupMarker(lastUser.text) : null
+            const direct = lastUser ? readDirectTeamMarker(lastUser.text) : null
             if (lastUser && direct?.slug !== groupId) loadMember(event.sessionKey)
           }
         }
@@ -1792,8 +1792,8 @@ export function createAssistantStore(
         }
         dispatch(event)
       })
-      const unsubscribeGroups = subscribeBotGroups(() => {
-        if (openGroupId(state)) refreshGroupMembers(true)
+      const unsubscribeGroups = subscribeBotTeams(() => {
+        if (openGroupId(state)) refreshTeamMembers(true)
       })
       api.snapshot().then(
         ({ index, runs, subagents }) =>
@@ -2113,8 +2113,8 @@ export function createAssistantStore(
       const name = agent?.name ?? agentId
       const wasPinned = isPinned(agentId)
       const wasHidden = isHidden(agentId)
-      const previousOrder = loadAgentOrder()
-      const appearance = agentAppearanceStore.getMap()[agentId] ?? null
+      const previousOrder = loadBotOrder()
+      const appearance = botAppearanceStore.getMap()[agentId] ?? null
       const snapshot = {
         optimistic: state.optimistic,
         pinned: wasPinned,
@@ -2126,10 +2126,10 @@ export function createAssistantStore(
       const ok = await runOptimisticMutation({
         failureLabel: t('chat.store.deleteFailed', { name }),
         apply() {
-          clearPinnedAgent(agentId)
-          clearHiddenAgent(agentId)
-          clearAgentOrder(agentId)
-          void agentAppearanceStore.set(agentId, null)
+          clearPinnedBot(agentId)
+          clearHiddenBot(agentId)
+          clearBotOrder(agentId)
+          void botAppearanceStore.set(agentId, null)
           dispatch({
             type: 'optimistic',
             optimistic: addRemovedAgent(state.optimistic, agentId),
@@ -2137,10 +2137,10 @@ export function createAssistantStore(
           return snapshot
         },
         rollback(previous) {
-          if (previous.pinned) pinAgent(agentId)
-          if (previous.hidden) hideAgent(agentId)
-          saveAgentOrder(previous.order)
-          void agentAppearanceStore.set(agentId, previous.appearance)
+          if (previous.pinned) pinBot(agentId)
+          if (previous.hidden) hideBot(agentId)
+          saveBotOrder(previous.order)
+          void botAppearanceStore.set(agentId, previous.appearance)
           dispatch({ type: 'optimistic', optimistic: previous.optimistic })
         },
         commit: async () => {

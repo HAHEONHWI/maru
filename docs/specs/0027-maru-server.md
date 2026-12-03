@@ -3,7 +3,7 @@
 - Status: draft (owner decisions 2026-11-18, two rounds; design for review)
 - Milestone: cross-cutting (replaces the engine under M1 and M2 features)
 - Issue: #323
-- Related: ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md), [PRODUCT.md](../PRODUCT.md) §4·§5·§7·§10·§12, [POSITIONING.md](../POSITIONING.md), specs [0026](0026-model-fallback-and-failed-turns.md) (fallback chains and failed turns; §2.2 moves them to the server)·[0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0005](0005-background-runs.md)·[0009](0009-composer-controls.md)·[0013](0013-m2-workspace-shell.md)·[0018](0018-agent-first-conversations.md)·[0019](0019-model-accounts.md)·[0020](0020-memory-and-artifacts.md)·[0021](0021-orchestrated-jobs.md)·[0023](0023-optimistic-mutations.md)·[0024](0024-notifications-and-unread.md)·[0025](0025-recommended-ssh-workspaces.md); task list for every phase: [0027 plan](0027-maru-server-plan.md)
+- Related: ADR [0013](../adr/0013-replace-openclaw-with-maru-server.md), [PRODUCT.md](../PRODUCT.md) §4·§5·§7·§10·§12, [POSITIONING.md](../POSITIONING.md), specs [0026](0026-model-fallback-and-failed-turns.md) (fallback chains and failed turns; §2.2 moves them to the server)·[0002](0002-routines-and-briefings.md)·[0003](0003-approvals-and-safety.md)·[0005](0005-background-runs.md)·[0009](0009-composer-controls.md)·[0013](0013-m2-workspace-shell.md)·[0018](0018-bot-first-conversations.md)·[0019](0019-model-accounts.md)·[0020](0020-memory-and-artifacts.md)·[0021](0021-orchestrated-jobs.md)·[0023](0023-optimistic-mutations.md)·[0024](0024-notifications-and-unread.md)·[0025](0025-recommended-ssh-workspaces.md); task list for every phase: [0027 plan](0027-maru-server-plan.md)
 
 ## Goal
 
@@ -198,7 +198,7 @@ What the migration removes from the desktop app, measured on `main` (2026-11-18)
 | `maru agent ls / report / connect / disconnect` | Agent CLIs on each device |
 | `maru account ls / add / rm / test / signin`, `maru model ls / refresh` (`signin` runs on a computer with a browser and hands the credential to the server) | Model accounts and the model list |
 | `maru settings get / set` | Account defaults: effort for bots that set none, default device and folder for new terminals and Workers. A `--permission` or `--confirm` flag is accepted and does nothing |
-| `maru prefs get / pin / unpin / pins / groups / appearance` | Client prefs shared by every device: the pinned bots in order, the bot groups, and per-bot icon, colour, and display name overrides |
+| `maru prefs get / pin / unpin / pins / teams / appearance` | Client prefs shared by every device: the pinned bots in order, the teams, and per-bot icon, colour, and display name overrides |
 | `maru doc text <file>` | Print the text of an HWP, HWPX, PDF, DOCX, XLSX, or PPTX file. Runs on the host and is not a socket method (spec [0046](0046-google-mcp-gateway.md) §Mail attachments) |
 | `maru import openclaw [--from <dir>] [--dry-run]`, `maru backup <file>`, `maru backup status`, `maru backup schedule`, `maru restore <file>` | Import, backup, and restore. `maru backup <file>` and `maru restore <file>` run on the host and are not socket methods. `backup.status` and `backup.schedule` are socket methods (spec [0040](0040-documents-and-knowledge.md) §4.1). Restore refuses while the server is running. |
 
@@ -459,7 +459,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Devices | `device.list / add / rename / revoke / report`, `agent.list / connect / disconnect`, `pin.list / set / clear` | `device`, `agent` |
 | Terminals | `run.list / start / stop`, `terminal.open` (a run or a Worker, to watch or to control; returns a ticket) | `run` |
 | Defaults | `settings.get / update` (permission mode and effort for bots that set none, default device and folder) | `settings` |
-| Client prefs | `prefs.get`, `prefs.pins.set`, `prefs.groups.set`, `prefs.appearance.set` (the desktop's pinned bots, bot groups, and per-bot appearance overrides, keyed by any agent id; the server stores what it is given, the client merges; separate from `team.*` and `bot.appearance`) | `prefs` (`change`: `pins`, `groups`, or `appearance`) |
+| Client prefs | `prefs.get`, `prefs.pins.set`, `prefs.teams.set`, `prefs.appearance.set` (the desktop's pinned bots, teams, and per-bot appearance overrides, keyed by any bot id; the server stores what it is given, the client merges; separate from `team.*` and `bot.appearance`) | `prefs` (`change`: `pins`, `groups`, or `appearance`; the `groups` change carries `teams` and the older `groups` field). `prefs.groups.set` and the `groups` field of `prefs.get` stay for older peers; the desktop falls back to them when the server lacks `prefs.teams.set` |
 | Notices | — | `notice` (reply finished, turn failed, Worker finished or failed, needs input, approval needed) |
 | Media | `media.size` (the number of stored media files and their total bytes, summed from the `media` table; `maru media size`; spec [0051](0051-large-attachments.md)) | — |
 | Usage | `usage.list` (each agent CLI's plan limits on every device where it is connected and signed in, one row per device or account, primary first, answered from the readings the server keeps in the background; `maru usage`; §2.14) | `usage` |

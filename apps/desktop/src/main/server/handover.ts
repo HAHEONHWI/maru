@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { id as protocolId, parse, type Bot, type Params } from '@chaeyn/maru-protocol'
-import { avatarColor, type AgentAppearanceMap } from '../../shared/agent-appearance'
+import { avatarColor, type BotAppearanceMap } from '../../shared/bot-appearance'
 import type { LocalClientPrefs } from '../../shared/client-prefs'
 import { maruServerReachUrl } from '../../shared/connection'
-import type { BotGroup } from '../../shared/groups'
+import type { BotTeam } from '../../shared/teamModel'
 import { isServerTeam } from '../../shared/teams'
 import type { SettingsFile } from '../connection/config'
 import type { ServerRoster } from './client'
@@ -27,7 +27,7 @@ export type ServerHandover = {
 export type ServerHandoverDeps = {
   source: ServerHandoverSource
   records: SettingsFile
-  appearance: () => Promise<AgentAppearanceMap>
+  appearance: () => Promise<BotAppearanceMap>
   log?: (message: string) => void
 }
 
@@ -89,7 +89,7 @@ function validId(value: string): boolean {
   return parse(protocolId, value).ok
 }
 
-export function teamItem(group: BotGroup, roster: ServerRoster): Item | null {
+export function teamItem(group: BotTeam, roster: ServerRoster): Item | null {
   if (!validId(group.sessionKey)) return null
   const onServer = new Set(roster.bots.map((bot) => bot.id))
   if (!onServer.has(group.coordinatorId)) return null
@@ -116,10 +116,7 @@ export function teamItem(group: BotGroup, roster: ServerRoster): Item | null {
   }
 }
 
-export function appearanceItem(
-  bot: Bot,
-  override: AgentAppearanceMap[string],
-): Item | 'same' | null {
+export function appearanceItem(bot: Bot, override: BotAppearanceMap[string]): Item | 'same' | null {
   const appearance = {
     ...(override.avatarId === undefined ? {} : { avatar: override.avatarId }),
     ...(override.colorSlot === undefined ? {} : { color: avatarColor(override.colorSlot).body }),
@@ -173,7 +170,7 @@ export function createServerHandover(deps: ServerHandoverDeps): ServerHandover {
     const items: Item[] = []
     const settled: string[] = []
     let waiting = 0
-    const teams = (local?.groups ?? []).filter((group) => !isServerTeam(group))
+    const teams = (local?.teams ?? []).filter((group) => !isServerTeam(group))
     for (const group of teams) {
       if (sent.includes(`team:${group.sessionKey}`)) continue
       const item = teamItem(group, roster)

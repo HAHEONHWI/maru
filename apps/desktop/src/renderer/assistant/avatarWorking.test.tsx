@@ -14,11 +14,11 @@ import type {
   RunStep,
 } from '../../shared/assistant'
 import { AssistantContext } from './context'
-import { resetAgentOrderCache } from './agentOrder'
+import { resetBotOrderCache } from './botOrder'
 import { botComputerStore } from './botComputerModel'
-import { resetHiddenAgentsCache } from './hiddenAgents'
+import { resetHiddenBotsCache } from './hiddenBots'
 import { SIDEBAR_WIDTH } from './panelWidths'
-import { resetPinnedAgentsCache } from './pinnedAgents'
+import { resetPinnedBotsCache } from './pinnedBots'
 import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
@@ -228,18 +228,18 @@ async function renderRoster(current: AssistantIndex = index) {
 describe('sidebar avatar activity', () => {
   beforeEach(() => {
     window.localStorage.clear()
-    resetPinnedAgentsCache()
-    resetHiddenAgentsCache()
-    resetAgentOrderCache()
+    resetPinnedBotsCache()
+    resetHiddenBotsCache()
+    resetBotOrderCache()
     botComputerStore.reset()
   })
 
   afterEach(() => {
     cleanup()
     window.localStorage.clear()
-    resetPinnedAgentsCache()
-    resetHiddenAgentsCache()
-    resetAgentOrderCache()
+    resetPinnedBotsCache()
+    resetHiddenBotsCache()
+    resetBotOrderCache()
     botComputerStore.reset()
   })
 

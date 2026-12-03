@@ -41,8 +41,8 @@ export type NoticeContext = {
 export function gateNotice(notice: Notice, context: NoticeContext): ShownNotice | null {
   const { settings, focused, openKey } = context
   if (!settings.enabled) return null
-  if (settings.mutedAgents.includes(notice.agentId)) return null
-  if (settings.mutedGroups.includes(notice.sessionKey)) return null
+  if (settings.mutedBots.includes(notice.agentId)) return null
+  if (settings.mutedTeams.includes(notice.sessionKey)) return null
   if (focused && openKey === notice.sessionKey) return null
   return {
     title: notice.title,

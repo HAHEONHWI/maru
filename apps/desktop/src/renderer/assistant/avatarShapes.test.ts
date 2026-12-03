@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AVATAR_IDS } from '../../shared/agent-appearance'
+import { AVATAR_IDS } from '../../shared/bot-appearance'
 import { AVATAR_SHAPES } from './avatarShapes'
 
 const dir = join(__dirname, 'bot-avatars')

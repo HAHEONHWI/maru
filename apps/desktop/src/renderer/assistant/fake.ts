@@ -22,8 +22,8 @@ import { SAMPLE_BOT_TEMPLATES } from '../../shared/bot-templates'
 import type { ServerMediaUpload } from '../../shared/media-upload'
 import { t } from '../i18n'
 import type { MaruServerStatus } from '../../shared/connection'
-import { groupSessionKey } from '../../shared/groups'
-import { withDirectGroupPreamble } from '../../shared/groupRouting'
+import { buildTeamSessionKey } from '../../shared/teamModel'
+import { withDirectTeamPreamble } from '../../shared/teamRouting'
 import {
   buildCronFromDraft,
   DEFAULT_ROUTINE_TZ,
@@ -44,7 +44,7 @@ import {
   REPLY,
   WIDE_REPLY,
 } from './fakeText'
-import { seedBotGroups } from './groups'
+import { seedBotTeams } from './teams'
 import { applyQueueAction } from './messageQueueModel'
 import { workStepsFixture } from './workStepsFixture'
 import { usageLimitFixture } from './usageLimitFixture'
@@ -168,9 +168,9 @@ type SessionSeed = [
 
 const PRICES_KEY = 'agent:chief:prices'
 
-const GROUP_THREAD_KEY = groupSessionKey('chief', 'desk')
+const GROUP_THREAD_KEY = buildTeamSessionKey('chief', 'desk')
 const GROUP_THREAD_DRAFT = 'I checked the shared notes. The first line stays inside the bubble.'
-const WRITING_THREAD_KEY = groupSessionKey('writing', 'studio')
+const WRITING_THREAD_KEY = buildTeamSessionKey('writing', 'studio')
 const WRITING_THREAD_DRAFT = 'Here is the outline for the launch note.'
 
 const seeds: SessionSeed[] = [
@@ -1493,7 +1493,7 @@ export type FakeAssistantOptions = {
   importedHistory?: boolean
   longRoutines?: boolean
   olderPaging?: boolean
-  groupThread?: boolean
+  teamThread?: boolean
   serverBot?: boolean
   server?: MaruServerStatus
   workSteps?: boolean
@@ -1521,7 +1521,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   const olderPaging = !empty && options.olderPaging === true
   const pagedCut = new Map<string, number>()
   const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
-  const groupThread = !empty && options.groupThread === true
+  const teamThread = !empty && options.teamThread === true
   const serverBot = !empty && options.serverBot === true
   const seedQueue = !empty && options.queued === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
@@ -1669,7 +1669,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     : [
         demo.run,
         ...demo.children.map((child) => child.run),
-        ...(groupThread ? [] : [researchBattery]),
+        ...(teamThread ? [] : [researchBattery]),
         ...(serverBot && options.terminalWait === true
           ? [
               {
@@ -1723,9 +1723,9 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
           steps: [],
         },
       ]
-  if (groupThread) {
+  if (teamThread) {
     const groupStartedAt = Date.now() - 3 * SECOND
-    const sessionKey = groupSessionKey('chief', 'design-review')
+    const sessionKey = buildTeamSessionKey('chief', 'design-review')
     const sendInput = JSON.stringify({
       agentId: 'research',
       sessionKey: 'agent:research:main',
@@ -1746,7 +1746,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       const name = agents.find((candidate) => candidate.id === id)?.name ?? id
       return { id, name, displayName: name }
     })
-    seedBotGroups([
+    seedBotTeams([
       designGroup,
       {
         id: 'desk',
@@ -1865,7 +1865,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     transcripts['agent:research:main'] = [
       msg(
         'user',
-        withDirectGroupPreamble(
+        withDirectTeamPreamble(
           designGroup,
           groupMembers,
           'post-contrast',

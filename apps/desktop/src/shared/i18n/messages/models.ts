@@ -36,7 +36,7 @@ export const models = defineMessages(
     'models.permission.fullDescription': 'Any file, any command, and no approvals.',
     'models.permission.default': 'Default',
     'models.permission.defaultWith': 'Default ({mode})',
-    'models.permission.defaultDetail': 'Follows the agent’s setting on {host}.',
+    'models.permission.defaultDetail': 'Follows the bot’s setting on {host}.',
     'models.connectToChange': 'Connect to Maru Server to change this.',
 
     ...effortLabels,
@@ -354,7 +354,7 @@ export const models = defineMessages(
     'models.permission.fullDescription': '모든 파일과 명령을 승인 없이 사용해요.',
     'models.permission.default': '기본값',
     'models.permission.defaultWith': '기본값 ({mode})',
-    'models.permission.defaultDetail': '{host}의 에이전트 설정을 따라요.',
+    'models.permission.defaultDetail': '{host}의 봇 설정을 따라요.',
     'models.connectToChange': '바꾸려면 Maru Server에 연결하세요.',
 
     ...effortLabels,

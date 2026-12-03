@@ -1,5 +1,5 @@
 import { isSilentAssistantText, type Message, type MessageProvenance } from './assistant'
-import { stripGroupPostPreamble } from './groupRouting'
+import { stripTeamPostPreamble } from './teamRouting'
 
 export const NOTHING_NEW_PREVIEW = 'Nothing new'
 
@@ -95,7 +95,7 @@ function clipPreview(text: string): string {
 
 export function sanitizeSessionPreviewText(text: string | null | undefined): string {
   if (typeof text !== 'string') return ''
-  const trimmed = stripGroupPostPreamble(text).trim()
+  const trimmed = stripTeamPostPreamble(text).trim()
   if (!trimmed) return ''
   if (isInternalPreviewText(trimmed) || isSilentAssistantText(trimmed)) return NOTHING_NEW_PREVIEW
   return clipPreview(stripMarkdownForPreview(trimmed))
@@ -112,7 +112,7 @@ export function sessionPreviewFromMessages(messages: readonly Message[]): string
     }
     if (message.role !== 'assistant') continue
     sawAssistantTurn = true
-    const visible = stripGroupPostPreamble(message.text)
+    const visible = stripTeamPostPreamble(message.text)
     if (isSilentAssistantText(visible) && message.attachments.length === 0) continue
     if (message.attachments.length > 0 && isSilentAssistantText(visible)) {
       const names = message.attachments.map((attachment) => attachment.name).filter(Boolean)

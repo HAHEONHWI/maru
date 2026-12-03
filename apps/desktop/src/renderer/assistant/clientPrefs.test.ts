@@ -2,22 +2,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ClientPrefsApi, ClientPrefsSnapshot } from '../../shared/client-prefs'
 import { startClientPrefs } from './clientPrefs'
-import { loadBotGroups, resetBotGroupsCache } from './groups'
+import { loadBotTeams, resetBotTeamsCache } from './teams'
 import {
-  loadPinnedAgents,
-  pinAgent,
-  PINNED_AGENTS_KEY,
-  resetPinnedAgentsCache,
-  subscribePinnedAgents,
-  unpinAgent,
-} from './pinnedAgents'
+  loadPinnedBots,
+  pinBot,
+  PINNED_BOTS_KEY,
+  resetPinnedBotsCache,
+  subscribePinnedBots,
+  unpinBot,
+} from './pinnedBots'
 
 function fakeApi(initial: ClientPrefsSnapshot) {
   const listeners = new Set<(snapshot: ClientPrefsSnapshot) => void>()
   const api = {
     start: vi.fn<ClientPrefsApi['start']>(async () => initial),
     setPins: vi.fn<ClientPrefsApi['setPins']>(async () => undefined),
-    setGroups: vi.fn<ClientPrefsApi['setGroups']>(async () => undefined),
+    setTeams: vi.fn<ClientPrefsApi['setTeams']>(async () => undefined),
     onChange(listener: (snapshot: ClientPrefsSnapshot) => void) {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -31,8 +31,8 @@ function fakeApi(initial: ClientPrefsSnapshot) {
 
 function reset() {
   window.localStorage.clear()
-  resetPinnedAgentsCache()
-  resetBotGroupsCache()
+  resetPinnedBotsCache()
+  resetBotTeamsCache()
 }
 
 describe('startClientPrefs', () => {
@@ -40,44 +40,44 @@ describe('startClientPrefs', () => {
   afterEach(reset)
 
   it('keeps localStorage behaviour while the server is not synced', async () => {
-    window.localStorage.setItem(PINNED_AGENTS_KEY, JSON.stringify(['main']))
-    const { api } = fakeApi({ synced: false, pins: [], groups: [] })
+    window.localStorage.setItem(PINNED_BOTS_KEY, JSON.stringify(['main']))
+    const { api } = fakeApi({ synced: false, pins: [], teams: [] })
     const stop = startClientPrefs(api)
     await vi.waitFor(() => expect(api.start).toHaveBeenCalled())
 
-    expect(api.start).toHaveBeenCalledWith({ pins: ['main'], groups: [] })
-    pinAgent('helper')
-    expect(loadPinnedAgents()).toEqual(['main', 'helper'])
-    expect(window.localStorage.getItem(PINNED_AGENTS_KEY)).toBe(JSON.stringify(['main', 'helper']))
+    expect(api.start).toHaveBeenCalledWith({ pins: ['main'], teams: [] })
+    pinBot('helper')
+    expect(loadPinnedBots()).toEqual(['main', 'helper'])
+    expect(window.localStorage.getItem(PINNED_BOTS_KEY)).toBe(JSON.stringify(['main', 'helper']))
     expect(api.setPins).not.toHaveBeenCalled()
     stop()
   })
 
   it('follows the server and writes through it without touching local copies', async () => {
-    window.localStorage.setItem(PINNED_AGENTS_KEY, JSON.stringify(['local']))
-    const { api, push } = fakeApi({ synced: true, pins: ['main'], groups: [] })
+    window.localStorage.setItem(PINNED_BOTS_KEY, JSON.stringify(['local']))
+    const { api, push } = fakeApi({ synced: true, pins: ['main'], teams: [] })
     const pinsChanged = vi.fn()
-    subscribePinnedAgents(pinsChanged)
+    subscribePinnedBots(pinsChanged)
     const stop = startClientPrefs(api)
-    await vi.waitFor(() => expect(loadPinnedAgents()).toEqual(['main']))
+    await vi.waitFor(() => expect(loadPinnedBots()).toEqual(['main']))
 
-    expect(loadBotGroups()).toEqual([])
-    pinAgent('helper')
-    expect(loadPinnedAgents()).toEqual(['main', 'helper'])
+    expect(loadBotTeams()).toEqual([])
+    pinBot('helper')
+    expect(loadPinnedBots()).toEqual(['main', 'helper'])
     expect(api.setPins).toHaveBeenLastCalledWith(['main', 'helper'])
-    unpinAgent('main')
+    unpinBot('main')
     expect(api.setPins).toHaveBeenLastCalledWith(['helper'])
-    expect(window.localStorage.getItem(PINNED_AGENTS_KEY)).toBe(JSON.stringify(['local']))
+    expect(window.localStorage.getItem(PINNED_BOTS_KEY)).toBe(JSON.stringify(['local']))
 
-    push({ synced: true, pins: ['other'], groups: [] })
-    expect(loadPinnedAgents()).toEqual(['other'])
-    expect(loadBotGroups()).toEqual([])
+    push({ synced: true, pins: ['other'], teams: [] })
+    expect(loadPinnedBots()).toEqual(['other'])
+    expect(loadBotTeams()).toEqual([])
     expect(pinsChanged).toHaveBeenCalled()
 
-    push({ synced: false, pins: [], groups: [] })
-    expect(loadPinnedAgents()).toEqual(['local'])
-    pinAgent('again')
-    expect(window.localStorage.getItem(PINNED_AGENTS_KEY)).toBe(JSON.stringify(['local', 'again']))
+    push({ synced: false, pins: [], teams: [] })
+    expect(loadPinnedBots()).toEqual(['local'])
+    pinBot('again')
+    expect(window.localStorage.getItem(PINNED_BOTS_KEY)).toBe(JSON.stringify(['local', 'again']))
     stop()
   })
 })

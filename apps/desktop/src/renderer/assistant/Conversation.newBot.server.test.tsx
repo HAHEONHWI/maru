@@ -12,7 +12,7 @@ import { testDevice } from '../../main/server/test-device'
 import { Conversation } from './Conversation'
 import { NewBotDialog } from './NewBotDialog'
 import { AssistantContext } from './context'
-import { resetBotGroupsCache } from './groups'
+import { resetBotTeamsCache } from './teams'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
 
@@ -25,7 +25,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   window.localStorage.clear()
-  resetBotGroupsCache()
+  resetBotTeamsCache()
   for (const step of cleanups.splice(0).reverse()) await step()
   vi.restoreAllMocks()
 })

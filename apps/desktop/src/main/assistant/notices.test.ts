@@ -36,13 +36,13 @@ describe('gateNotice', () => {
 
   it('shows nothing when notifications are off or the bot is muted', () => {
     const off = { ...NOTIFICATION_DEFAULTS, enabled: false }
-    const muted = { ...NOTIFICATION_DEFAULTS, mutedAgents: ['chief'] }
+    const muted = { ...NOTIFICATION_DEFAULTS, mutedBots: ['chief'] }
     expect(gateNotice(notice, { ...context, settings: off })).toBeNull()
     expect(gateNotice(notice, { ...context, settings: muted })).toBeNull()
   })
 
   it('shows nothing when the chat itself is muted', () => {
-    const muted = { ...NOTIFICATION_DEFAULTS, mutedGroups: [DESK] }
+    const muted = { ...NOTIFICATION_DEFAULTS, mutedTeams: [DESK] }
     expect(gateNotice(notice, { ...context, settings: muted })).toBeNull()
     expect(
       gateNotice({ ...notice, sessionKey: GROUP }, { ...context, settings: muted }),

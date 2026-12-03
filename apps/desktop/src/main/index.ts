@@ -32,8 +32,8 @@ import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore }
 import { createLocalExec, createSshExec, createWorkspacesStore } from '@chaeyn/maru-runner'
 import { registerRuns } from './runs'
 import { createSetupPrefsStore, installScriptPath, registerSetupIpc } from './setup'
-import { registerAgentAppearanceIpc } from './agent-appearance/ipc'
-import { createAgentAppearanceStore } from './agent-appearance/store'
+import { registerBotAppearanceIpc } from './bot-appearance/ipc'
+import { createBotAppearanceStore } from './bot-appearance/store'
 import { registerBrowser } from './browser'
 import { readLocalImageBytes, registerLocalFiles } from './local-files'
 import { startAssistant } from './assistant/ipc'
@@ -540,7 +540,10 @@ async function runApp(): Promise<void> {
   const serverPrefs = createServerPrefsService({
     source: maruServerPrefsSource(maruServer),
     markers: settingsFile(join(userData, 'maru-server-prefs.json')),
-    local: createAgentAppearanceStore(join(userData, 'agent-appearance.json')),
+    local: createBotAppearanceStore(
+      join(userData, 'bot-appearance.json'),
+      join(userData, 'agent-appearance.json'),
+    ),
     log: (message) => log.warn('maru-server', message),
   })
   const serverHandover = createServerHandover({
@@ -561,7 +564,7 @@ async function runApp(): Promise<void> {
     onRoster: (listener) => maruServer.onRoster(listener),
     onAppearance: (listener) => serverPrefs.onAppearance(listener),
   })
-  const stopAppearanceIpc = registerAgentAppearanceIpc({
+  const stopAppearanceIpc = registerBotAppearanceIpc({
     ipc: ipcMain,
     store: botAppearance.store,
     changes: botAppearance.changes,

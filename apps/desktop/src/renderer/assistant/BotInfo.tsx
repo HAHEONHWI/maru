@@ -7,14 +7,14 @@ import type { Agent } from '../../shared/assistant'
 import { DEFAULT_CHOICE } from '../../shared/session-settings'
 import type { MemoryItemSummary } from '../../shared/memory'
 import type { MemoryType } from '../../shared/memory-layout'
-import { useResolvedAppearance } from './agentAppearance'
+import { useResolvedAppearance } from './botAppearance'
 import { AgentAvatar, Avatar } from './Avatar'
 import { botComputerStore, isComputerActive, useBotComputerStore } from './botComputerModel'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
-import { EditAgentDialog } from './EditAgentDialog'
+import { EditBotDialog } from './EditBotDialog'
 import { getHandoffApi } from './handoffClient'
-import { loadPinnedAgents, pinAgent, subscribePinnedAgents, unpinAgent } from './pinnedAgents'
+import { loadPinnedBots, pinBot, subscribePinnedBots, unpinBot } from './pinnedBots'
 import { RoutineDialog } from './RoutineDialog'
 import { RoutineRow } from './RoutineRow'
 import { SoulPanel } from './SoulPanel'
@@ -300,7 +300,7 @@ export function BotInfo({
   const t = useT()
   const container = usePortalContainer()
   const appearance = useResolvedAppearance(agent.id, agent.name)
-  const pinnedIds = useSyncExternalStore(subscribePinnedAgents, loadPinnedAgents, loadPinnedAgents)
+  const pinnedIds = useSyncExternalStore(subscribePinnedBots, loadPinnedBots, loadPinnedBots)
   const pinned = pinnedIds.includes(agent.id)
   const [editing, setEditing] = useState(false)
 
@@ -338,7 +338,7 @@ export function BotInfo({
                 <Switch.Root
                   className="switch"
                   checked={pinned}
-                  onCheckedChange={(next) => (next ? pinAgent(agent.id) : unpinAgent(agent.id))}
+                  onCheckedChange={(next) => (next ? pinBot(agent.id) : unpinBot(agent.id))}
                   aria-label={t('sidebar.info.pinned')}
                 >
                   <Switch.Thumb className="switch-thumb" />
@@ -372,7 +372,7 @@ export function BotInfo({
                 </button>
               </Section>
             </div>
-            {editing && <EditAgentDialog agent={agent} onClose={() => setEditing(false)} />}
+            {editing && <EditBotDialog agent={agent} onClose={() => setEditing(false)} />}
           </Dialog.Content>
         </Dialog.Overlay>
       </Dialog.Portal>

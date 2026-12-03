@@ -9,8 +9,8 @@ import { UiProvider } from './ui'
 
 const bubbleRenders = vi.hoisted(() => ({ count: 0 }))
 
-vi.mock('./agentAppearance', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./agentAppearance')>()
+vi.mock('./botAppearance', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./botAppearance')>()
   return {
     ...actual,
     useResolvedAppearance: (id: string, name: string) => {

@@ -1,24 +1,25 @@
 import { randomUUID } from 'node:crypto'
 import {
-  botGroup,
+  botTeam,
+  FeatureMissingError,
   id as protocolId,
-  MAX_BOT_GROUPS,
+  MAX_BOT_TEAMS,
   MAX_PINNED_BOTS,
   parse,
   type BotAppearance,
-  type BotGroup as ServerBotGroup,
+  type BotTeam as ServerBotTeam,
   type ClientPrefs,
   type EventFrame,
 } from '@chaeyn/maru-protocol'
 import {
-  parseAgentAppearanceOverride,
-  type AgentAppearanceMap,
-  type AgentAppearanceOverride,
-} from '../../shared/agent-appearance'
+  parseBotAppearanceOverride,
+  type BotAppearanceMap,
+  type BotAppearanceOverride,
+} from '../../shared/bot-appearance'
 import type { ClientPrefsSnapshot, LocalClientPrefs } from '../../shared/client-prefs'
 import { maruServerReachUrl } from '../../shared/connection'
-import type { BotGroup } from '../../shared/groups'
-import type { AgentAppearanceStore } from '../agent-appearance/store'
+import type { BotTeam } from '../../shared/teamModel'
+import type { BotAppearanceStore } from '../bot-appearance/store'
 import type { SettingsFile } from '../connection/config'
 import type { ServerAccountSource } from './accounts'
 import type { MaruServerService } from './service'
@@ -34,25 +35,25 @@ export type ServerPrefsService = {
   snapshot(): ClientPrefsSnapshot
   offerLocal(local: LocalClientPrefs): void
   setPins(pins: readonly string[]): Promise<void>
-  setGroups(groups: readonly BotGroup[]): Promise<void>
-  readonly appearance: AgentAppearanceStore
+  setTeams(teams: readonly BotTeam[]): Promise<void>
+  readonly appearance: BotAppearanceStore
   onChange(listener: (snapshot: ClientPrefsSnapshot) => void): () => void
-  onAppearance(listener: (map: AgentAppearanceMap) => void): () => void
+  onAppearance(listener: (map: BotAppearanceMap) => void): () => void
   stop(): void
 }
 
 export type ServerPrefsServiceDeps = {
   source: ServerPrefsSource
   markers: SettingsFile
-  local: AgentAppearanceStore
+  local: BotAppearanceStore
   newId?: () => string
   log?: (message: string) => void
 }
 
 type Remote = {
   pins: string[]
-  groups: BotGroup[]
-  appearance: AgentAppearanceMap
+  teams: BotTeam[]
+  appearance: BotAppearanceMap
 }
 
 type Markers = { version: 1; merged: string[] }
@@ -90,17 +91,17 @@ function validId(value: string): boolean {
   return parse(protocolId, value).ok
 }
 
-function validGroup(group: BotGroup): boolean {
+function validGroup(group: BotTeam): boolean {
   return (
-    parse(botGroup, group).ok &&
+    parse(botTeam, group).ok &&
     group.name.trim() !== '' &&
     group.memberIds.includes(group.coordinatorId) &&
     new Set(group.memberIds).size === group.memberIds.length
   )
 }
 
-function copyGroups(groups: readonly ServerBotGroup[]): BotGroup[] {
-  return groups.map((group) => ({ ...group, memberIds: [...group.memberIds] }))
+function copyTeams(teams: readonly ServerBotTeam[]): BotTeam[] {
+  return teams.map((team) => ({ ...team, memberIds: [...team.memberIds] }))
 }
 
 export function mergePins(server: readonly string[], local: readonly string[]): string[] {
@@ -111,19 +112,16 @@ export function mergePins(server: readonly string[], local: readonly string[]): 
   return merged.slice(0, MAX_PINNED_BOTS)
 }
 
-export function mergeGroups(
-  server: readonly ServerBotGroup[],
-  local: readonly BotGroup[],
-): BotGroup[] {
-  const merged = copyGroups(server)
+export function mergeTeams(server: readonly ServerBotTeam[], local: readonly BotTeam[]): BotTeam[] {
+  const merged = copyTeams(server)
   for (const group of local) {
     if (validGroup(group) && !merged.some((row) => row.id === group.id)) merged.push(group)
   }
-  return merged.slice(0, MAX_BOT_GROUPS)
+  return merged.slice(0, MAX_BOT_TEAMS)
 }
 
-function toOverride(row: BotAppearance): AgentAppearanceOverride | null {
-  const parsed = parseAgentAppearanceOverride({
+function toOverride(row: BotAppearance): BotAppearanceOverride | null {
+  const parsed = parseBotAppearanceOverride({
     ...(row.avatarId === undefined ? {} : { avatarId: row.avatarId }),
     ...(row.colorSlot === undefined ? {} : { colorSlot: row.colorSlot }),
     ...(row.displayName === undefined ? {} : { displayName: row.displayName }),
@@ -133,21 +131,21 @@ function toOverride(row: BotAppearance): AgentAppearanceOverride | null {
 }
 
 function withAppearance(
-  map: AgentAppearanceMap,
+  map: BotAppearanceMap,
   bot: string,
-  override: AgentAppearanceOverride | null,
-): AgentAppearanceMap {
+  override: BotAppearanceOverride | null,
+): BotAppearanceMap {
   const rest = Object.fromEntries(Object.entries(map).filter(([id]) => id !== bot))
   return override ? { ...rest, [bot]: override } : rest
 }
 
-function toRemote(prefs: Pick<ClientPrefs, 'pins' | 'groups' | 'appearance'>): Remote {
-  let appearance: AgentAppearanceMap = {}
+function toRemote(prefs: ClientPrefs): Remote {
+  let appearance: BotAppearanceMap = {}
   for (const row of prefs.appearance)
     appearance = withAppearance(appearance, row.bot, toOverride(row))
   return {
     pins: [...prefs.pins],
-    groups: copyGroups(prefs.groups),
+    teams: copyTeams(prefs.teams ?? prefs.groups),
     appearance,
   }
 }
@@ -160,7 +158,7 @@ export function createServerPrefsService(deps: ServerPrefsServiceDeps): ServerPr
   const { source } = deps
   const newKey = deps.newId ?? randomUUID
   const changeListeners = new Set<(snapshot: ClientPrefsSnapshot) => void>()
-  const appearanceListeners = new Set<(map: AgentAppearanceMap) => void>()
+  const appearanceListeners = new Set<(map: BotAppearanceMap) => void>()
   const waiting = new Set<(local: LocalClientPrefs) => void>()
   let remote: Remote | null = null
   let local: LocalClientPrefs | null = null
@@ -170,8 +168,8 @@ export function createServerPrefsService(deps: ServerPrefsServiceDeps): ServerPr
 
   const snapshot = (): ClientPrefsSnapshot =>
     remote
-      ? { synced: true, pins: remote.pins, groups: remote.groups }
-      : { synced: false, pins: [], groups: [] }
+      ? { synced: true, pins: remote.pins, teams: remote.teams }
+      : { synced: false, pins: [], teams: [] }
 
   const emitChange = () => {
     const next = snapshot()
@@ -209,16 +207,24 @@ export function createServerPrefsService(deps: ServerPrefsServiceDeps): ServerPr
     deps.markers.write(`${JSON.stringify(stored, null, 2)}\n`)
   }
 
+  const sendTeams = async (teams: readonly BotTeam[]): Promise<readonly ServerBotTeam[]> => {
+    try {
+      return (await source.call('prefs.teams.set', { teams: copyTeams(teams), key: newKey() }))
+        .teams
+    } catch (error) {
+      if (!(error instanceof FeatureMissingError)) throw error
+      return (await source.call('prefs.groups.set', { groups: copyTeams(teams), key: newKey() }))
+        .groups
+    }
+  }
+
   const merge = async (server: ClientPrefs, offered: LocalClientPrefs): Promise<ClientPrefs> => {
     const localAppearance = await deps.local.load()
     const { pins } = await source.call('prefs.pins.set', {
       pins: mergePins(server.pins, offered.pins),
       key: newKey(),
     })
-    const { groups } = await source.call('prefs.groups.set', {
-      groups: mergeGroups(server.groups, offered.groups),
-      key: newKey(),
-    })
+    const teams = await sendTeams(mergeTeams(server.teams ?? server.groups, offered.teams))
     const appearance = [...server.appearance]
     for (const [bot, override] of Object.entries(localAppearance)) {
       if (!validId(bot) || appearance.some((row) => row.bot === bot)) continue
@@ -226,7 +232,7 @@ export function createServerPrefsService(deps: ServerPrefsServiceDeps): ServerPr
         await source.call('prefs.appearance.set', { bot, key: newKey(), ...override }),
       )
     }
-    return { pins, groups, appearance }
+    return { pins, teams, groups: teams, appearance }
   }
 
   const hydrate = async () => {
@@ -261,7 +267,7 @@ export function createServerPrefsService(deps: ServerPrefsServiceDeps): ServerPr
       return
     }
     if (data.change === 'groups') {
-      replace({ ...remote, groups: copyGroups(data.groups) }, false)
+      replace({ ...remote, teams: copyTeams(data.teams ?? data.groups) }, false)
       return
     }
     remote = {
@@ -307,7 +313,7 @@ export function createServerPrefsService(deps: ServerPrefsServiceDeps): ServerPr
     }
   }
 
-  const appearance: AgentAppearanceStore = {
+  const appearance: BotAppearanceStore = {
     load: async () => (remote ? remote.appearance : deps.local.load()),
     async set(agentId, override) {
       if (remote === null) return deps.local.set(agentId, override)
@@ -338,11 +344,11 @@ export function createServerPrefsService(deps: ServerPrefsServiceDeps): ServerPr
         () => source.call('prefs.pins.set', { pins: [...pins], key: newKey() }),
         'prefs.pins.set',
       ),
-    setGroups: (groups) =>
+    setTeams: (teams) =>
       write(
-        (current) => ({ ...current, groups: copyGroups(groups) }),
-        () => source.call('prefs.groups.set', { groups: copyGroups(groups), key: newKey() }),
-        'prefs.groups.set',
+        (current) => ({ ...current, teams: copyTeams(teams) }),
+        () => sendTeams(teams),
+        'prefs.teams.set',
       ),
     appearance,
     onChange(listener) {

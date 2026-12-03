@@ -3,7 +3,7 @@
 - Status: accepted
 - Milestone: M2 Desktop workspace
 - Issue: #249
-- Related: [0018](0018-agent-first-conversations.md), [0019](0019-model-accounts.md), [0020](0020-memory-and-artifacts.md), [0021](0021-orchestrated-jobs.md)
+- Related: [0018](0018-bot-first-conversations.md), [0019](0019-model-accounts.md), [0020](0020-memory-and-artifacts.md), [0021](0021-orchestrated-jobs.md)
 
 > Note: this spec describes the earlier OpenClaw Gateway integration. Maru Server replaced it ([ADR 0013](../adr/0013-replace-openclaw-with-maru-server.md)); see [spec 0027](0027-maru-server.md) for the current design.
 
@@ -63,7 +63,7 @@ Create, rename, and delete do every local write inside `apply()` (`groupMutation
 
 ### Local-instant (documented)
 
-- Pin/unpin (`maru.pinned-agents`) and Edit agent appearance are local and already immediate; they stay outside Gateway optimism.
+- Pin/unpin (`maru.pinned-bots`) and Edit bot appearance are local and already immediate; they stay outside Gateway optimism.
 - Worker dismiss is local hide on the Gateway watch side; UI still removes the row immediately and rolls back on error.
 - Worker pane **Stop** keeps its existing busy control (this change avoids Worker pane layout edits).
 
@@ -75,5 +75,5 @@ Destructive confirms remain. Optimism never skips Gateway scope checks; a missin
 
 - Unit: helper success, failure rollback, retry callback.
 - Store: optimistic delete + index reconcile race (agent still present / already gone).
-- UI: DeleteAgentDialog closes before RPC settles; routine toggle rollback; create-bot placeholder.
+- UI: DeleteBotDialog closes before RPC settles; routine toggle rollback; create-bot placeholder.
 - `npm run check`.

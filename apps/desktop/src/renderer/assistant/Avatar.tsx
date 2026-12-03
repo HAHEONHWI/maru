@@ -1,5 +1,5 @@
-import type { AvatarId, ResolvedAgentAppearance } from '../../shared/agent-appearance'
-import { useResolvedAppearance } from './agentAppearance'
+import type { AvatarId, ResolvedBotAppearance } from '../../shared/bot-appearance'
+import { useResolvedAppearance } from './botAppearance'
 import { CharacterAvatarIcon } from './avatars'
 import { useT } from '../i18n'
 
@@ -11,7 +11,7 @@ export function Avatar({
   size,
   variant,
 }: {
-  appearance: ResolvedAgentAppearance
+  appearance: ResolvedBotAppearance
   size: AvatarSize
   variant?: AvatarVariant
 }) {

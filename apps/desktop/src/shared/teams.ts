@@ -1,10 +1,10 @@
 import { isSilentAssistantText, mainSessionKey, type Message } from './assistant'
-import type { GroupThreadEntry } from './groupRouting'
-import { groupSessionKey, parseGroupSessionKey, type BotGroup } from './groups'
+import type { TeamThreadEntry } from './teamRouting'
+import { buildTeamSessionKey, parseTeamSessionKey, type BotTeam } from './teamModel'
 
 export const SERVER_TEAM = 'maru-server'
 
-export type ServerTeam = BotGroup & { backend: typeof SERVER_TEAM }
+export type ServerTeam = BotTeam & { backend: typeof SERVER_TEAM }
 
 export type TeamRosterMember = { id: string; name: string }
 
@@ -17,13 +17,13 @@ export type SaveTeamInput = {
 
 export type TeamResult = { ok: true } | { ok: false; error: string }
 
-export function isServerTeam(group: BotGroup | null | undefined): group is ServerTeam {
+export function isServerTeam(group: BotTeam | null | undefined): group is ServerTeam {
   return group?.backend === SERVER_TEAM
 }
 
 export function teamSessionKey(leader: string, conversation: string): string {
-  if (parseGroupSessionKey(conversation)?.coordinatorId === leader) return conversation
-  return groupSessionKey(leader, conversation)
+  if (parseTeamSessionKey(conversation)?.coordinatorId === leader) return conversation
+  return buildTeamSessionKey(leader, conversation)
 }
 
 type Candidate = { botId: string; label: string; order: number }
@@ -100,14 +100,14 @@ function visibleReply(message: Message): boolean {
 }
 
 export function mergeTeamThread(input: {
-  team: Pick<BotGroup, 'sessionKey' | 'coordinatorId' | 'memberIds'>
+  team: Pick<BotTeam, 'sessionKey' | 'coordinatorId' | 'memberIds'>
   members: readonly TeamRosterMember[]
   teamMessages: readonly Message[]
   memberMessages: Readonly<Record<string, readonly Message[]>>
-}): GroupThreadEntry[] {
+}): TeamThreadEntry[] {
   const { team } = input
   const roster = input.members.filter((member) => team.memberIds.includes(member.id))
-  const rows: (GroupThreadEntry & { rank: number; seq: number })[] = []
+  const rows: (TeamThreadEntry & { rank: number; seq: number })[] = []
   let seq = 0
   for (const message of input.teamMessages) {
     rows.push({

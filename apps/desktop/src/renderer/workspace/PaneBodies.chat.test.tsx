@@ -29,7 +29,7 @@ vi.mock('../assistant/Conversation', () => ({
   },
 }))
 
-vi.mock('../assistant/agentAppearance', () => ({
+vi.mock('../assistant/botAppearance', () => ({
   useResolvedAppearance: () => ({ displayName: 'Bot' }),
 }))
 

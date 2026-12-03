@@ -1276,13 +1276,13 @@ export const worker = object(
 export type Worker = Infer<typeof worker>;
 
 export const MAX_PINNED_BOTS = 200;
-export const MAX_BOT_GROUPS = 100;
+export const MAX_BOT_TEAMS = 100;
 export const MAX_APPEARANCE_OVERRIDES = 500;
 export const MAX_DISPLAY_NAME = 48;
 
 export const pinnedBots = array(id, { max: MAX_PINNED_BOTS });
 
-export const botGroup = object({
+export const botTeam = object({
   id,
   name: label,
   coordinatorId: id,
@@ -1291,8 +1291,8 @@ export const botGroup = object({
   createdAt: count,
   updatedAt: count,
 });
-export type BotGroup = Infer<typeof botGroup>;
-export const botGroups = array(botGroup, { max: MAX_BOT_GROUPS });
+export type BotTeam = Infer<typeof botTeam>;
+export const botTeams = array(botTeam, { max: MAX_BOT_TEAMS });
 
 export const avatarId = string({
   min: 1,
@@ -1310,11 +1310,14 @@ export const appearanceFields = {
 export const botAppearance = object({ bot: id }, appearanceFields);
 export type BotAppearance = Infer<typeof botAppearance>;
 
-export const clientPrefs = object({
-  pins: pinnedBots,
-  groups: botGroups,
-  appearance: array(botAppearance, { max: MAX_APPEARANCE_OVERRIDES }),
-});
+export const clientPrefs = object(
+  {
+    pins: pinnedBots,
+    groups: botTeams,
+    appearance: array(botAppearance, { max: MAX_APPEARANCE_OVERRIDES }),
+  },
+  { teams: botTeams },
+);
 export type ClientPrefs = Infer<typeof clientPrefs>;
 
 export const SKILL_ORIGINS = ["shipped", "user", "auto"] as const;

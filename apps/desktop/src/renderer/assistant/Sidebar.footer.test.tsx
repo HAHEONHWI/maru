@@ -3,11 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import type { UpdaterSnapshot } from '../../shared/updater'
-import { resetAgentOrderCache } from './agentOrder'
+import { resetBotOrderCache } from './botOrder'
 import { AssistantContext } from './context'
-import { resetHiddenAgentsCache } from './hiddenAgents'
+import { resetHiddenBotsCache } from './hiddenBots'
 import { SIDEBAR_WIDTH } from './panelWidths'
-import { resetPinnedAgentsCache } from './pinnedAgents'
+import { resetPinnedBotsCache } from './pinnedBots'
 import { Sidebar } from './Sidebar'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
@@ -103,18 +103,18 @@ async function renderSidebar(collapsed: boolean) {
 describe('sidebar footer', () => {
   beforeEach(() => {
     window.localStorage.clear()
-    resetPinnedAgentsCache()
-    resetHiddenAgentsCache()
-    resetAgentOrderCache()
+    resetPinnedBotsCache()
+    resetHiddenBotsCache()
+    resetBotOrderCache()
   })
 
   afterEach(() => {
     cleanup()
     delete (window as { maru?: unknown }).maru
     window.localStorage.clear()
-    resetPinnedAgentsCache()
-    resetHiddenAgentsCache()
-    resetAgentOrderCache()
+    resetPinnedBotsCache()
+    resetHiddenBotsCache()
+    resetBotOrderCache()
   })
 
   it('puts a Connect apps icon on the profile row and keeps account actions on that row', async () => {

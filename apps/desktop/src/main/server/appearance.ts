@@ -1,13 +1,13 @@
 import type { Bot } from '@chaeyn/maru-protocol'
-import type { AgentAppearanceMap } from '../../shared/agent-appearance'
+import type { BotAppearanceMap } from '../../shared/bot-appearance'
 import { serverBotAppearance } from '../../shared/server-settings'
-import type { AgentAppearanceStore } from '../agent-appearance/store'
+import type { BotAppearanceStore } from '../bot-appearance/store'
 import type { ServerRoster } from './client'
 
 export function overlayBotAppearance(
-  map: AgentAppearanceMap,
+  map: BotAppearanceMap,
   bots: readonly Bot[],
-): AgentAppearanceMap {
+): BotAppearanceMap {
   let next = map
   for (const bot of bots) {
     const fromBot = serverBotAppearance(bot.appearance)
@@ -18,19 +18,19 @@ export function overlayBotAppearance(
 }
 
 export type BotAppearanceDeps = {
-  store: AgentAppearanceStore
+  store: BotAppearanceStore
   roster: () => ServerRoster
   onRoster: (listener: (roster: ServerRoster) => void) => () => void
-  onAppearance: (listener: (map: AgentAppearanceMap) => void) => () => void
+  onAppearance: (listener: (map: BotAppearanceMap) => void) => () => void
 }
 
 export type BotAppearanceView = {
-  store: AgentAppearanceStore
-  changes(listener: (map: AgentAppearanceMap) => void): () => void
+  store: BotAppearanceStore
+  changes(listener: (map: BotAppearanceMap) => void): () => void
 }
 
 export function withServerBotAppearance(deps: BotAppearanceDeps): BotAppearanceView {
-  const overlay = (map: AgentAppearanceMap) => overlayBotAppearance(map, deps.roster().bots)
+  const overlay = (map: BotAppearanceMap) => overlayBotAppearance(map, deps.roster().bots)
   return {
     store: {
       load: async () => overlay(await deps.store.load()),
@@ -38,7 +38,7 @@ export function withServerBotAppearance(deps: BotAppearanceDeps): BotAppearanceV
     },
     changes(listener) {
       let shown = ''
-      const push = (map: AgentAppearanceMap) => {
+      const push = (map: BotAppearanceMap) => {
         const text = JSON.stringify(map)
         if (text === shown) return
         shown = text

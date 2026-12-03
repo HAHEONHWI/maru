@@ -35,7 +35,7 @@ async function setup() {
 describe('notifications IPC', () => {
   it('saves settings from the app window and tells every window', async () => {
     const { call, webContents } = await setup()
-    const next = { ...NOTIFICATION_DEFAULTS, preview: false, mutedAgents: ['chief'] }
+    const next = { ...NOTIFICATION_DEFAULTS, preview: false, mutedBots: ['chief'] }
 
     await expect(call(NOTIFICATIONS_CHANNELS.save, webContents, next)).resolves.toEqual(next)
 

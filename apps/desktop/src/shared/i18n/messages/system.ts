@@ -341,7 +341,7 @@ export const system = defineMessages(
     'system.updates.status.ready': 'Version {version} is ready. Restart to update.',
     'system.updates.status.updatingServer': 'Updating Maru Server to {version}…',
     'system.updates.restartActive':
-      'Agent runs are still active. Restarting now can interrupt them. Restart anyway?',
+      'Bot runs are still active. Restarting now can interrupt them. Restart anyway?',
     'system.cleanup.kind.worktree': 'worktree',
     'system.cleanup.kind.runDir': 'run-dir',
     'system.cleanup.kind.cache': 'cache',
@@ -757,7 +757,7 @@ export const system = defineMessages(
     'system.updates.status.ready': '{version} 버전이 준비됐어요. 다시 시작하면 업데이트돼요.',
     'system.updates.status.updatingServer': 'Maru Server를 {version}(으)로 업데이트하는 중…',
     'system.updates.restartActive':
-      '에이전트 실행이 아직 진행 중이에요. 지금 다시 시작하면 중단될 수 있어요. 그래도 다시 시작할까요?',
+      '봇 실행이 아직 진행 중이에요. 지금 다시 시작하면 중단될 수 있어요. 그래도 다시 시작할까요?',
     'system.cleanup.kind.worktree': '워크트리',
     'system.cleanup.kind.runDir': '실행 폴더',
     'system.cleanup.kind.cache': '캐시',

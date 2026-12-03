@@ -342,4 +342,4 @@ one in 0.3.0, once supported versions no longer need it (noted 2026-12-01, issue
 | Legacy `runs-settings.json` path | `apps/desktop/src/main/index.ts`, `apps/desktop/src/main/runs/index.ts` |
 | Nightly and dev update channel mapped to beta | `apps/desktop/src/shared/updater.ts` |
 | Old local message queue flushed to the server | `apps/desktop/src/renderer/assistant/legacyQueue.ts` |
-| Browser-stored teams (`maru.bot-groups`) sent to the server once, then the key dropped | `apps/desktop/src/renderer/assistant/legacyGroups.ts` |
+| Browser-stored teams (`maru.bot-groups`) sent to the server once, then the key dropped | `apps/desktop/src/renderer/assistant/legacyTeams.ts` |

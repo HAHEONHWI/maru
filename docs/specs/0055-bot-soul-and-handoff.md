@@ -2,7 +2,7 @@
 
 - Status: Part A phases 2, 3, and 5 built (#1312). Part B phases 6 and 7 built (#1313). Phase 4 not built
 - Issue: #1312 (SOUL), #1313 (hand-off)
-- Related: ADR [0024](../adr/0024-bot-soul-and-scope-handoff.md), spec [0052](0052-notes-vault.md) (bot memory in the vault, git), spec [0018](0018-agent-first-conversations.md) (bot-to-bot messages, direct-chat handoff), spec [0043](0043-task-models.md) (Fast tier, compaction model), spec [0003](0003-approvals-and-safety.md) (approvals), spec [0039](0039-choice-card.md) (cards), spec [0048](0048-joint-update.md) (feature lists)
+- Related: ADR [0024](../adr/0024-bot-soul-and-scope-handoff.md), spec [0052](0052-notes-vault.md) (bot memory in the vault, git), spec [0018](0018-bot-first-conversations.md) (bot-to-bot messages, direct-chat handoff), spec [0043](0043-task-models.md) (Fast tier, compaction model), spec [0003](0003-approvals-and-safety.md) (approvals), spec [0039](0039-choice-card.md) (cards), spec [0048](0048-joint-update.md) (feature lists)
 
 ## Goal
 

@@ -28,14 +28,14 @@ import {
 } from '../workspace/workspaceStore'
 import { SIDEBAR_WIDTH } from './panelWidths'
 import { NewBotDialog } from './NewBotDialog'
-import { useAgentAppearanceSync, useBotAccent } from './agentAppearance'
+import { useBotAppearanceSync, useBotAccent } from './botAppearance'
 import { notificationSettingsStore } from './notificationPrefs'
 import { resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import type { LastChatStore } from './lastChat'
 import { botConnection, useMaruServerView } from './connection'
-import { useLegacyGroupsMigration } from './legacyGroups'
+import { useLegacyTeamsMigration } from './legacyTeams'
 import { useLegacyQueueFlush } from './legacyQueue'
 import { createAssistantStore, selectAgents, selectCurrentAgent } from './store'
 import { TitleBar } from './TitleBar'
@@ -111,9 +111,9 @@ function Panel() {
 
   useEffect(() => store.start(), [store])
   useLegacyQueueFlush(store, botConnection(state.index, serverView).connected)
-  useLegacyGroupsMigration(store, botConnection(state.index, serverView).connected)
+  useLegacyTeamsMigration(store, botConnection(state.index, serverView).connected)
   useEffect(() => notificationSettingsStore.start(), [])
-  useAgentAppearanceSync()
+  useBotAppearanceSync()
   useEffect(() => {
     if (!workspaceLayout) return
     let cancelled = false

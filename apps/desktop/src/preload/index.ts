@@ -1,9 +1,9 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron'
 import {
-  AGENT_APPEARANCE_CHANNELS,
-  type AgentAppearanceApi,
-  type AgentAppearanceMap,
-} from '../shared/agent-appearance'
+  BOT_APPEARANCE_CHANNELS,
+  type BotAppearanceApi,
+  type BotAppearanceMap,
+} from '../shared/bot-appearance'
 import { ASSISTANT_CHANNELS, type AssistantApi, type AssistantPush } from '../shared/assistant'
 import {
   MEDIA_UPLOAD_CHANNELS,
@@ -268,14 +268,14 @@ const subscriptions: SubscriptionsApi = {
   rename: (input) => ipcRenderer.invoke(SUBSCRIPTIONS_CHANNELS.rename, input),
 }
 
-const agentAppearance: AgentAppearanceApi = {
-  get: () => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.get),
-  set: (agentId, override) => ipcRenderer.invoke(AGENT_APPEARANCE_CHANNELS.set, agentId, override),
+const botAppearance: BotAppearanceApi = {
+  get: () => ipcRenderer.invoke(BOT_APPEARANCE_CHANNELS.get),
+  set: (agentId, override) => ipcRenderer.invoke(BOT_APPEARANCE_CHANNELS.set, agentId, override),
   onChange: (listener) => {
-    const forward = (_event: IpcRendererEvent, map: AgentAppearanceMap) => listener(map)
-    ipcRenderer.on(AGENT_APPEARANCE_CHANNELS.changed, forward)
+    const forward = (_event: IpcRendererEvent, map: BotAppearanceMap) => listener(map)
+    ipcRenderer.on(BOT_APPEARANCE_CHANNELS.changed, forward)
     return () => {
-      ipcRenderer.removeListener(AGENT_APPEARANCE_CHANNELS.changed, forward)
+      ipcRenderer.removeListener(BOT_APPEARANCE_CHANNELS.changed, forward)
     }
   },
 }
@@ -283,7 +283,7 @@ const agentAppearance: AgentAppearanceApi = {
 const clientPrefs: ClientPrefsApi = {
   start: (local) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.start, local),
   setPins: (pins) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.setPins, pins),
-  setGroups: (groups) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.setGroups, groups),
+  setTeams: (teams) => ipcRenderer.invoke(CLIENT_PREFS_CHANNELS.setTeams, teams),
   onChange: (listener) => listen<ClientPrefsSnapshot>(CLIENT_PREFS_CHANNELS.changed, listener),
 }
 
@@ -619,7 +619,7 @@ const bridge: MaruBridge = {
   memory,
   workers,
   subscriptions,
-  agentAppearance,
+  botAppearance,
   clientPrefs,
   serverSettings,
   taskModels,

@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { agentAppearanceStore, createFakeAgentAppearanceApi, useBotAccent } from './agentAppearance'
+import { botAppearanceStore, createFakeBotAppearanceApi, useBotAccent } from './botAppearance'
 import { AgentAvatar, AvatarPreview } from './Avatar'
 import { AVATAR_SHAPES } from './avatarShapes'
 
 afterEach(() => {
   cleanup()
-  agentAppearanceStore.use(createFakeAgentAppearanceApi())
+  botAppearanceStore.use(createFakeBotAppearanceApi())
 })
 
 describe('AgentAvatar', () => {
   it('renders a still dimensional character by default', async () => {
-    agentAppearanceStore.use(createFakeAgentAppearanceApi())
-    await agentAppearanceStore.start()
+    botAppearanceStore.use(createFakeBotAppearanceApi())
+    await botAppearanceStore.start()
     const { container } = render(<AgentAvatar id="main" name="Chief of Staff" size="md" />)
     const icon = container.querySelector('.avatar-character')
     expect(icon).not.toBeNull()
@@ -24,10 +24,10 @@ describe('AgentAvatar', () => {
   })
 
   it('uses a saved override for color and icon', async () => {
-    const api = createFakeAgentAppearanceApi()
-    agentAppearanceStore.use(api)
-    await agentAppearanceStore.start()
-    await agentAppearanceStore.set('main', {
+    const api = createFakeBotAppearanceApi()
+    botAppearanceStore.use(api)
+    await botAppearanceStore.start()
+    await botAppearanceStore.set('main', {
       avatarId: 'square',
       colorSlot: 4,
       displayName: 'Chief',
@@ -37,8 +37,8 @@ describe('AgentAvatar', () => {
       AVATAR_SHAPES.square.body,
     )
     expect(container.querySelector('stop[stop-color="#FEE176"]')).not.toBeNull()
-    expect(agentAppearanceStore.resolve('main', 'Chief of Staff').displayName).toBe('Chief')
-    expect(agentAppearanceStore.resolve('main', 'Chief of Staff').avatarId).toBe('square')
+    expect(botAppearanceStore.resolve('main', 'Chief of Staff').displayName).toBe('Chief')
+    expect(botAppearanceStore.resolve('main', 'Chief of Staff').avatarId).toBe('square')
   })
 
   it('uses the dimensional character in bot form previews', () => {
@@ -50,10 +50,10 @@ describe('AgentAvatar', () => {
 })
 
 it('uses the selected bot color and follows changes to its appearance', async () => {
-  agentAppearanceStore.use(createFakeAgentAppearanceApi())
-  const stop = await agentAppearanceStore.start()
-  await agentAppearanceStore.set('chief', { colorSlot: 4 })
-  await agentAppearanceStore.set('scout', { colorSlot: 7 })
+  botAppearanceStore.use(createFakeBotAppearanceApi())
+  const stop = await botAppearanceStore.start()
+  await botAppearanceStore.set('chief', { colorSlot: 4 })
+  await botAppearanceStore.set('scout', { colorSlot: 7 })
 
   try {
     const { rerender } = renderHook<
@@ -68,7 +68,7 @@ it('uses the selected bot color and follows changes to its appearance', async ()
     expect(style.getPropertyValue('--accent')).toBe('#353438')
     expect(style.getPropertyValue('--on-accent')).toBe('var(--ink-light)')
 
-    await act(() => agentAppearanceStore.set('scout', { colorSlot: 5 }))
+    await act(() => botAppearanceStore.set('scout', { colorSlot: 5 }))
     expect(style.getPropertyValue('--accent')).toBe('#FEB4D3')
     rerender(null)
     expect(style.getPropertyValue('--accent')).toBe('')

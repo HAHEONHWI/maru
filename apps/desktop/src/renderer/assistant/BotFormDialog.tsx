@@ -6,7 +6,7 @@ import {
   AVATAR_LABELS,
   DISPLAY_NAME_MAX,
   type AvatarId,
-} from '../../shared/agent-appearance'
+} from '../../shared/bot-appearance'
 import { AvatarPreview } from './Avatar'
 import { usePortalContainer } from './context'
 import { IconButton } from './ui'

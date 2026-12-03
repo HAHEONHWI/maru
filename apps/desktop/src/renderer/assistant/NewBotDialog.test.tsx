@@ -5,9 +5,9 @@ import type { ReactNode } from 'react'
 import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant'
 import { SAMPLE_BOT_TEMPLATES } from '../../shared/bot-templates'
 import { NO_OVERRIDES } from '../../shared/session-settings'
-import { agentAppearanceStore } from './agentAppearance'
+import { botAppearanceStore } from './botAppearance'
 import { AssistantContext } from './context'
-import { EditAgentDialog } from './EditAgentDialog'
+import { EditBotDialog } from './EditBotDialog'
 import { NewBotDialog } from './NewBotDialog'
 import { createAssistantStore } from './store'
 import { UiProvider } from './ui'
@@ -112,7 +112,7 @@ describe('NewBotDialog', () => {
     const api = stubApi()
     const { store, onClose } = renderDialog(api)
     await vi.waitFor(() => expect(store.getState().index.agents).toHaveLength(1))
-    const setAppearance = vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
+    const setAppearance = vi.spyOn(botAppearanceStore, 'set').mockResolvedValue(undefined)
 
     expect(screen.queryByText('Title / role')).toBeNull()
     expect(screen.queryByText('Model')).toBeNull()
@@ -156,7 +156,7 @@ describe('NewBotDialog', () => {
     })
     const { store } = renderDialog(api)
     await vi.waitFor(() => expect(store.getState().index.serverPaired).toBe(true))
-    vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
+    vi.spyOn(botAppearanceStore, 'set').mockResolvedValue(undefined)
 
     const blank = await screen.findByRole('radio', { name: 'Blank' })
     expect(blank.getAttribute('aria-checked')).toBe('true')
@@ -210,7 +210,7 @@ describe('NewBotDialog', () => {
       })),
     })
     renderDialog(api)
-    vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
+    vi.spyOn(botAppearanceStore, 'set').mockResolvedValue(undefined)
 
     expect(
       await screen.findByRole('button', { name: 'Model for the new bot: Model B' }),
@@ -304,7 +304,7 @@ describe('NewBotDialog', () => {
   })
 })
 
-describe('EditAgentDialog', () => {
+describe('EditBotDialog', () => {
   const [chief] = index.agents
   afterEach(() => {
     cleanup()
@@ -335,9 +335,9 @@ describe('EditAgentDialog', () => {
       stubApi(),
       onClose,
       undefined,
-      <EditAgentDialog agent={chief as Agent} onClose={onClose} />,
+      <EditBotDialog agent={chief as Agent} onClose={onClose} />,
     )
-    expect(screen.getByRole('heading', { name: 'Edit agent' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Edit bot' })).toBeTruthy()
     const edited = layout()
 
     expect(edited).toEqual({ ...created, actions: ['Reset', 'Cancel', 'Save'] })
@@ -350,13 +350,13 @@ describe('EditAgentDialog', () => {
   })
 
   it('saves the edited appearance on Enter', async () => {
-    const setAppearance = vi.spyOn(agentAppearanceStore, 'set').mockResolvedValue(undefined)
+    const setAppearance = vi.spyOn(botAppearanceStore, 'set').mockResolvedValue(undefined)
     const onClose = vi.fn()
     renderDialog(
       stubApi(),
       onClose,
       undefined,
-      <EditAgentDialog agent={chief as Agent} onClose={onClose} />,
+      <EditBotDialog agent={chief as Agent} onClose={onClose} />,
     )
 
     const name = screen.getByRole('textbox', { name: 'Display name' })

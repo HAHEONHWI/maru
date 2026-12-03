@@ -3,7 +3,7 @@
 - Status: accepted (2026-12-02: `soul.apply = auto`, `handoff.default = ask`)
 - Date: 2026-12-02
 - Issue: #1312, #1313
-- Related: spec [0055](../specs/0055-bot-soul-and-handoff.md), spec [0052](../specs/0052-notes-vault.md) (bot memory in the vault), spec [0018](../specs/0018-agent-first-conversations.md) (bot-to-bot messages and the direct-chat handoff), spec [0043](../specs/0043-task-models.md) (Fast tier), spec [0003](../specs/0003-approvals-and-safety.md) (approvals)
+- Related: spec [0055](../specs/0055-bot-soul-and-handoff.md), spec [0052](../specs/0052-notes-vault.md) (bot memory in the vault), spec [0018](../specs/0018-bot-first-conversations.md) (bot-to-bot messages and the direct-chat handoff), spec [0043](../specs/0043-task-models.md) (Fast tier), spec [0003](../specs/0003-approvals-and-safety.md) (approvals)
 
 ## Context
 

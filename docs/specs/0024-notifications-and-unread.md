@@ -52,7 +52,7 @@ The server stores, per conversation, the read-through `seq` and the count of `as
 
 `bot.list` returns the bots and their conversations with each conversation's `readSeq` and unread count, and a `read` event or a `conversation` event updates the roster, which re-broadcasts the index, so every device shows the same numbers without polling.
 
-A conversation is **being read** when it is the open conversation, the window is focused, and the renderer reports that its thread is at the bottom (`following` in spec 0020). Becoming read (open, refocus, or scrolling back to the bottom) calls `conversation.markRead` with the newest `seq` it has shown; the call sends nothing when the server already reads zero unread or is read through that `seq`, and the other devices update from the `read` event. A routine card counts in the bot's main conversation like a reply (spec [0018](0018-agent-first-conversations.md)); there is no separate briefing count.
+A conversation is **being read** when it is the open conversation, the window is focused, and the renderer reports that its thread is at the bottom (`following` in spec 0020). Becoming read (open, refocus, or scrolling back to the bottom) calls `conversation.markRead` with the newest `seq` it has shown; the call sends nothing when the server already reads zero unread or is read through that `seq`, and the other devices update from the `read` event. A routine card counts in the bot's main conversation like a reply (spec [0018](0018-bot-first-conversations.md)); there is no separate briefing count.
 
 The renderer reports the bottom state with `assistant.reading(conversation, atBottom)`. The NEW divider sits above the first assistant row with a `seq` after the `readThrough` captured when the conversation opens, skipping a row that carries `exchange`. The divider disappears when the server reports no unread messages in the open conversation or accepts a message sent there. The sidebar badge sums `unreadCount` per bot. The Dock badge sums `unreadCount` over all conversations, plus pending approvals.
 
@@ -67,7 +67,7 @@ A Worker's finish, failure, or need for input is a `notice` under the owner bot'
 One pure function decides whether a notice is shown:
 
 1. Notifications off → none.
-2. The bot (the owner bot for a Worker) is muted, or the notice's conversation is in `mutedGroups` → none.
+2. The bot (the owner bot for a Worker) is muted, or the notice's conversation is in `mutedTeams` → none.
 3. Window focused and the notice's conversation is visible (the open conversation, or a Worker of the open conversation) → none.
 
 Shown notices use `silent: !sound`. With preview off the body is "New message" ("Worker finished", "Needs your input"). The body is the first non-empty line with Markdown stripped (headings, emphasis, code ticks, link syntax, list and quote markers), cut to the existing notice length. Electron's `Notification` goes through Notification Center, so macOS Focus applies with no extra code.
@@ -76,7 +76,7 @@ Clicking a notice focuses the window and pushes `open-session` for the conversat
 
 ### Settings
 
-`notifications.json` under the app's user data directory: `{ enabled, sound, preview, mutedAgents, mutedGroups }`, parsed at the boundary like the updater settings. Older files omit `mutedGroups` and read as none. IPC: `notifications:get`, `notifications:save`, `notifications:changed`. Settings → Notifications holds three switches and a list of bots with a mute switch each. The bot's ... menu toggles the same `mutedAgents` entry. A team's menu toggles `mutedGroups` by that team's session key (`withGroupMuted`), which mutes the team without muting the bot's other chats.
+`notifications.json` under the app's user data directory: `{ enabled, sound, preview, mutedBots, mutedTeams }`, parsed at the boundary like the updater settings. Older files omit `mutedTeams` and read as none. IPC: `notifications:get`, `notifications:save`, `notifications:changed`. Settings → Notifications holds three switches and a list of bots with a mute switch each. The bot's ... menu toggles the same `mutedBots` entry. A team's menu toggles `mutedTeams` by that team's session key (`withTeamMuted`), which mutes the team without muting the bot's other chats.
 
 ### Dock badge
 
@@ -99,7 +99,7 @@ No new outward action. Notification bodies use text the user already receives. S
 
 - Unit: gating (off, muted bot, muted team, visible, other bot open, unfocused), plain first line, settings parser, unread count and `readThrough` from a `read` event and an index reload, Dock badge sum.
 - Unit: a quiet routine run neither notifies nor adds unread; a visible routine reply notifies with the bot's main chat as its target.
-- Renderer: sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedAgents`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedAgents`; a team's menu toggles `mutedGroups`.
+- Renderer: sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedBots`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedBots`; a team's menu toggles `mutedTeams`.
 - Maru Server bots: two protocol clients on `FakeMaruServer` show the same count, read-through `seq`, divider, and Dock badge; a read on one updates the other from the `read` event with no new `bot.list` or `conversation.read`; a scrolled-up or unfocused reader marks nothing; a notice shows once, follows preview, sound, and mute, and its chat opens at the divider.
 - Real macOS app: notification appearance, sound, click-to-open, Dock badge, Focus mode. Agents cannot run these on Linux CI.
 

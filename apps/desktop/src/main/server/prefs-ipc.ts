@@ -1,7 +1,7 @@
 import type { BrowserWindow, IpcMain } from 'electron'
 import {
   CLIENT_PREFS_CHANNELS,
-  parseGroups,
+  parseTeams,
   parseLocalClientPrefs,
   parsePins,
   type ClientPrefsSnapshot,
@@ -59,10 +59,10 @@ export function registerClientPrefsIpc({
     const pins = parsePins(raw)
     if (pins) await service.setPins(pins)
   })
-  ipc.handle(CLIENT_PREFS_CHANNELS.setGroups, async (event, raw: unknown): Promise<void> => {
+  ipc.handle(CLIENT_PREFS_CHANNELS.setTeams, async (event, raw: unknown): Promise<void> => {
     if (!fromWindow(event.sender)) return
-    const groups = parseGroups(raw)
-    if (groups) await service.setGroups(groups)
+    const teams = parseTeams(raw)
+    if (teams) await service.setTeams(teams)
   })
 
   return () => {
@@ -70,7 +70,7 @@ export function registerClientPrefsIpc({
     for (const channel of [
       CLIENT_PREFS_CHANNELS.start,
       CLIENT_PREFS_CHANNELS.setPins,
-      CLIENT_PREFS_CHANNELS.setGroups,
+      CLIENT_PREFS_CHANNELS.setTeams,
     ]) {
       ipc.removeHandler(channel)
     }

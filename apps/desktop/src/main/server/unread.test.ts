@@ -205,7 +205,7 @@ describe('Maru Server notices', () => {
     await vi.waitFor(() => expect(one.shown).toHaveLength(1))
     expect(one.shown[0]).toMatchObject({ body: 'Reply failed', silent: true })
 
-    one.state.settings = { ...NOTIFICATION_DEFAULTS, mutedAgents: ['scout'] }
+    one.state.settings = { ...NOTIFICATION_DEFAULTS, mutedBots: ['scout'] }
     server.notice('reply', CONVERSATION, 'Muted')
     server.notice('input', 'atlas-main', 'Which branch?')
     await vi.waitFor(() => expect(one.shown).toHaveLength(2))

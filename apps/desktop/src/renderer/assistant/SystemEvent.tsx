@@ -4,8 +4,8 @@ import { readableBotName } from '../../shared/botDisplayName'
 import { useAssistantSelector } from './context'
 import type { AssistantState } from './store'
 import { AgentAvatar } from './Avatar'
-import { useResolvedAppearance } from './agentAppearance'
-import { getBotGroup, getBotGroupBySessionKey, loadBotGroups, subscribeBotGroups } from './groups'
+import { useResolvedAppearance } from './botAppearance'
+import { getBotTeam, getBotTeamBySessionKey, loadBotTeams, subscribeBotTeams } from './teams'
 import { Icon } from './icons'
 import type { SystemEvent as SystemEventModel, SystemEventAction } from './sysEvents'
 import { messageFromName, systemEventIcon } from './sysEvents'
@@ -28,15 +28,15 @@ export function SystemEvent({
 }) {
   const t = useT()
   const agents = useAssistantSelector(selectIndexAgents)
-  useSyncExternalStore(subscribeBotGroups, loadBotGroups, loadBotGroups)
+  useSyncExternalStore(subscribeBotTeams, loadBotTeams, loadBotTeams)
   const sourceAgentId = event.sourceAgentId
   const sourceAgent = sourceAgentId ? agents.find((agent) => agent.id === sourceAgentId) : undefined
   const rosterName = readableBotName(sourceAgent?.name) ?? ''
   const appearance = useResolvedAppearance(sourceAgentId ?? '', rosterName)
   const group =
     event.kind === 'group-message'
-      ? ((event.groupId ? getBotGroup(event.groupId) : undefined) ??
-        (event.sourceSessionKey ? getBotGroupBySessionKey(event.sourceSessionKey) : undefined))
+      ? ((event.groupId ? getBotTeam(event.groupId) : undefined) ??
+        (event.sourceSessionKey ? getBotTeamBySessionKey(event.sourceSessionKey) : undefined))
       : undefined
   const showAvatar =
     (event.kind === 'inter-session' || event.kind === 'group-message') && !!sourceAgentId

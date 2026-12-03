@@ -5,9 +5,9 @@ import {
   DISPLAY_NAME_MAX,
   isColorSlot,
   parseAvatarId,
-  type AgentAppearanceOverride,
+  type BotAppearanceOverride,
   type AvatarId,
-} from './agent-appearance'
+} from './bot-appearance'
 import { isPermissionMode, type PermissionMode } from './session-settings'
 
 export const SERVER_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
@@ -67,7 +67,7 @@ export type ServerSettingsApi = {
 export function serverBotAppearance(appearance: {
   avatar?: string
   color?: string
-}): AgentAppearanceOverride {
+}): BotAppearanceOverride {
   const avatarId = parseAvatarId(appearance.avatar)
   const colorSlot = colorSlotOf(appearance.color)
   return {

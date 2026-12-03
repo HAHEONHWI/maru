@@ -6,7 +6,7 @@ import {
   base64url,
   bot,
   botAppearance,
-  botGroups,
+  botTeams,
   connection,
   connector,
   conversation,
@@ -101,7 +101,7 @@ export const EVENTS = {
   run,
   prefs: tagged("change", {
     pins: object({ pins: pinnedBots }),
-    groups: object({ groups: botGroups }),
+    groups: object({ groups: botTeams }, { teams: botTeams }),
     appearance: botAppearance,
   }),
   "conversation.queue": object({ conversation: id, items: array(queuedItem, { max: 1000 }) }),

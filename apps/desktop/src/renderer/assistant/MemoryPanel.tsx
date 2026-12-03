@@ -346,7 +346,7 @@ export function MemoryPanel() {
   const agent = selectCurrentAgent(state)
 
   if (!agent) {
-    return <p className="rail-empty">{t('work.memory.selectAgent')}</p>
+    return <p className="rail-empty">{t('work.memory.selectBot')}</p>
   }
   if (!api) {
     return <p className="rail-empty">{t('work.memory.needsDesktop')}</p>

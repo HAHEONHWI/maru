@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react'
-import type { GroupMemberName } from '../../shared/groupRouting'
+import type { TeamMemberName } from '../../shared/teamRouting'
 import { limitLabel, type MediaUploadApi } from '../../shared/media-upload'
 import {
   attachLimitOf,
@@ -34,8 +34,8 @@ import {
   mentionOptionId,
   mentionRanges,
   snapCaretOutOfMention,
-  tokenizeGroupMentions,
-} from './groupMentions'
+  tokenizeTeamMentions,
+} from './teamMentions'
 import { Icon } from './icons'
 import { MentionText } from './MentionText'
 import { MentionPicker } from './MentionPicker'
@@ -76,7 +76,7 @@ type Props = {
   onCancelIntent?(): void
   onEditLast?(): void
   draftKey?: string | null
-  mentionMembers?: readonly GroupMemberName[]
+  mentionMembers?: readonly TeamMemberName[]
 }
 
 export function Composer({
@@ -167,7 +167,7 @@ export function Composer({
   }, [text, showMentionColor])
 
   const rangesIn = (value: string) =>
-    mentionMembers ? mentionRanges(tokenizeGroupMentions(value, mentionMembers)) : []
+    mentionMembers ? mentionRanges(tokenizeTeamMentions(value, mentionMembers)) : []
 
   const syncSelection = (element: HTMLTextAreaElement) => {
     if (!hasMentionPicker) return
@@ -186,7 +186,7 @@ export function Composer({
     )
   }
 
-  const pickMention = (member: GroupMemberName) => {
+  const pickMention = (member: TeamMemberName) => {
     if (!mentionTrigger || !mentionMembers) return
     const token = formatMentionToken(member, mentionMembers)
     const inserted = `${token} `

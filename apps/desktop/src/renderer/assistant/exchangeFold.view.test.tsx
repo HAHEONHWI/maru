@@ -5,7 +5,7 @@ import type { Agent, AssistantIndex, Message, Session } from '../../shared/assis
 import type { ConversationItem } from './conversationFeed'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import { ExchangeRow } from './ExchangeRow'
-import { resetBotGroupsCache } from './groups'
+import { resetBotTeamsCache } from './teams'
 import { SystemEvent } from './SystemEvent'
 import {
   applyPush,
@@ -18,7 +18,7 @@ import {
 afterEach(() => {
   cleanup()
   window.localStorage.clear()
-  resetBotGroupsCache()
+  resetBotTeamsCache()
 })
 
 function agent(id: string, name: string, isDefault = false): Agent {

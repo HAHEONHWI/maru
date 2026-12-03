@@ -24,7 +24,7 @@ export function ApprovalCard({ request, now, canResolve }: ApprovalCardProps) {
     <li className="approval-card" data-destructive={destructive || undefined}>
       <header className="approval-header">
         <span>
-          <span className="approval-agent">{request.agentId ?? t('approvals.unknownAgent')}</span>
+          <span className="approval-agent">{request.agentId ?? t('approvals.unknownBot')}</span>
           {request.sessionKey && <span className="approval-session"> {request.sessionKey}</span>}
         </span>
         {request.expiresAtMs !== null && (

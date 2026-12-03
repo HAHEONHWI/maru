@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { AVATAR_IDS, type AvatarId } from '../../shared/agent-appearance'
+import { AVATAR_IDS, type AvatarId } from '../../shared/bot-appearance'
 import { botTemplateText, type BotTemplateView } from '../../shared/bot-templates'
 import { NO_NEW_BOT_MODELS, type NewBotModels } from '../../shared/model-chains'
-import { agentAppearanceStore } from './agentAppearance'
+import { botAppearanceStore } from './botAppearance'
 import { BotFormDialog } from './BotFormDialog'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
@@ -83,7 +83,7 @@ export function NewBotDialog({ onClose, initialTemplate }: Props) {
     }
     void store.createAgent(input).then(async (result) => {
       if (!result.ok) return
-      await agentAppearanceStore.set(result.agentId, appearance)
+      await botAppearanceStore.set(result.agentId, appearance)
       store.dispatch({ type: 'select-agent', agentId: result.agentId })
     })
   }
