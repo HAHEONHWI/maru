@@ -1,6 +1,6 @@
 # 0029. Subscription engines over ACP
 
-- Status: draft (research and decision for review; vendor pages read on 2026-11-22)
+- Status: draft (research and decision for review; vendor pages read on 2026-11-22; Antigravity, Cursor, and Grok Build terms read again on 2026-12-04 for issue #1382)
 - Milestone: Maru Server, after task 5.7s (spec 0027 plan)
 - Issue: none (docs PR)
 - Related: spec [0027](0027-maru-server.md) (§2.2 accounts, §8 owner decisions and their vendor sources) and its [plan](0027-maru-server-plan.md) (0.7, 1.9b, 1.10s, 5.5s, 5.7s, 5.9d), `apps/server/src/engines/acp.ts`, `apps/server/src/engines/worker.ts`, `apps/server/src/accounts/claude-login.ts`
@@ -21,7 +21,7 @@ An engine is **possible** when all three hold:
 2. **A remote sign-in.** A user can sign in on a headless server over ssh: a device code, a pasted code, or a token or key that the vendor issues for this use and that the CLI reads from the environment. A sign-in that needs a browser on the same machine (a localhost callback) does not count.
 3. **Terms that do not forbid it.** Maru starts the vendor's unmodified CLI as a subprocess and talks ACP to it. Maru does not read, extract, or reuse the CLI's OAuth tokens. The vendor's terms must not forbid this, and the subscription (not only pay-per-use API billing) must work through the sign-in in point 2.
 
-An engine is **possible with a caveat** when the three hold but one of these applies: the terms allow only interactive, personal use (so Maru must not start that engine from schedules or bots); a load-bearing step is documented only in source code or in an unofficial reply; or the subscription is reachable only through a key whose billing the vendor does not describe.
+An engine is **possible with a caveat** when the three hold but one of these applies: the terms allow only interactive, personal use (Maru leaves such an engine out; it has no interactive-only mode); a load-bearing step is documented only in source code or in an unofficial reply; or the subscription is reachable only through a key whose billing the vendor does not describe.
 
 An engine is **impossible** when one of the three fails on a first-party page. It is **unknown** when a first-party page that decides it could not be read.
 
@@ -41,15 +41,15 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 | GitHub Copilot · `copilot` 1.0.114 | native, `copilot --acp` (public preview) | device code; `COPILOT_GITHUB_TOKEN` | yes, all plans incl. Free | silent; docs invite third-party ACP use | possible | [acp](https://docs.github.com/en/copilot/reference/acp-server), [auth](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli), [plans](https://docs.github.com/en/copilot/get-started/plans), [terms](https://github.com/customer-terms/github-generative-ai-services-terms) |
 | Kiro · `kiro-cli` 3.5.0 | native, `kiro-cli acp` | device flow; `KIRO_API_KEY` | yes; key draws plan credits | no ban; docs invite any ACP editor | possible | [acp](https://kiro.dev/docs/cli/acp/), [auth](https://kiro.dev/docs/getting-started/authentication/), [cli](https://kiro.dev/docs/reference/cli-commands/), [license](https://kiro.dev/license/) |
 | Augment · `auggie` 1.2.2 | native, `auggie --acp` | `auggie login --headless` (flow unconf.); `AUGMENT_SESSION_AUTH` | yes | allows interoperation | possible | [acp](https://docs.augmentcode.com/cli/acp), [auth](https://docs.augmentcode.com/cli/setup-auggie/authentication), [terms](https://www.augmentcode.com/legal/professional-terms-of-service) |
-| Cursor · `cursor-agent` 2026.11.17-f532c45 | native, `cursor-agent acp` | printed URL, no code (`cursor-agent login`); `CURSOR_API_KEY` | yes for login; key billing unconf. | silent | possible with caveat | [acp](https://cursor.com/docs/cli/acp), [auth](https://cursor.com/docs/cli/reference/authentication), [pricing](https://cursor.com/docs/account/pricing), [terms](https://cursor.com/terms-of-service) |
-| Google AI Pro/Ultra · Antigravity CLI `agy` 1.5.14 | native, `agy acp` | pasted code over ssh (`agy acp --login`) | unconf. for CLI | bans third-party software "to access the Service" | possible with caveat | [acp](https://antigravity.google/docs/cli/acp.md), [install](https://antigravity.google/docs/install.md), [terms](https://antigravity.google/terms) |
+| Cursor (now Grok Build) · `cursor-agent` 2026.11.17-f532c45 | native, `cursor-agent acp` | printed URL, no code (`cursor-agent login`); `CURSOR_API_KEY` | yes for login; key billing unconf. | silent | possible with caveat | [acp](https://cursor.com/docs/cli/acp), [auth](https://cursor.com/docs/cli/reference/authentication), [pricing](https://cursor.com/docs/account/pricing), [terms](https://cursor.com/terms-of-service) |
+| Google AI Pro/Ultra · Antigravity CLI `agy` 1.5.23 | native, `agy acp` | pasted code over ssh (`agy acp --login`) | yes (`agy acp` reports tier "Google AI Pro") | allows the unmodified harness over ACP, as a subagent, and headless | possible | [acp](https://antigravity.google/docs/cli/acp.md), [install](https://antigravity.google/docs/install.md), [terms](https://antigravity.google/terms) |
 | Google AI Pro/Ultra · `gemini` 0.70.0 | native, `gemini --acp` | `NO_BROWSER=true` pasted code | no, stopped 2026-06-18 | bans reuse of its OAuth | impossible | [acp](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md), [tos](https://geminicli.com/docs/resources/tos-privacy/), [blog](https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) |
 | Kimi Code · `kimi` (version unconf.) | native, `kimi acp` | device code via `/login` | yes, Plus and above | personal interactive use only | possible with caveat | [acp](https://moonshotai.github.io/kimi-code/en/reference/kimi-acp), [start](https://moonshotai.github.io/kimi-code/en/guides/getting-started), [plan](https://www.kimi.com/code/docs/en/kimi-code/membership.html), [rules](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html) |
 | Qwen Coding Plan · `qwen` 0.28.3 | native, `qwen --acp` | plan API key via settings `envKey` | yes, flat monthly plan | interactive use in tools only | possible with caveat | [zed](https://github.com/QwenLM/qwen-code/blob/main/docs/users/integration-zed.md), [auth](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/auth.md), [plan](https://help.aliyun.com/en/model-studio/coding-plan) |
 | Qwen Plus/Pro · `qwen` 0.28.3 | native, `qwen --acp` | device code (source only) | yes per docs | not readable | unknown | [auth](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/auth.md), [tos](https://github.com/QwenLM/qwen-code/blob/main/docs/users/support/tos-privacy.md) |
 | Mistral · `vibe` 3.1.4 | native, `vibe-acp` | `MISTRAL_API_KEY`; account sign-in opens a browser | plan via key unclear | silent on harnesses | possible with caveat | [install](https://docs.mistral.ai/vibe/code/cli/install-setup), [ides](https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides), [terms](https://legal.mistral.ai/terms/row-consumer-terms), [pypi](https://pypi.org/project/mistral-vibe/) |
 | OpenCode Go · `opencode` 2.3.2 | native, `opencode acp` | pasted API key | yes | built for "other coding agents" too | possible with caveat | [acp](https://opencode.ai/docs/cli/acp/), [go](https://opencode.ai/docs/go/) |
-| SuperGrok / X Premium+ · `grok` 1.0.89 | native, `grok agent stdio` | `grok login --device-auth`; `XAI_API_KEY` | unconf. | not readable (HTTP 403) | unknown | [cli](https://docs.x.ai/build/cli/reference), [overview](https://docs.x.ai/build/overview), [news](https://x.ai/news/grok-build-cli) |
+| Grok plan (Grok Build, formerly Cursor) · `grok` 1.0.92 | native, `grok agent stdio` | `grok login --device-auth`; `XAI_API_KEY` | yes, one usage pool | xAI: not readable (HTTP 403); Cursor: silent | possible with caveat | [cli](https://docs.x.ai/build/cli/reference), [overview](https://docs.x.ai/build/overview), [news](https://x.ai/news/grok-build-cli) |
 | Amp · `amp` (version unconf.) | third-party adapters only | `AMP_API_KEY` | unconf. | silent | unknown | [sdk](https://ampcode.com/manual/sdk), [terms](https://ampcode.com/terms), [amp-acp](https://zed.dev/acp/agent/amp-acp) |
 | Goose · `goose` 1.60.2 | native, `goose acp` | per provider | no subscription of its own | depends on provider | out of scope | [acp](https://goose-docs.ai/docs/gdk/acp/zed), [providers](https://goose-docs.ai/docs/guides/acp-providers) |
 
@@ -85,14 +85,16 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 - **Subscription.** [Pricing](https://cursor.com/docs/account/pricing): "The pool is shared across everything on your subscription: Agent in the editor, CLI, Cloud Agents". Whether `CURSOR_API_KEY` use bills the plan is unconfirmed.
 - **Terms.** [Terms of Service](https://cursor.com/terms-of-service) (updated 2026-09-03) are silent on running the CLI from another program and on token reuse. The nearest clauses forbid scraping and reverse engineering.
 - **Caveat.** The remote sign-in path is not confirmed end to end.
+- **Grok Build.** On 2026-11-30 the Cursor app was renamed Grok Build. The [terms page](https://cursor.com/terms-of-service) now carries the banner "Cursor is now Grok Build", and [pricing](https://grok.com/pricing) (redirected from `cursor.com/pricing`) says "One subscription. Access to everything. Grok Chat, Grok Build, Grok Bot and your X benefits on one plan." Plus and above list a "Shared" "AI usage pool"; "Third-party models in Grok Build are billed separately". Maru treats Cursor and Grok Build as one subscription: one chat account (the `grok` engine) and one usage pool. `cursor-agent` stays a Worker engine.
 
 ### Google AI Pro/Ultra: Gemini CLI and Antigravity CLI
 
 - **Gemini CLI no longer serves the subscription.** [Google Developers Blog](https://developers.googleblog.com/en/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) (2026-05-19): on June 18, 2026, Gemini CLI and the IDE extensions "will stop serving requests for Google AI Pro and Ultra." Paid API keys and Code Assist Standard and Enterprise licenses keep working. The [terms page](https://geminicli.com/docs/resources/tos-privacy/) repeats this. `gemini --acp` ([ACP mode](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md)) and `NO_BROWSER=true` sign-in still exist, but only for API keys and Code Assist licenses. The same page says: "Directly accessing the services powering Gemini CLI (for example, the Gemini Code Assist service) using third-party software, tools, or services (for example, using OpenClaw with Gemini CLI OAuth) is a violation of applicable terms and policies."
 - **Antigravity CLI ACP.** [ACP](https://antigravity.google/docs/cli/acp.md): "The `agy acp` command starts an Agent Client Protocol (ACP) server." "Sign in once with an interactive `agy` session, or run `agy acp --login`." The page names Zed, JetBrains IDEs, Android Studio, and Xcode as clients. Version 1.5.14 (`agy --version` prints `1.5.14`) answers ACP `initialize` on `agy acp` with protocol version 1, the agent name "Antigravity ACP Server", the auth methods `oauth-personal`, `oauth-business`, `gemini-api-key`, and `agent-platform`, and `auth.logout`. The installer puts `agy` in `~/.local/bin`.
 - **Antigravity CLI sign-in.** [Install](https://antigravity.google/docs/install.md): over ssh, `agy` prints an authorization URL, the browser shows a code, and the user pastes it: "Because it cannot launch a local web browser, the CLI initiates a manual URL loop." A Gemini API key needs `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json`; the variable alone "has no effect". The CLI section speaks of "a personal Google Account" and does not name AI Pro or Ultra (unconfirmed for the CLI). In 1.5.14 the only sign-in command is `agy acp --login` ("Log in with Google interactively, then exit"); there is no `agy login` and no device-code flag. In a terminal with no browser it prints "Open this link in a browser to log in with Google:", a link on `accounts.google.com`, then "Then paste the authorization code, or the full URL of the page you land on, and press Enter:", and waits. With standard input closed it exits 1 with "login cancelled: no authorization code was entered". The link does not point at the machine that runs the CLI, so the sign-in can finish from any device. No command reports the sign-in state.
-- **Antigravity terms.** [Antigravity terms](https://antigravity.google/terms) (no date on the page): "Using third party software, tools, or services to access the Service (e.g. using OpenClaw with Antigravity OAuth)" is a breach. The example targets OAuth reuse, but the wording could also cover a program that drives `agy`. A forum reply of 2026-11-04 on the [Google AI developer forum](https://discuss.ai.google.dev/t/tos-clarification-is-openbot-official-antigravity-acp-server-permitted-under-the-antigravity-terms-of-service/197826) says a third-party ACP client running the unmodified binary is fine for personal interactive use, and that consumer plans do not allow unattended background runs. The page shows no staff badge for that reply, so it is unconfirmed.
-- **Caveat.** Interactive, user-driven Workers only, until Google states the scope in its own docs.
+- **Antigravity terms, read 2026-12-04.** The [Antigravity terms](https://antigravity.google/terms) (no date on the page) changed since 2026-11-22. Section 6 now bans "using entitlements or credentials (such as OAuth tokens) provided by the Antigravity service directly within third-party software, tools, or services outside the official Antigravity runtime", "modifying or bypassing the Antigravity runtime, or repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend", and "sharing, pooling, or reselling individual entitlements across multiple users". It then allows "running the unmodified Antigravity harness through its supported interfaces", naming "wrapping it with a third-party user interface (e.g., via agent client protocol)", "calling it as a tool or subagent from another harness", and "using the Antigravity CLI in headless mode". It also allows MCP servers as a "supported customization and extension mechanism". The page has no clause on unattended or background use. [Headless mode](https://antigravity.google/docs/cli/headless.md) documents `agy -p` with cached credentials and `--continue` / `--conversation` to resume.
+- **What Maru does under these terms.** Maru runs the unmodified `agy acp`, lets it run its own agent loop, and gives it Maru's tools as an MCP server. Maru never reads the CLI's OAuth tokens and never sends model requests on its behalf, so Maru is not a raw model proxy. This holds for chats, routines, `maru later`, and bot-to-bot turns alike, so Antigravity is a chat model as well as a Worker (issue #1382). The earlier forum reply of 2026-11-04 is no longer needed as evidence.
+- **Version.** 1.5.23 answers `authenticate` with `oauth-personal` with the tier "Google AI Pro", then streams a reply and a `usage_update` before the `session/prompt` result.
 
 ### Kimi Code CLI
 
@@ -101,7 +103,7 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 - **Sign-in.** [Getting started](https://moonshotai.github.io/kimi-code/en/guides/getting-started): `/login` offers "Kimi Code (OAuth): device-code flow; open the link on any device, sign in, and enter the code to authorize", or a Kimi Platform API key. A standalone `kimi login` command is unconfirmed.
 - **Subscription.** [Membership](https://www.kimi.com/code/docs/en/kimi-code/membership.html): "Plus and above can use Kimi Code" and "Requests from the CLI, VS Code, Desktop, and third-party tools all count toward that quota."
 - **Terms.** [Community guidelines](https://www.kimi.com/code/docs/en/kimi-code/community-guidelines.html): "Kimi Code subscriptions are for personal interactive use only." "Don't use Kimi Code for non-interactive automation". It also says "You won't be mistakenly flagged as long as you don't deliberately spoof or alter your client identity."
-- **Caveat.** Interactive, user-driven Workers only.
+- **Caveat.** Personal interactive use only, so Maru leaves Kimi Code out.
 
 ### Qwen Code
 
@@ -131,8 +133,9 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 
 - **ACP.** [CLI reference](https://docs.x.ai/build/cli/reference): `grok agent stdio` "Run as an ACP agent over stdin/stdout". Version 1.0.89 (`grok --version` prints `grok 1.0.89 (<hash>) [stable]`) answers ACP `initialize` on `grok agent stdio` with protocol version 1 and the auth methods `cached_token` (the default, the token stored by `grok login`) and `grok.com`. The installer puts the binary in `~/.grok/bin`, links it from `~/.local/bin/grok`, and also installs the same program as `agent`, the name Cursor uses.
 - **Sign-in.** Same page: "`--device-auth` uses device-code authentication for headless or remote environments." [Overview](https://docs.x.ai/build/overview): `export XAI_API_KEY="xai-..."` for CI and scripts. The overview asks for "A SpaceXSI account to sign in with, or an API key." In 1.0.89, `grok login --device-auth` (alias `--device-code`) prints a link of the form `https://accounts.x.ai/oauth2/device?user_code=<code>`, prints the code again on its own line, and waits for the sign-in to finish in any browser. `grok login --oauth` forces a browser login on the same machine and does not work remotely. `grok logout` signs out. The CLI uses `XAI_API_KEY` only when no session token is stored. No command reports the sign-in state.
-- **Subscription.** The [launch post](https://x.ai/news/grok-build-cli) (2026-05-25) says "early beta for all SuperGrok and X Premium Plus subscribers". No page says the device sign-in carries the subscription (unconfirmed).
-- **Terms.** [xAI terms](https://x.ai/legal/terms-of-service) returned HTTP 403 to every fetch (unknown).
+- **Subscription.** The [launch post](https://x.ai/news/grok-build-cli) (2026-05-25) says "early beta for all SuperGrok and X Premium Plus subscribers". Since 2026-11-30 Grok Build is part of the Grok plan with one shared usage pool (see Cursor CLI above). Version 1.0.92 reports the signed-in tier in its `_x.ai/settings/update` notification.
+- **Terms.** [xAI terms](https://x.ai/legal/terms-of-service) still return HTTP 403 (read again 2026-12-04). The Cursor terms (updated 2026-09-03) that cover Grok Build are silent on a program driving the CLI and on automation. Maru follows the same rule as for Antigravity: the unmodified CLI runs its own agent loop, Maru tools go over MCP, and Maru never takes the token out of the CLI.
+- **Not an alias of Cursor yet.** On the stable channel, `grok agent stdio` (1.0.92) and `cursor-agent acp` (2026.11.17-f532c45) are different programs. Their `initialize` replies differ: Grok advertises `cached_token` and `grok.com` and `_x.ai` extensions, Cursor advertises `cursor_login`. Their model lists differ too. The `agent` binary the Grok installer adds is the `grok` binary, not `cursor-agent`. The [new Grok Build CLI](https://docs.grok.com/build/whats-new) (version 2.x) merges both: legacy Grok users run `grok update --channel unified`, legacy Cursor users run `cursor-agent update --channel grok`, and both end up on the `grok` CLI. So Maru's chat account runs `grok agent stdio`, the command that stays after the merge. The 2.x ACP command was not tested.
 
 ### Amp
 
@@ -155,11 +158,11 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 - GitHub Copilot: native ACP, device code or token, all plans include the CLI, docs invite third-party ACP clients.
 - Kiro: native ACP, device flow or a key that draws plan credits, docs invite any ACP editor.
 - Augment Auggie: native ACP, session JSON in the environment, terms allow interoperation.
+- Antigravity CLI (Google AI Pro/Ultra): native ACP, pasted code, and terms (read 2026-12-04) that allow the unmodified harness over ACP, as a subagent, and headless.
 
 **Possible with a caveat**
 
-- Cursor: remote completion of the printed login URL and API key billing are unconfirmed.
-- Antigravity CLI (Google AI Pro/Ultra): terms wording is broad; only an unofficial reply allows interactive use from a third-party ACP client.
+- Cursor and Grok Build (one Grok plan): remote completion of Cursor's printed login URL is unconfirmed; the xAI terms are not readable.
 - Kimi Code: personal interactive use only.
 - Qwen Coding Plan: interactive use in tools only; key set through `settings.json`.
 - Mistral Vibe: only the API key route is remote; plan billing through it is unclear.
@@ -171,7 +174,6 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 
 **Unknown**
 
-- Grok Build: terms not readable; subscription through device sign-in unconfirmed.
 - Qwen Plus/Pro (Qwen OAuth): terms not readable; device flow only in source.
 - Amp: no first-party ACP; plan use through `AMP_API_KEY` unconfirmed.
 
@@ -185,7 +187,7 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 2. **Kiro.** Same, with a key that draws plan credits for the token route.
 3. **Augment Auggie.** Token route is documented; the `--headless` flow needs one manual test.
 4. **Cursor over ACP.** Maru already has a Cursor engine without a transcript (`transcript: "none"`). Moving it to ACP gives a live transcript. Test the remote login first.
-5. **Kimi Code and Antigravity CLI.** Only after the interactive-only rule below exists, and after the owner accepts the Antigravity terms risk.
+5. **Antigravity CLI and Grok Build.** Workers and chat models (issue #1382), including background turns.
 6. **Qwen Coding Plan, Mistral Vibe, OpenCode Go.** Key-based. Add when a user asks; each needs a short check of where the key is stored.
 
 ### What each engine needs in Maru
@@ -218,12 +220,13 @@ Kimi's `/login` lives inside its TUI, and Auggie's `--headless` flow was not des
 
 **`maru` command.** The sign-in belongs to a CLI on a device, not to a model account. Proposed: `maru agent signin <engine> [--device <id>]` runs the recipe and prints the URL and code; `maru agent signin <engine> --token` reads a token from stdin for the env recipe; `maru agent signout <engine>` runs the vendor's logout or drops the sealed token. `maru agent ls` shows the state.
 
-**Interactive-only rule.** Kimi Code, Qwen Coding Plan, and Antigravity allow only interactive use. Add a flag to the engine config (for example `interactiveOnly: true`). The server then refuses to start that engine from a schedule, a bot, or an orchestrator job, and allows it only for a Worker a user starts and watches.
+**No interactive-only rule.** An earlier draft planned an `interactiveOnly` engine flag for Kimi Code, the Qwen Coding Plan, and Antigravity. It is dropped. Antigravity's terms of 2026-12-04 allow a program to drive the unmodified CLI, and Grok Build's do not forbid it, so both run from chats, routines, `maru later`, and bot-to-bot turns. Kimi Code and the Qwen Coding Plan forbid non-interactive automation, so Maru leaves them out rather than gating them.
 
 ### Leave out
 
 - **Gemini CLI as a subscription engine.** Google no longer serves AI Pro/Ultra there. Gemini CLI with an API key is an API account, not a subscription.
-- **Grok Build and Qwen Plus/Pro** until their terms can be read.
+- **Qwen Plus/Pro** until its terms can be read.
+- **Kimi Code and the Qwen Coding Plan**, whose terms allow only interactive use.
 - **Amp** until Amp ships ACP itself; a community adapter adds a dependency Maru does not control.
 - **Goose**, and **OpenCode with another vendor's plan**: harnesses that add a layer over vendors Maru can reach directly, or that reuse another vendor's OAuth.
 
@@ -234,12 +237,11 @@ Unconfirmed from a first-party source:
 - Copilot pre-release terms for ACP (not read).
 - Auggie `--headless` flow type; which Augment terms apply to individual plans.
 - Cursor: remote completion of the printed login URL; whether `CURSOR_API_KEY` bills the plan; the signed-in output of `cursor-agent status --format json`.
-- Antigravity CLI: subscription use in the CLI; the forum reply's author role.
 - Kimi: CLI version; a standalone login command.
 - Qwen: device flow (source only); Qwen terms.
 - Mistral: account sign-in over ssh; plan billing through the key.
 - OpenCode: a non-TUI way to store the Go key.
-- Grok: terms; subscription through device sign-in.
+- Grok: xAI terms; the ACP command of the 2.x unified CLI.
 - Amp: ACP, sign-in flow, plan use, version.
 - Every proposed `command` and `modes` entry until run against the installed CLI.
 
@@ -252,8 +254,8 @@ Unconfirmed from a first-party source:
 
 ## Open questions for the owner
 
-1. Accept Antigravity CLI for interactive use on the strength of an unofficial forum reply, or wait for a statement in Google's own docs?
-2. Is the interactive-only rule enough for Kimi Code and the Qwen Coding Plan, or should Maru leave them out?
+1. Settled 2026-12-04: Google's terms now allow the unmodified Antigravity harness over ACP, so it runs as a chat model and a Worker.
+2. Settled 2026-12-04: no interactive-only rule; Kimi Code and the Qwen Coding Plan stay out.
 3. Should the env-token recipe exist at all, or should Maru support only the vendor's own sign-in command?
 4. Move the existing Cursor engine to ACP, or keep both?
 5. Ask xAI and Qwen for their terms in writing, or revisit when the pages load?
