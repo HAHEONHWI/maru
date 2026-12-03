@@ -211,6 +211,13 @@ was not built fails the job.
 First update the site (previous section). The stable is not published until the live
 page shows this version.
 
+Release notes: put a short `## What's new in X.Y.Z` list at the top of the GitHub
+release body, above the `## [X.Y.Z]` changelog that release-please writes. The update
+feeds (`support.json` `notes`) take only that list, or the whole body when there is
+none. `desktop-build` reads the body when it runs. Editing the release later runs
+`Feed notes`, which rewrites `notes` in `desktop/vX.Y.Z/` and in each channel feed
+that serves that version.
+
 1. Open the release pull request. In GitHub go to Actions, then release-please, then Run
    workflow, and enter the version (`X.Y.Z`) or leave it empty. Empty means
    release-please computes it from the commits since the last release. A value is passed as
