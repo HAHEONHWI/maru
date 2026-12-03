@@ -3,7 +3,7 @@ import { EVENT_NAMES, MIN_DESKTOP_VERSION, type MethodName, type Params, type Re
 import { serverVersion } from "../release/version.js";
 import type { SelfUpdate } from "../release/update.js";
 import { addAccount, listAccounts, removeAccount, renameAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
-import { signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
+import { installAgent, signIn, signInCancel, signInCode, signInWait, signInWithKey } from "../accounts/sign-in-methods.js";
 import { createBot, deleteBot, deletedWithKey, listBots, readBot, updateBot, updateConversationSettings } from "../bots/bots.js";
 import { deliverBotMessage } from "../bots/message.js";
 import { declineHandoff, findBot, handOff, registerHandoffs } from "../conversations/handoff.js";
@@ -309,6 +309,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     usageChanged(services);
     return agent;
   },
+  "agent.install": (services, _caller, params) => installAgent(services, params),
   "agent.report": ({ db, now }, caller, params) => {
     if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {
       throw new MethodError("forbidden", "agent.report runs for a joined device");

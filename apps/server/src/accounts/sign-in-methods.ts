@@ -4,6 +4,7 @@ import { refreshOwnAgents, type DetectHost } from "../agents/detect.js";
 import { newestSeq } from "../db/database.js";
 import { readDevice, readPrimary } from "../devices/devices.js";
 import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { installEngine } from "../engines/install.js";
 import { ENGINES, type WorkerEngine } from "../engines/worker.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
@@ -203,4 +204,10 @@ export function signInCancel(services: SignInServices, params: Params<"account.s
   requirePrimaryDevice(services, params.id, recipe.engine);
   cancelDeviceCodeLogin(recipe, params.id);
   return {};
+}
+
+export async function installAgent(services: SignInServices, params: Params<"agent.install">): Promise<Result<"agent.install">> {
+  const outcome = await installEngine(params.name, services.runEnv);
+  if (outcome.outcome === "ok") await refreshOwnAgents(services);
+  return outcome;
 }

@@ -94,19 +94,20 @@ describe("Grok Build sign-in driven by Maru Server", () => {
     const bin = join(missing.box, "bin");
     const error = await callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "grok" }).catch((caught: unknown) => caught);
     const message = error instanceof Error ? error.message : "";
-    expect(message).toMatch(/^Grok Build is not installed on this device\. Checked: /);
+    expect(message).toMatch(/^Grok Build isn't installed on this device\.\nChecked: /);
     for (const path of [
       join(bin, "grok"),
       "/usr/bin/grok",
       "/bin/grok",
-      join(missing.home, ".local", "bin", "grok"),
+      "~/.local/bin/grok",
       "/opt/homebrew/bin/grok",
       "/usr/local/bin/grok",
-      join(missing.home, ".npm-global", "bin", "grok"),
+      "~/.npm-global/bin/grok",
     ]) {
       expect(message).toContain(path);
     }
-    expect(message.endsWith(`, ${join(missing.home, ".grok", "bin", "grok")}`)).toBe(true);
+    expect(message).not.toContain(missing.home);
+    expect(message.endsWith(", ~/.grok/bin/grok")).toBe(true);
     expect(phases(missing)).toEqual([{ phase: "preparing" }, { phase: "failed", reason: message }]);
   });
 

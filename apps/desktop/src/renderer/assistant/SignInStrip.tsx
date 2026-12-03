@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { deviceActionInput } from '../../shared/provider-rows'
 import {
   signInRowView,
+  engineCliName,
   type SubscriptionDeviceState,
   type SubscriptionsApi,
 } from '../../shared/subscriptions'
@@ -19,6 +20,75 @@ export function SignInStrip({
   const view = signInRowView(device.signIn?.phase ?? null)
   const input = deviceActionInput(device)
   const [code, setCode] = useState('')
+  const [copied, setCopied] = useState(false)
+  const phase = device.signIn?.phase ?? null
+  if (phase?.phase === 'not-installed') {
+    const label = engineCliName(device.engine ?? 'claude')
+    return (
+      <div className="models-signin models-signin-missing">
+        <span className="models-signin-message">
+          {t('models.signIn.notInstalledOn', { engine: label, device: device.deviceName })}
+        </span>
+        {phase.failure ? (
+          <span className="models-signin-failure" role="alert">
+            {phase.failure.text}
+            {phase.failure.url ? (
+              <>
+                {' '}
+                <a
+                  className="link-button"
+                  href={phase.failure.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t('models.signIn.installPage')}
+                </a>
+              </>
+            ) : null}
+          </span>
+        ) : null}
+        {phase.command ? <code className="models-signin-command">{phase.command}</code> : null}
+        {phase.details ? (
+          <details className="models-signin-details">
+            <summary>{t('models.signIn.details')}</summary>
+            <code>{phase.details}</code>
+          </details>
+        ) : null}
+        {phase.command ? (
+          <>
+            <button
+              type="button"
+              className="text-button"
+              data-variant="primary"
+              onClick={() => void api.signIn({ ...input, intent: 'install' })}
+            >
+              {t('models.signIn.install')}
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(phase.command ?? '').then(
+                  () => setCopied(true),
+                  () => undefined,
+                )
+              }}
+            >
+              {copied ? t('common.copied') : t('models.signIn.copyCommand')}
+            </button>
+          </>
+        ) : null}
+        <button
+          type="button"
+          className="text-button"
+          data-variant="ghost"
+          onClick={() => void api.cancel(input)}
+        >
+          {t('common.cancel')}
+        </button>
+      </div>
+    )
+  }
   return (
     <div className="models-signin">
       <span>{view.text}</span>

@@ -469,6 +469,18 @@ export const STATES = [
     enter: ["models-page", "chatgpt-plan"],
     reveal: ".models-row[data-provider='chatgpt']",
   },
+  {
+    id: "models-engine-not-installed",
+    scenario: "signin-not-installed",
+    enter: ["models-page", "not-installed"],
+    reveal: ".models-signin-missing",
+  },
+  {
+    id: "models-engine-install-failed",
+    scenario: "signin-install-failed",
+    enter: ["models-page", "install-failed"],
+    reveal: ".models-signin-missing",
+  },
   { id: "signin-page-ok", scenario: "default", enter: ["callback-page", CALLBACK_PAGES.ok] },
   {
     id: "signin-page-failed",
@@ -1154,6 +1166,8 @@ export const SCENARIOS = {
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
   "signin-chatgpt-failed": { messages: 0, query: { fakeSignIn: "chatgpt-failed" } },
   "signin-chatgpt-plan": { messages: 0, query: { fakeSignIn: "chatgpt-plan" } },
+  "signin-not-installed": { messages: 0, query: { fakeSignIn: "not-installed" } },
+  "signin-install-failed": { messages: 0, query: { fakeSignIn: "install-failed" } },
   "codex-only": { messages: 0, query: { fakeSubscriptions: "codex-only" } },
   "chatgpt-single": { messages: 0, query: { fakeSubscriptions: "chatgpt-single" } },
   "first-run": {
@@ -2372,6 +2386,42 @@ export async function enterState(action, arg, mac) {
         () => document.querySelectorAll(".models-notice").length >= 2,
         "ChatGPT sign-in failure notices",
       );
+    } else if (arg === "not-installed" || arg === "install-failed") {
+      const menu = await wait(
+        () => document.querySelector("button[aria-label='Claude actions']"),
+        "Claude actions",
+      );
+      menu.focus();
+      menu.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+      const again = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find((entry) =>
+            ["Sign in again", "다시 로그인"].includes(entry.textContent.trim()),
+          ),
+        "Sign in again item",
+      );
+      again.click();
+      const install = await wait(
+        () =>
+          [...document.querySelectorAll(".models-signin-missing button")].find(
+            (button) => ["Install", "설치"].includes(button.textContent.trim()),
+          ),
+        "Install button",
+      );
+      if (arg === "install-failed") {
+        install.click();
+        await wait(
+          () => (document.body.textContent || "").includes("could not reach the network"),
+          "install failure",
+        );
+      }
     } else if (arg === "chatgpt-plan") {
       await wait(
         () => document.querySelector(".models-notice"),

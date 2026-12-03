@@ -124,13 +124,13 @@ export function rowMeter(group: SubscriptionAccountGroup): RowMeter {
 
 export function deviceActionInput(
   device: SubscriptionDeviceState,
-  intent?: 'remove',
+  intent?: 'remove' | 'install',
 ): SubscriptionActionInput {
   return {
     serverId: device.serverId,
     accountId: device.accountId,
     ...(device.engine && isAgentStorageEngine(device.engine) ? { engine: device.engine } : {}),
-    ...(intent === 'remove' ? { intent: 'remove' as const } : {}),
+    ...(intent ? { intent } : {}),
   }
 }
 

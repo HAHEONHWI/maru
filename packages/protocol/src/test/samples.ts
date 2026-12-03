@@ -1349,6 +1349,10 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ device: "dev-1", name: "claude", key: "k-48" }],
     result: [{ ...sampleAgent, connected: false }],
   },
+  "agent.install": {
+    params: [{ name: "claude" }, { name: "codex" }],
+    result: [{ outcome: "ok" }, { outcome: "failed", error: "Node.js and npm are needed to install Codex. Install Node.js first.", url: "https://github.com/openai/codex" }],
+  },
   "agent.report": {
     params: [
       { agents: [{ name: "claude", version: "2.0.0 (Claude Code)", signedIn: true }, { name: "codex", version: "0.9.0", signedIn: null }] },

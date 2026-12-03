@@ -217,7 +217,7 @@ describe("Codex sign-in driven by Maru Server", () => {
     ).rejects.toThrow(/only Codex/);
     const missing = await boot("hang", false);
     await expect(callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "codex" })).rejects.toThrow(
-      /^Codex is not installed on this device\. Checked: \/.*\/bin\/codex, \/usr\/bin\/codex, \/bin\/codex, .*\/home\/\.local\/bin\/codex, .*\/npm\/bin\/codex$/,
+      /^Codex isn't installed on this device\.\nChecked: \/.*\/bin\/codex, \/usr\/bin\/codex, \/bin\/codex, ~\/\.local\/bin\/codex, .*\/npm\/bin\/codex$/,
     );
   });
 

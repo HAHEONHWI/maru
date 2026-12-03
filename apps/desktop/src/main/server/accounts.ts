@@ -5,6 +5,7 @@ import {
   parse,
   url as protocolUrl,
   type Account,
+  FeatureMissingError,
   type Agent,
   type EventFrame,
   type MethodName,
@@ -29,6 +30,7 @@ import {
   isSignInCodeFor,
   isSubscriptionEngine,
   signInJsonSecrets,
+  ENGINE_CLI_INSTALL,
   subscriptionEngineSpec,
   type AddSubscriptionInput,
   type ChatGptFailureReason,
@@ -181,6 +183,15 @@ const ON_DEVICE_ERROR =
 function isOnDeviceSignInError(error: unknown, spec: SubscriptionEngineSpec): boolean {
   if (codeOf(error) !== 'unavailable') return false
   return spec.signIn === 'on-device' || ON_DEVICE_ERROR.test(errorText(error))
+}
+
+const NOT_INSTALLED = /^.+ isn't installed on this device\.\n(Checked: .*)$/s
+
+function notInstalledOf(error: unknown, engine: SubscriptionEngine): SignInPhase | null {
+  if (codeOf(error) !== 'unavailable') return null
+  const found = NOT_INSTALLED.exec(errorText(error))
+  if (!found) return null
+  return { phase: 'not-installed', details: found[1] ?? '', command: ENGINE_CLI_INSTALL[engine] }
 }
 
 function errorText(error: unknown): string {
@@ -772,6 +783,7 @@ export function createServerAccountsService(
     state: TrackedServer,
     accountId: string,
     engine?: SubscriptionEngine,
+    install = false,
   ): SubscriptionActionResult => {
     const spec = subscriptionEngineSpec(engine ?? 'claude')
     const agentEngine = isAgentStorageEngine(engine) ? engine : undefined
@@ -809,52 +821,92 @@ export function createServerAccountsService(
     pending.set(key, entry)
     emit()
     const live = () => !entry.controller.signal.aborted && pending.get(key) === entry
-    void state.source
-      .call(
-        'account.signIn',
-        agentEngine ? { id: accountId, engine: agentEngine } : { id: accountId },
-      )
-      .then(
-        (result) => {
-          if (!live()) {
-            void cancelQuietly(state, accountId, engine, result.signIn)
-            return
-          }
-          if (result.signIn && entry.server) entry.server.signInId = result.signIn
-          const phase = signInPhaseOf(result, spec.signIn)
-          if (spec.signIn === 'device-code' && phase.phase !== 'waiting-for-browser') {
-            advanceSignIn(state, entry, {
-              phase: 'failed',
-              reason: `${spec.label} did not return a sign-in code.`,
+    const begin = () =>
+      void state.source
+        .call(
+          'account.signIn',
+          agentEngine ? { id: accountId, engine: agentEngine } : { id: accountId },
+        )
+        .then(
+          (result) => {
+            if (!live()) {
+              void cancelQuietly(state, accountId, engine, result.signIn)
+              return
+            }
+            if (result.signIn && entry.server) entry.server.signInId = result.signIn
+            const phase = signInPhaseOf(result, spec.signIn)
+            if (spec.signIn === 'device-code' && phase.phase !== 'waiting-for-browser') {
+              advanceSignIn(state, entry, {
+                phase: 'failed',
+                reason: `${spec.label} did not return a sign-in code.`,
+              })
+              void cancelOnServer(state, accountId, engine)
+              return
+            }
+            advanceSignIn(state, entry, phase)
+            void deps.openUrl?.(result.url).catch((error: unknown) => {
+              deps.log?.(`could not open the sign-in page: ${errorText(error)}`)
             })
-            void cancelOnServer(state, accountId, engine)
+            if (
+              agentEngine &&
+              (spec.signIn === 'device-code' || spec.signIn === 'device-link') &&
+              phase.phase === 'waiting-for-browser'
+            ) {
+              void waitForDeviceEngine(state, entry, accountId, agentEngine)
+            }
+          },
+          (error: unknown) => {
+            if (!live()) return
+            const missing = notInstalledOf(error, engine ?? 'claude')
+            if (missing) {
+              advanceSignIn(state, entry, missing)
+              return
+            }
+            if (isOnDeviceSignInError(error, spec)) {
+              advanceSignIn(state, entry, {
+                phase: 'on-device',
+                message: errorText(error),
+                ...(spec.onDeviceCommand ? { command: spec.onDeviceCommand } : {}),
+              })
+              return
+            }
+            advanceSignIn(state, entry, { phase: 'failed', reason: errorText(error) })
+          },
+        )
+    if (install) {
+      advanceSignIn(state, entry, { phase: 'installing' })
+      void state.source.call('agent.install', { name: engine ?? 'claude' }).then(
+        (result) => {
+          if (!live()) return
+          if (result.outcome === 'ok') {
+            advanceSignIn(state, entry, { phase: 'preparing' })
+            begin()
             return
           }
-          advanceSignIn(state, entry, phase)
-          void deps.openUrl?.(result.url).catch((error: unknown) => {
-            deps.log?.(`could not open the sign-in page: ${errorText(error)}`)
+          advanceSignIn(state, entry, {
+            phase: 'not-installed',
+            details: '',
+            command: ENGINE_CLI_INSTALL[engine ?? 'claude'],
+            failure: { text: result.error, url: result.url },
           })
-          if (
-            agentEngine &&
-            (spec.signIn === 'device-code' || spec.signIn === 'device-link') &&
-            phase.phase === 'waiting-for-browser'
-          ) {
-            void waitForDeviceEngine(state, entry, accountId, agentEngine)
-          }
         },
         (error: unknown) => {
           if (!live()) return
-          if (isOnDeviceSignInError(error, spec)) {
+          if (error instanceof FeatureMissingError) {
             advanceSignIn(state, entry, {
-              phase: 'on-device',
-              message: errorText(error),
-              ...(spec.onDeviceCommand ? { command: spec.onDeviceCommand } : {}),
+              phase: 'not-installed',
+              details: '',
+              command: ENGINE_CLI_INSTALL[engine ?? 'claude'],
+              failure: { text: error.message },
             })
             return
           }
           advanceSignIn(state, entry, { phase: 'failed', reason: errorText(error) })
         },
       )
+    } else {
+      begin()
+    }
     if (!agentEngine) {
       void testWithin(state, accountId).then(
         (result) => {
@@ -1029,7 +1081,7 @@ export function createServerAccountsService(
           engine: input.engine,
         }
         if (setNotice(noticeInput, null)) emit()
-        return signInOnServer(state, state.primaryId, input.engine)
+        return signInOnServer(state, state.primaryId, input.engine, input.intent === 'install')
       }
       const account = state.accounts.get(input.accountId)
       if (!account) return { ok: false, error: 'Account not found on that server.' }
@@ -1041,7 +1093,9 @@ export function createServerAccountsService(
           clientId: account.clientId,
         })
       }
-      if (account.kind === 'subscription') return signInOnServer(state, account.id)
+      if (account.kind === 'subscription') {
+        return signInOnServer(state, account.id, undefined, input.intent === 'install')
+      }
       try {
         const result = await testWithin(state, input.accountId)
         if (!result) return checkTimedOut(input)
