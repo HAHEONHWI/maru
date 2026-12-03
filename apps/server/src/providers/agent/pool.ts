@@ -386,7 +386,7 @@ async function runTurn(input: AgentSession): Promise<AgentTurn> {
         }),
         abandoned,
       ]);
-      const replied = usageOf(entry.engine, field(result, "usage"));
+      const replied = usageOf(entry.engine, field(result, "usage") ?? field(result, "_meta", "usage"));
       if (replied !== null) current.usage = replied;
       current.replied = true;
       const rule = entry.engine.afterReply;

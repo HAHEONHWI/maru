@@ -428,6 +428,10 @@ async function prompt(params: unknown): Promise<unknown> {
     }, 200);
     return { stopReason: "end_turn", usage: { inputTokens: 9, outputTokens: 5, cachedReadTokens: 3 } };
   }
+  if (said.includes("MARU_FAKE_META_USAGE")) {
+    say(sessionId, "ok");
+    return { stopReason: "end_turn", _meta: { usage: { inputTokens: 20, outputTokens: 3, cachedReadTokens: 12 } } };
+  }
   const asked = /MARU_FAKE_ASK[ \t]+([^\n]+)/.exec(said);
   if (asked !== null) {
     const answer = await client.request("session/request_permission", {

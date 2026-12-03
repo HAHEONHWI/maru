@@ -42,6 +42,8 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        add a Claude subscription that uses Claude Code on this server
   account add --engine antigravity [--label <label>]
                                        add the signed-in Antigravity CLI of this server as a chat account
+  account add --engine grok [--label <label>]
+                                       add the signed-in Grok Build CLI of this server as a chat account
   account rm <id>                      remove an account and its key
   account rename <id> <label>          change the name an account shows
   account test <id>                    check that the key is accepted

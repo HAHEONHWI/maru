@@ -9,6 +9,7 @@ import { closeAgentProcesses, createAgentProvider } from "./index.js";
 const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 const MARU_TOOL_TITLES: Readonly<Record<Exclude<ChatEngineName, "claude">, string>> = {
   antigravity: "Run mcp_maru_read",
+  grok: "maru__read",
 };
 const dirs: string[] = [];
 
@@ -17,7 +18,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe.each(["antigravity"] as const)("%s as a chat engine", (engine) => {
+describe.each(["antigravity", "grok"] as const)("%s as a chat engine", (engine) => {
   const account: AgentAccount = { id: `engine:${engine}`, provider: engine, wire: "agent" };
 
   it("answers, runs a Maru tool over MCP, and keeps the session for the next turn", async () => {
@@ -58,6 +59,16 @@ describe("Antigravity after its prompt reply", () => {
     const reply = await turn(fixture.provider, account, [user("MARU_FAKE_LATE")], () => Promise.resolve({ text: "ran", isError: false }));
     expect(reply.text).toBe("working late");
     expect(reply.usage).toEqual({ input: 12, output: 5 });
+  });
+});
+
+describe("Grok Build usage", () => {
+  it("reads the turn usage the engine puts in the reply's _meta", async () => {
+    const fixture = setup();
+    const account: AgentAccount = { id: "engine:grok", provider: "grok", wire: "agent" };
+    const reply = await turn(fixture.provider, account, [user("MARU_FAKE_META_USAGE")], () => Promise.resolve({ text: "ran", isError: false }));
+    expect(reply.text).toBe("ok");
+    expect(reply.usage).toEqual({ input: 20, output: 3 });
   });
 });
 
