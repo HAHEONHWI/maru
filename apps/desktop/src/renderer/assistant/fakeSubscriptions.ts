@@ -276,10 +276,13 @@ function planEntries(withChatGpt: boolean): ServerAccountEntry[] {
   return entries
 }
 
-export type FakeSubscriptionSet = 'default' | 'empty' | 'codex-only' | 'chatgpt-single'
+export type FakeSubscriptionSet = 'default' | 'empty' | 'codex-only' | 'chatgpt-single' | 'demo'
 
 export function fakeSubscriptionSetOf(value: string | null): FakeSubscriptionSet {
-  return value === 'empty' || value === 'codex-only' || value === 'chatgpt-single'
+  return value === 'empty' ||
+    value === 'codex-only' ||
+    value === 'chatgpt-single' ||
+    value === 'demo'
     ? value
     : 'default'
 }
@@ -301,7 +304,66 @@ function withCli(entries: ServerAccountEntry[]): ServerAccountEntry[] {
   })
 }
 
+function demoEntries(): ServerAccountEntry[] {
+  const keep = new Set(['chatgpt-personal-mac', 'claude-pro', 'claude-max', 'home-primary'])
+  const now = Date.now()
+  const entries = initialEntries()
+    .filter(({ account }) => keep.has(account.id))
+    .filter(({ account }) => !('engine' in account) || ['claude', 'codex'].includes(account.engine))
+    .map((entry) =>
+      entry.account.kind === 'subscription' && entry.account.status === 'signed-out'
+        ? { ...entry, account: { ...entry.account, status: 'signed-in' as const } }
+        : entry,
+    )
+  entries.push({
+    serverId: 'home',
+    deviceName: 'Home server',
+    account: {
+      kind: 'chatgpt',
+      id: 'chatgpt-team',
+      label: 'team@example.com',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+      clientId: 'oaiapp_synthetic_team',
+      usage: {
+        windows: [
+          {
+            id: 'primary',
+            label: '5-hour limit',
+            usedPercent: 71,
+            resetsAt: new Date(now + 3 * HOUR_MS).toISOString(),
+          },
+          {
+            id: 'secondary',
+            label: 'Weekly limit',
+            usedPercent: 33,
+            resetsAt: new Date(now + 5 * 24 * HOUR_MS).toISOString(),
+          },
+        ],
+        updatedAt: new Date(now).toISOString(),
+      },
+    },
+  })
+  entries.push({
+    serverId: 'home',
+    deviceName: 'Home server',
+    account: {
+      kind: 'api-key',
+      id: 'anthropic-api',
+      label: 'Anthropic API',
+      provider: 'anthropic',
+      baseUrl: null,
+      status: 'ok',
+      skipUntil: null,
+      error: null,
+    },
+  })
+  return entries
+}
+
 function entriesOf(set: FakeSubscriptionSet): ServerAccountEntry[] {
+  if (set === 'demo') return withCli(demoEntries())
   if (set === 'empty') return []
   if (set === 'codex-only') return withCli(planEntries(false))
   if (set === 'chatgpt-single') return withCli(planEntries(true))

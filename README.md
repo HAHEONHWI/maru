@@ -9,6 +9,21 @@ Maru is an open-source (Apache-2.0) AI workspace with its own server, **Maru Ser
 
 Website: [maru.chaeyn.com](https://maru.chaeyn.com)
 
+## Screenshots
+
+All screenshots use an invented English demo dataset (`npm run ui:screenshots` retakes them).
+
+|                                                                                           |                                                           |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| **Workers** on a Mac, a home server, and a GPU box, with the reason each was placed there | **Approval card**: a Gmail send waits for you             |
+| ![Workers](images/screenshots/workers-dark.png)                                           | ![Approval card](images/screenshots/approval-dark.png)    |
+| **Models**: subscriptions, an API key, usage rings                                        | **Connect apps** and the accounts behind them             |
+| ![Models](images/screenshots/models-dark.png)                                             | ![Connect apps](images/screenshots/connect-apps-dark.png) |
+| **Notes vault** with backlinks                                                            | **Team**: the lead hands work to two members              |
+| ![Notes vault](images/screenshots/notes-dark.png)                                         | ![Team chat](images/screenshots/team-dark.png)            |
+
+Light theme: [Workers](images/screenshots/workers-light.png), [Models](images/screenshots/models-light.png), [Notes](images/screenshots/notes-light.png).
+
 ## What you get
 
 **AI workspace**
@@ -64,15 +79,15 @@ The app updates itself. If it cannot connect, **Settings → Connection → Diag
 
 ## How it's built
 
-| Part | Where |
-| --- | --- |
-| Desktop app (Electron, React) | [`apps/desktop`](apps/desktop) |
-| Maru Server (Node, SQLite) and the `maru` CLI | [`apps/server`](apps/server) |
-| Protocol, runner, sign-in, shared packages | [`packages/`](packages) |
-| Connector catalog | [`catalog/`](catalog) |
-| Built-in skills and optional plugins | [`skills/`](skills), [`plugins/`](plugins) |
-| Cloudflare Workers (installer, Google gateway) | [`workers/`](workers) |
-| Landing page | [`apps/web`](apps/web) |
+| Part                                           | Where                                      |
+| ---------------------------------------------- | ------------------------------------------ |
+| Desktop app (Electron, React)                  | [`apps/desktop`](apps/desktop)             |
+| Maru Server (Node, SQLite) and the `maru` CLI  | [`apps/server`](apps/server)               |
+| Protocol, runner, sign-in, shared packages     | [`packages/`](packages)                    |
+| Connector catalog                              | [`catalog/`](catalog)                      |
+| Built-in skills and optional plugins           | [`skills/`](skills), [`plugins/`](plugins) |
+| Cloudflare Workers (installer, Google gateway) | [`workers/`](workers)                      |
+| Landing page                                   | [`apps/web`](apps/web)                     |
 
 Agent CLIs are driven over the Agent Client Protocol (ACP) with their own tools turned off; Maru's tools reach them as an MCP server, so every action goes through Maru's permissions and approvals.
 

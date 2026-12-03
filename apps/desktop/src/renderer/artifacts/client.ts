@@ -1,5 +1,6 @@
 import type { DocumentsApi } from '../../shared/documents'
 import { documentsMemory, type DocumentsMemory } from './memory'
+import { isFake } from '../assistant/demoMode'
 
 let override: DocumentsApi | null = null
 
@@ -9,7 +10,7 @@ export function setDocumentsApi(api: DocumentsApi | null): void {
 
 export function documentsAreFake(): boolean {
   if (typeof window === 'undefined') return false
-  return new URLSearchParams(window.location.search).get('fake') === '1'
+  return isFake(new URLSearchParams(window.location.search).get('fake'))
 }
 
 export function getDocumentsApi(): DocumentsApi {

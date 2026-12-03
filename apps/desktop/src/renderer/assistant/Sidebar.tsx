@@ -52,6 +52,7 @@ import { Hint, IconButton } from './ui'
 import { t as translate, useT, type T } from '../i18n'
 import { useJobSubtitles } from './useJobSubtitles'
 import './sidebar-account-menu.css'
+import { demoAccountName } from './demoMode'
 
 export type SettingsSection =
   | 'general'
@@ -826,8 +827,11 @@ export function Sidebar({
   const serverConnected = state.index.server?.kind === 'connected'
   const layout = rosterLayout(width, collapsed)
   const rail = layout === 'rail'
-  const [accountName, setAccountName] = useState<string | null>(null)
+  const [demoName] = useState(() => demoAccountName(window.location.search))
+  const [lookedUpName, setAccountName] = useState<string | null>(null)
+  const accountName = demoName ?? lookedUpName
   useEffect(() => {
+    if (demoName) return
     const lookup = window.maru?.localAccountName
     if (!lookup) return
     let active = true
@@ -839,7 +843,7 @@ export function Sidebar({
     return () => {
       active = false
     }
-  }, [])
+  }, [demoName])
   const pinnedIds = useSyncExternalStore(subscribePinnedBots, loadPinnedBots, loadPinnedBots)
   const hiddenIds = useSyncExternalStore(subscribeHiddenBots, loadHiddenBots, loadHiddenBots)
   const botOrder = useSyncExternalStore(subscribeBotOrder, loadBotOrder, loadBotOrder)

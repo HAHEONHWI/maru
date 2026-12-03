@@ -1,5 +1,6 @@
 import type { HandoffRoute, RoutePart } from '@chaeyn/maru-protocol'
 import type { HandoffApi, HandoffResult } from '../../shared/handoff'
+import { isFake } from './demoMode'
 
 function part(bot: string, name: string, topic: string, reason: string): RoutePart {
   return { bot, name, topic, reason, state: 'offered' }
@@ -70,7 +71,7 @@ let override: HandoffApi | null = null
 
 function fakeMode(): boolean {
   return (
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fake') === '1'
+    typeof window !== 'undefined' && isFake(new URLSearchParams(window.location.search).get('fake'))
   )
 }
 

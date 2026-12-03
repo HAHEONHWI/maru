@@ -356,9 +356,37 @@ const FAKE_IPHONE_ACCESS =
 const FAKE_MAC_ACCESS =
   'On Test Mac: Calendar allowed, Reminders allowed, Contacts denied, Mail allowed. To allow Contacts, open System Settings → Privacy & Security → Contacts, and turn on Maru.'
 
-export function createFakeConnectors(): ServerConnectorsApi {
+const DEMO_CONNECTED = new Set(['notes', 'mail', 'chat', 'drive'])
+
+function demoSeed(): ServerConnector[] {
+  return seed()
+    .filter((connector) => DEMO_CONNECTED.has(connector.id))
+    .map((connector) => {
+      const second =
+        connector.id === 'notes' || connector.id === 'mail'
+          ? connection(connector.id, 'personal', {
+              account: 'alex.personal@example.com',
+              tools: [tool('search', 'read', 'Search and read.')],
+            })
+          : null
+      const own = connector.connections
+        .filter((item) => item.label !== 'personal')
+        .map((item) => ({
+          ...item,
+          state: 'connected' as const,
+          detail: null,
+          lastError: null,
+          account: 'alex@example.com',
+        }))
+      return { ...connector, connections: second ? [...own, second] : own }
+    })
+}
+
+export function createFakeConnectors(options: { demo?: boolean } = {}): ServerConnectorsApi {
   const shown = (id: string) => googleMcpEnabled() || !GOOGLE_MCP_CONNECTORS.has(id)
-  let connectors = seed().filter((connector) => shown(connector.id))
+  let connectors = (options.demo === true ? demoSeed() : seed()).filter((connector) =>
+    shown(connector.id),
+  )
   let catalog = CATALOG.map((plugin) => ({
     ...plugin,
     connectors: plugin.connectors.filter((connector) => shown(connector.id)),

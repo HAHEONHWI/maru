@@ -10,6 +10,8 @@ import {
   whenWorkspaceHydrated,
 } from '../workspace/workspaceStore'
 import { createMemoryVault, type MemoryVault } from './memory'
+import { isDemo, isFake } from '../assistant/demoMode'
+import { DEMO_SEED } from './demoVault'
 
 type NotesAuditHook = {
   reset(): void
@@ -47,12 +49,16 @@ let memory: MemoryVault | null = null
 
 function fake(): boolean {
   return (
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fake') === '1'
+    typeof window !== 'undefined' && isFake(new URLSearchParams(window.location.search).get('fake'))
   )
 }
 
 function memoryVault(): MemoryVault {
-  return (memory ??= createMemoryVault())
+  return (memory ??= createMemoryVault(
+    typeof window !== 'undefined' && isDemo(new URLSearchParams(window.location.search).get('fake'))
+      ? DEMO_SEED
+      : undefined,
+  ))
 }
 
 export function setVaultApi(api: VaultApi | null): void {

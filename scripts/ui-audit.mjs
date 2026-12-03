@@ -24,6 +24,18 @@ export const SIZES = [
 
 export const THEMES = ["light", "dark"];
 
+export const SHOT_SIZE = { id: "shot", width: 1440, height: 900, scale: 2 };
+
+export const SHOTS = {
+  "demo-workers": { name: "workers", themes: ["dark", "light"] },
+  "demo-approval": { name: "approval", themes: ["dark"] },
+  "demo-models": { name: "models", themes: ["dark", "light"] },
+  "demo-connect-apps": { name: "connect-apps", themes: ["dark"] },
+  "demo-connect-accounts": { name: "connect-accounts", themes: ["dark"] },
+  "demo-notes": { name: "notes", themes: ["dark", "light"] },
+  "demo-team": { name: "team", themes: ["dark"] },
+};
+
 export const LANGS = ["en", "ko"];
 
 const SETTINGS_TABS = [
@@ -1091,6 +1103,17 @@ export const STATES = [
     enter: ["usage-limit"],
     reveal: ".system-line",
   },
+  { id: "demo-workers", scenario: "demo", enter: ["demo-workers"] },
+  { id: "demo-notes", scenario: "demo", enter: ["notes", "demo"] },
+  { id: "demo-approval", scenario: "demo", enter: ["demo-approval"] },
+  {
+    id: "demo-team",
+    scenario: "demo",
+    enter: ["demo-team", "button[aria-label='Launch week, 3 bots']"],
+  },
+  { id: "demo-models", scenario: "demo", enter: ["models-page"] },
+  { id: "demo-connect-apps", scenario: "demo", enter: ["connect-apps"] },
+  { id: "demo-connect-accounts", scenario: "demo", enter: ["connectors", "list"] },
   {
     id: "chat-failure-toast",
     scenario: "usage-limit",
@@ -1130,6 +1153,7 @@ export const SCENARIOS = {
   older: { messages: 300, query: { fakeOlder: "1" } },
   "long-routines": { messages: 0, query: { fakeLongRoutines: "1" } },
   team: { messages: 0, query: { fakeTeam: "1" } },
+  demo: { messages: 0, query: { fake: "demo" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   "server-settings": { messages: 0, query: { fakeServer: "1", fakeServerSettings: "1" } },
   "terminal-wait": { messages: 0, query: { fakeServer: "1", fakeTerminalWait: "1" } },
@@ -1225,6 +1249,7 @@ export function parseArgs(argv) {
     out: path.join(root, ".ui-audit", "latest"),
     baseline: null,
     list: false,
+    readme: false,
   };
   const csv = (value, name) => {
     if (!value) throw new Error(`${name} needs a value`);
@@ -1237,6 +1262,7 @@ export function parseArgs(argv) {
     const arg = argv[at];
     if (arg === "--skip-build") options.skipBuild = true;
     else if (arg === "--list") options.list = true;
+    else if (arg === "--readme") options.readme = true;
     else if (arg === "--only") options.only = csv(argv[++at], arg);
     else if (arg === "--sizes") options.sizes = csv(argv[++at], arg);
     else if (arg === "--themes") options.themes = csv(argv[++at], arg);
@@ -1250,6 +1276,13 @@ export function parseArgs(argv) {
 }
 
 export function selectMatrix(options) {
+  if (options.readme)
+    return {
+      states: STATES.filter((state) => SHOTS[state.id]),
+      sizes: [SHOT_SIZE],
+      themes: THEMES,
+      langs: ["en"],
+    };
   const pick = (all, wanted, key, name) => {
     if (!wanted) return all;
     const known = new Set(all.map((item) => (key ? item[key] : item)));
@@ -1660,6 +1693,28 @@ export async function enterState(action, arg, mac) {
       button.click();
       return settleDialog();
     });
+  }
+  if (action === "demo-approval") {
+    await wait(() => document.querySelector(".thread-scroll .draft-card"), "approval card");
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "demo-team") {
+    const button = await wait(() => document.querySelector(arg), arg);
+    button.click();
+    await wait(() => {
+      const text = document.querySelector(".thread-scroll")?.textContent || "";
+      return text.includes("Both are back.") ? true : null;
+    }, "demo team transcript");
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
   }
   if (action === "team") {
     return wait(() => document.querySelector(arg), arg).then((button) => {
@@ -2942,6 +2997,35 @@ export async function enterState(action, arg, mac) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
+  if (action === "demo-workers") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Dev"),
+        ),
+      "Dev demo bot",
+    );
+    bot.click();
+    await wait(
+      () => document.querySelector(".worker-dock .worker-row"),
+      "demo worker dock",
+    );
+    if (document.querySelector(".assistant[data-rail='open']")) {
+      document.querySelector(".titlebar [aria-controls='bot-info-rail']")?.click();
+      await wait(
+        () => document.querySelector(".assistant[data-rail='closed']"),
+        "activity rail hidden",
+      );
+    }
+    const summary = await wait(
+      () => document.querySelector(".worker-dock .worker-dock-summary"),
+      "finished worker summary",
+    );
+    summary.click();
+    await wait(() => document.querySelector(".worker-pane"), "worker pane");
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
   if (action === "server-workers") {
     const bot = await wait(
       () =>
@@ -3678,6 +3762,17 @@ export async function enterState(action, arg, mac) {
       await wait(
         () => document.querySelector(".notes-outdated .update-needed"),
         "the update notice",
+      );
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
+    if (arg === "demo") {
+      await hook.open("Weekly report.md");
+      await wait(
+        () =>
+          document.querySelector(".notes-note-title")?.textContent === "Weekly report" &&
+          document.querySelector(".notes-note"),
+        "the Weekly report note",
       );
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       return true;
@@ -4682,7 +4777,7 @@ async function setSize(cdp, size) {
   await cdp.send("Emulation.setDeviceMetricsOverride", {
     width: size.width,
     height: size.height,
-    deviceScaleFactor: 1,
+    deviceScaleFactor: size.scale ?? 1,
     mobile: false,
   });
   await cdp.evaluate(() => window.dispatchEvent(new Event("resize")));
@@ -4957,8 +5052,23 @@ function needsXvfb() {
   );
 }
 
+function publishShots(results, options) {
+  const dir = path.join(root, "images", "screenshots");
+  mkdirSync(dir, { recursive: true });
+  for (const result of results) {
+    const shot = SHOTS[result.state];
+    if (!shot || !shot.themes.includes(result.theme)) continue;
+    const png = readFileSync(path.join(options.out, result.shot));
+    const file = `${shot.name}-${result.theme}.png`;
+    writeFileSync(path.join(dir, file), png);
+    console.log(`  ${file}  ${Math.round(png.length / 1024)} KB`);
+  }
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+  if (options.readme && !process.argv.includes("--out"))
+    options.out = path.join(root, ".ui-audit", "readme");
   const { states, sizes, themes, langs } = selectMatrix(options);
   if (options.list) {
     console.log(`states: ${states.map((s) => s.id).join(", ")}`);
@@ -5027,6 +5137,7 @@ async function main() {
   const leftovers = untranslatedSummary(results);
   if (leftovers)
     writeFileSync(path.join(options.out, "untranslated.md"), leftovers);
+  if (options.readme) publishShots(results, options);
   const flagged = results.filter((result) => result.findings.length).length;
   console.log(
     `\n${results.length} shots, ${flagged} with findings -> ${path.relative(root, path.join(options.out, "report.md"))}`,

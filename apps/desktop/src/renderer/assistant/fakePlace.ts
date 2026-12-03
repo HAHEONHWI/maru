@@ -4,6 +4,7 @@ import {
   type PlaceOutcome,
   type SetupPlaceApi,
 } from '../../shared/setup'
+import { isFake } from './demoMode'
 
 export type FakePlaceMode = 'connected' | 'checking' | 'fail'
 
@@ -69,6 +70,6 @@ export function createFakePlace(mode: FakePlaceMode): SetupPlaceApi {
 
 export function resolvePlaceApi(): SetupPlaceApi | null {
   const query = new URLSearchParams(window.location.search)
-  if (query.get('fake') === '1') return createFakePlace(fakePlaceMode(query))
+  if (isFake(query.get('fake'))) return createFakePlace(fakePlaceMode(query))
   return window.maru?.setup ?? null
 }

@@ -8,6 +8,7 @@ import { AssistantContext } from './context'
 import { Icon } from './icons'
 import { Group } from './ui'
 import './model-menu.css'
+import { isFake } from './demoMode'
 
 type CatalogModel = {
   id: string
@@ -68,7 +69,7 @@ function applySnapshot(
 export function ModelCatalog() {
   const environment = useContext(AssistantContext)
   const fake =
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fake') === '1'
+    typeof window !== 'undefined' && isFake(new URLSearchParams(window.location.search).get('fake'))
   const [models, setModels] = useState<readonly CatalogModel[] | null>(null)
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set())

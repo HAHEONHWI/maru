@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import type { SoulApi, SoulDecision, SoulResult, SoulView } from '../../shared/soul'
 import { showToast } from './toasts'
+import { isFake } from './demoMode'
 
 const AT = '2026-01-02T09:00:00.000Z'
 
@@ -107,7 +108,7 @@ let fake: SoulApi | null = null
 
 function fakeMode(): boolean {
   return (
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fake') === '1'
+    typeof window !== 'undefined' && isFake(new URLSearchParams(window.location.search).get('fake'))
   )
 }
 

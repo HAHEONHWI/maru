@@ -5,6 +5,7 @@ import {
   type GetStartedOutcome,
   type GetStartedPrefs,
 } from '../../shared/get-started'
+import { isFake } from './demoMode'
 
 export interface GetStartedApi {
   get(): Promise<GetStartedPrefs>
@@ -40,7 +41,7 @@ let fake: GetStartedApi | null = null
 
 export function getStartedApi(): GetStartedApi | null {
   const query = new URLSearchParams(window.location.search)
-  if (query.get('fake') === '1') {
+  if (isFake(query.get('fake'))) {
     fake ??= createFakeGetStarted(query.get('fakeEmpty') === '1')
     return fake
   }
