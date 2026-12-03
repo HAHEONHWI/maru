@@ -493,6 +493,7 @@ describe('Maru Server media: opening a reference', () => {
     await expect(handlers.get(LOCAL_FILE_CHANNELS.open)?.(event, serverRef)).resolves.toEqual({
       ok: false,
       error: 'server',
+      reason: 'remote',
     })
     expect(serverMedia.mock.calls).toEqual([[serverRef]])
   })
@@ -508,7 +509,11 @@ describe('Maru Server media: opening a reference', () => {
     const event = { sender: { getType: () => 'window' } }
     await expect(
       handlers.get(LOCAL_FILE_CHANNELS.open)?.(event, serverMediaRef(sha(PNG))),
-    ).resolves.toEqual({ ok: false, error: 'Not connected to a Maru Server.' })
+    ).resolves.toEqual({
+      ok: false,
+      error: 'Not connected to a Maru Server.',
+      reason: 'remote',
+    })
   })
 })
 

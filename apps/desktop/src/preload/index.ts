@@ -55,6 +55,7 @@ import { MARU_SERVER_CHANNELS, type ConnectionApi, type MaruServerView } from '.
 import {
   LOCAL_FILE_CHANNELS,
   type LocalFileOpenResult,
+  type LocalFileSaveResult,
   type LocalFilesApi,
   type LocalFileThumbnailResult,
 } from '../shared/local-files'
@@ -471,11 +472,20 @@ const appMenu: AppMenuApi = {
 }
 
 const localFiles: LocalFilesApi = {
-  open: (path) =>
-    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.open, path) as Promise<LocalFileOpenResult>,
-  reveal: (path) => ipcRenderer.invoke(LOCAL_FILE_CHANNELS.reveal, path) as Promise<boolean>,
+  open: (path, name) =>
+    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.open, path, name) as Promise<LocalFileOpenResult>,
+  openWith: (path, name) =>
+    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.openWith, path, name) as Promise<LocalFileSaveResult>,
+  reveal: (path, name) =>
+    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.reveal, path, name) as Promise<boolean>,
   save: (path, name) =>
-    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.save, path, name) as Promise<LocalFileOpenResult>,
+    ipcRenderer.invoke(LOCAL_FILE_CHANNELS.save, path, name) as Promise<LocalFileSaveResult>,
+  saveToDownloads: (path, name) =>
+    ipcRenderer.invoke(
+      LOCAL_FILE_CHANNELS.saveToDownloads,
+      path,
+      name,
+    ) as Promise<LocalFileSaveResult>,
   thumbnail: (path, maxEdge) =>
     ipcRenderer.invoke(
       LOCAL_FILE_CHANNELS.thumbnail,

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
+  chmod,
+  constants,
   copyFile,
   mkdir,
   open,
@@ -10,7 +12,7 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 
 export const MEDIA_CACHE_BYTES = 256 * 1024 * 1024
 
@@ -130,4 +132,57 @@ export async function streamCached(
       await handle.close()
     }
   })
+}
+
+const OPEN_DIR = 'open'
+const OPEN_COPY_TTL_MS = 24 * 60 * 60 * 1000
+const OPEN_NAME_MAX = 200
+
+function withoutControls(text: string): string {
+  let out = ''
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0
+    if (code > 0x1f && code !== 0x7f) out += char
+  }
+  return out
+}
+
+export function openCopyName(name: string | undefined, cachedPath: string): string {
+  const cleaned = withoutControls(name ?? '')
+    .split(/[\\/]/)
+    .at(-1)
+    ?.normalize('NFC')
+    .trim()
+  const fallback = basename(cachedPath)
+  const chosen = cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : fallback
+  return chosen.length > OPEN_NAME_MAX ? chosen.slice(-OPEN_NAME_MAX) : chosen
+}
+
+async function pruneOpenCopies(dir: string, now: number): Promise<void> {
+  const root = join(dir, OPEN_DIR)
+  const names = await readdir(root).catch(() => [] as string[])
+  await Promise.all(
+    names.map(async (name) => {
+      const folder = join(root, name)
+      const info = await stat(folder).catch(() => null)
+      if (info && now - info.mtimeMs > OPEN_COPY_TTL_MS) {
+        await rm(folder, { recursive: true, force: true })
+      }
+    }),
+  )
+}
+
+export async function placeOpenCopy(
+  dir: string,
+  cachedPath: string,
+  name: string | undefined,
+  now: number = Date.now(),
+): Promise<string> {
+  await pruneOpenCopies(dir, now)
+  const folder = join(dir, OPEN_DIR, randomUUID())
+  await mkdir(folder, { recursive: true })
+  const target = join(folder, openCopyName(name, cachedPath))
+  await copyFile(cachedPath, target, constants.COPYFILE_FICLONE)
+  await chmod(target, 0o444)
+  return target
 }

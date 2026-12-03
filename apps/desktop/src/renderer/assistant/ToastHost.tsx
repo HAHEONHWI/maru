@@ -54,6 +54,19 @@ export function ToastHost({ placement }: { placement?: Toast['placement'] }) {
                   {toast.action.label}
                 </button>
               )}
+              {toast.secondaryAction && (
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    const action = toast.secondaryAction
+                    dismissToast(toast.id)
+                    action?.run()
+                  }}
+                >
+                  {toast.secondaryAction.label}
+                </button>
+              )}
               <button
                 type="button"
                 className="text-button"
