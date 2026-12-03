@@ -377,7 +377,7 @@ describe("plugins", () => {
     const bumped = new Map([
       ["cloudflare", "1.1.0"],
       ["figma", "1.1.0"],
-      ["gmail", "1.1.1"],
+      ["gmail", "1.1.2"],
       ["google-calendar", "1.1.1"],
       ["google-drive", "1.1.1"],
       ["icloud", "1.1.0"],
