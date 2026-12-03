@@ -260,6 +260,10 @@ export const system = defineMessages(
     'system.defaults.handoffName': 'Out-of-scope requests',
     'system.defaults.handoffAsk': 'Ask first',
     'system.defaults.handoffAuto': 'Hand over automatically',
+    'system.defaults.handoffSeconds': 'Hand-off countdown',
+    'system.defaults.handoffSecondsDescription':
+      'How long an unanswered hand-off card waits before Maru follows the recommendation. It never counts down while you type or the chat is out of view.',
+    'system.defaults.handoffSecondsValue': '{seconds} s',
     'system.defaults.couldntSave': 'Couldn’t save: {error}',
     'system.setup.why.tmux': 'Runs and lasting terminals need a tmux session on the host.',
     'system.setup.copied': 'Copied.',
@@ -677,6 +681,10 @@ export const system = defineMessages(
     'system.defaults.handoffName': '범위 밖 요청',
     'system.defaults.handoffAsk': '먼저 물어보기',
     'system.defaults.handoffAuto': '자동으로 넘기기',
+    'system.defaults.handoffSeconds': '넘기기 카운트다운',
+    'system.defaults.handoffSecondsDescription':
+      '답이 없는 넘기기 카드가 추천대로 처리되기까지 기다리는 시간이에요. 입력 중이거나 채팅이 보이지 않을 때는 세지 않아요.',
+    'system.defaults.handoffSecondsValue': '{seconds}초',
     'system.defaults.couldntSave': '저장하지 못했어요: {error}',
     'system.setup.why.tmux': '실행과 유지되는 터미널에는 호스트의 tmux 세션이 필요해요.',
     'system.setup.copied': '복사했어요.',

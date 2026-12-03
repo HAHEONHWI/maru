@@ -158,6 +158,11 @@ function BotHandoff({ agent }: { agent: Agent }) {
   const settings = useServerSettings(serverSettings)
   const [saved, setSaved] = useState<SavedHandoff | null>(null)
   const [saving, setSaving] = useState(false)
+  const [savedCountdown, setSavedCountdown] = useState<{
+    readonly from: false | undefined
+    readonly on: boolean
+  } | null>(null)
+  const holdFeature = useServerFeature('handoff.hold')
   const api = getHandoffApi()
   if (feature.kind === 'missing' || !api) return null
   const mode = saved && saved.from === agent.handoff ? saved.mode : agent.handoff
@@ -165,6 +170,25 @@ function BotHandoff({ agent }: { agent: Agent }) {
     settings.state === 'ready' || settings.state === 'offline'
       ? settings.defaults?.handoff
       : undefined
+  const effective = mode ?? fallback
+  const countdownLabel = t('sidebar.info.handoffCountdown', {
+    seconds: settings.state === 'ready' ? settings.defaults.handoffSeconds : 30,
+  })
+  const countdown =
+    savedCountdown !== null && savedCountdown.from === agent.handoffCountdown
+      ? savedCountdown.on
+      : agent.handoffCountdown !== false
+  const toggle = async (on: boolean) => {
+    setSaving(true)
+    const result = await api.setCountdown(agent.id, on)
+    setSaving(false)
+    if (result.ok) setSavedCountdown({ from: agent.handoffCountdown, on: result.value })
+    else {
+      showToast(t('system.defaults.couldntSave', { error: result.error }), undefined, {
+        tone: 'error',
+      })
+    }
+  }
   const select = async (id: string) => {
     setSaving(true)
     const result = await api.setMode(agent.id, HANDOFF_MODES.find((known) => known === id) ?? null)
@@ -201,6 +225,20 @@ function BotHandoff({ agent }: { agent: Agent }) {
         side="bottom"
         onSelect={(id) => void select(id)}
       />
+      {holdFeature.kind === 'ready' && (effective ?? 'ask') === 'ask' && (
+        <div className="bot-info-pin">
+          <span>{countdownLabel}</span>
+          <Switch.Root
+            className="switch"
+            checked={countdown}
+            disabled={saving}
+            onCheckedChange={(on) => void toggle(on)}
+            aria-label={countdownLabel}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+        </div>
+      )}
     </Section>
   )
 }

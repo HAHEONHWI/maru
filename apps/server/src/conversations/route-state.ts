@@ -1,7 +1,10 @@
 import {
+  handoffChoice,
   handoffDefault,
+  handoffSeconds,
   parse,
   ROUTE_PART_STATES,
+  type HandoffChoice,
   type HandoffDefault,
   type HandoffRoute,
   type RoutePart,
@@ -26,6 +29,9 @@ export interface StoredRoute {
   readonly card: string;
   readonly hidden: boolean;
   readonly parts: readonly StoredPart[];
+  readonly recommendation: HandoffChoice;
+  readonly seconds: number | null;
+  readonly expiresAt: string | null;
 }
 
 export function storedRoute(value: unknown): StoredRoute | null {
@@ -36,11 +42,28 @@ export function storedRoute(value: unknown): StoredRoute | null {
   const parts = Array.isArray(record["parts"]) ? record["parts"].map(storedPart) : [];
   if (!mode.ok || typeof card !== "string" || parts.length === 0 || parts.some((part) => part === null)) return null;
   const valid = parts.filter((part): part is StoredPart => part !== null);
-  return { mode: mode.value, card, hidden: isHidden(valid), parts: valid };
+  const recommendation = parse(handoffChoice, record["recommendation"]);
+  const seconds = parse(handoffSeconds, record["seconds"]);
+  const expiresAt = record["expiresAt"];
+  return {
+    mode: mode.value,
+    card,
+    hidden: isHidden(valid),
+    parts: valid,
+    recommendation: recommendation.ok ? recommendation.value : "hand",
+    seconds: seconds.ok ? seconds.value : null,
+    expiresAt: typeof expiresAt === "string" ? expiresAt : null,
+  };
 }
 
 export function withParts(route: StoredRoute, parts: readonly StoredPart[]): StoredRoute {
-  return { ...route, hidden: isHidden(parts), parts };
+  const open = parts.some((part) => part.target !== SELF && part.state === "offered");
+  return { ...route, hidden: isHidden(parts), parts, expiresAt: open ? route.expiresAt : null };
+}
+
+export function withExpiry(route: StoredRoute, expiresAt: string | null): StoredRoute {
+  const open = route.parts.some((part) => part.target !== SELF && part.state === "offered");
+  return { ...route, expiresAt: open && route.seconds !== null ? expiresAt : null };
 }
 
 export function routedText(original: string, route: StoredRoute): string {
@@ -60,7 +83,14 @@ export function publicRoute(messageId: string, route: StoredRoute): HandoffRoute
       ...(part.conversation === undefined ? {} : { conversation: part.conversation }),
       ...(part.replied === true ? { replied: true } : {}),
     }));
-  return { message: messageId, mode: route.mode, parts };
+  return {
+    message: messageId,
+    mode: route.mode,
+    parts,
+    recommendation: route.recommendation,
+    ...(route.seconds === null ? {} : { seconds: route.seconds }),
+    ...(route.expiresAt === null ? {} : { expiresAt: route.expiresAt }),
+  };
 }
 
 export function cardText(route: StoredRoute): string {

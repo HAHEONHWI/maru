@@ -6,7 +6,7 @@ function part(bot: string, name: string, topic: string, reason: string): RoutePa
   return { bot, name, topic, reason, state: 'offered' }
 }
 
-export type FakeHandoffKind = 'one' | 'two' | 'auto'
+export type FakeHandoffKind = 'one' | 'two' | 'auto' | 'counting' | 'keep'
 
 export const FAKE_HANDOFF_ROUTES: Record<FakeHandoffKind, HandoffRoute> = {
   one: {
@@ -21,6 +21,22 @@ export const FAKE_HANDOFF_ROUTES: Record<FakeHandoffKind, HandoffRoute> = {
       part('research', 'Research', 'sleep papers', 'finding papers is Research’s job'),
       part('writing', 'Writing', 'blog draft', 'blog posts belong to Writing'),
     ],
+  },
+  counting: {
+    message: 'fake-handoff-counting',
+    mode: 'ask',
+    parts: [part('study', 'Study', 'essay outline', 'school work belongs to Study')],
+    recommendation: 'hand',
+    seconds: 30,
+    expiresAt: '2099-01-01T00:00:00.000Z',
+  },
+  keep: {
+    message: 'fake-handoff-keep',
+    mode: 'ask',
+    parts: [part('study', 'Study', 'quick question', 'could be school work')],
+    recommendation: 'keep',
+    seconds: 30,
+    expiresAt: '2099-01-01T00:00:00.000Z',
   },
   auto: {
     message: 'fake-handoff-auto',
@@ -62,6 +78,18 @@ export function createFakeHandoffApi(
       change(message, (part) =>
         part.bot === bot && part.state === 'handed' ? { ...part, state: 'undone' } : part,
       ),
+    hold: (message, hold) => {
+      const route = routes.get(message)
+      if (!route) return Promise.resolve({ ok: false, code: 'failed', error: 'no such hand-off' })
+      if (route.seconds === undefined) return Promise.resolve({ ok: true, value: route })
+      const { expiresAt: _expiresAt, ...rest } = route
+      const updated = hold
+        ? rest
+        : { ...rest, expiresAt: new Date(Date.now() + route.seconds * 1000).toISOString() }
+      routes.set(message, updated)
+      return Promise.resolve({ ok: true, value: updated })
+    },
+    setCountdown: (_bot, on) => Promise.resolve({ ok: true, value: on }),
     setMode: (_bot, mode) => Promise.resolve({ ok: true, value: mode }),
   }
 }

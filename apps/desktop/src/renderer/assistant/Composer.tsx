@@ -23,6 +23,7 @@ import {
   type UploadState,
 } from './attachmentModel'
 import { AttachmentList } from './Attachments'
+import { composerActivity } from './composerActivity'
 import { composerDrafts } from './composerDrafts'
 import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
 import {
@@ -117,6 +118,10 @@ export function Composer({
     setSeenMentionKey(null)
     setActiveMention(0)
   }
+  useEffect(() => {
+    composerActivity.set(text.trim().length > 0)
+  }, [text])
+  useEffect(() => () => composerActivity.set(false), [])
   const editing = intent?.kind === 'edit'
   const setText = (next: string) => {
     setLocalText(next)

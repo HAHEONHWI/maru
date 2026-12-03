@@ -31,6 +31,7 @@ export type Agent = {
   unread: number
   activity: string | null
   handoff?: HandoffMode
+  handoffCountdown?: false
 }
 
 export function mainSessionKey(agentId: string): string {

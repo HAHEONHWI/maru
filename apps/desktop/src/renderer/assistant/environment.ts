@@ -110,7 +110,9 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       lineBreaks: query.get('fakeLines') === '1',
       newerKind: query.get('fakeNewer') === '1',
       soulChange: query.get('fakeSoul') === '1',
-      handoff: (['one', 'two', 'auto'] as const).find((kind) => kind === query.get('fakeHandoff')),
+      handoff: (['one', 'two', 'auto', 'counting', 'keep'] as const).find(
+        (kind) => kind === query.get('fakeHandoff'),
+      ),
       uuidBots: query.get('fakeUuidBots') === '1',
       queued: query.get('fakeQueue') === '1',
       terminalWait: query.get('fakeTerminalWait') === '1',

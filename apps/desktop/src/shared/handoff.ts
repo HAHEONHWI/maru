@@ -8,6 +8,8 @@ import {
 export const HANDOFF_CHANNELS = {
   answer: 'handoff:answer',
   undo: 'handoff:undo',
+  hold: 'handoff:hold',
+  setCountdown: 'handoff:set-countdown',
   setMode: 'handoff:set-mode',
 } as const
 
@@ -21,6 +23,8 @@ export type HandoffResult<T> =
 export type HandoffApi = {
   answer(message: string, choice: HandoffChoice): Promise<HandoffResult<HandoffRoute>>
   undo(message: string, bot: string): Promise<HandoffResult<HandoffRoute>>
+  hold(message: string, hold: boolean): Promise<HandoffResult<HandoffRoute>>
+  setCountdown(bot: string, on: boolean): Promise<HandoffResult<boolean>>
   setMode(bot: string, mode: HandoffMode | null): Promise<HandoffResult<HandoffMode | null>>
 }
 
@@ -40,6 +44,20 @@ export function parseHandoffUndo(
   bot: unknown,
 ): { message: string; bot: string } | null {
   return isId(message) && isId(bot) ? { message, bot } : null
+}
+
+export function parseHandoffHold(
+  message: unknown,
+  hold: unknown,
+): { message: string; hold: boolean } | null {
+  return isId(message) && typeof hold === 'boolean' ? { message, hold } : null
+}
+
+export function parseHandoffCountdown(
+  bot: unknown,
+  on: unknown,
+): { bot: string; on: boolean } | null {
+  return isId(bot) && typeof on === 'boolean' ? { bot, on } : null
 }
 
 export function parseHandoffMode(

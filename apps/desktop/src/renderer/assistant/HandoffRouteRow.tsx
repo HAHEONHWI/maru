@@ -1,11 +1,15 @@
 import type { FeatureMissing, HandoffRoute, RoutePart, RoutePartState } from '@chaeyn/maru-protocol'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { HandoffApi, HandoffResult } from '../../shared/handoff'
 import { UpdateNeeded } from '../update/UpdateNeeded'
 import { useServerFeature } from '../update/useServerFeature'
 import { useT, type MessageKey } from '../i18n'
+import { useNow } from './context'
+import { useComposerTyping } from './composerActivity'
 import { getHandoffApi } from './handoffClient'
+import { usePageVisible } from './pageVisible'
 import { showToast } from './toasts'
+import { useWindowFocused } from './windowFocus'
 import './handoff-route.css'
 
 const LINE: Record<RoutePartState, MessageKey> = {
@@ -27,6 +31,31 @@ export function HandoffRouteRow({ id, route }: { id: string; route: HandoffRoute
   const shown = answered?.from === routeKey ? answered.route : route
   const api = getHandoffApi()
   const live = feature.kind === 'ready' && api !== null
+  const holdFeature = useServerFeature('handoff.hold')
+  const visible = usePageVisible()
+  const focused = useWindowFocused()
+  const typing = useComposerTyping()
+  const present = visible && focused && !typing
+  const counts = shown.mode === 'ask' && shown.seconds !== undefined && offered(shown)
+  const running = counts && shown.expiresAt !== undefined
+  const now = useNow(running)
+  const remaining =
+    !running || shown.expiresAt === undefined || shown.seconds === undefined
+      ? null
+      : Math.min(shown.seconds, Math.max(0, Math.ceil((Date.parse(shown.expiresAt) - now) / 1000)))
+  const holdReady = holdFeature.kind === 'ready' && api !== null
+  const message = shown.message
+
+  useEffect(() => {
+    if (!api || !holdReady || !counts || present !== !running) return
+    let current = true
+    void api.hold(message, !present).then((result) => {
+      if (current && result.ok) setAnswered({ from: routeKey, route: result.value })
+    })
+    return () => {
+      current = false
+    }
+  }, [api, holdReady, counts, present, running, message, routeKey])
 
   const act = async (work: (api: HandoffApi) => Promise<HandoffResult<HandoffRoute>>) => {
     if (!api || busy) return
@@ -49,6 +78,16 @@ export function HandoffRouteRow({ id, route }: { id: string; route: HandoffRoute
             {line(part)}
           </p>
         ))}
+        {remaining !== null && (
+          <p className="handoff-route-countdown">
+            {shown.recommendation === 'keep'
+              ? t('chat.handoff.countdownKeep', { seconds: remaining })
+              : t('chat.handoff.countdownHand', {
+                  name: shown.parts.find((part) => part.state === 'offered')?.name ?? '',
+                  seconds: remaining,
+                })}
+          </p>
+        )}
         {live && (
           <div className="handoff-route-actions">
             <button
@@ -66,7 +105,9 @@ export function HandoffRouteRow({ id, route }: { id: string; route: HandoffRoute
               disabled={busy}
               onClick={() => void act((api) => api.answer(shown.message, 'hand'))}
             >
-              {t('chat.handoff.handOver')}
+              {t(
+                shown.seconds === undefined ? 'chat.handoff.handOver' : 'chat.handoff.handOverNow',
+              )}
             </button>
           </div>
         )}
@@ -95,4 +136,8 @@ export function HandoffRouteRow({ id, route }: { id: string; route: HandoffRoute
       {notice}
     </div>
   )
+}
+
+function offered(route: HandoffRoute): boolean {
+  return route.parts.some((part) => part.state === 'offered')
 }

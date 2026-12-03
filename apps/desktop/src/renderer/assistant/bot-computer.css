@@ -177,6 +177,12 @@
   font-size: var(--text-md);
 }
 
+.bot-info-section > .bot-info-pin {
+  align-self: stretch;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+}
+
 .bot-info-section {
   display: flex;
   flex-direction: column;

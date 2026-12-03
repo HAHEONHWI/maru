@@ -128,6 +128,11 @@ export const HANDOFF_DEFAULTS = ["ask", "auto"] as const;
 export type HandoffDefault = (typeof HANDOFF_DEFAULTS)[number];
 export const handoffMode = oneOf(HANDOFF_MODES);
 export const handoffDefault = oneOf(HANDOFF_DEFAULTS);
+export const HANDOFF_SECONDS_DEFAULT = 30;
+export const handoffSeconds = integer({ min: 5, max: 300 });
+export const HANDOFF_CHOICES = ["hand", "keep"] as const;
+export type HandoffChoice = (typeof HANDOFF_CHOICES)[number];
+export const handoffChoice = oneOf(HANDOFF_CHOICES);
 
 export const bot = object({
   id,
@@ -140,7 +145,7 @@ export const bot = object({
   allowlist,
   device: nullable(id),
   createdAt: timestamp,
-}, { checkIn: nullable(checkInMinutes), tier: nullable(taskTierName), handoff: handoffMode });
+}, { checkIn: nullable(checkInMinutes), tier: nullable(taskTierName), handoff: handoffMode, handoffCountdown: boolean });
 export type Bot = Infer<typeof bot>;
 
 export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
@@ -378,7 +383,10 @@ export const routePart = object(
   { conversation: id, replied: boolean },
 );
 export type RoutePart = Infer<typeof routePart>;
-export const handoffRoute = object({ message: id, mode: handoffDefault, parts: array(routePart, { min: 1, max: 8 }) });
+export const handoffRoute = object(
+  { message: id, mode: handoffDefault, parts: array(routePart, { min: 1, max: 8 }) },
+  { recommendation: handoffChoice, seconds: handoffSeconds, expiresAt: timestamp },
+);
 export type HandoffRoute = Infer<typeof handoffRoute>;
 
 export const SOUL_SECTIONS = ["role", "in-scope", "out-of-scope", "ongoing-work", "how-i-work", "outputs"] as const;
@@ -648,7 +656,7 @@ export const settings = object(
     device: nullable(id),
     folder: nullable(filePath),
   },
-  { tasks: taskModels, resume: boolean, soulApply, handoff: object({ default: handoffDefault }) },
+  { tasks: taskModels, resume: boolean, soulApply, handoff: object({ default: handoffDefault }, { afterSeconds: handoffSeconds }) },
 );
 export type Settings = Infer<typeof settings>;
 

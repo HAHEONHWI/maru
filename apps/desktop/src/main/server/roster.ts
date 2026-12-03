@@ -24,6 +24,7 @@ export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
     unread: unread.get(bot.id) ?? 0,
     activity: null,
     ...(bot.handoff ? { handoff: bot.handoff } : {}),
+    ...(bot.handoffCountdown === false ? { handoffCountdown: false as const } : {}),
   }))
 }
 

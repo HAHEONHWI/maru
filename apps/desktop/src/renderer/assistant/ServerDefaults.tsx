@@ -36,6 +36,7 @@ export function ServerDefaults() {
   const snapshot = useServerSettings(serverSettings)
   const devices = useServerDevices()
   const handoff = useServerFeature('handoff.answer')
+  const handoffHold = useServerFeature('handoff.hold')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -181,6 +182,31 @@ export function ServerDefaults() {
           />
         </Row>
       )}
+      {handoff.kind === 'ready' && handoffHold.kind === 'ready' && (
+        <Row
+          label={t('system.defaults.handoffSeconds')}
+          description={t('system.defaults.handoffSecondsDescription')}
+        >
+          <ChoiceMenu
+            name={t('system.defaults.handoffSeconds')}
+            icon="settings"
+            text={
+              defaults
+                ? t('system.defaults.handoffSecondsValue', { seconds: defaults.handoffSeconds })
+                : t('common.loading')
+            }
+            availability={availability}
+            items={secondsChoices(defaults?.handoffSeconds).map((seconds) => ({
+              id: String(seconds),
+              label: t('system.defaults.handoffSecondsValue', { seconds }),
+            }))}
+            value={defaults ? String(defaults.handoffSeconds) : ''}
+            align="end"
+            side="bottom"
+            onSelect={(id) => void save({ handoffSeconds: Number(id) })}
+          />
+        </Row>
+      )}
       {error && (
         <p className="status-line" data-tone="error" role="alert">
           <span className="status-line-dot" aria-hidden="true" />
@@ -189,4 +215,11 @@ export function ServerDefaults() {
       )}
     </Group>
   )
+}
+
+function secondsChoices(current: number | undefined): number[] {
+  const presets = [10, 15, 30, 60, 120]
+  return current === undefined || presets.includes(current)
+    ? presets
+    : [...presets, current].sort((a, b) => a - b)
 }
