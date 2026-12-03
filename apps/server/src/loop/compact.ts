@@ -48,6 +48,7 @@ export interface CompactRequest {
   readonly reason: "near-window" | "too-long";
   readonly extraChars: number;
   readonly effort?: string | null;
+  readonly onFolded?: (fold: readonly StoredMessage[]) => void;
 }
 
 export function readCompaction(
@@ -83,7 +84,9 @@ export async function compactTurn(request: CompactRequest): Promise<boolean> {
   if (isAborted(request.signal)) throw new Cancelled();
   const covered = newestSeq(fold);
   if (covered <= 0) return false;
-  return writeSummary(request.db, request.conversationId, summary, covered);
+  const written = writeSummary(request.db, request.conversationId, summary, covered);
+  if (written) request.onFolded?.(fold);
+  return written;
 }
 
 async function summarize(request: CompactRequest, previous: string, fold: readonly StoredMessage[]): Promise<string | null> {

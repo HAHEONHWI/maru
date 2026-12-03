@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { isPlainObject } from "@chaeyn/maru-protocol";
@@ -9,6 +12,10 @@ import { Hub } from "../protocol/hub.js";
 import type { FailureClass, ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { searchHistory } from "../tools/history.js";
+import { provisionBotFolder } from "../bots/files.js";
+import { readSoul } from "../bots/soul.js";
+import { settleSoulWork } from "../bots/soul-fast.js";
+import { applyTaskUpdate } from "../models/tasks.js";
 import { sendConversation, type LoopHost } from "./engine.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -83,6 +90,34 @@ describe("compaction", () => {
       context_summary: SUMMARY,
       summarized_through_seq: oldSeq,
     });
+  });
+
+  it("proposes SOUL changes from the folded history after compaction", async () => {
+    const db = open();
+    const { conversationId } = seedOne(db);
+    const dataDir = mkdtempSync(join(tmpdir(), "maru-compact-soul-"));
+    try {
+      await provisionBotFolder(dataDir, "bot-1", "Bot", "Do chores.");
+      applyTaskUpdate(db, { tier: "fast", model: { account: "acct-1", model: "model-a" } });
+      insertOld(db, conversationId);
+      const requests: ModelRequest[] = [];
+      const base = tooLongThenPong(requests, { n: 0 });
+      const provider: Provider = {
+        ...base,
+        stream: (request) =>
+          (request.system ?? "").startsWith("You keep a bot's SOUL current")
+            ? answer(JSON.stringify({ proposals: [{ section: "outputs", text: "- Reports go in the reports folder." }] }))
+            : base.stream(request, accountFor(), { fetch: () => Promise.reject(new Error("no")) }),
+      };
+      const host = { ...makeHost(db, provider), dataDir };
+      const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: ASK });
+      await settle(db, sent.turn);
+      await settleSoulWork();
+      const soul = readSoul({ db, hub: host.hub, now: host.now, dataDir }, "bot-1");
+      expect(soul.sections.outputs).toBe("- Reports go in the reports folder.");
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   it("does not summarize a one-message conversation that is already too long", async () => {
