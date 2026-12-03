@@ -1,6 +1,6 @@
 # 0055. Bots keep their own SOUL and hand out-of-scope requests to the right bot
 
-- Status: Part A phases 2, 3, and 5 built (#1312). Part B phases 6 and 7 built (#1313). Phase 4 not built
+- Status: Part A phases 2 to 5 built (#1312). Part B phases 6 and 7 built (#1313)
 - Issue: #1312 (SOUL), #1313 (hand-off)
 - Related: ADR [0024](../adr/0024-bot-soul-and-scope-handoff.md), spec [0052](0052-notes-vault.md) (bot memory in the vault, git), spec [0018](0018-bot-first-conversations.md) (bot-to-bot messages, direct-chat handoff), spec [0043](0043-task-models.md) (Fast tier, compaction model), spec [0003](0003-approvals-and-safety.md) (approvals), spec [0039](0039-choice-card.md) (cards), spec [0048](0048-joint-update.md) (feature lists)
 
@@ -147,8 +147,8 @@ It is told to keep each section short, to rewrite a section rather than append t
 
 ### A6. Drafts, compaction, and import
 
-- **New bot.** When a bot is created, a Fast-tier call drafts Role, In scope, and Out of scope from the bot's name and `instructions.md`. It is stored as a `draft` change and follows `soul.apply`. It skips A4 steps 1 and 2, because its only input is what the person wrote. When Fast has no model, the file starts as the empty template, and the first turn's Soul section asks the bot to fill those three sections from its instructions.
-- **Compaction.** When compaction folds a range of history (spec 0043, Fast model), a second Fast call reads the person's messages and the bot's final replies in that range, never tool results, together with the current SOUL. It returns at most three `{ section, text }` proposals. Each one goes through A4 steps 2 to 4 with source `compaction`. A proposal for a standing section is allowed only when the range has a message from the person.
+- **New bot.** When a bot is created, a Fast-tier call (8 second limit, started after `bot.create` returns, so creating a bot never waits for it) drafts Role, In scope, and Out of scope from the bot's name and `instructions.md`. Any other section in the answer is dropped. It is stored as a `draft` change and follows `soul.apply`. It does nothing when `SOUL.md` already has text. It skips A4 steps 1 and 2, because its only input is what the person wrote. When Fast has no model, the file starts as the empty template, and the first turn's Soul section asks the bot to fill those three sections from its instructions.
+- **Compaction.** When compaction folds a range of history (spec 0043, Fast model), a second Fast call, started after the summary is written and not waited for by the turn, reads the person's messages and the bot's final replies in that range, never tool results, together with the current SOUL. It returns at most three `{ section, text }` proposals. Each one goes through A4 steps 2 to 4 with source `compaction`. The call is skipped when the range has no message from the person, so a standing section never changes from bot-only history. A proposal that would pass the size cap, a bad answer, a timeout, and a missing Fast model all change nothing.
 - **Import.** The importer writes the source's `SOUL.md` to `memory/SOUL.md` as it is and stops joining it into `instructions.md`. Its sections are matched by heading name when it is read. Everything else goes into `extra`. The first read takes the file as the starting text, so history starts there. An imported file over the cap is kept as it is, and the next `maru soul set` must shorten it first.
 
 ### A7. Protocol and CLI

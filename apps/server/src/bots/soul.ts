@@ -198,6 +198,48 @@ export async function updateSoul(host: SoulHost, caller: Caller, params: Params<
   });
 }
 
+export interface SoulProposal {
+  readonly botId: string;
+  readonly section: SoulSection;
+  readonly text: string;
+  readonly source: "compaction" | "draft";
+}
+
+export async function proposeSoul(host: SoulHost, proposal: SoulProposal): Promise<SoulChange | null> {
+  return serial(proposal.botId, async () => {
+    if (readBot(host.db, proposal.botId) === null) return null;
+    const current = parseSoul(syncOutside(host, proposal.botId));
+    const before = current.sections[proposal.section];
+    const after = proposal.text.trim();
+    if (after.length === 0 || after === before) return null;
+    try {
+      assertFits(current, proposal.section, after);
+    } catch {
+      return null;
+    }
+    const change = storeChange(host, {
+      botId: proposal.botId,
+      section: proposal.section,
+      before,
+      after,
+      source: proposal.source,
+      turnId: null,
+      key: null,
+      status: "pending",
+    });
+    if (soulApplyMode(host.db) === "approve") {
+      noteChange(host, change, "pending");
+      return change;
+    }
+    try {
+      return await applyChange(host, change);
+    } catch {
+      host.db.prepare("UPDATE soul_changes SET status = 'rejected', decided_at = ? WHERE id = ?").run(host.now().toISOString(), change.id);
+      return null;
+    }
+  });
+}
+
 export async function revertSoul(host: SoulHost, caller: Caller, params: Params<"bot.soul.revert">): Promise<SoulChange> {
   refuseBot(caller, "a bot cannot revert a SOUL change; ask the person");
   requireBot(host.db, params.id);
