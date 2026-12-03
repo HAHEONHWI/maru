@@ -37,6 +37,14 @@ export function createHandoffService(
       ),
     undo: (message, bot) =>
       run(async () => (await source.call('handoff.undo', { message, bot, key: newKey() })).route),
+    hold: (message, hold) =>
+      run(async () => (await source.call('handoff.hold', { message, hold, key: newKey() })).route),
+    setCountdown: (bot, on) =>
+      run(
+        async () =>
+          (await source.call('bot.update', { id: bot, key: newKey(), handoffCountdown: on }))
+            .handoffCountdown !== false,
+      ),
     setMode: (bot, mode) =>
       run(
         async () =>

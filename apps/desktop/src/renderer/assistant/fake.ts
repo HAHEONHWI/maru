@@ -1355,6 +1355,8 @@ const FAKE_HANDOFF_ASKS: Record<FakeHandoffKind, string> = {
   one: 'Can you check my essay outline for history class?',
   two: 'Find two recent papers on sleep and memory, and draft a short post for the team blog.',
   auto: 'Here is the feedback on my physics homework. What should I fix first?',
+  counting: 'Can you check my essay outline for history class?',
+  keep: 'Quick question: is a thesis statement the same as a topic sentence?',
 }
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, label: id }))

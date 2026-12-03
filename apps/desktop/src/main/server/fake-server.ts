@@ -2536,7 +2536,13 @@ export class FakeMaruServer {
         if (change.permission === 'full' && confirm !== 'full-access') {
           return fail('invalid_params', 'full access needs confirm: full-access')
         }
-        this.setSettings(change)
+        const { handoff, ...plain } = change
+        this.setSettings({
+          ...plain,
+          ...(handoff
+            ? { handoff: { default: 'ask', ...this.#settings.handoff, ...handoff } }
+            : {}),
+        })
         this.#settingsKeys.set(key, this.settings())
         return { ok: true, result: this.settings() }
       }

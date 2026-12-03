@@ -13,7 +13,7 @@ import { text } from "../db/rows.js";
 import { applyImageModel, applyTaskUpdate, readTaskModels } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 import { soulApplyMode, writeSoulApplyMode } from "../bots/soul.js";
-import { handoffDefaultMode, writeHandoffDefault } from "../conversations/route.js";
+import { handoffDefaultMode, handoffSecondsSetting, writeHandoffDefault, writeHandoffSeconds } from "../conversations/route.js";
 
 const KEY_LIMIT = 256;
 const updateKeys = new WeakMap<DatabaseSync, Map<string, true>>();
@@ -30,7 +30,7 @@ export function readSettings(db: DatabaseSync): Settings {
     tasks: readTaskModels(db),
     resume: raw.get("resume") !== false,
     soulApply: soulApplyMode(db),
-    handoff: { default: handoffDefaultMode(db) },
+    handoff: { default: handoffDefaultMode(db), afterSeconds: handoffSecondsSetting(db) },
   };
 }
 
@@ -65,7 +65,8 @@ export function updateSettings(db: DatabaseSync, params: Params<"settings.update
       changed = true;
     }
     if (params.soulApply !== undefined && writeSoulApplyMode(db, params.soulApply)) changed = true;
-    if (params.handoff !== undefined && writeHandoffDefault(db, params.handoff.default)) changed = true;
+    if (params.handoff?.default !== undefined && writeHandoffDefault(db, params.handoff.default)) changed = true;
+    if (params.handoff?.afterSeconds !== undefined && writeHandoffSeconds(db, params.handoff.afterSeconds)) changed = true;
     if (changed) appendEvent(db, { type: "settings", ref: "defaults", createdAt: now });
     return readSettings(db);
   });

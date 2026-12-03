@@ -25,6 +25,7 @@ import {
   handoffMode,
   handoffDefault,
   handoffRoute,
+  handoffSeconds,
   soulChange,
   soulSection,
   soulText,
@@ -262,7 +263,7 @@ export const METHODS = {
     result: object({ templates: array(botTemplate) }),
   },
   "bot.update": {
-    params: object({ id, key }, { name: label, ...botSettings, checkIn: nullable(checkInMinutes), handoff: nullable(handoffMode) }),
+    params: object({ id, key }, { name: label, ...botSettings, checkIn: nullable(checkInMinutes), handoff: nullable(handoffMode), handoffCountdown: boolean }),
     result: bot,
   },
   "bot.delete": {
@@ -317,6 +318,10 @@ export const METHODS = {
   },
   "handoff.answer": {
     params: object({ message: id, choice: oneOf(["hand", "keep"] as const), key }),
+    result: object({ route: handoffRoute }),
+  },
+  "handoff.hold": {
+    params: object({ message: id, hold: boolean, key }),
     result: object({ route: handoffRoute }),
   },
   "handoff.undo": {
@@ -704,7 +709,13 @@ export const METHODS = {
         device: nullable(id),
         folder: nullable(filePath),
       },
-      { ...watermark, tasks: taskModels, resume: boolean, soulApply, handoff: object({ default: handoffDefault }) },
+      {
+        ...watermark,
+        tasks: taskModels,
+        resume: boolean,
+        soulApply,
+        handoff: object({ default: handoffDefault }, { afterSeconds: handoffSeconds }),
+      },
     ),
   },
   "settings.update": {
@@ -720,7 +731,7 @@ export const METHODS = {
         image: nullable(chainEntry),
         resume: boolean,
         soulApply,
-        handoff: object({ default: handoffDefault }),
+        handoff: object({}, { default: handoffDefault, afterSeconds: handoffSeconds }),
       },
     ),
     result: settings,

@@ -1,10 +1,12 @@
 /** @vitest-environment jsdom */
 import { FeatureMissingError, type HandoffRoute, type RoutePart } from '@chaeyn/maru-protocol'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MaruServerApi, MaruServerView } from '../../shared/connection'
 import type { HandoffApi, HandoffResult } from '../../shared/handoff'
 import { HandoffRouteRow } from './HandoffRouteRow'
+import { composerActivity } from './composerActivity'
 import { setHandoffApi } from './handoffClient'
 import { listToasts, resetToasts } from './toasts'
 
@@ -51,6 +53,8 @@ function answering(
   const api = {
     answer: vi.fn(async () => result(route)),
     undo: vi.fn(async () => result(route)),
+    hold: vi.fn(async () => result(route)),
+    setCountdown: vi.fn(async () => ({ ok: true as const, value: true })),
     setMode: vi.fn(async () => ({ ok: true as const, value: null })),
   } satisfies HandoffApi
   setHandoffApi(api)
@@ -61,7 +65,13 @@ function decided(route: HandoffRoute, state: RoutePart['state']): HandoffRoute {
   return { ...route, parts: route.parts.map((part) => ({ ...part, state })) }
 }
 
+beforeEach(() => {
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true)
+})
+
 afterEach(() => {
+  composerActivity.set(false)
+  vi.restoreAllMocks()
   cleanup()
   setHandoffApi(null)
   resetToasts()
@@ -158,5 +168,96 @@ describe('hand-off row', () => {
       ]),
     )
     expect(screen.getByRole('button', { name: 'Hand over' })).toBeTruthy()
+  })
+})
+
+describe('hand-off countdown', () => {
+  const counting = (extra: Partial<HandoffRoute> = {}): HandoffRoute => ({
+    ...ask(study),
+    recommendation: 'hand',
+    seconds: 30,
+    ...extra,
+  })
+  const running = counting({ expiresAt: '2099-01-01T00:00:00.000Z' })
+
+  it('asks the server to start the countdown when the chat is in view, and shows it', async () => {
+    const api = answering((sent) => ({ ok: true, value: sent }), running)
+    render(<HandoffRouteRow id="event-1" route={counting()} />)
+    await vi.waitFor(() => expect(api.hold).toHaveBeenCalledWith('msg-user', false))
+    expect(await screen.findByText('Handing over to Study in 30 s')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Hand over now' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Keep here' })).toBeTruthy()
+  })
+
+  it('counts down on the screen', async () => {
+    vi.useFakeTimers()
+    try {
+      const soon = counting({ expiresAt: new Date(Date.now() + 30_000).toISOString() })
+      const api = answering((sent) => ({ ok: true, value: sent }), soon)
+      render(<HandoffRouteRow id="event-1" route={soon} />)
+      expect(screen.getByText('Handing over to Study in 30 s')).toBeTruthy()
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4000)
+      })
+      expect(screen.getByText('Handing over to Study in 26 s')).toBeTruthy()
+      expect(api.hold).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says the card is kept here when the recommendation is to keep it', () => {
+    answering((sent) => ({ ok: true, value: sent }), running)
+    render(<HandoffRouteRow id="event-1" route={{ ...running, recommendation: 'keep' }} />)
+    expect(screen.getByText('Keeping it here in 30 s')).toBeTruthy()
+  })
+
+  it('pauses when the person types in the composer and restarts when they stop', async () => {
+    const api = answering((sent) => ({ ok: true, value: sent }), counting())
+    render(<HandoffRouteRow id="event-1" route={running} />)
+    expect(api.hold).not.toHaveBeenCalled()
+    act(() => composerActivity.set(true))
+    await vi.waitFor(() => expect(api.hold).toHaveBeenLastCalledWith('msg-user', true))
+  })
+
+  it('pauses while the window is hidden', async () => {
+    const api = answering((sent) => ({ ok: true, value: sent }), counting())
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    render(<HandoffRouteRow id="event-1" route={running} />)
+    await vi.waitFor(() => expect(api.hold).toHaveBeenCalledWith('msg-user', true))
+  })
+
+  it('pauses while the app is in the background', async () => {
+    const api = answering((sent) => ({ ok: true, value: sent }), counting())
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false)
+    render(<HandoffRouteRow id="event-1" route={running} />)
+    await vi.waitFor(() => expect(api.hold).toHaveBeenCalledWith('msg-user', true))
+  })
+
+  it('never starts a countdown for a card that waits for an explicit choice', () => {
+    const api = answering((sent) => ({ ok: true, value: sent }), ask(study))
+    render(<HandoffRouteRow id="event-1" route={ask(study)} />)
+    expect(api.hold).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Handing over to/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Hand over' })).toBeTruthy()
+  })
+
+  it('leaves the card alone when the server does not list handoff.hold', async () => {
+    connectedTo(['hello', 'bot.list', 'handoff.answer'])
+    const api = answering((sent) => ({ ok: true, value: sent }), counting())
+    render(<HandoffRouteRow id="event-1" route={counting()} />)
+    expect(await screen.findByRole('button', { name: 'Keep here' })).toBeTruthy()
+    expect(api.hold).not.toHaveBeenCalled()
+  })
+
+  it('offers Undo on a hand-over that the countdown made', () => {
+    const handed: HandoffRoute = {
+      ...ask(study),
+      mode: 'auto',
+      parts: [{ ...study, state: 'handed' }],
+    }
+    answering((sent) => ({ ok: true, value: sent }), handed)
+    render(<HandoffRouteRow id="event-1" route={handed} />)
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
   })
 })

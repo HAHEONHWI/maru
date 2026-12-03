@@ -19,6 +19,7 @@ export type ServerDefaults = {
   resume: boolean
   soulApply: 'auto' | 'approve'
   handoff: HandoffDefault
+  handoffSeconds: number
 }
 
 export type ServerSettingsSnapshot =
@@ -85,7 +86,10 @@ export function serverBotAppearanceParams(edit: Pick<ServerBotEdit, 'avatarId' |
 
 export function parseDefaultsPatch(raw: unknown): ServerDefaultsPatch | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
-  const { permission, effort, device, resume, soulApply, handoff } = raw as Record<string, unknown>
+  const { permission, effort, device, resume, soulApply, handoff, handoffSeconds } = raw as Record<
+    string,
+    unknown
+  >
   const patch: ServerDefaultsPatch = {}
   if (permission !== undefined) {
     if (!isPermissionMode(permission)) return null
@@ -112,6 +116,15 @@ export function parseDefaultsPatch(raw: unknown): ServerDefaultsPatch | null {
   if (handoff !== undefined) {
     if (handoff !== 'ask' && handoff !== 'auto') return null
     patch.handoff = handoff
+  }
+  if (handoffSeconds !== undefined) {
+    if (
+      !Number.isInteger(handoffSeconds) ||
+      (handoffSeconds as number) < 5 ||
+      (handoffSeconds as number) > 300
+    )
+      return null
+    patch.handoffSeconds = handoffSeconds as number
   }
   return Object.keys(patch).length > 0 ? patch : null
 }

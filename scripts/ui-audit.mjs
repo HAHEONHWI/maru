@@ -123,6 +123,8 @@ export const STATES = [
   { id: "chat-handoff-one", scenario: "handoff-one", enter: null, reveal: ".handoff-route" },
   { id: "chat-handoff-two", scenario: "handoff-two", enter: null, reveal: ".handoff-route" },
   { id: "chat-handoff-auto", scenario: "handoff-auto", enter: null, reveal: ".system-line-handoff" },
+  { id: "chat-handoff-counting", scenario: "handoff-counting", enter: null, reveal: ".handoff-route" },
+  { id: "chat-handoff-keep", scenario: "handoff-keep", enter: null, reveal: ".handoff-route" },
   {
     id: "bot-info-rail-long-routines",
     scenario: "long-routines",
@@ -307,6 +309,12 @@ export const STATES = [
     scenario: "server-settings",
     enter: ["settings", "General"],
     reveal: ".settings-group:has(.switch) .settings-row:nth-last-of-type(2)",
+  },
+  {
+    id: "settings-general-handoff-seconds",
+    scenario: "server-settings",
+    enter: ["settings", "General"],
+    reveal: ".settings-group:has(.switch) .settings-row:last-of-type",
   },
   { id: "memory-empty", scenario: "memory-empty", enter: ["memory", "Profile"], reveal: ".memory-settings-panel .settings-group:last-child" },
   { id: "memory-empty-episodic", scenario: "memory-empty", enter: ["memory", "Episodic"], reveal: ".memory-settings-panel .settings-group:last-child" },
@@ -1133,6 +1141,8 @@ export const SCENARIOS = {
   "handoff-one": { messages: 0, query: { fakeHandoff: "one" } },
   "handoff-two": { messages: 0, query: { fakeHandoff: "two" } },
   "handoff-auto": { messages: 0, query: { fakeHandoff: "auto" } },
+  "handoff-counting": { messages: 0, query: { fakeHandoff: "counting" } },
+  "handoff-keep": { messages: 0, query: { fakeHandoff: "keep" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "update-downloading": { messages: 0, query: { fakeUpdate: "downloading" } },
   "update-server-behind": {

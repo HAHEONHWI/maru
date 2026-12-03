@@ -42,3 +42,11 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.handoff-route-countdown {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
