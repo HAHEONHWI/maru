@@ -32,10 +32,6 @@ export const ENGINE_INSTALL: Readonly<Record<WorkerEngineName, EngineInstall>> =
     },
     grok: { command: null, url: "https://x.ai/cli" },
     antigravity: { command: null, url: "https://antigravity.google/download" },
-    cursor: {
-      command: "curl https://cursor.com/install -fsS | bash",
-      url: "https://cursor.com/cli",
-    },
   };
 
 export type InstallOutcome =

@@ -237,10 +237,10 @@ describe("launchWorker and checkWorker", () => {
     expect(lost.progress).toContain("does not exist");
     expect(await checkWorker(world.services, "wrk-lost")).toEqual(lost);
 
-    await record(world, "wrk-cursor", "cursor");
-    const cursor = await launchWorker(world.services, "wrk-cursor", { device: world.primary, folder: world.work });
-    expect(cursor.status).toBe("failed");
-    expect(cursor.progress).toMatch(/^Cursor CLI is not installed on this device\. Checked: .*\/cursor-agent$/);
+    await record(world, "wrk-grok", "grok");
+    const grok = await launchWorker(world.services, "wrk-grok", { device: world.primary, folder: world.work });
+    expect(grok.status).toBe("failed");
+    expect(grok.progress).toMatch(/^Grok Build is not installed on this device\. Checked: .*\/grok$/);
 
     await record(world, "wrk-codex", "codex");
     const codex = await launchWorker(world.services, "wrk-codex", { device: world.primary, folder: world.work });

@@ -71,7 +71,7 @@ describe("formatUsage", () => {
           checkedAt: AT,
         },
         { agent: "codex", device: "Test box", plan: "Free", limits: [{ name: "Codex", usedPercent: 42, resetsAt: null, window: 43_200 }], unknown: null, checkedAt: AT },
-        { agent: "cursor", device: "Test box", plan: "Ultra", limits: [], unknown: "Cursor CLI reports no usage", checkedAt: AT },
+        { agent: "grok", device: "Test box", plan: "Ultra", limits: [], unknown: "Grok Build reports no usage", checkedAt: AT },
       ],
       checkedAt: AT,
     });
@@ -80,7 +80,7 @@ describe("formatUsage", () => {
         "claude  Test box  All models  5-hour  46%  resets 2026-03-10T10:39:00.000Z; Fable  weekly  96%",
         "claude  Test laptop, Test gpu  Max  person@example.com  All models  5-hour  10%",
         "codex  Test box  Free  Codex  30-day  42%",
-        "cursor  Test box  Ultra  unknown  Cursor CLI reports no usage",
+        "grok  Test box  Ultra  unknown  Grok Build reports no usage",
         `checked ${AT}`,
         "",
       ].join("\n"),

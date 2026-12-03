@@ -80,7 +80,7 @@ describe("agents on the daemon", () => {
 
     const missing = await cli(world, ["agent", "connect", world.primary, "cursor"]);
     expect(missing.exitCode).toBe(1);
-    expect(missing.stderr).toContain(`the device ${world.primary} reported no agent cursor`);
+    expect(missing.stderr).toContain(`the device ${world.primary} reported no agent grok`);
     expect((await refusal(() => callMethod(socket, "agent.connect", { device: "dev-missing", name: "claude", key: "k-no" }))).code).toBe("not_found");
   }, 60_000);
 });

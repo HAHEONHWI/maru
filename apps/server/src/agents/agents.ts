@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { Agent, Device, Params } from "@chaeyn/maru-protocol";
+import { engineName, type Agent, type Device, type Params } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, text, textOrNull, type Row } from "../db/rows.js";
 import { readDevice } from "../devices/devices.js";
@@ -36,7 +36,12 @@ export function applyAgentReport(
   connectNew = false,
 ): Agent[] {
   const owner = requireDevice(db, device);
-  const reported = new Map(report.map((entry) => [entry.name, entry]));
+  const reported = new Map<string, AgentReport>();
+  for (const entry of report) {
+    const name = engineName(entry.name);
+    if (name !== entry.name && reported.has(name)) continue;
+    reported.set(name, { ...entry, name });
+  }
   return withTransaction(db, () => {
     const before = listAgents(db, device);
     for (const agent of before) {
@@ -58,12 +63,12 @@ export function applyAgentReport(
 export function connectAgent(db: DatabaseSync, params: Params<"agent.connect">, now: string): Agent {
   const device = requireDevice(db, params.device);
   if (device.revoked) throw new MethodError("conflict", `device ${params.device} is revoked`);
-  return setConnected(db, params.device, params.name, true, now);
+  return setConnected(db, params.device, engineName(params.name), true, now);
 }
 
 export function disconnectAgent(db: DatabaseSync, params: Params<"agent.disconnect">, now: string): Agent {
   requireDevice(db, params.device);
-  return setConnected(db, params.device, params.name, false, now);
+  return setConnected(db, params.device, engineName(params.name), false, now);
 }
 
 export function agentProblem(db: DatabaseSync, device: Device, engine: string | null): string | null {

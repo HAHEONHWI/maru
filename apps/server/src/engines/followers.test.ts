@@ -11,8 +11,8 @@ describe("transcriptFollower", () => {
     expect(transcriptFollower("codex")).toBe(followCodex);
   });
 
-  it("gives none for cursor, an unknown engine and no engine", () => {
-    expect(transcriptFollower("cursor")).toBeNull();
+  it("gives none for grok, an unknown engine and no engine", () => {
+    expect(transcriptFollower("grok")).toBeNull();
     expect(transcriptFollower("nope")).toBeNull();
     expect(transcriptFollower("constructor")).toBeNull();
     expect(transcriptFollower(null)).toBeNull();
@@ -22,8 +22,8 @@ describe("transcriptFollower", () => {
     const bare = { ...ENGINES.claude, transcript: "none" } as const;
     expect(engineCapabilities(bare)).toContain("terminal");
     expect(engineCapabilities(bare)).not.toContain("transcript");
-    expect(ENGINES.cursor.transcript).toBe("live");
-    expect(engineCapabilities(ENGINES.cursor)).not.toContain("terminal");
+    expect(ENGINES.grok.transcript).toBe("live");
+    expect(engineCapabilities(ENGINES.grok)).not.toContain("terminal");
   });
 
   it("has a follower exactly where the description says the transcript is readable", () => {
@@ -39,6 +39,7 @@ describe("workerEngineName", () => {
   it("names the engine of a Worker", () => {
     expect(workerEngineName("claude-code")).toBe("claude");
     expect(workerEngineName("codex")).toBe("codex");
+    expect(workerEngineName("cursor")).toBe("grok");
     expect(workerEngineName("toString")).toBeNull();
     expect(workerEngineName(null)).toBeNull();
   });
@@ -52,8 +53,8 @@ describe("transcriptPlace", () => {
     expect(transcriptPlace("codex", { CODEX_HOME: "/codex" })).toEqual({ root: "/codex/sessions", depth: 3 });
   });
 
-  it("has no folder for cursor or without a home", () => {
-    expect(transcriptPlace("cursor", { HOME: "/home/example" })).toBeNull();
+  it("has no folder for grok or without a home", () => {
+    expect(transcriptPlace("grok", { HOME: "/home/example" })).toBeNull();
     expect(transcriptPlace("claude", {})).toBeNull();
   });
 });

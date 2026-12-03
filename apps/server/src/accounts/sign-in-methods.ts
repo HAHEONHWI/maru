@@ -1,9 +1,9 @@
-import type { Params, Result } from "@chaeyn/maru-protocol";
+import { engineName, type Params, type SignInEngineName, type Result } from "@chaeyn/maru-protocol";
 import type { SpawnPty } from "@chaeyn/maru-runner";
 import { refreshOwnAgents, type DetectHost } from "../agents/detect.js";
 import { newestSeq } from "../db/database.js";
 import { readDevice, readPrimary } from "../devices/devices.js";
-import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName } from "../engines/acp-engines.js";
 import { installEngine } from "../engines/install.js";
 import { ENGINES, type WorkerEngine } from "../engines/worker.js";
 import { noteAccountAdded } from "../models/refresh.js";
@@ -33,7 +33,7 @@ export interface SignInServices extends DetectHost {
   readonly loadPty?: () => Promise<SpawnPty>;
 }
 
-type SignInEngine = NonNullable<Params<"account.signIn">["engine"]>;
+type SignInEngine = SignInEngineName;
 
 const KEY_ENGINES: readonly string[] = [
   ENGINES.codex.label,
@@ -69,6 +69,10 @@ async function chatAccountSignedIn(services: SignInServices, engine: string): Pr
   noteAccountAdded(services, id);
 }
 
+function currentEngine<T extends { readonly engine?: Params<"account.signIn">["engine"] }>(params: T): Omit<T, "engine"> & { readonly engine: Exclude<T["engine"], "cursor"> } {
+  return { ...params, engine: (params.engine === undefined ? undefined : engineName(params.engine)) as Exclude<T["engine"], "cursor"> };
+}
+
 function isAccountEngine(engine: SignInEngine | undefined): boolean {
   return engine === undefined || engine === "claude";
 }
@@ -95,17 +99,12 @@ function deviceRecipe(engine: SignInEngine): DeviceCodeRecipe {
   if (pasted !== null) return pasted;
   const entry = acpEngineEntry(engine);
   const args = entry?.signIn.deviceArgs ?? null;
-  if (entry !== null && args !== null) return acpDeviceRecipe(entry, engineOf(engine), args);
+  if (entry !== null && args !== null) return acpDeviceRecipe(engineOf(engine), args);
   throw new MethodError("invalid_params", `${engineOf(engine).label} has no device-code sign-in`);
 }
 
-function acpDeviceRecipe(entry: AcpEngineEntry, engine: WorkerEngine, args: readonly string[]): DeviceCodeRecipe {
-  return {
-    engine,
-    args,
-    ...(entry.signIn.deviceUserCode === undefined ? {} : { userCode: entry.signIn.deviceUserCode }),
-    ...(entry.signIn.deviceEnv === undefined ? {} : { env: entry.signIn.deviceEnv }),
-  };
+function acpDeviceRecipe(engine: WorkerEngine, args: readonly string[]): DeviceCodeRecipe {
+  return { engine, args };
 }
 
 function requirePrimaryDevice(services: SignInServices, id: string, engine: WorkerEngine): void {
@@ -138,7 +137,8 @@ async function noteOutcome<T extends SignInOutcome | { readonly outcome: "pendin
   return outcome;
 }
 
-export async function signIn(services: SignInServices, params: Params<"account.signIn">): Promise<Result<"account.signIn">> {
+export async function signIn(services: SignInServices, raw: Params<"account.signIn">): Promise<Result<"account.signIn">> {
+  const params = currentEngine(raw);
   if (params.engine === undefined || isAccountEngine(params.engine)) {
     return signInAccount(services.db, params.id, services.runEnv, progressFor(services, params.id, "claude"));
   }
@@ -149,7 +149,8 @@ export async function signIn(services: SignInServices, params: Params<"account.s
   return startDeviceCodeLogin(host, recipe, params.id);
 }
 
-export async function signInCode(services: SignInServices, params: Params<"account.signIn.code">): Promise<Result<"account.signIn.code">> {
+export async function signInCode(services: SignInServices, raw: Params<"account.signIn.code">): Promise<Result<"account.signIn.code">> {
+  const params = currentEngine(raw);
   const pasted = pasteCodeRecipe(params.engine);
   if (pasted !== null) {
     requirePrimaryDevice(services, params.id, pasted.engine);
@@ -161,7 +162,8 @@ export async function signInCode(services: SignInServices, params: Params<"accou
   return signInAccountCode(services.db, params.id, params.code, () => services.now().toISOString());
 }
 
-export async function signInWait(services: SignInServices, params: Params<"account.signIn.wait">): Promise<Result<"account.signIn.wait">> {
+export async function signInWait(services: SignInServices, raw: Params<"account.signIn.wait">): Promise<Result<"account.signIn.wait">> {
+  const params = currentEngine(raw);
   if (isAccountEngine(params.engine)) {
     throw new MethodError("invalid_params", "a Claude Code sign-in finishes with account.signIn.code");
   }
@@ -172,7 +174,8 @@ export async function signInWait(services: SignInServices, params: Params<"accou
   return noteOutcome(services, await waitDeviceCodeLogin(recipe, params.id));
 }
 
-export async function signInWithKey(services: SignInServices, params: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
+export async function signInWithKey(services: SignInServices, raw: Params<"account.signIn.key">): Promise<Result<"account.signIn.key">> {
+  const params = currentEngine(raw);
   const tokenEnv = acpEngineEntry(params.engine)?.signIn.tokenEnv ?? null;
   const pasted = pasteCodeRecipe(params.engine);
   if (pasted !== null && tokenEnv === null) {
@@ -226,7 +229,8 @@ async function storeEngineToken(secrets: SecretStore, engine: string, token: str
   }
 }
 
-export function signInCancel(services: SignInServices, params: Params<"account.signIn.cancel">): Record<string, never> {
+export function signInCancel(services: SignInServices, raw: Params<"account.signIn.cancel">): Record<string, never> {
+  const params = currentEngine(raw);
   if (params.engine === undefined || isAccountEngine(params.engine)) return cancelSignInAccount(services.db, params.id);
   const recipe = deviceRecipe(params.engine);
   requirePrimaryDevice(services, params.id, recipe.engine);
@@ -235,7 +239,7 @@ export function signInCancel(services: SignInServices, params: Params<"account.s
 }
 
 export async function installAgent(services: SignInServices, params: Params<"agent.install">): Promise<Result<"agent.install">> {
-  const outcome = await installEngine(params.name, services.runEnv);
+  const outcome = await installEngine(engineName(params.name), services.runEnv);
   if (outcome.outcome === "ok") await refreshOwnAgents(services);
   return outcome;
 }

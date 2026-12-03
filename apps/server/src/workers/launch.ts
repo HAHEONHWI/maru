@@ -99,7 +99,6 @@ const MIN_WORKER_LIMIT = 2;
 export const ENGINE_MEMORY_FLOOR: Readonly<Record<string, number>> = {
   claude: 2 * BYTES_PER_GIB,
   codex: 2 * BYTES_PER_GIB,
-  cursor: 2 * BYTES_PER_GIB,
   copilot: 2 * BYTES_PER_GIB,
   auggie: 2 * BYTES_PER_GIB,
   kiro: 2 * BYTES_PER_GIB,

@@ -15,7 +15,7 @@ import {
   readEngineFacts,
 } from "./doctor.js";
 
-const LAUNCHERS = ["claude", "codex", "cursor", "copilot", "auggie", "kiro", "grok", "antigravity"] as const;
+const LAUNCHERS = ["claude", "codex", "copilot", "auggie", "kiro", "grok", "antigravity"] as const;
 
 function fakeRunner(answers: Readonly<Record<string, { readonly code: number | null; readonly stdout: string }>>): {
   readonly run: Runner;
@@ -56,8 +56,6 @@ describe("engine checks in maru doctor", () => {
     const { run, calls } = fakeRunner({
       "claude --version": { code: 0, stdout: "9.9.9 (Claude Code)\n" },
       "claude auth status": { code: 0, stdout: "" },
-      "cursor-agent --version": { code: 0, stdout: "2099.01.01-test\n" },
-      "cursor-agent status --format json": { code: 0, stdout: '{"status":"unauthenticated","isAuthenticated":false,"message":"Not logged in"}\n' },
       "copilot --version": { code: 0, stdout: "1.0.0-test\n" },
       "kiro-cli --version": { code: 0, stdout: "kiro-cli 3.5.0-test\n" },
       "grok --version": { code: 0, stdout: "grok 1.0.0-test (abc1234) [stable]\n" },
@@ -68,7 +66,6 @@ describe("engine checks in maru doctor", () => {
       [
         "ok engine-claude: Claude Code 9.9.9 (Claude Code), signed in; modes read-only, guarded, workspace, full; capabilities steer, stop, rerun, terminal, transcript",
         "ok engine-codex: Codex is not installed; modes read-only, workspace, full; capabilities steer, stop, rerun, terminal, transcript",
-        "ok engine-cursor: Cursor CLI 2099.01.01-test, signed out; modes guarded; capabilities steer, stop, rerun, transcript",
         "ok engine-copilot: GitHub Copilot 1.0.0-test, sign-in unknown; modes guarded; capabilities steer, stop, rerun, transcript",
         "ok engine-auggie: Auggie is not installed; modes guarded; capabilities steer, stop, rerun, transcript",
         "ok engine-kiro: Kiro kiro-cli 3.5.0-test, sign-in unknown; modes guarded; capabilities steer, stop, rerun, transcript",
@@ -83,8 +80,8 @@ describe("engine checks in maru doctor", () => {
 
   it("fails doctor when an engine breaks the contract", async () => {
     const { run } = fakeRunner({});
-    const checks = await checkEngines(["claude", "cursor", "copilot"], run);
-    expect(checks.map((check) => check.ok)).toEqual([true, false, true, true, false, false, false, false]);
+    const checks = await checkEngines(["claude", "grok", "copilot"], run);
+    expect(checks.map((check) => check.ok)).toEqual([true, false, true, false, false, true, false]);
     expect(checks[1]).toEqual({ name: "engine-codex", ok: false, detail: "contract broken: no launcher" });
     expect(doctorExitCode(checks)).toBe(1);
   });
@@ -97,10 +94,10 @@ describe("engine checks in maru doctor", () => {
 
   it("joins several contract problems", () => {
     const facts = { installed: false, version: null, signIn: "unknown" } as const;
-    expect(engineCheck(ENGINES.cursor, facts, ["no launcher", "no permission mode"]).detail).toBe(
+    expect(engineCheck(ENGINES.grok, facts, ["no launcher", "no permission mode"]).detail).toBe(
       "contract broken: no launcher; no permission mode",
     );
-    expect(engineDetail(ENGINES.cursor, facts)).toBe("Cursor CLI is not installed; modes guarded; capabilities steer, stop, rerun, transcript");
+    expect(engineDetail(ENGINES.grok, facts)).toBe("Grok Build is not installed; modes guarded; capabilities steer, stop, rerun, transcript");
   });
 });
 

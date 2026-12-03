@@ -114,14 +114,6 @@ export function parseCodexRateLimits(result: unknown, now: Date): CodexUsage {
   return { plan: planLabel(plan), limits: windows };
 }
 
-export function parseCursorPlan(output: string): string | null {
-  try {
-    return text(record(JSON.parse(output))?.["subscriptionTier"]);
-  } catch {
-    return null;
-  }
-}
-
 export type GrokUsage = { readonly plan: string | null; readonly limits: UsageLimit[]; readonly unknown: string | null };
 
 const GROK_TEAM = "Usage limits are managed by your team";
@@ -174,30 +166,6 @@ export function parseClaudeControl(result: unknown): ClaudeControl {
     }
   }
   return { plan, limits, answered: true };
-}
-
-const CURSOR_FIGURES = [
-  ["totalPercentUsed", "Overall"],
-  ["autoPercentUsed", "Cursor Models"],
-  ["apiPercentUsed", "Other Models"],
-] as const;
-
-export function parseCursorPeriod(result: unknown): UsageLimit[] {
-  const body = record(result);
-  const plan = record(body?.["planUsage"]);
-  if (body === null || plan === null) return [];
-  const start = epochMillis(body["billingCycleStart"]);
-  const end = epochMillis(body["billingCycleEnd"]);
-  const resetsAt = end === null ? null : new Date(end).toISOString();
-  const span = start !== null && end !== null && end > start ? Math.round((end - start) / 60_000) : null;
-  const window = span !== null && span >= 1 && span <= MAX_WINDOW ? span : null;
-  const limits: UsageLimit[] = [];
-  for (const [key, name] of CURSOR_FIGURES) {
-    const used = plan[key];
-    if (typeof used !== "number" || !Number.isFinite(used)) continue;
-    limits.push({ name, usedPercent: clampPercent(used), resetsAt, window });
-  }
-  return limits;
 }
 
 export function parseGrokBilling(result: unknown): GrokUsage {
@@ -304,8 +272,3 @@ function isoMillis(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function epochMillis(value: unknown): number | null {
-  const raw = typeof value === "number" ? value : typeof value === "string" && /^\d{1,16}$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
-  if (!Number.isFinite(raw) || raw <= 0) return null;
-  return raw >= 1e12 ? raw : raw * 1000;
-}

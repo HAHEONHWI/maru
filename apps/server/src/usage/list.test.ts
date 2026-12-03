@@ -16,14 +16,13 @@ const START = Date.parse("2026-03-10T09:00:00.000Z");
 const OUTPUTS: Readonly<Record<string, string>> = {
   "/fake/claude -p /usage": "Current session: 46% used · resets 11pm (UTC)\nCurrent week (Fable): 96% used\n",
   "/fake/agy -p /quota": "Gemini Models\tWeekly Limit Remaining\t87%\t2026-03-16T06:52:52Z\n",
-  "/fake/cursor-agent about --format json": JSON.stringify({ subscriptionTier: "Ultra" }),
 };
 
 function setup(
   installed: readonly string[],
   outputs: Readonly<Record<string, string>> = OUTPUTS,
   errors: Readonly<Record<string, string>> = {},
-  extra: Partial<Pick<UsageDeps, "claudeControl" | "cursorPeriod" | "grokBilling" | "codexRateLimits" | "antigravityQuota">> = {},
+  extra: Partial<Pick<UsageDeps, "claudeControl" | "grokBilling" | "codexRateLimits" | "antigravityQuota">> = {},
 ) {
   const db = openDatabase(":memory:");
   migrate(db);
@@ -46,7 +45,6 @@ function setup(
       return Promise.resolve({ rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300 }, planType: "pro" } });
     },
     claudeControl: () => Promise.resolve(null),
-    cursorPeriod: () => Promise.resolve({}),
     grokBilling: () => Promise.reject(new Error("not signed in")),
     antigravityQuota: () => Promise.reject(new Error("not signed in")),
     ...extra,
@@ -183,18 +181,17 @@ describe("background usage reads", () => {
 
 describe("listUsage", () => {
   it("reports every agent, and says why when an agent has no figures", async () => {
-    const { services } = setup(["claude", "codex", "cursor-agent", "agy"]);
+    const { services } = setup(["claude", "codex", "agy"]);
     const { agents, checkedAt } = await settled(services);
     expect(checkedAt).toBe("2026-03-10T09:00:00.000Z");
     expect(agents.map((agent) => [agent.agent, agent.plan, agent.limits.length, agent.unknown])).toEqual([
       ["claude", null, 2, null],
       ["codex", "Pro", 1, null],
-      ["cursor", "Ultra", 0, "Cursor CLI reports no usage"],
       ["grok", null, 0, "Not installed"],
       ["antigravity", null, 1, null],
     ]);
     expect(agents[0]?.limits[0]).toEqual({ name: "All models", usedPercent: 46, resetsAt: "2026-03-10T23:00:00.000Z", window: 300 });
-    expect(agents[4]?.limits[0]).toMatchObject({ name: "Gemini", usedPercent: 13 });
+    expect(agents[3]?.limits[0]).toMatchObject({ name: "Gemini", usedPercent: 13 });
   });
 
   it("names a CLI that fails, prints nothing usable, or has no usage command as unknown", async () => {
@@ -254,15 +251,12 @@ describe("listUsage", () => {
     expect(runs).not.toContain("/fake/claude -p /usage");
   });
 
-  it("reads Cursor and Grok figures from their session calls", async () => {
-    const end = Date.parse("2026-12-01T00:00:00.000Z");
-    const start = Date.parse("2026-11-24T00:00:00.000Z");
+  it("reads Grok figures from its session call", async () => {
     const { services, runs } = setup(
-      ["cursor-agent", "grok"],
+      ["grok"],
       OUTPUTS,
       {},
       {
-        cursorPeriod: () => Promise.resolve({ billingCycleStart: start, billingCycleEnd: end, planUsage: { totalPercentUsed: 20 } }),
         grokBilling: () =>
           Promise.resolve({
             config: {
@@ -273,11 +267,6 @@ describe("listUsage", () => {
       },
     );
     const { agents } = await settled(services);
-    expect(agents.find((agent) => agent.agent === "cursor")).toMatchObject({
-      plan: "Ultra",
-      unknown: null,
-      limits: [{ name: "Overall", usedPercent: 20, window: 10_080 }],
-    });
     expect(agents.find((agent) => agent.agent === "grok")).toMatchObject({
       unknown: null,
       limits: [{ name: "Weekly", usedPercent: 34, window: 10_080 }],
@@ -292,12 +281,6 @@ describe("listUsage", () => {
       "Switch your xAI account to Privacy Mode to show Grok usage limits.",
     );
     expect(runs).not.toContain("/fake/grok usage --json");
-  });
-
-  it("says when Cursor has no stored session", async () => {
-    const { services } = setup(["cursor-agent"], {}, {}, { cursorPeriod: () => Promise.reject(new Error("not signed in")) });
-    const { agents } = await settled(services);
-    expect(agents.find((agent) => agent.agent === "cursor")?.unknown).toBe("Not signed in");
   });
 
   it("reads Grok on the gpu device when that is where it is signed in", async () => {

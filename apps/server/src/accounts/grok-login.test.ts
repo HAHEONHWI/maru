@@ -72,6 +72,14 @@ describe("Grok Build sign-in driven by Maru Server", () => {
     ]);
   });
 
+  it("takes the engine name cursor from an older app as Grok Build", async () => {
+    const world = await bootCopilotWorld(true, "approve", "grok");
+    const started = await callMethod(world.daemon.socketPath, "account.signIn", { id: world.primary, engine: "cursor" }, 30_000);
+    expect(started).toEqual({ url: GROK_DEVICE_URL, userCode: GROK_USER_CODE, signIn: expect.stringMatching(/^sgn-/) as unknown });
+    expect(world.record.spawned[0]).toMatchObject({ file: join(world.box, "bin", "grok"), args: ["login", "--device-auth"] });
+    expect(await callMethod(world.daemon.socketPath, "account.signIn.wait", { id: world.primary, engine: "cursor" }, 60_000)).toEqual({ outcome: "ok" });
+  });
+
   it("reports a failed CLI in its own words and cancels an open sign-in", async () => {
     const world = await bootCopilotWorld(true, "deny", "grok");
     await callMethod(world.daemon.socketPath, "account.signIn", { id: world.primary, engine: "grok" }, 30_000);

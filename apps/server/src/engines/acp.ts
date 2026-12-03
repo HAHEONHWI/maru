@@ -16,11 +16,6 @@ const DEFAULT_MODES = { guarded: [] } as const;
 const RUNNING_TITLE = /^Run(?:ning)? (\S+?)\??$/;
 const MCP_TITLE = /^mcp_([^_]+)_(.+)$/;
 
-export type AcpStatus = {
-  readonly args: readonly string[];
-  readonly signedInField: string;
-};
-
 export type AcpEngineConfig = {
   readonly name: string;
   readonly label: string;
@@ -29,7 +24,6 @@ export type AcpEngineConfig = {
   readonly installDirs?: readonly string[];
   readonly versionArgs?: readonly string[];
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
-  readonly status?: AcpStatus;
   readonly authMethod?: string;
   readonly authMethods?: readonly string[];
   readonly detachedRequests?: boolean;
@@ -114,8 +108,7 @@ export function acpEngine(config: AcpEngineConfig): WorkerEngine {
     bin,
     installDirs: config.installDirs ?? [],
     versionArgs: config.versionArgs ?? ["--version"],
-    signInArgs: config.status?.args ?? null,
-    ...(config.status === undefined ? {} : { signInField: config.status.signedInField }),
+    signInArgs: null,
     transcript: "live",
     modes: config.modes ?? DEFAULT_MODES,
   };

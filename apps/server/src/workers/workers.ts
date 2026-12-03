@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   array,
+  engineName,
   parse,
   worker as workerSchema,
   workerRequest,
@@ -277,7 +278,7 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
     owner.conversationId,
     owner.turnId,
     params.kind,
-    params.engine ?? null,
+    params.engine === undefined ? null : engineName(params.engine),
     params.prompt,
     status,
     params.title,

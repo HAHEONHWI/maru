@@ -1179,6 +1179,15 @@ CREATE TABLE handoff_choices (
 CREATE INDEX handoff_choices_bot ON handoff_choices (bot_id, created_at);
 `;
 
+const CURSOR_IS_GROK_SQL = `
+UPDATE workers SET engine = 'grok' WHERE engine = 'cursor';
+UPDATE device_workers SET engine = 'grok' WHERE engine = 'cursor';
+UPDATE OR IGNORE agents SET name = 'grok' WHERE name = 'cursor';
+DELETE FROM agents WHERE name = 'cursor';
+UPDATE OR IGNORE settings SET key = 'engine.grok.' || substr(key, 15) WHERE key LIKE 'engine.cursor.%';
+DELETE FROM settings WHERE key LIKE 'engine.cursor.%';
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1446,6 +1455,11 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 52,
     name: "handoff_countdown",
     sql: "ALTER TABLE bots ADD COLUMN handoff_countdown INTEGER CHECK (handoff_countdown IN (0, 1));",
+  },
+  {
+    version: 53,
+    name: "cursor_is_grok",
+    sql: CURSOR_IS_GROK_SQL,
   },
 ];
 

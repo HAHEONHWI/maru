@@ -56,10 +56,6 @@ export function grokBillingScript(): string {
   return nodeProgram(grokSource());
 }
 
-export function cursorPeriodScript(): string {
-  return nodeProgram(cursorSource());
-}
-
 export function antigravityQuotaScript(bin: string): string {
   return nodeProgram(antigravitySource(), `MARU_BIN=${shellQuote(bin)}\nexport MARU_BIN\n`);
 }
@@ -93,12 +89,6 @@ export function sshUsageDeps(host: string, run: SshScript, now: () => Date): Usa
       return frame.value;
     },
     claudeControl: () => Promise.resolve(null),
-    cursorPeriod: async () => {
-      const frame = await framed(run, host, cursorPeriodScript());
-      if (frame.kind === "signed-out") throw new Error("not signed in");
-      if (frame.kind !== "json") throw new Error("the usage request failed");
-      return frame.value;
-    },
     grokBilling: async () => {
       const frame = await framed(run, host, grokBillingScript());
       if (frame.kind === "privacy") throw new Error("privacy mode");
@@ -122,7 +112,6 @@ export function usageNodeSource(script: string): string | null {
 }
 
 export function remoteAgentBin(agent: UsageAgentName): string {
-  if (agent === "cursor") return "cursor-agent";
   if (agent === "antigravity") return "agy";
   return agent;
 }
@@ -208,73 +197,6 @@ function main() {
   req.on("error", () => finish("failed", ""));
   req.setTimeout(15000, () => { req.destroy(); finish("failed", ""); });
   req.end();
-}
-main();
-`;
-}
-
-function cursorSource(): string {
-  return String.raw`
-const fs = require("node:fs");
-const http = require("node:http");
-const https = require("node:https");
-const os = require("node:os");
-const path = require("node:path");
-let done = false;
-function finish(status, body) {
-  if (done) return;
-  done = true;
-  process.stdout.write("${FRAME} " + status + "\n" + (body || ""), () => process.exit(0));
-}
-function home() {
-  return (process.env.HOME || process.env.USERPROFILE || os.homedir() || "").trim();
-}
-function authFile() {
-  const dir = home();
-  if (process.platform === "win32") {
-    const base = (process.env.APPDATA || "").trim() || path.join(dir, "AppData", "Roaming");
-    return path.join(base, "Cursor", "auth.json");
-  }
-  if (process.platform === "darwin") return path.join(dir, ".cursor", "auth.json");
-  const base = (process.env.XDG_CONFIG_HOME || "").trim() || path.join(dir, ".config");
-  return path.join(base, "cursor", "auth.json");
-}
-function main() {
-  let raw = "";
-  try { raw = fs.readFileSync(authFile(), "utf8"); } catch { finish("signed-out", ""); return; }
-  if (!raw || raw.length > 1000000) { finish("signed-out", ""); return; }
-  let token = "";
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.accessToken === "string") token = parsed.accessToken.trim();
-  } catch { finish("signed-out", ""); return; }
-  if (!token) { finish("signed-out", ""); return; }
-  const endpoint = ((process.env.CURSOR_API_ENDPOINT || "https://api2.cursor.sh").trim() || "https://api2.cursor.sh").replace(/\/$/, "");
-  const url = endpoint + "/aiserver.v1.DashboardService/GetCurrentPeriodUsage";
-  const lib = url.startsWith("https:") ? https : http;
-  const req = lib.request(url, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "connect-protocol-version": "1",
-      "x-cursor-client-type": "cli",
-      authorization: "Bearer " + token,
-    },
-  }, (res) => {
-    const chunks = [];
-    let size = 0;
-    res.on("data", (chunk) => {
-      size += chunk.length;
-      if (size <= 1000000) chunks.push(chunk);
-    });
-    res.on("end", () => {
-      if (size > 1000000 || res.statusCode !== 200) { finish("failed", ""); return; }
-      finish("0", Buffer.concat(chunks).toString("utf8"));
-    });
-  });
-  req.on("error", () => finish("failed", ""));
-  req.setTimeout(15000, () => { req.destroy(); finish("failed", ""); });
-  req.end("{}");
 }
 main();
 `;

@@ -22,11 +22,6 @@ export const KIRO_USER_CODE = "WXYZ-5678";
 export const GROK_DEVICE_URL = "https://accounts.x.ai/oauth2/device?user_code=ABCD-1234";
 export const GROK_USER_CODE = "ABCD-1234";
 
-export const CURSOR_LOGIN_URL =
-  "https://cursor.com/loginDeepControl?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli";
-export const CURSOR_SIGNED_OUT = '{"status":"unauthenticated","isAuthenticated":false,"hasAccessToken":false,"hasRefreshToken":false,"message":"Not logged in"}';
-export const CURSOR_SIGNED_IN = '{"status":"authenticated","isAuthenticated":true,"hasAccessToken":true,"hasRefreshToken":true,"message":"Logged in"}';
-
 export const ANTIGRAVITY_LOGIN_URL = `https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=test-client.example.com&code_challenge=test-challenge&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fexample.com%2Fcallback&response_type=code&scope=test-scope&state=${"s".repeat(520)}`;
 
 function wrapSignInUrl(url: string): string {
@@ -146,11 +141,6 @@ const DEVICE_OUTPUT: Readonly<Partial<Record<AcpEngineName, readonly string[]>>>
     "Confirm this code in your browser:\\r\\n  ABCD-",
     "1234\\r\\nOnly continue with a code you requested. Don'\\''t share it with anyone.\\r\\nWaiting for authorization...\\r\\n",
   ],
-  cursor: [
-    "Starting login process...\\r\\nAuthenticating with Cursor...\\r\\n",
-    "Waiting for browser authentication...\\r\\nOpen a browser and navigate to this link: https://cursor.com/loginDeepCon",
-    "trol?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli\\r\\n",
-  ],
 };
 
 function fakeCli(engine: AcpEngineName, agent: string): string {
@@ -159,15 +149,12 @@ function fakeCli(engine: AcpEngineName, agent: string): string {
   const device = output.map((chunk) => `printf '${chunk}'`).join("\n  sleep 0.1\n  ");
   const pasted = entry.signIn.pasteCodeArgs;
   const paste = pasted === undefined ? "" : `if [ "$*" = "${pasted.join(" ")}" ]; then exec "${process.execPath}" "$dir/fake-paste-login.mjs"; fi\n`;
-  const status = entry.status === undefined
-    ? ""
-    : `if [ "$*" = "${entry.status.args.join(" ")}" ]; then if [ -f "$dir/signed-in" ]; then echo '${CURSOR_SIGNED_IN}'; else echo '${CURSOR_SIGNED_OUT}'; fi; exit 0; fi\n`;
   return `#!/bin/sh
 dir="$MARU_FAKE_DIR"
 echo "$@" >> "$dir/argv"
 if [ "$1" = "--version" ]; then echo "1.0.0-test"; exit 0; fi
 if [ "$*" = "${entry.command.slice(1).join(" ")}" ]; then exec "${process.execPath}" "${agent}"; fi
-${paste}${status}if [ "$*" = "${(entry.signIn.deviceArgs ?? []).join(" ")}" ]; then
+${paste}if [ "$*" = "${(entry.signIn.deviceArgs ?? []).join(" ")}" ]; then
   mode=$(cat "$dir/mode")
   printf '%s' "\${NO_OPEN_BROWSER:-unset}" > "$dir/no-open-browser"
   ${device}
