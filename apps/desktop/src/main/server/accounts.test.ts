@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign as signBytes } from 'node:crypto'
-import type { Account } from '@chaeyn/maru-protocol'
+import { FeatureMissingError, type Account } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MaruServerStatus } from '../../shared/connection'
 import {
@@ -386,5 +386,155 @@ describe('freeAccountId', () => {
       ['claude-claude-2', {}],
     ])
     expect(freeAccountId(taken, 'claude-claude')).toBe('claude-claude-3')
+  })
+})
+
+describe('Claude sign-in when the CLI is not installed', () => {
+  const CHECKED = 'Checked: ~/.local/bin/claude, /usr/local/bin/claude'
+  const missing = Object.assign(
+    new Error(`Claude Code isn't installed on this device.\n${CHECKED}`),
+    {
+      code: 'unavailable',
+    },
+  )
+
+  function world(install: unknown) {
+    const calls: string[] = []
+    let installed = false
+    const account = {
+      kind: 'subscription',
+      id: 'claude-test',
+      label: 'Claude',
+      status: 'signed-out',
+      skipUntil: null,
+      error: null,
+      engine: 'claude',
+    }
+    const call = (method: string): Promise<unknown> => {
+      calls.push(method)
+      if (method === 'account.list') return Promise.resolve({ accounts: [account] })
+      if (method === 'agent.list') return Promise.resolve({ agents: [] })
+      if (method === 'device.list') return Promise.resolve({ devices: [] })
+      if (method === 'agent.install') {
+        if (install instanceof Error) return Promise.reject(install)
+        installed = (install as { outcome: string }).outcome === 'ok'
+        return Promise.resolve(install)
+      }
+      if (method === 'account.signIn') {
+        if (!installed) return Promise.reject(missing)
+        return Promise.resolve({
+          url: 'https://claude.example.com/oauth/authorize?x=1',
+          signIn: 'sgn-1',
+        })
+      }
+      if (method === 'account.test') return new Promise(() => undefined)
+      return Promise.resolve({})
+    }
+    const source: ServerAccountSource = {
+      serverId: 'mac',
+      url: () => 'ws://127.0.0.1:4777',
+      isConnected: () => true,
+      call: call as ServerAccountSource['call'],
+      onEvent: () => () => undefined,
+      onStatusChange: () => () => undefined,
+    }
+    return {
+      calls,
+      service: createServerAccountsService({ sources: [source], platform: 'darwin' }),
+    }
+  }
+
+  const phaseOf = (service: ReturnType<typeof world>['service']) =>
+    service.snapshot().signingIn.find((entry) => entry.accountId === 'claude-test')?.phase
+
+  it('shows an install state with the install command and the checked paths, not an error', async () => {
+    const { calls, service } = world({ outcome: 'ok' })
+    try {
+      await vi.waitFor(async () =>
+        expect((await service.signIn({ serverId: 'mac', accountId: 'claude-test' })).ok).toBe(true),
+      )
+      await vi.waitFor(() =>
+        expect(phaseOf(service)).toEqual({
+          phase: 'not-installed',
+          details: CHECKED,
+          command: 'curl -fsSL https://claude.ai/install.sh | bash',
+        }),
+      )
+      expect(service.snapshot().notices).toEqual([])
+      expect(calls).not.toContain('agent.install')
+    } finally {
+      service.stop()
+    }
+  })
+
+  it('installs on the press of Install, then continues the sign-in without a second click', async () => {
+    const { calls, service } = world({ outcome: 'ok' })
+    try {
+      await vi.waitFor(async () =>
+        expect(
+          (await service.signIn({ serverId: 'mac', accountId: 'claude-test', intent: 'install' }))
+            .ok,
+        ).toBe(true),
+      )
+      await vi.waitFor(() =>
+        expect(phaseOf(service)).toEqual({
+          phase: 'waiting-for-code',
+          url: 'https://claude.example.com/oauth/authorize?x=1',
+        }),
+      )
+      expect(calls.indexOf('agent.install')).toBeLessThan(calls.lastIndexOf('account.signIn'))
+    } finally {
+      service.stop()
+    }
+  })
+
+  it('keeps the install state with the reason and the vendor link when the install fails', async () => {
+    const failed = {
+      outcome: 'failed',
+      error: 'The installer for Claude Code could not reach the network.',
+      url: 'https://docs.claude.com/en/docs/claude-code/setup',
+    }
+    const { calls, service } = world(failed)
+    try {
+      await vi.waitFor(async () =>
+        expect(
+          (await service.signIn({ serverId: 'mac', accountId: 'claude-test', intent: 'install' }))
+            .ok,
+        ).toBe(true),
+      )
+      await vi.waitFor(() =>
+        expect(phaseOf(service)).toEqual({
+          phase: 'not-installed',
+          details: '',
+          command: 'curl -fsSL https://claude.ai/install.sh | bash',
+          failure: { text: failed.error, url: failed.url },
+        }),
+      )
+      expect(calls.filter((method) => method === 'account.signIn')).toEqual([])
+    } finally {
+      service.stop()
+    }
+  })
+
+  it('tells an older server needs an update instead of showing the raw method error', async () => {
+    const { service } = world(new FeatureMissingError({ side: 'server', feature: 'agent.install' }))
+    try {
+      await vi.waitFor(async () =>
+        expect(
+          (await service.signIn({ serverId: 'mac', accountId: 'claude-test', intent: 'install' }))
+            .ok,
+        ).toBe(true),
+      )
+      await vi.waitFor(() =>
+        expect(phaseOf(service)).toEqual({
+          phase: 'not-installed',
+          details: '',
+          command: 'curl -fsSL https://claude.ai/install.sh | bash',
+          failure: { text: 'This needs a newer Maru Server. Update Maru Server.' },
+        }),
+      )
+    } finally {
+      service.stop()
+    }
   })
 })

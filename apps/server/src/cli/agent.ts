@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Agent } from "@chaeyn/maru-protocol";
+import type { Agent, Params } from "@chaeyn/maru-protocol";
 import { detectAgents } from "../agents/detect.js";
 import type { AgentReport } from "../agents/agents.js";
 import { engineRunner } from "../engines/worker.js";
@@ -10,6 +10,7 @@ import { deviceIdFor } from "./device-ref.js";
 export { AGENT_USAGE, parseAgentArgs, type AgentArgs } from "./agent-args.js";
 
 const DETECT_TIMEOUT_MS = 30_000;
+const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
 
 export async function runAgent(args: AgentArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
   if (args.action === "ls") {
@@ -22,6 +23,12 @@ export async function runAgent(args: AgentArgs, socketPath: string, env?: NodeJS
     const agents = await detectAgents(engineRunner(env ?? process.env));
     await callMethod(socketPath, "agent.report", { agents }, DETECT_TIMEOUT_MS, env);
     return formatReports(agents);
+  }
+  if (args.action === "install") {
+    const name = args.name as Params<"agent.install">["name"];
+    const outcome = await callMethod(socketPath, "agent.install", { name }, INSTALL_TIMEOUT_MS, env);
+    if (outcome.outcome === "failed") throw new Error(`${outcome.error} Install page: ${outcome.url}`);
+    return `installed ${name}\n`;
   }
   const params = { device: args.device, name: args.name, key: randomUUID() };
   if (args.action === "connect") {

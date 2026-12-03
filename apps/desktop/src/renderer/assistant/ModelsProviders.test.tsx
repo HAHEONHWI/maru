@@ -156,6 +156,39 @@ describe('Models providers', () => {
     if (input) await api.cancel(input)
   })
 
+  it('guides a missing Claude Code install, then installs and continues the sign-in from the same row', async () => {
+    const api = createFakeSubscriptions({ signIn: 'not-installed' })
+    const signIn = vi.spyOn(api, 'signIn')
+    await mount(api)
+    const claude = () => row('Subscription · Claude Pro')
+    await screen.findByText('Subscription · Claude Pro')
+    await openMenu(claude(), 'Claude actions')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }))
+    await vi.waitFor(() => expect(within(claude()).getByText('Signed out')).toBeTruthy())
+    await openMenu(claude(), 'Claude actions')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign in again' }))
+    await vi.waitFor(() => expect(within(claude()).getByText(/isn't installed on/)).toBeTruthy())
+    expect(claude().querySelector('.models-signin-message')?.textContent).toMatch(
+      /^Claude Code isn't installed on .+\.$/,
+    )
+    expect(
+      within(claude())
+        .getByText(/\/opt\/homebrew\/bin/)
+        .closest('details'),
+    ).not.toBeNull()
+    expect(within(claude()).getByText('Details').closest('details')?.textContent).toContain(
+      '~/.local/bin/claude',
+    )
+    expect(
+      within(claude()).getByText('curl -fsSL https://claude.ai/install.sh | bash'),
+    ).toBeTruthy()
+    expect(within(claude()).getByRole('button', { name: 'Copy command' })).toBeTruthy()
+    fireEvent.click(within(claude()).getByRole('button', { name: 'Install' }))
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledTimes(2))
+    expect(signIn.mock.calls[1]?.[0]).toMatchObject({ intent: 'install' })
+    await api.cancel(signIn.mock.calls[1]?.[0] ?? { serverId: '', accountId: '' })
+  })
+
   it('renames a Claude subscription from the row menu', async () => {
     const api = createFakeSubscriptions()
     const rename = vi.spyOn(api, 'rename')

@@ -219,7 +219,7 @@ describe("Claude subscription sign-in driven by Maru Server", () => {
     await expect(callMethod(daemon.socketPath, "account.signIn", { id: "nobody" })).rejects.toThrow(/no account nobody/);
     setClaudeLoginCommand(["maru-test-no-such-claude-binary"]);
     await expect(callMethod(daemon.socketPath, "account.signIn", { id: "claude" })).rejects.toThrow(
-      /^Claude Code is not installed on this device\. Checked: .*\/maru-test-no-such-claude-binary, /,
+      /^Claude Code isn't installed on this device\.\nChecked: .*\/maru-test-no-such-claude-binary, /,
     );
   });
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { EventData } from "@chaeyn/maru-protocol";
-import { notInstalledText, resolveEngine, withBinDir, type EngineBinary } from "../engines/resolve.js";
+import { notInstalledDetail, resolveEngine, withBinDir, type EngineBinary } from "../engines/resolve.js";
 import { MethodError } from "../protocol/errors.js";
 
 export const SIGN_IN_SESSION_MS = 15 * 60 * 1000;
@@ -195,6 +195,6 @@ export interface EngineCommand {
 
 export async function requireEngineCommand(engine: EngineBinary, env: NodeJS.ProcessEnv): Promise<EngineCommand> {
   const located = await resolveEngine(engine, env);
-  if (!located.found) throw new MethodError("unavailable", notInstalledText(engine, located.checked));
+  if (!located.found) throw new MethodError("unavailable", notInstalledDetail(engine, located.checked, env["HOME"]));
   return { path: located.path, env: withBinDir(env, located.path) };
 }

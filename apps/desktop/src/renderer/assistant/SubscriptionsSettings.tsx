@@ -10,6 +10,7 @@ import {
   signInRowView,
   subscriptionEngineSpec,
   actionErrorText,
+  engineCliName,
   type EngineCliState,
   type HttpProvider,
   type SubscriptionAccountGroup,
@@ -140,7 +141,9 @@ function useNow(active: boolean): number {
 function planText(device: SubscriptionDeviceState, view: SignInRowView | null, now: number) {
   if (view) {
     const startedAt =
-      device.signIn?.phase?.phase === 'on-device' ? null : (device.signIn?.startedAt ?? null)
+      device.signIn?.phase?.phase === 'on-device' || device.signIn?.phase?.phase === 'not-installed'
+        ? null
+        : (device.signIn?.startedAt ?? null)
     return startedAt === null ? view.text : `${view.text} ${formatElapsed(now - startedAt)}`
   }
   if (device.planShared === true) return t('models.subs.planShared')
@@ -160,12 +163,14 @@ function SignInPanel({
   view,
   onSubmitCode,
   onCheck,
+  onInstall,
   onUseApiKey,
 }: {
   device: SubscriptionDeviceState
   view: SignInRowView
   onSubmitCode(code: string): Promise<SubscriptionActionResult>
   onCheck(): Promise<SubscriptionActionResult>
+  onInstall(): Promise<SubscriptionActionResult>
   onUseApiKey?(): void
 }) {
   const t = useT()
@@ -182,11 +187,15 @@ function SignInPanel({
     [],
   )
 
-  if (!view.panel || (view.panel !== 'on-device' && !view.url)) return null
+  if (!view.panel || (view.panel !== 'on-device' && view.panel !== 'not-installed' && !view.url)) {
+    return null
+  }
   const verificationUrl = view.url
   const spec = device.engine ? subscriptionEngineSpec(device.engine) : null
   const engineLabel = spec?.label ?? 'Claude'
   const reportsStatus = spec?.reportsStatus ?? true
+  const phase = device.signIn?.phase ?? null
+  const notInstalledDetails = phase?.phase === 'not-installed' ? phase.details : ''
 
   const copyField = async (kind: 'url' | 'code', value: string) => {
     const ok = await copyText(value)
@@ -265,6 +274,47 @@ function SignInPanel({
             </div>
           )}
         </>
+      ) : view.panel === 'not-installed' ? (
+        <>
+          <span className="subscription-device-hint">
+            {t('models.signIn.notInstalledOn', {
+              engine: engineCliName(device.engine ?? 'claude'),
+              device: device.deviceName,
+            })}
+          </span>
+          {view.code && (
+            <div className="subscription-device-field">
+              <span className="subscription-device-field-label">{t('models.subs.command')}</span>
+              <div className="subscription-device-field-value">
+                <code
+                  className="subscription-device-url"
+                  aria-label={t('models.subs.commandFor', { device: device.deviceName })}
+                >
+                  {view.code}
+                </code>
+              </div>
+            </div>
+          )}
+          {view.message && (
+            <p className="status-line" data-tone="error" role="status">
+              {view.message}
+              {view.url && (
+                <>
+                  {' '}
+                  <a className="link-button" href={view.url} target="_blank" rel="noreferrer">
+                    {t('models.signIn.installPage')}
+                  </a>
+                </>
+              )}
+            </p>
+          )}
+          {notInstalledDetails && (
+            <details className="subscription-device-details">
+              <summary>{t('models.signIn.details')}</summary>
+              <code className="subscription-device-url">{notInstalledDetails}</code>
+            </details>
+          )}
+        </>
       ) : view.panel === 'on-device' ? (
         <>
           <span className="subscription-device-hint">
@@ -341,12 +391,32 @@ function SignInPanel({
             {copied === 'url' ? t('common.copied') : t('common.copy')}
           </button>
         )}
+        {view.panel === 'not-installed' && view.code && (
+          <>
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => void run(onInstall)}
+            >
+              {t('models.signIn.install')}
+            </button>
+            <button
+              type="button"
+              className="text-button"
+              aria-label={t('models.subs.copyCommandFor', { device: device.deviceName })}
+              onClick={() => void copyField('code', view.code ?? '')}
+            >
+              {copied === 'code' ? t('common.copied') : t('models.signIn.copyCommand')}
+            </button>
+          </>
+        )}
         {view.panel === 'on-device' && device.canUseApiKey && onUseApiKey && (
           <button type="button" className="text-button" disabled={busy} onClick={onUseApiKey}>
             {t('models.subs.useApiKey')}
           </button>
         )}
-        {reportsStatus && (
+        {reportsStatus && view.panel !== 'not-installed' && (
           <button
             type="button"
             className="text-button"
@@ -504,6 +574,7 @@ function DeviceRow({
   onSubmitCode,
   onSubmitKey,
   onCheck,
+  onInstall,
 }: {
   device: SubscriptionDeviceState
   busy: boolean
@@ -514,12 +585,15 @@ function DeviceRow({
   onSubmitCode(code: string): Promise<SubscriptionActionResult>
   onSubmitKey(apiKey: string): Promise<SubscriptionActionResult>
   onCheck(): Promise<SubscriptionActionResult>
+  onInstall(): Promise<SubscriptionActionResult>
 }) {
   const t = useT()
   const [keyOpen, setKeyOpen] = useState(false)
   const view = device.signingIn ? signInRowView(device.signIn?.phase ?? null) : null
   const now = useNow(
-    device.signIn?.startedAt != null && device.signIn?.phase?.phase !== 'on-device',
+    device.signIn?.startedAt != null &&
+      device.signIn?.phase?.phase !== 'on-device' &&
+      device.signIn?.phase?.phase !== 'not-installed',
   )
   const showError =
     !device.signingIn &&
@@ -619,6 +693,7 @@ function DeviceRow({
           view={view}
           onSubmitCode={onSubmitCode}
           onCheck={onCheck}
+          onInstall={onInstall}
           onUseApiKey={
             device.canUseApiKey
               ? () => {
@@ -738,6 +813,7 @@ function AccountCard({ group, api }: { group: SubscriptionAccountGroup; api: Sub
                 onSubmitCode={(code) => api.submitCode({ ...input, code })}
                 onSubmitKey={(apiKey) => api.submitKey({ ...input, apiKey })}
                 onCheck={() => api.check(input)}
+                onInstall={() => api.signIn({ ...input, intent: 'install' })}
               />
             </div>
           )

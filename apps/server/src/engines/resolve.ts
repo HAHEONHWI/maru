@@ -65,6 +65,11 @@ export function notInstalledText(engine: Pick<EngineBinary, "label">, checked: r
   return `${full.slice(0, Math.max(0, max - FULL_LIST_HINT.length))}${FULL_LIST_HINT}`;
 }
 
+export function notInstalledDetail(engine: Pick<EngineBinary, "label">, checked: readonly string[], home: string | undefined): string {
+  const shown = checked.map((path) => (home !== undefined && home.length > 1 && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path));
+  return `${engine.label} isn't installed on this device.\nChecked: ${shown.join(", ")}`;
+}
+
 export function withBinDir(env: NodeJS.ProcessEnv, path: string): NodeJS.ProcessEnv {
   if (!isAbsolute(path)) return env;
   const dir = dirname(path);

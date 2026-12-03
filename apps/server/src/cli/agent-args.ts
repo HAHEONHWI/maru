@@ -3,6 +3,7 @@ import { UsageError } from "../daemon/errors.js";
 export type AgentArgs =
   | { readonly action: "ls"; readonly device?: string; readonly refresh: boolean }
   | { readonly action: "report" }
+  | { readonly action: "install"; readonly name: string }
   | { readonly action: "connect" | "disconnect"; readonly device: string; readonly name: string };
 
 const LS_USAGE = "usage: maru agent ls [--device <id or name>] [--refresh]";
@@ -10,6 +11,7 @@ const LS_USAGE = "usage: maru agent ls [--device <id or name>] [--refresh]";
 export const AGENT_USAGE = `  agent ls [--device <id or name>] [--refresh]
                                        list the agent CLIs of each device; --refresh looks again, ssh devices too
   agent report                         detect this device's agent CLIs and report them to the primary
+  agent install <name>                 install an agent CLI on this device with its official installer
   agent connect <device> <name>        enable an agent as a Worker engine on that device
   agent disconnect <device> <name>     stop using an agent as a Worker engine on that device
 `;
@@ -21,6 +23,11 @@ export function parseAgentArgs(argv: readonly string[]): AgentArgs {
     if (rest.length > 0) throw new UsageError("usage: maru agent report");
     return { action };
   }
+  if (action === "install") {
+    const [name, ...extra] = rest;
+    if (name === undefined || name.startsWith("-") || extra.length > 0) throw new UsageError("usage: maru agent install <name>");
+    return { action, name };
+  }
   if (action === "connect" || action === "disconnect") {
     const [device, name, ...extra] = rest;
     if (device === undefined || name === undefined || device.startsWith("-") || name.startsWith("-") || extra.length > 0) {
@@ -28,7 +35,7 @@ export function parseAgentArgs(argv: readonly string[]): AgentArgs {
     }
     return { action, device, name };
   }
-  throw new UsageError("usage: maru agent ls | report | connect | disconnect");
+  throw new UsageError("usage: maru agent ls | report | install | connect | disconnect");
 }
 
 function parseList(argv: readonly string[]): AgentArgs {

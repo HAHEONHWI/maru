@@ -121,6 +121,35 @@
   padding-bottom: var(--space-1);
 }
 
+.models-signin-missing {
+  align-items: flex-start;
+}
+
+.models-signin-message,
+.models-signin-failure,
+.models-signin-command,
+.models-signin-details {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.models-signin-failure {
+  color: var(--text-danger-primary);
+  font-size: var(--text-xs);
+}
+
+.models-signin-command,
+.models-signin-details code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.models-signin-details summary {
+  cursor: pointer;
+  font-size: var(--text-xs);
+}
+
 .models-signin-form {
   display: flex;
   flex: 1 1 var(--hex-input-width);
