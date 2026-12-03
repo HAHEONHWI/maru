@@ -13,7 +13,7 @@ concurrency:
 jobs:
   publish:
     name: apps/web to R2 site/
-    runs-on: [self-hosted, macOS, ARM64, maru-mac]
+    runs-on: ubuntu-24.04
     environment: release
     steps:
       - uses: actions/checkout@v7

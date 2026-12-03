@@ -1,8 +1,7 @@
 name: setup-npm
 description: >-
-  Node 24 and node_modules. GitHub-hosted runners restore the npm and
-  node_modules caches (skip npm ci on hit); self-hosted runners skip both
-  remote caches and run npm ci from their own ~/.npm.
+  Node 24 and node_modules. Restores the npm and node_modules caches and
+  skips npm ci on a node_modules cache hit.
 inputs:
   node-version:
     description: Node.js version
@@ -12,7 +11,7 @@ inputs:
     description: >-
       "true" installs with `npm ci --ignore-scripts` (no native builds such as
       node-pty, no Electron download) and then runs only Bun's postinstall,
-      which copies the prebuilt platform binary. Used by the Linux CI runner.
+      which copies the prebuilt platform binary. Used by the Linux checks.
     required: false
     default: "false"
 runs:
@@ -21,11 +20,9 @@ runs:
     - uses: actions/setup-node@v7
       with:
         node-version: ${{ inputs.node-version }}
-        cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
-        package-manager-cache: ${{ runner.environment == 'github-hosted' }}
+        cache: npm
     - name: Restore node_modules
       id: nm
-      if: runner.environment == 'github-hosted'
       uses: actions/cache@v4
       with:
         path: |

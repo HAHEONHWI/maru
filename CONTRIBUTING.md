@@ -29,7 +29,7 @@ npm run dev -w @chaeyn/maru-desktop    # the desktop app with hot reload
 3. **Spec first.** A non-trivial feature starts with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
 4. **Branch** as `type/short-description`, for example `feat/assistant-panel`.
 5. **Commit** with [Conventional Commits](https://www.conventionalcommits.org/): `feat(desktop): …`, `fix(server): …`, `docs: …`. Types and scopes: [commit-titles skill](.claude/skills/commit-titles/SKILL.md).
-6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title follows Conventional Commits too; it becomes the merge commit and a changelog line. Every pull request, forks included, gets the `PR checks` workflow: `npm run check` on a GitHub-hosted runner. The full test suite and the desktop builds run on the maintainer's own runners and never run code from a fork pull request. AI agents also follow [AGENTS.md](AGENTS.md) and [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md).
+6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title follows Conventional Commits too; it becomes the merge commit and a changelog line. Every pull request, forks included, gets the `PR checks` workflow: `npm run check` on a GitHub-hosted runner. The full test suite runs on pushes to `main`, and the desktop builds run only when the maintainer dispatches them or publishes a release, so they never run code from a fork pull request. AI agents also follow [AGENTS.md](AGENTS.md) and [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md).
 7. **Merging.** `main` is protected and the maintainer merges. Pull requests land as merge commits.
 
 ## Privacy: never commit personal data
@@ -96,8 +96,7 @@ and [docs/specs/0045-shared-release.md](docs/specs/0045-shared-release.md).
 
 - **Dev / dogfood** (`npm run dist:mac:dev`, or the same script via `-w @chaeyn/maru-desktop`): always recompiles (deletes `apps/desktop/out/` first), Developer ID **sign only**, notarization off. Writes `apps/desktop/release/Maru-<version>-arm64-mac.zip`, `Maru-<version>-arm64.dmg`, and `apps/desktop/release/mac-arm64/Maru.app`. Installs via `curl | sh` carry no quarantine flag, so Gatekeeper does not require notarization; signing keeps a stable Keychain identity for `safeStorage` and device pairing. A non-notarized zip downloaded in a browser is blocked by Gatekeeper.
 - **Release / tagged** (`npm run dist:mac -w @chaeyn/maru-desktop` and CI `desktop-build`): always recompiles the same way, then **sign + notarize**. `desktop-build` fails if the Apple secrets are missing.
-- **CI Mac runners:** `desktop-beta-build` and `desktop-build` use the self-hosted Apple Silicon labels `maru-mac` / `maru-ci` as configured today. Setup and security notes: [docs/self-hosted-mac-runner.md](docs/self-hosted-mac-runner.md).
-- **CI Linux runner:** the `check` job in `ci.yml` runs on `[self-hosted, Linux, X64, maru-ci-linux]`: [docs/self-hosted-linux-runner.md](docs/self-hosted-linux-runner.md).
+- **CI runners:** every workflow runs on a GitHub-hosted runner. `desktop-build` and `desktop-beta-build` package on `macos-15` (Apple Silicon); the other jobs run on `ubuntu-24.04`, and the arm64 desktop image on `ubuntu-24.04-arm`. Notes on signing: [docs/releasing.md](docs/releasing.md#ci-runners-and-signing).
 
 ## Code of Conduct
 

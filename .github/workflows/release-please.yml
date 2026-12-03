@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   release-please:
-    runs-on: [self-hosted, Linux, X64, maru-ci-linux]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/setup-node@v7
         if: ${{ github.event_name == 'workflow_dispatch' }}
