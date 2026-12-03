@@ -91,7 +91,7 @@ describe("oauth connector sign-in", () => {
       const text = prompts.join("");
       expect(text).toContain("maru: this machine has no browser (an ssh session or no display)");
       expect(text).toContain("Copy the whole address from its address bar, paste it here");
-      expect(text).toContain("Settings → Connectors");
+      expect(text).toContain("Connect apps");
       expect(text).not.toContain(ACCESS);
     }
   });

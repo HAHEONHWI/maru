@@ -9,7 +9,7 @@ import type {
 import { t as translate, useT, type MessageKey } from '../i18n'
 import { StatusLine } from './connectorStatus'
 import { resultNotice, type Notice } from './connectorView'
-import { SignInForm, type SignInTarget } from './ConnectorsSettings'
+import { SignInForm, type SignInTarget } from './ConnectionSignIn'
 import { Icon } from './icons'
 import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
 

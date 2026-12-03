@@ -15,12 +15,19 @@ import type {
 } from '../../shared/server-connectors'
 import { AppMark } from './app-marks'
 import { ConnectAppCard } from './connect-app-card'
+import { ConnectAppManage } from './ConnectAppManage'
+import type { ConnectAppsTarget } from './connectAppsNav'
+import { CustomConnector } from './CustomConnectorForm'
+import { attentionLine } from './connectorView'
 import {
+  appConnectors,
   CONNECT_APP_CHIPS,
   capabilityText,
   categoryLabel,
   connectedApps,
+  firstAttention,
   includedItems,
+  isCustomApp,
   isPluginConnected,
   DEVICE_FIELDS,
   GATEWAY_INVITE_PLUGIN,
@@ -70,11 +77,13 @@ export function ConnectAppsDialog({
   open,
   onOpenChange,
   invite = null,
+  target = null,
 }: {
   api: ServerConnectorsApi | null
   open: boolean
   onOpenChange(open: boolean): void
   invite?: string | null
+  target?: ConnectAppsTarget | null
 }) {
   const container = usePortalContainer()
   return (
@@ -84,9 +93,10 @@ export function ConnectAppsDialog({
           <Dialog.Content className="connect-apps" aria-describedby={undefined}>
             {open ? (
               <ConnectAppsBody
-                key={invite ?? ''}
+                key={`${invite ?? ''}|${target ? JSON.stringify(target) : ''}`}
                 api={api}
                 invite={invite}
+                target={target}
                 onClose={() => onOpenChange(false)}
               />
             ) : null}
@@ -100,10 +110,12 @@ export function ConnectAppsDialog({
 function ConnectAppsBody({
   api,
   invite,
+  target,
   onClose,
 }: {
   api: ServerConnectorsApi | null
   invite: string | null
+  target: ConnectAppsTarget | null
   onClose(): void
 }) {
   const t = useT()
@@ -113,9 +125,12 @@ function ConnectAppsBody({
   const [catalog, setCatalog] = useState<CatalogState>({ kind: 'loading' })
   const [query, setQuery] = useState('')
   const [chip, setChip] = useState<ConnectAppChip>('all')
-  const [view, setView] = useState<'store' | 'detail' | 'connected'>(
-    invite === null ? 'store' : 'detail',
+  const [view, setView] = useState<'store' | 'detail' | 'connected' | 'custom'>(
+    invite !== null ? 'detail' : target !== null && 'view' in target ? 'connected' : 'store',
   )
+  const [picked, setPicked] = useState<ServerCatalogPlugin | null>(null)
+  const [focus, setFocus] = useState<string | null>(null)
+  const focusTarget = useRef(target !== null && 'connection' in target ? target.connection : null)
   const [pluginId, setPluginId] = useState<string | null>(
     invite === null ? null : GATEWAY_INVITE_PLUGIN,
   )
@@ -164,8 +179,34 @@ function ConnectAppsBody({
 
   const plugins = catalog.kind === 'ready' ? catalog.plugins : []
 
-  const selected = plugins.find((plugin) => plugin.id === pluginId) ?? null
+  const selected = plugins.find((plugin) => plugin.id === pluginId) ?? picked
   const linked = connectedApps(plugins, connectors)
+
+  useEffect(() => {
+    const wanted = focusTarget.current
+    if (wanted === null || catalog.kind !== 'ready' || snapshot.state === 'loading') return
+    focusTarget.current = null
+    const known =
+      snapshot.state === 'ready' || snapshot.state === 'offline' ? (snapshot.connectors ?? []) : []
+    const owner = known.find((connector) =>
+      connector.connections.some((connection) => connection.id === wanted),
+    )
+    if (!owner) {
+      setView('connected')
+      return
+    }
+    const app = connectedApps(catalog.plugins, known).find((plugin) =>
+      appConnectors(plugin, known).some((connector) => connector.id === owner.id),
+    )
+    if (!app) {
+      setView('connected')
+      return
+    }
+    setPicked(app)
+    setPluginId(app.id)
+    setFocus(wanted)
+    setView('detail')
+  }, [catalog, snapshot])
 
   const start = async (
     plugin: ServerCatalogPlugin,
@@ -258,9 +299,15 @@ function ConnectAppsBody({
     setToast(t('connectors.apps.added', { name: plugin.title }))
   }
 
-  const openDetail = (plugin: ServerCatalogPlugin, connectNow: boolean) => {
+  const openDetail = (
+    plugin: ServerCatalogPlugin,
+    connectNow: boolean,
+    focusConnection: string | null = null,
+  ) => {
     setView('detail')
     setPluginId(plugin.id)
+    setPicked(plugin)
+    setFocus(focusConnection)
     setPhase('idle')
     setError(null)
     setFields({})
@@ -275,7 +322,21 @@ function ConnectAppsBody({
     body = <p className="connect-apps-description">{t('connectors.apps.loading')}</p>
   else if (catalog.kind === 'error') body = <p className="connect-apps-error">{catalog.error}</p>
   else if (view === 'connected')
-    body = <ConnectedList plugins={linked} onOpen={(plugin) => openDetail(plugin, false)} />
+    body = (
+      <ConnectedList
+        plugins={linked}
+        connectors={connectors}
+        onOpen={(plugin, connection) => openDetail(plugin, false, connection)}
+      />
+    )
+  else if (view === 'custom')
+    body = (
+      <CustomConnector
+        api={api}
+        disabled={snapshot.state !== 'ready'}
+        onAdded={() => setView('connected')}
+      />
+    )
   else if (view === 'detail' && selected)
     body = (
       <AppDetail
@@ -297,6 +358,9 @@ function ConnectAppsBody({
         }}
         onField={(id, value) => setFields((current) => ({ ...current, [id]: value }))}
         onConnect={() => void start(selected, fields, way)}
+        api={api}
+        focus={focus}
+        offline={snapshot.state !== 'ready'}
       />
     )
   else {
@@ -321,6 +385,8 @@ function ConnectAppsBody({
           )
         }
         onConnected={() => setView('connected')}
+        onCustom={() => setView('custom')}
+        onFix={(plugin, connection) => openDetail(plugin, false, connection)}
       />
     )
   }
@@ -330,7 +396,9 @@ function ConnectAppsBody({
       ? selected.title
       : view === 'connected'
         ? t('connectors.state.connected')
-        : t('connectors.connectApps')
+        : view === 'custom'
+          ? t('connectors.custom.entry')
+          : t('connectors.connectApps')
 
   return (
     <>
@@ -368,6 +436,8 @@ function Store({
   onOpen,
   onConnect,
   onConnected,
+  onCustom,
+  onFix,
 }: {
   store: ReturnType<typeof visibleApps>
   connectors: readonly ServerConnector[]
@@ -379,18 +449,47 @@ function Store({
   onOpen(plugin: ServerCatalogPlugin): void
   onConnect(plugin: ServerCatalogPlugin): void
   onConnected(): void
+  onCustom(): void
+  onFix(plugin: ServerCatalogPlugin, connection: string): void
 }) {
   const t = useT()
+  const failing = linked.flatMap((plugin) => {
+    const found = firstAttention(appConnectors(plugin, connectors))
+    return found ? [{ plugin, connection: found.connection }] : []
+  })
+  const first = failing[0] ?? null
+  const working = linked.filter((plugin) => isPluginConnected(plugin, connectors))
+  const showCustom = query.trim() === '' && (chip === 'all' || chip === 'more')
   return (
     <>
+      {first && (
+        <button
+          type="button"
+          className="connect-apps-attention"
+          onClick={() => onFix(first.plugin, first.connection.id)}
+        >
+          <span className="connect-app-dot" aria-hidden="true" />
+          <span className="connect-apps-attention-text">
+            <span className="connect-apps-attention-title">
+              {failing.length > 1
+                ? t('connectors.apps.attentionMany', {
+                    name: first.plugin.title,
+                    count: failing.length - 1,
+                  })
+                : t('connectors.apps.attention', { name: first.plugin.title })}
+            </span>
+            <span className="connect-apps-attention-reason">{attentionLine(first.connection)}</span>
+          </span>
+        </button>
+      )}
       <div className="connect-apps-connected">
         <div className="connect-apps-stack">
-          {linked.slice(0, 5).map((plugin) => (
+          {working.slice(0, 5).map((plugin) => (
             <AppMark key={plugin.id} id={plugin.icon} />
           ))}
         </div>
         <button type="button" className="text-button" onClick={onConnected}>
-          {t('connectors.apps.connectedCount', { count: linked.length })}
+          {t('connectors.apps.connectedCount', { count: working.length })}
         </button>
       </div>
       <label className="connect-apps-search">
@@ -436,6 +535,25 @@ function Store({
             />
           </section>
         ))
+      )}
+      {showCustom && (
+        <section className="connect-apps-section" aria-label={t('connectors.custom.entry')}>
+          <h3 className="connect-apps-heading">{t('connectors.custom.entry')}</h3>
+          <article className="connect-app-card">
+            <button
+              type="button"
+              className="connect-app-open"
+              aria-label={t('connectors.custom.title')}
+              onClick={onCustom}
+            >
+              <AppMark id="custom" />
+              <span className="connect-app-copy">
+                <span className="connect-app-name">{t('connectors.custom.title')}</span>
+                <span className="connect-app-line">{t('connectors.custom.line')}</span>
+              </span>
+            </button>
+          </article>
+        </section>
       )}
     </>
   )
@@ -485,6 +603,9 @@ function AppDetail({
   onWay,
   onField,
   onConnect,
+  api,
+  focus,
+  offline,
 }: {
   plugin: ServerCatalogPlugin
   connectors: readonly ServerConnector[]
@@ -500,8 +621,13 @@ function AppDetail({
   onWay(way: ConnectWay): void
   onField(id: string, value: string): void
   onConnect(): void
+  api: ServerConnectorsApi
+  focus: string | null
+  offline: boolean
 }) {
   const t = useT()
+  const linkedConnectors = appConnectors(plugin, connectors)
+  const custom = isCustomApp(plugin, connectors)
   const device = macConnector(plugin, thisMac)
   const mac = device === null ? null : thisMac
   const iphone = device?.id === IPHONE_CONNECTOR
@@ -512,9 +638,18 @@ function AppDetail({
     (mac === null
       ? isPluginConnected(plugin, connectors)
       : wayConnected(plugin, connectors, way, thisMac))
-  const viaGateway = onMac ? null : gatewayConnector(plugin)
+  const repair =
+    !connected &&
+    !onMac &&
+    linkedConnectors.some(
+      (item) =>
+        item.auth !== 'local' && item.connections.some((entry) => entry.state !== 'disabled'),
+    )
+  const hideConnect = repair || custom
+  const viaGateway = onMac || hideConnect ? null : gatewayConnector(plugin)
   const gatewayTyped = viaGateway !== null && gateway.trim() !== ''
-  const connector = onMac ? null : gatewayTyped ? viaGateway : passwordConnector(plugin)
+  const connector =
+    onMac || hideConnect ? null : gatewayTyped ? viaGateway : passwordConnector(plugin)
   const fresh = onMac && phase === 'idle' && !connected
   const label = fresh && !iphone ? t('connectors.apps.allowOnMac') : actionLabel(phase, connected)
   const name = fresh
@@ -646,27 +781,32 @@ function AppDetail({
           </div>
         </>
       ) : null}
-      <button
-        type="button"
-        className="text-button connect-apps-action"
-        data-variant="primary"
-        data-connect={phase === 'idle' && connected ? 'connected' : phase}
-        aria-label={name}
-        disabled={unreachable || phase === 'connecting' || (connected && phase !== 'error')}
-        onClick={onConnect}
-      >
-        {label}
-      </button>
-      {error ? (
-        <p className="connect-apps-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {access && !error ? (
-        <p className="connect-apps-description connect-apps-access" role="status">
-          {access}
-        </p>
-      ) : null}
+      {hideConnect ? null : (
+        <>
+          <button
+            type="button"
+            className="text-button connect-apps-action"
+            data-variant="primary"
+            data-connect={phase === 'idle' && connected ? 'connected' : phase}
+            aria-label={name}
+            disabled={unreachable || phase === 'connecting' || (connected && phase !== 'error')}
+            onClick={onConnect}
+          >
+            {label}
+          </button>
+          {error ? (
+            <p className="connect-apps-error" role="alert">
+              {error}
+            </p>
+          ) : null}
+          {access && !error ? (
+            <p className="connect-apps-description connect-apps-access" role="status">
+              {access}
+            </p>
+          ) : null}
+        </>
+      )}
+      <ConnectAppManage api={api} connectors={linkedConnectors} focus={focus} disabled={offline} />
       <section className="connect-apps-section" aria-label={t('connectors.apps.includes')}>
         <h3 className="connect-apps-heading">{t('connectors.apps.includes')}</h3>
         {includes.length === 0 ? (
@@ -702,19 +842,30 @@ function AppDetail({
 
 function ConnectedList({
   plugins,
+  connectors,
   onOpen,
 }: {
   plugins: readonly ServerCatalogPlugin[]
-  onOpen(plugin: ServerCatalogPlugin): void
+  connectors: readonly ServerConnector[]
+  onOpen(plugin: ServerCatalogPlugin, connection: string | null): void
 }) {
   const t = useT()
   if (plugins.length === 0)
     return <p className="connect-apps-description">{t('connectors.apps.noneConnected')}</p>
   return (
     <div className="connect-apps-grid">
-      {plugins.map((plugin) => (
-        <ConnectAppCard key={plugin.id} plugin={plugin} connected onOpen={() => onOpen(plugin)} />
-      ))}
+      {plugins.map((plugin) => {
+        const found = firstAttention(appConnectors(plugin, connectors))
+        return (
+          <ConnectAppCard
+            key={plugin.id}
+            plugin={plugin}
+            connected
+            attention={found ? attentionLine(found.connection) : null}
+            onOpen={() => onOpen(plugin, found?.connection.id ?? null)}
+          />
+        )
+      })}
     </div>
   )
 }

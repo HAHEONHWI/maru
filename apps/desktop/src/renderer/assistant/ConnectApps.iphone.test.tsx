@@ -60,7 +60,11 @@ describe('Connect apps, iPhone', () => {
       plugin: 'iphone',
       fields: [{ field: 'host', value: 'dev-test-mac' }],
     })
-    expect(await screen.findByText(/The iPhone on Test Mac is ready by USB\./)).toBeTruthy()
+    await waitFor(() =>
+      expect(document.querySelector('.connect-apps-access')?.textContent).toMatch(
+        /The iPhone on Test Mac is ready by USB\./,
+      ),
+    )
   })
 
   it('asks to open Maru on the Mac when this computer cannot reach it', async () => {

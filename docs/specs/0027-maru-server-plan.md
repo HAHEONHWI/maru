@@ -103,7 +103,7 @@ Spec [0028](0028-connectors.md) §11 holds the full task table (C1 to C14). Deci
 | C8s | Connect card on the server | When C5 lands | C5 |
 | C9s | Draft card on the server | When C5 lands | C5 |
 | C11s | Routing rule and the scripted path | When C8s, C9s, and 1.11s land | C8s, C9s, 1.11s |
-| C7 | Desktop: Settings → Connectors (macOS) | When 1.8 lands | C6, C10, 1.8 |
+| C7 | Desktop: Connect apps (macOS) | When 1.8 lands | C6, C10, 1.8 |
 | C8d | Desktop: connect card | When C7 and C8s land | C7, C8s |
 | C9d | Desktop: draft card | When 1.8 and C9s land | C9s, 1.8 |
 | C11d | Trial check in the app (macOS) | After C7 to C9d are in the app, and before the three days of use. Those days (1.16d) also wait for 1.10d to 1.15d (decided 2026-11-19) | C11s, C7, C8d, C9d, C14 |

@@ -550,7 +550,12 @@ export function createFakeConnectors(): ServerConnectorsApi {
                 })),
               },
         )
-      } else mapConnection(input.id, (item) => ({ ...item, notes: input.notes ?? item.notes }))
+      } else
+        mapConnection(input.id, (item) => ({
+          ...item,
+          label: input.label ?? item.label,
+          notes: input.notes ?? item.notes,
+        }))
       return ok('Saved.')
     },
     signOut: async (id) => {

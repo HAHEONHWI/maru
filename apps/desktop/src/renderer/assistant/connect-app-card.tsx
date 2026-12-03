@@ -6,11 +6,13 @@ import { cardLine } from './connect-app-line'
 export function ConnectAppCard({
   plugin,
   connected,
+  attention = null,
   onOpen,
   onConnect,
 }: {
   plugin: ServerCatalogPlugin
   connected: boolean
+  attention?: string | null
   onOpen(): void
   onConnect?: () => void
 }) {
@@ -34,6 +36,11 @@ export function ConnectAppCard({
         >
           {connected ? t('connectors.apps.checkConnected') : t('common.connect')}
         </button>
+      ) : attention !== null ? (
+        <p className="connect-app-state connect-app-attention" role="status">
+          <span className="connect-app-dot" aria-hidden="true" />
+          {attention}
+        </p>
       ) : (
         <p className="connect-app-state">{t('connectors.apps.checkConnected')}</p>
       )}
