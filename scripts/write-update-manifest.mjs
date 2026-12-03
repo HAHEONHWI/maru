@@ -19,10 +19,13 @@ export function floorFromReleaseBody(body) {
   return match ? match[1] : null
 }
 
+const CHANGELOG_HEADING = /^##\s+\[\d/m
+
 export function manifestText(body) {
-  return String(body ?? '')
-    .replace(FLOOR_LINE, '')
-    .trim()
+  const text = String(body ?? '').replace(FLOOR_LINE, '')
+  const heading = CHANGELOG_HEADING.exec(text)
+  const summary = heading ? text.slice(0, heading.index).trim() : ''
+  return summary || text.trim()
 }
 
 export function buildSupportManifest({ latest, floor, body, commit, server }) {

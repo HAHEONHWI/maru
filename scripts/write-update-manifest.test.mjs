@@ -92,3 +92,9 @@ test('a stable release names its commit and server source, with a floor every Be
   assert.notEqual(wrongName.status, 0)
   assert.match(wrongName.stderr, /maru-server-0\.1\.0\.tar\.gz is not maru-server-0\.1\.1\.tar\.gz/)
 })
+
+test('manifestText keeps the summary above the release-please changelog', () => {
+  const body = "## What's new in 9.9.9\n\n- One thing.\n\n## [9.9.9](https://example.com) (2026-01-01)\n\n### Features\n\n* detail"
+  assert.equal(manifestText(body), "## What's new in 9.9.9\n\n- One thing.")
+  assert.equal(manifestText('## [9.9.9](https://example.com)\n\n* detail'), '## [9.9.9](https://example.com)\n\n* detail')
+})

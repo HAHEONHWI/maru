@@ -131,8 +131,13 @@ jobs:
         env:
           TAG_NAME: ${{ github.event_name == 'release' && github.event.release.tag_name || github.ref_name }}
           RELEASE_BODY: ${{ github.event.release.body }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ -z "${RELEASE_BODY}" ]; then
+            RELEASE_BODY="$(gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" --json body --jq .body || true)"
+            export RELEASE_BODY
+          fi
           archive="$(sh scripts/pack-server-source.sh "${TAG_NAME#v}" "${GITHUB_SHA}" apps/desktop/release)"
           node scripts/write-update-manifest.mjs --version "${TAG_NAME}" --commit "${GITHUB_SHA}" --server-archive "${archive}" --out apps/desktop/release/support.json
           cat apps/desktop/release/support.json
