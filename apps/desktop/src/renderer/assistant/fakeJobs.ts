@@ -1,3 +1,4 @@
+import { demoWorkers } from './fakeDemo'
 import type {
   WorkerStartOptions,
   WorkerTerminalStatus,
@@ -202,8 +203,13 @@ const defaultStartOptions: WorkerStartOptions = {
   defaultFolder: '~/work',
 }
 
-export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersApi {
-  let rows: WorkerView[] = options.serverBot ? [...serverWorkers] : [sampleWorker]
+export function createFakeJobs(options: { serverBot?: boolean; demo?: boolean } = {}): WorkersApi {
+  const byAgent = options.serverBot === true || options.demo === true
+  let rows: WorkerView[] = options.demo
+    ? [...demoWorkers]
+    : options.serverBot
+      ? [...serverWorkers]
+      : [sampleWorker]
   let seq = 0
   const listeners = new Map<
     (next: WorkersSnapshot) => void,
@@ -217,7 +223,7 @@ export function createFakeJobs(options: { serverBot?: boolean } = {}): WorkersAp
     sessionKey,
     fetchedAt: Date.now(),
     gaps: [],
-    workers: options.serverBot ? rows.filter((worker) => worker.agentId === agentId) : rows,
+    workers: byAgent ? rows.filter((worker) => worker.agentId === agentId) : rows,
   })
 
   const pushAll = () => {

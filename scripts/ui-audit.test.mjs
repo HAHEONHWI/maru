@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   SCENARIOS,
+  SHOTS,
+  SHOT_SIZE,
   STATES,
   SIZES,
   enterState,
@@ -89,6 +91,7 @@ test("every state has a unique id and a known scenario", () => {
         "older",
         "long-routines",
         "team",
+        "demo",
         "server",
         "server-settings",
         "terminal-wait",
@@ -176,7 +179,9 @@ test("every state has a unique id and a known scenario", () => {
   const noUpdate = STATES.find((state) => state.id === "sidebar-no-update");
   assert.equal(noUpdate?.scenario, "default");
   assert.equal(noUpdate?.enter, null);
-  const updateReady = STATES.find((state) => state.id === "sidebar-update-ready");
+  const updateReady = STATES.find(
+    (state) => state.id === "sidebar-update-ready",
+  );
   assert.equal(updateReady?.scenario, "update-ready");
   assert.equal(updateReady?.enter, null);
   assert.equal(SCENARIOS["update-ready"]?.query?.fakeUpdate, "ready");
@@ -253,7 +258,9 @@ test("every state has a unique id and a known scenario", () => {
   const newTeam = STATES.find((state) => state.id === "new-team");
   assert.equal(newTeam?.scenario, "default");
   assert.deepEqual(newTeam?.enter, ["click", "button[aria-label='New team']"]);
-  const terminalTab = STATES.find((state) => state.id === "workspace-terminal-tab");
+  const terminalTab = STATES.find(
+    (state) => state.id === "workspace-terminal-tab",
+  );
   assert.equal(terminalTab?.scenario, "default");
   assert.deepEqual(terminalTab?.enter, ["terminal-tab"]);
   const sidePane = STATES.find((state) => state.id === "chat-side-pane");
@@ -271,9 +278,16 @@ test("every state has a unique id and a known scenario", () => {
   const usage = STATES.find((state) => state.id === "models-usage");
   assert.equal(usage?.scenario, "default");
   assert.deepEqual(usage?.enter, ["models-page", "usage"]);
-  assert.deepEqual(SCENARIOS["codex-only"]?.query, { fakeSubscriptions: "codex-only" });
-  assert.deepEqual(SCENARIOS["chatgpt-single"]?.query, { fakeSubscriptions: "chatgpt-single" });
-  assert.equal(STATES.find((state) => state.id === "models-codex-only")?.scenario, "codex-only");
+  assert.deepEqual(SCENARIOS["codex-only"]?.query, {
+    fakeSubscriptions: "codex-only",
+  });
+  assert.deepEqual(SCENARIOS["chatgpt-single"]?.query, {
+    fakeSubscriptions: "chatgpt-single",
+  });
+  assert.equal(
+    STATES.find((state) => state.id === "models-codex-only")?.scenario,
+    "codex-only",
+  );
   assert.equal(
     STATES.find((state) => state.id === "models-chatgpt-signed-in")?.reveal,
     ".models-row[data-provider='chatgpt']",
@@ -281,7 +295,10 @@ test("every state has a unique id and a known scenario", () => {
   for (const id of ["worker-codex-sign-in", "worker-codex-signing-in"]) {
     const state = STATES.find((candidate) => candidate.id === id);
     assert.equal(state?.scenario, "server", id);
-    assert.deepEqual(state?.enter, ["server-workers", id.replace("worker-", "")]);
+    assert.deepEqual(state?.enter, [
+      "server-workers",
+      id.replace("worker-", ""),
+    ]);
   }
   const status = STATES.find((state) => state.id === "models-needs-sign-in");
   assert.equal(status?.scenario, "default");
@@ -301,7 +318,11 @@ test("every state has a unique id and a known scenario", () => {
     ["routine-run-done", ["routine-run", "done"], undefined],
     ["routine-card", ["routine-card", "collapsed"], ".briefing-card"],
     ["routine-card-open", ["routine-card", "open"], ".briefing-card .work"],
-    ["routine-card-error", ["routine-card", "error"], ".briefing-card[data-state='error']"],
+    [
+      "routine-card-error",
+      ["routine-card", "error"],
+      ".briefing-card[data-state='error']",
+    ],
     ["routine-dialog-weekly", ["routine-dialog", "weekly"], undefined],
     ["routine-dialog-interval", ["routine-dialog", "interval"], undefined],
     ["routine-dialog-once", ["routine-dialog", "once"], undefined],
@@ -314,12 +335,20 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(SCENARIOS["work-steps"]?.query?.fakeWork, "1");
   for (const [id, arg, reveal] of [
     ["work-running-search", "search", ".work[data-run='running']"],
-    ["work-running-thinking", "thinking", ".work[data-run='running'] .work-live-thinking"],
+    [
+      "work-running-thinking",
+      "thinking",
+      ".work[data-run='running'] .work-live-thinking",
+    ],
     ["work-finished", "finished", ".work[data-run='done']"],
     ["work-finished-open", "open", ".step-list"],
     ["work-summary-command", "summary-command", ".work-toggle[data-summary]"],
     ["work-summary-search", "summary-search", ".work-toggle[data-summary]"],
-    ["work-progress-header", "progress-header", ".work[data-run='done'] .work-toggle"],
+    [
+      "work-progress-header",
+      "progress-header",
+      ".work[data-run='done'] .work-toggle",
+    ],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
     assert.equal(state?.scenario, "work-steps", id);
@@ -354,7 +383,10 @@ test("group-live waits for the group activity row instead of data-streaming", as
   const streamAt = source.indexOf('arg === "stream"');
   const draftAt = source.indexOf('action === "draft-card"');
   assert.ok(streamAt >= 0 && draftAt > streamAt);
-  assert.match(source.slice(streamAt, draftAt), /worker-pane \[data-streaming="true"\]/);
+  assert.match(
+    source.slice(streamAt, draftAt),
+    /worker-pane \[data-streaming="true"\]/,
+  );
   let clicked = false;
   let activityReady = false;
   const button = {
@@ -368,7 +400,9 @@ test("group-live waits for the group activity row instead of data-streaming", as
   };
   const activityRow = {
     getAttribute: (name) =>
-      name === "aria-label" ? 'Chief of Staff: Searching memory for "shared notes decision"' : null,
+      name === "aria-label"
+        ? 'Chief of Staff: Searching memory for "shared notes decision"'
+        : null,
     textContent: 'Searching memory for "shared notes decision"',
     querySelector: () => null,
   };
@@ -417,7 +451,9 @@ test("group-live-reply waits for a dots-only activity row while the bot writes",
   };
   const activityRow = {
     getAttribute: (name) =>
-      name === "aria-label" ? 'Writing: Searching memory for "launch brief"' : null,
+      name === "aria-label"
+        ? 'Writing: Searching memory for "launch brief"'
+        : null,
     get textContent() {
       return label;
     },
@@ -449,7 +485,8 @@ function serverBotDocument({ onEdit, card }) {
   let opened = false;
   let menuOpen = false;
   const bot = {
-    getAttribute: (name) => (name === "aria-label" ? "Operations, Maru Server" : null),
+    getAttribute: (name) =>
+      name === "aria-label" ? "Operations, Maru Server" : null,
     click: () => {
       opened = true;
     },
@@ -462,7 +499,8 @@ function serverBotDocument({ onEdit, card }) {
     activeElement: null,
     querySelectorAll: (selector) => {
       if (selector === ".sidebar button") return [bot];
-      if (selector === "[role='menuitem']") return menuOpen ? [botInfoItem] : [];
+      if (selector === "[role='menuitem']")
+        return menuOpen ? [botInfoItem] : [];
       if (selector === ".thread-scroll .briefing-card" && opened) return [card];
       return [];
     },
@@ -470,7 +508,8 @@ function serverBotDocument({ onEdit, card }) {
       if (selector === ".assistant[data-rail='closed']") return null;
       if (selector === ".assistant[data-rail='open']") return null;
       if (selector === ".bot-info [aria-label='Routines']") return {};
-      if (selector === ".thread-scroll .message-routine") return opened ? {} : null;
+      if (selector === ".thread-scroll .message-routine")
+        return opened ? {} : null;
       if (selector.startsWith(".briefing-card")) return card;
       return onEdit(selector);
     },
@@ -502,7 +541,8 @@ test("routine-dialog opens Edit on the routine of each kind and waits for its fi
                 }, 10);
               },
             };
-          if (selector === `.routine-dialog ${fields}`) return dialogOpen ? {} : null;
+          if (selector === `.routine-dialog ${fields}`)
+            return dialogOpen ? {} : null;
           return null;
         },
       });
@@ -510,7 +550,10 @@ test("routine-dialog opens Edit on the routine of each kind and waits for its fi
       assert.equal(dialogOpen, true, kind);
     }
     globalThis.document = serverBotDocument({ card: {}, onEdit: () => null });
-    await assert.rejects(enterState("routine-dialog", "nope"), /unknown routine kind nope/);
+    await assert.rejects(
+      enterState("routine-dialog", "nope"),
+      /unknown routine kind nope/,
+    );
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
@@ -601,14 +644,20 @@ test("scroll-up accepts a round overlay button and rejects a text label", async 
     button.textContent = "";
     globalThis.getComputedStyle = (el) =>
       el === button
-        ? { width: "160px", height: "30px", borderRadius: "999px", borderTopLeftRadius: "999px" }
+        ? {
+            width: "160px",
+            height: "30px",
+            borderRadius: "999px",
+            borderTopLeftRadius: "999px",
+          }
         : { position: "absolute", backgroundColor: "rgba(0, 0, 0, 0)" };
     await assert.rejects(enterState("scroll-up"), /expected a circle/);
   } finally {
     clearTimeout(arm);
     if (previous.document === undefined) delete globalThis.document;
     else globalThis.document = previous.document;
-    if (previous.getComputedStyle === undefined) delete globalThis.getComputedStyle;
+    if (previous.getComputedStyle === undefined)
+      delete globalThis.getComputedStyle;
     else globalThis.getComputedStyle = previous.getComputedStyle;
     if (previous.WheelEvent === undefined) delete globalThis.WheelEvent;
     else globalThis.WheelEvent = previous.WheelEvent;
@@ -677,4 +726,21 @@ test("untranslatedSummary counts English text left in Korean shots", () => {
   ]);
   assert.match(summary, /\| Send \| 2 \| chat, palette \|/);
   assert.match(summary, /\| title=Close \| 1 \| palette \|/);
+});
+
+test("--readme selects the demo shots at 1440x900 @2x in English", () => {
+  const { states, sizes, themes, langs } = selectMatrix(
+    parseArgs(["--readme"]),
+  );
+  assert.deepEqual(
+    states.map((state) => state.id).sort(),
+    Object.keys(SHOTS).sort(),
+  );
+  assert.ok(states.every((state) => state.scenario === "demo"));
+  assert.deepEqual(sizes, [SHOT_SIZE]);
+  assert.equal(SHOT_SIZE.width, 1440);
+  assert.equal(SHOT_SIZE.height, 900);
+  assert.equal(SHOT_SIZE.scale, 2);
+  assert.deepEqual(langs, ["en"]);
+  assert.ok(themes.includes("dark"));
 });

@@ -14,6 +14,7 @@ import { createFakeServerInstall, fakeServerInstallMode } from './fakeServerInst
 import { getStartedApi, reopenGetStarted } from './getStartedPrefs'
 import type { ToolId } from '../../shared/required-tools'
 import { t, useT, type MessageKey } from '../i18n'
+import { isFake } from './demoMode'
 
 const TOOL_WHY: Record<ToolId, MessageKey> = {
   tmux: 'system.setup.why.tmux',
@@ -162,7 +163,7 @@ const LOG_LINES = 8
 
 function resolveServerApi(): SetupServerApi | null {
   const query = new URLSearchParams(window.location.search)
-  if (query.get('fake') === '1') return createFakeServerInstall(fakeServerInstallMode(query))
+  if (isFake(query.get('fake'))) return createFakeServerInstall(fakeServerInstallMode(query))
   return window.maru?.setup ?? null
 }
 

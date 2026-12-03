@@ -48,6 +48,7 @@ import { seedBotTeams } from './teams'
 import { applyQueueAction } from './messageQueueModel'
 import { workStepsFixture } from './workStepsFixture'
 import { usageLimitFixture } from './usageLimitFixture'
+import { demoAgents, demoFixture, demoTeams } from './fakeDemo'
 import { FAKE_HANDOFF_ROUTES, type FakeHandoffKind } from './handoffClient'
 
 export const FAKE_UPLOAD_HOLD_PREFIX = 'uploading-'
@@ -1488,6 +1489,7 @@ const uuidMentionBots: Agent[] = [
 ]
 
 export type FakeAssistantOptions = {
+  demo?: boolean
   empty?: boolean
   longThread?: number
   importedHistory?: boolean
@@ -1510,7 +1512,8 @@ export type FakeAssistantOptions = {
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
   const empty = options.empty === true
-  const botList: Agent[] = empty ? [] : [...agents]
+  const demoMode = !empty && options.demo === true
+  const botList: Agent[] = empty ? [] : demoMode ? [...demoAgents] : [...agents]
   if (!empty && options.uuidBots === true) {
     const chiefIndex = botList.findIndex((agent) => agent.id === 'chief')
     const at = chiefIndex < 0 ? botList.length : chiefIndex + 1
@@ -1533,7 +1536,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         ...briefingSeeds.map((seed) => toSession(seed, true)),
       ]
   const demo = seedPriceCheck(Date.now() - 24 * SECOND)
-  const transcripts: Record<string, Message[]> = empty
+  let transcripts: Record<string, Message[]> = empty
     ? {}
     : {
         ...seedTranscripts(),
@@ -1911,6 +1914,16 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     botList.push(...fixture.agents)
     sessions.push(...fixture.sessions)
     Object.assign(transcripts, fixture.transcripts)
+  }
+
+  if (demoMode) {
+    const fixture = demoFixture(Date.now())
+    sessions.length = 0
+    sessions.push(...fixture.sessions.map((seed) => toSession(seed, false)))
+    transcripts = fixture.transcripts
+    routineList = []
+    runs = []
+    seedBotTeams(demoTeams(Date.now()))
   }
 
   const emit = (push: AssistantPush) => {

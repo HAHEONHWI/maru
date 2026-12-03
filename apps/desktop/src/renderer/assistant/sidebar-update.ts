@@ -1,6 +1,7 @@
 import { compareReleaseVersions } from '@chaeyn/maru-protocol'
 import { versionMismatch, type UpdateDevice, type UpdaterSnapshot } from '../../shared/updater'
 import { formatDateTime, type T } from '../i18n'
+import { isFake } from './demoMode'
 
 export const FAKE_SIDEBAR_UPDATE_VERSION = '0.2.0'
 export const FAKE_SIDEBAR_UPDATE_INSTALLED = '0.1.0'
@@ -233,7 +234,7 @@ const fakeMac = (offline: boolean): SidebarUpdateRow => ({
 
 export function fakeSidebarUpdate(search: string): FakeSidebarUpdate | null {
   const params = new URLSearchParams(search)
-  if (params.get('fake') !== '1') return null
+  if (!isFake(params.get('fake'))) return null
   switch (params.get('fakeUpdate')) {
     case 'ready':
       return { update: [fakeApp('ready')], percent: null }

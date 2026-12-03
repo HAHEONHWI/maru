@@ -5,6 +5,7 @@ import type {
   ArtifactListSupport,
   ListedArtifact,
 } from '../../shared/artifactList'
+import { isFake } from '../assistant/demoMode'
 
 const MEDIA_REPORT = 'a'.repeat(64)
 const MEDIA_DIAGRAM = 'b'.repeat(64)
@@ -119,7 +120,7 @@ export function installArtifactListSource(source: ArtifactListSource | null): vo
 
 function isPreview(): boolean {
   return (
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('fake') === '1'
+    typeof window !== 'undefined' && isFake(new URLSearchParams(window.location.search).get('fake'))
   )
 }
 

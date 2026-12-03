@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { ServerDevicesApi, ServerDevicesSnapshot } from '../../shared/server-devices'
 import { createFakeDevices, fakeDevicesMode } from './fakeDevices'
+import { isFake } from './demoMode'
 
 let fake: ServerDevicesApi | null = null
 
 export function serverDevicesApi(): ServerDevicesApi | null {
   if (typeof window === 'undefined') return null
   const query = new URLSearchParams(window.location.search)
-  const mode = query.get('fake') === '1' ? fakeDevicesMode(query) : null
+  const mode = isFake(query.get('fake')) ? fakeDevicesMode(query) : null
   if (mode) return (fake ??= createFakeDevices(mode))
   return window.maru?.serverDevices ?? null
 }

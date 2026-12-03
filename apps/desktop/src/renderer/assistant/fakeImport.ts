@@ -1,5 +1,6 @@
 import type { MaruBridge } from '../../shared/bridge'
 import type { ImportApi, ImportRunResult } from '../../shared/import'
+import { isFake } from './demoMode'
 
 export const FAKE_IMPORT_REPORT = `| Kind | Source | Imported |
 | --- | --- | --- |
@@ -15,7 +16,7 @@ let fake: ImportApi | null = null
 export function importApi(): ImportApi {
   if (typeof window === 'undefined') return disconnectedImportApi()
   const query = new URLSearchParams(window.location.search)
-  if (query.get('fake') === '1') return fakeImportApi()
+  if (isFake(query.get('fake'))) return fakeImportApi()
   const bridge = (window as { maru?: MaruBridge }).maru
   return bridge?.import ?? disconnectedImportApi()
 }

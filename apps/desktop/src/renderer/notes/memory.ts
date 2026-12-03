@@ -47,7 +47,7 @@ function ok<T>(value: T): VaultResult<T> {
   return { ok: true, value }
 }
 
-export function createMemoryVault(): MemoryVault {
+export function createMemoryVault(seed: Record<string, string> = SEED): MemoryVault {
   let files = new Map<string, { body: string; version: string }>()
   let generation = 0
   let root = '/vaults/Maru Vault'
@@ -63,7 +63,7 @@ export function createMemoryVault(): MemoryVault {
     generation = 0
     root = '/vaults/Maru Vault'
     git = true
-    for (const [path, body] of Object.entries(SEED)) put(path, body)
+    for (const [path, body] of Object.entries(seed)) put(path, body)
   }
 
   const resolve = (target: string): string | null => {

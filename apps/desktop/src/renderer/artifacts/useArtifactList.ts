@@ -6,12 +6,13 @@ import {
   loadArtifactList,
   subscribeArtifactList,
 } from './listClient'
+import { isFake } from '../assistant/demoMode'
 
 function readSupport(): ArtifactListSupport {
   if (
     artifactListSupport() === 'unknown' &&
     typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('fake') === '1'
+    isFake(new URLSearchParams(window.location.search).get('fake'))
   ) {
     ensureArtifactListSupport()
   }

@@ -19,6 +19,8 @@ npm run ui:audit -- --langs ko        # Korean only (English is the default name
 npm run ui:audit -- --list            # what states and sizes exist
 ```
 
+`npm run ui:screenshots` retakes the README and site screenshots (`fake=demo`, 1440x900 @2x) into `images/screenshots/`; copy them to `apps/web/assets/` where the site uses them.
+
 To review only what a change touched, keep the previous run as a baseline:
 
 ```bash

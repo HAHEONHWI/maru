@@ -1,4 +1,5 @@
 import type { UsageListView } from '../../shared/usage'
+import { isFake } from '../assistant/demoMode'
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -160,7 +161,7 @@ export function seatsPreview(now: number): UsageListView {
 
 export function readFakeUsage(search: string, now: number): UsageLoad | null {
   const params = new URLSearchParams(search)
-  if (params.get('fake') !== '1') return null
+  if (!isFake(params.get('fake'))) return null
   const kind = params.get('fakeUsage')
   if (kind === 'error') {
     return { ok: false, reason: "Couldn't read Grok usage: the CLI exited" }

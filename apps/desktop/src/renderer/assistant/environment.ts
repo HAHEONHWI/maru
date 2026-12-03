@@ -53,7 +53,9 @@ function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
 export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   const bridge = (window as { maru?: MaruBridge }).maru
   const query = new URLSearchParams(window.location.search)
-  const wantsFake = query.get('fake') === '1'
+  const fakeMode = query.get('fake')
+  const demo = fakeMode === 'demo'
+  const wantsFake = fakeMode === '1' || demo
   const hasApprovals = bridge?.approvals !== undefined
   if (bridge?.assistant && !wantsFake) {
     botAppearanceStore.use(bridge.botAppearance)
@@ -94,6 +96,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   botAppearanceStore.use(botAppearance)
   return {
     api: createFakeAssistant({
+      demo,
       empty: query.get('fakeEmpty') === '1',
       longThread: Number(query.get('fakeLong')) || 0,
       importedHistory: query.get('fakeImported') === '1',
@@ -118,13 +121,14 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: createFakeConnection(fakeConnectionState(query)),
     memory: createFakeMemory(fakeMemoryVariantOf(query.get('fakeMemory'))),
-    workers: createFakeJobs({ serverBot: query.get('fakeServer') === '1' }),
+    workers: createFakeJobs({ serverBot: query.get('fakeServer') === '1', demo }),
     subscriptions: createFakeSubscriptions({
-      set: fakeSubscriptionSetOf(query.get('fakeSubscriptions')),
+      set: fakeSubscriptionSetOf(demo ? 'demo' : query.get('fakeSubscriptions')),
       signIn: fakeSignInOf(query.get('fakeSignIn')),
     }),
     serverSettings: query.get('fakeServerSettings') === '1' ? createFakeServerSettings() : null,
-    serverConnectors: query.get('fakeServer') === '1' ? createFakeConnectors() : null,
+    serverConnectors:
+      query.get('fakeServer') === '1' || demo ? createFakeConnectors({ demo }) : null,
     botAppearance,
     workspaceLayout: createFakeWorkspaceLayoutApi(),
   }
