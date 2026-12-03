@@ -7,7 +7,6 @@ Using an AI coding agent? Give it the repository link and ask it to install Maru
 ## What you need
 
 - A Mac with Apple Silicon (M1 or newer). The desktop app is built for macOS arm64 only.
-- Access to the private `chaeyn/maru` repository on GitHub (Maru is in pre-alpha).
 - For the server: macOS or Linux, Node 24 or newer with npm, tmux 3.2 or newer, and 1 GB of free disk. On Linux also `make`, `python3`, and a C++ compiler.
 
 ## 1. Install the tools
@@ -15,47 +14,36 @@ Using an AI coding agent? Give it the repository link and ask it to install Maru
 Install [Homebrew](https://brew.sh) if you do not have it, then:
 
 ```sh
-brew install git gh node tmux
-gh auth login
+brew install node tmux
 ```
 
 Check that `node -p 'process.versions.node'` prints 24 or higher.
 
-## 2. Get the source
+## 2. Install the app
 
 ```sh
-gh repo clone chaeyn/maru "$HOME/maru-source"
+curl -fsSL https://maru.chaeyn.com/install.sh | sh
 ```
 
-If this fails, your GitHub account has no access yet: accept the repository invitation first.
+The installer reads the stable feed at `https://releases.maru.chaeyn.com/desktop/0/latest/`, downloads the app zip it names, checks its SHA-512, and copies `Maru.app` into `/Applications`. Add `--dry-run` (after `sh -s --`) to see the plan without installing. `MARU_CHANNEL=beta` installs the Beta line instead.
 
-## 3. Install the app
+Prefer to download it yourself? Get the stable DMG from the [latest release](https://github.com/chaeyn/maru/releases/latest).
 
-```sh
-MARU_CHANNEL=beta sh "$HOME/maru-source/scripts/install.sh"
-```
-
-The installer reads the Beta feed at `https://releases.maru.chaeyn.com/desktop/0/beta/`, downloads the app zip it names, checks its SHA-512, and copies `Maru.app` into `/Applications`. Add `--dry-run` to see the plan without installing.
-
-Prefer to download it yourself? The `path:` line of `latest-mac.yml` in that folder names the current zip in its version folder. A Beta build is signed but not notarized, so if you download it in a browser, macOS blocks the first open: right-click Maru → **Open** → **Open**, or run `xattr -dr com.apple.quarantine /Applications/Maru.app`.
-
-## 4. Install Maru Server
+## 3. Install Maru Server
 
 Maru Server holds your bots and conversations and keeps working while the app is closed. Pick one place.
 
 **This Mac.** Good for trying Maru. Bots stop when the Mac sleeps.
 
 ```sh
-MARU_SERVER_SOURCE="$HOME/maru-source" sh "$HOME/maru-source/scripts/install.sh" --server --service
+curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service
 ~/.local/bin/maru status
 ```
 
-**Another computer over ssh.** Recommended when a computer stays on. Make sure `ssh <host>` works with a key and no prompt, then copy the source over and install there:
+**Another computer over ssh.** Recommended when a computer stays on. Make sure `ssh <host>` works with a key and no prompt, then run the same installer there:
 
 ```sh
-git -C "$HOME/maru-source" archive --format=tar HEAD \
-  | ssh <host> 'rm -rf ~/maru-source && mkdir -p ~/maru-source && tar -xf - -C ~/maru-source'
-ssh <host> 'MARU_SERVER_SOURCE="$HOME/maru-source" sh "$HOME/maru-source/scripts/install.sh" --server --service'
+ssh <host> 'curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service'
 ssh <host> '~/.local/bin/maru status'
 ```
 
@@ -63,7 +51,14 @@ On a Linux host, run `sudo loginctl enable-linger $USER` there once so the serve
 
 The installer builds the server into `~/.local/share/maru-server`, links `~/.local/bin/maru`, and with `--service` starts it as a user service (launchd on macOS, systemd on Linux). `maru status` prints `status: running` when it works. The server listens on `127.0.0.1:8787` only. Its data is in `~/.maru`.
 
-Why not the one-line `curl … | sh` install? Without `MARU_SERVER_SOURCE`, the installer downloads the source of a GitHub release, and that needs a public repository. Until then, build from your checkout as above.
+## 4. From a checkout
+
+To install your own build, clone the repository and point the installer at it:
+
+```sh
+git clone https://github.com/chaeyn/maru.git "$HOME/maru-source"
+MARU_SERVER_SOURCE="$HOME/maru-source" sh "$HOME/maru-source/scripts/install.sh" --server --service
+```
 
 ## 5. Pair the app
 
@@ -77,9 +72,9 @@ To pair by hand instead, run `maru device pair "My Mac"` on the server. It print
 
 ## 6. Stay up to date
 
-In **Settings → Updates**, set **Channel** to **Beta**. The app then updates itself from the Beta feed.
+The app updates itself. **Settings → Updates** has a **Channel** switch between Stable and Beta.
 
-To update the server, pull the source and run the step 4 command again:
+To update the server, run the server install command again. For a checkout install, pull the source first:
 
 ```sh
 git -C "$HOME/maru-source" pull --ff-only

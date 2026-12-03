@@ -10,6 +10,10 @@ Questions, ideas, and first impressions go to [GitHub Discussions](https://githu
 
 Look for issues labeled [`good first issue`](https://github.com/chaeyn/maru/labels/good%20first%20issue): small and clear. [`help wanted`](https://github.com/chaeyn/maru/labels/help%20wanted) marks larger ones. Comment on the issue before you start, so two people do not do the same work.
 
+## Install Maru
+
+To use Maru, not change it: `curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service` installs the server, `curl -fsSL https://maru.chaeyn.com/install.sh | sh` installs the desktop app, and the stable DMG is on the [latest release](https://github.com/chaeyn/maru/releases/latest). To run your own build, see [From a checkout](docs/install.md#4-from-a-checkout).
+
 ## Set up
 
 Node 24 or newer (`.nvmrc`) and the npm version in `packageManager` of `package.json`. Then:
