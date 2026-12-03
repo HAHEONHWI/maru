@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
 import { applyAgentReport, connectAgent } from "../agents/agents.js";
 import { refreshOwnAgents } from "../agents/detect.js";
@@ -31,6 +31,12 @@ import {
 } from "./launch.js";
 import { placeWorker, type PlaceInput } from "./place.js";
 import { AGENT_SCRIPT, bootTmuxWorld, closeTmuxWorlds, killWindow, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
+
+vi.mock("node:os", async (importOriginal) => {
+  const os = await importOriginal<typeof import("node:os")>();
+  const core = { model: "test-cpu", speed: 1000, times: { user: 0, nice: 0, sys: 0, idle: 0, irq: 0 } };
+  return { ...os, cpus: () => Array.from({ length: 16 }, () => core) };
+});
 
 const LIVE = ["steer", "stop", "rerun", "terminal"];
 const GIB = 1024 ** 3;

@@ -20,7 +20,9 @@ afterEach(async () => {
   for (const sync of syncs.splice(0)) sync.stop()
   for (const client of clients.splice(0)) client.stop()
   for (const server of servers.splice(0)) await server.close()
-  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+  await Promise.all(
+    dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true, maxRetries: 5 })),
+  )
 })
 
 function bodyOf(bytes: Uint8Array): string {

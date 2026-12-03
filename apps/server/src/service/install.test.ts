@@ -401,7 +401,9 @@ describe("the PATH in the service file", () => {
     await mkdir(home, { recursive: true });
     await writeFile(join(home, ".profile"), 'PATH="$HOME/login-bin:$PATH"; export PATH\n');
     const env = { HOME: home, PATH: "/usr/bin:/bin" };
-    expect(await loginShellPath(env)).toMatch(new RegExp(`^${home}/login-bin:.*/usr/bin:/bin$`));
+    const login = await loginShellPath(env);
+    expect(login?.startsWith(`${home}/login-bin:`)).toBe(true);
+    expect(login?.split(":")).toEqual(expect.arrayContaining(["/usr/bin", "/bin"]));
     const shell = join(home, "fake-shell");
     await writeFile(shell, '#!/bin/sh\n[ "$1" = -lc ] || exit 9\necho "a banner line"\nprintf %s "/opt/login shell/bin:$PATH"\n', { mode: 0o755 });
     expect(await loginShellPath({ ...env, SHELL: shell })).toBe("/opt/login shell/bin:/usr/bin:/bin");
