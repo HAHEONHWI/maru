@@ -50,7 +50,7 @@ describe("first SOUL draft", () => {
 
   it("holds the draft as pending when SOUL changes need approval", async () => {
     const world = await seed({ fast: true, instructions: "Review pull requests." });
-    updateSettings(world.host.db, { soulApply: "approve" }, NOW);
+    updateSettings(world.host.db, { key: "k-approve", soulApply: "approve" }, NOW);
     world.answer = JSON.stringify({ proposals: [{ section: "role", text: "Reviews pull requests." }] });
     expect(await draftSoul(world.host, world.botId)).toBe(1);
     expect(readSoul(world.soulHost, world.botId).sections.role).toBe("");
@@ -166,7 +166,7 @@ async function seed(options: { fast: boolean; instructions: string }): Promise<W
     models: () => Promise.resolve({ models: [], builtIn: false }),
     stream(request) {
       world.requests.push(request);
-      const events: ModelEvent[] = [{ type: "text", text: world.answer }, { type: "done", stop: "end" }];
+      const events: ModelEvent[] = [{ type: "text", text: world.answer }, { type: "done", stop: "end", rawStop: "end", refusal: "", output: [], error: undefined }];
       return (async function* () {
         await Promise.resolve();
         yield* events;
