@@ -229,6 +229,24 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
       { ready: true, connection: "wifi", checks: [{ check: "wifi", status: "ok", required: false, action: null }] },
     ],
   },
+  "computer.status": {
+    params: [{}],
+    part: [{}],
+    result: [
+      { installed: true, version: "0.62.1", pinned: true, accessibility: "granted", screenRecording: "granted", idleSeconds: 12 },
+      { installed: false, version: null, pinned: false, accessibility: "unknown", screenRecording: "unknown", idleSeconds: null },
+    ],
+  },
+  "computer.grant": {
+    params: [{}],
+    part: [{}],
+    result: [{ ok: true, text: "permissions guide started" }],
+  },
+  "computer.call": {
+    params: [{ tool: "mac_list_apps" }, { tool: "mac_click", arguments: { pid: 42, window_id: 7, element_index: 3 } }],
+    part: [{ data: "iVBORw0KGgo=" }],
+    result: [{ ok: true, text: "{\"apps\":[]}", image: null }, { ok: true, text: "captured", image: "image/png" }],
+  },
   "iphone.call": {
     params: [{ tool: "iphone_read" }, { tool: "iphone_tap", arguments: { target: "Settings" } }],
     part: [{ data: "iVBORw0KGgo=" }],

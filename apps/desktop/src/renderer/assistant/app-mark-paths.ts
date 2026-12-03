@@ -5,6 +5,7 @@ export const APP_MARK_PATHS: Record<string, readonly string[]> = {
     'M7 2.8h6a1.4 1.4 0 0 1 1.4 1.4v11.6a1.4 1.4 0 0 1-1.4 1.4H7a1.4 1.4 0 0 1-1.4-1.4V4.2A1.4 1.4 0 0 1 7 2.8z',
     'M9 14.6h2',
   ],
+  mac: ['M3.6 4.6h12.8v8.6H3.6z', 'M8 16h4', 'M10 13.2V16'],
   'google-calendar': ['M5 4.8h10v11H5z', 'M5 4.8h10v2.8H5z', 'M8 3.2v3', 'M12 3.2v3'],
   'google-drive': ['M10 3.4 16.8 16.2H3.2z'],
   notion: ['M6.2 3.2h6.2L15 6v10.8H6.2z', 'M12.4 3.2V6H15'],

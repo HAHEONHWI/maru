@@ -2,6 +2,7 @@ import { anyObject, protocolError, stringRecord, type ProtocolError } from "./fr
 import { execAskParams, execAskPart, execResult } from "./exec.js";
 import { SECRET_VALUE_MAX, USAGE_AGENTS, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
 import { DEVICE_WORK_REQUESTS } from "./device-work.js";
+import { COMPUTER_DEVICE_REQUESTS } from "./computer.js";
 import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Fields, type Infer, type Issue, type Schema } from "./schema.js";
 
 const workerEventRow = tagged("kind", {
@@ -193,6 +194,7 @@ export const DEVICE_REQUESTS = {
     part: object({ data: string({ min: 1, max: 699_052 }) }),
     result: object({ ok: boolean, text: string({ max: 100_000 }), image: nullable(oneOf(["image/png"])) }),
   },
+  ...COMPUTER_DEVICE_REQUESTS,
 };
 
 export type DeviceRequests = typeof DEVICE_REQUESTS;

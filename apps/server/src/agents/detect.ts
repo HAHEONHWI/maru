@@ -6,12 +6,18 @@ import type { Runner, WorkerEngine } from "../engines/worker.js";
 import { workerEngineName } from "../engines/followers.js";
 import { detectDesktopAgents } from "../desktop/mac-detect.js";
 import { applyAgentReport, listAgentsFor, type AgentReport } from "./agents.js";
+import { seedMacConnection } from "../computer/seed.js";
+import type { McpClient } from "../connectors/connectors.js";
+import type { SecretStore } from "../secrets/store.js";
 
 export interface DetectHost {
   readonly db: DatabaseSync;
   readonly hub: { flush(): void };
   readonly now: () => Date;
   readonly runEnv: NodeJS.ProcessEnv;
+  readonly dataDir?: string;
+  readonly secrets?: SecretStore;
+  readonly mcp?: McpClient;
 }
 
 const SIGNED_IN: Readonly<Record<"signed-in" | "signed-out" | "unknown", boolean | null>> = {
@@ -61,6 +67,10 @@ async function detectOwn(host: DetectHost, run: Runner): Promise<Agent[]> {
   if (own === null) return [];
   const agents = applyAgentReport(host.db, own, report, host.now().toISOString());
   host.hub.flush();
+  const { dataDir, secrets, mcp } = host;
+  if (dataDir !== undefined && secrets !== undefined && mcp !== undefined) {
+    await seedMacConnection({ db: host.db, dataDir, secrets, mcp, now: host.now }, own, agents).catch(() => null);
+  }
   return agents;
 }
 

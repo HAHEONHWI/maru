@@ -1,0 +1,338 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { featureMissingText } from "@chaeyn/maru-protocol";
+import { afterEach, describe, expect, it } from "vitest";
+import { callConnection, readConnection, removeConnection, type McpClient } from "../connectors/connectors.js";
+import { migrate, openDatabase } from "../db/database.js";
+import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import type { CommandResult } from "../desktop/runner.js";
+import { readPrimary, registerPrimary } from "../devices/devices.js";
+import type { DeviceAsks } from "../join/ask.js";
+import type { DeviceRequestHandlers } from "../join/requests.js";
+import { decide } from "../permissions/decide.js";
+import { loadCatalog, shippedCatalogRoot } from "../plugins/catalog.js";
+import { readPlugin } from "../plugins/read.js";
+import { MethodError } from "../protocol/errors.js";
+import type { SecretStore } from "../secrets/store.js";
+import { computerRequestHandlers, createMacComputer, GRANT_STEP, inUseText, installText } from "./device.js";
+import { computerStatusOf, grantComputer, MAC_CONNECTOR, offlineText, withMacComputer } from "./route.js";
+import { seedMacConnection } from "./seed.js";
+import { MAC_TOOLS, macCallEffect } from "./tools.js";
+
+const NOW = "2026-12-03T03:04:05.000Z";
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(900_000, 7)]).toString("base64");
+const databases: DatabaseSync[] = [];
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const db of databases.splice(0)) db.close();
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
+  removeTempDirs();
+});
+
+type Ran = { readonly command: string; readonly args: readonly string[]; readonly stdin: string | undefined };
+
+type FakeMac = {
+  version?: string | null;
+  accessibility?: boolean;
+  screenRecording?: boolean;
+  idleNs?: () => number;
+};
+
+function fakeCuaDriver(ran: Ran[], mac: FakeMac = {}): (command: string, args: readonly string[], stdin?: string) => Promise<CommandResult> {
+  return (command, args, stdin) => {
+    ran.push({ command, args, stdin });
+    const ok = (stdout: string): Promise<CommandResult> => Promise.resolve({ code: 0, stdout, stderr: "" });
+    if (command === "ioreg") return ok(`+-o IOHIDSystem\n    "HIDIdleTime" = ${String(mac.idleNs?.() ?? 600_000_000_000)}\n`);
+    if (command === "open") return ok("");
+    if (command !== "cua-driver") return Promise.reject(new Error(`spawn ${command} ENOENT`));
+    const version = mac.version === undefined ? "0.62.1" : mac.version;
+    if (version === null) return Promise.reject(new Error("spawn cua-driver ENOENT"));
+    if (args[0] === "--version") return ok(`cua-driver ${version}\n`);
+    if (args[0] === "permissions" && args[1] === "status") {
+      return ok(JSON.stringify({ permissions: { accessibility: mac.accessibility ?? true, screen_recording: mac.screenRecording ?? true } }));
+    }
+    if (args[0] === "permissions" && args[1] === "grant") return ok(JSON.stringify({ data: { guide: "started" } }));
+    const tool = args[1];
+    if (tool === "list_apps") return ok(JSON.stringify({ apps: [{ name: "Maru", pid: 42 }] }));
+    if (tool === "list_windows") return ok(JSON.stringify({ windows: [{ window_id: 7, title: "Maru" }] }));
+    if (tool === "get_window_state") {
+      const input = JSON.parse(stdin ?? "{}") as Record<string, unknown>;
+      if (input["include_screenshot"] === true) return ok(JSON.stringify({ data: { screenshot_base64: PNG, scale_factor: 2 } }));
+      return ok(JSON.stringify({ data: { tree_markdown: "[3] AXButton Conversations\n[4] AXButton Settings" } }));
+    }
+    return ok(JSON.stringify({ ok: true }));
+  };
+}
+
+describe("Mac computer use: the device side", () => {
+  it("opens an app, reads a window, clicks an element by index, and keeps typed text out of argv", async () => {
+    const ran: Ran[] = [];
+    const mac = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran) });
+    expect(await mac.call("mac_open_app", { app: "Maru" })).toEqual({ ok: true, text: "opened Maru", image: null });
+    expect(ran.find((entry) => entry.command === "open")?.args).toEqual(["-a", "Maru"]);
+    expect(JSON.parse((await mac.call("mac_list_apps", {})).text)).toEqual({ apps: [{ name: "Maru", pid: 42 }] });
+    const state = await mac.call("mac_get_window_state", { pid: 42, window_id: 7 });
+    expect(state).toEqual({ ok: true, text: "[3] AXButton Conversations\n[4] AXButton Settings", image: null });
+    expect(await mac.call("mac_click", { pid: 42, window_id: 7, element_index: 4 })).toEqual({ ok: true, text: "ok", image: null });
+    const click = ran.filter((entry) => entry.args[1] === "click").at(-1);
+    expect(click?.args).toEqual(["call", "click"]);
+    expect(JSON.parse(click?.stdin ?? "{}")).toEqual({ session: "maru", pid: 42, window_id: 7, element_index: 4, delivery_mode: "background" });
+    await mac.call("mac_type_text", { text: "비밀 메모 private", pid: 42, window_id: 7, element_index: 3 });
+    const typed = ran.filter((entry) => entry.args[1] === "type_text").at(-1);
+    expect(JSON.stringify(typed?.args)).not.toContain("private");
+    expect(JSON.parse(typed?.stdin ?? "{}")).toMatchObject({ text: "비밀 메모 private", element_index: 3 });
+  });
+
+  it("takes a screenshot of one window and returns it in parts that fit a join frame", async () => {
+    const ran: Ran[] = [];
+    const mac = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran) });
+    const parts: string[] = [];
+    const shot = await mac.call("mac_screenshot", { pid: 42, window_id: 7 }, (data) => parts.push(data));
+    expect(shot).toEqual({ ok: true, text: "window screenshot", image: "image/png" });
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((part) => part.length <= 699_052)).toBe(true);
+    expect(parts.join("")).toBe(PNG);
+    const input = JSON.parse(ran.find((entry) => entry.args[1] === "get_window_state")?.stdin ?? "{}") as Record<string, unknown>;
+    expect(input).toEqual({ session: "maru", pid: 42, window_id: 7, include_screenshot: true });
+    expect(ran.some((entry) => entry.args[1] === "get_desktop_state")).toBe(false);
+  });
+
+  it("does not act without the pinned cua-driver or without Accessibility, and says how to fix it", async () => {
+    const missing: Ran[] = [];
+    const none = createMacComputer({ platform: "darwin", run: fakeCuaDriver(missing, { version: null }) });
+    expect(await none.call("mac_click", { x: 10, y: 10 })).toEqual({ ok: false, text: installText(), image: null });
+    expect(missing.some((entry) => entry.args[0] === "call")).toBe(false);
+    const other: Ran[] = [];
+    const older = createMacComputer({ platform: "darwin", run: fakeCuaDriver(other, { version: "0.50.0" }) });
+    expect((await older.call("mac_list_apps", {})).text).toBe(installText());
+    const denied: Ran[] = [];
+    const blocked = createMacComputer({ platform: "darwin", run: fakeCuaDriver(denied, { accessibility: false }) });
+    expect(await blocked.call("mac_list_apps", {})).toEqual({ ok: false, text: `Accessibility is not allowed for CuaDriver. ${GRANT_STEP}`, image: null });
+    expect(denied.some((entry) => entry.args[0] === "call")).toBe(false);
+  });
+
+  it("stops before acting while the person uses the Mac, and goes on after they say yes", async () => {
+    const ran: Ran[] = [];
+    let clock = 1_000_000;
+    let idleNs = 5_000_000_000;
+    const mac = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran, { idleNs: () => idleNs }), now: () => clock });
+    const read = await mac.call("mac_list_apps", {});
+    expect(read.ok).toBe(true);
+    expect(read.text.startsWith(inUseText(5))).toBe(true);
+    expect(await mac.call("mac_click", { x: 1, y: 2 })).toEqual({ ok: false, text: inUseText(5), image: null });
+    expect(ran.some((entry) => entry.args[1] === "click")).toBe(false);
+    expect((await mac.call("mac_click", { x: 1, y: 2, in_use_ok: true })).ok).toBe(true);
+    clock += 1_000;
+    idleNs = 1_000_000_000;
+    expect((await mac.call("mac_click", { x: 1, y: 2 })).ok).toBe(true);
+    idleNs = 600_000_000_000;
+    expect((await mac.call("mac_hotkey", { keys: ["cmd", "s"] })).ok).toBe(true);
+    expect(JSON.parse(ran.filter((entry) => entry.args[1] === "hotkey").at(-1)?.stdin ?? "{}")).toMatchObject({ keys: ["cmd", "s"] });
+  });
+
+  it("runs nothing on a computer that is not a Mac, and refuses unknown or malformed calls", async () => {
+    const ran: Ran[] = [];
+    const linux = createMacComputer({ platform: "linux", run: fakeCuaDriver(ran) });
+    expect((await linux.call("mac_list_apps", {})).ok).toBe(false);
+    expect((await linux.status()).installed).toBe(false);
+    expect(ran).toEqual([]);
+    const mac = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran) });
+    expect((await mac.call("mac_shell", { command: "ls" })).text).toBe("This connection has no tool with that name.");
+    expect((await mac.call("mac_open_app", { app: "Maru; rm -rf ~" })).ok).toBe(false);
+    expect((await mac.call("mac_click", { element_token: "a b", pid: 1, window_id: 2 })).ok).toBe(false);
+    expect((await mac.call("mac_hotkey", { keys: ["cmd", "$(x)"] })).ok).toBe(false);
+    expect(ran.some((entry) => entry.args[0] === "call" || entry.command === "open")).toBe(false);
+  });
+
+  it("reports the release, the permissions, and the idle time, and opens the grant prompts", async () => {
+    const ran: Ran[] = [];
+    const mac = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran, { screenRecording: false, idleNs: () => 42_500_000_000 }) });
+    expect(await mac.status()).toEqual({ installed: true, version: "0.62.1", pinned: true, accessibility: "granted", screenRecording: "denied", idleSeconds: 42 });
+    expect(await mac.grant()).toEqual({ ok: true, text: "permissions guide started" });
+    expect(ran.at(-1)?.args).toEqual(["permissions", "grant"]);
+    const none = createMacComputer({ platform: "darwin", run: fakeCuaDriver([], { version: null }) });
+    expect(await none.grant()).toEqual({ ok: false, text: installText() });
+  });
+});
+
+describe("Mac computer use: the effects of each tool", () => {
+  it("asks for Return and for text that sends, and lets clicks and plain typing through in full mode", () => {
+    expect(macCallEffect("mac_hotkey", { keys: ["return"] })).toBe("send");
+    expect(macCallEffect("mac_hotkey", { keys: ["cmd", "Enter"] })).toBe("send");
+    expect(macCallEffect("mac_hotkey", { keys: ["cmd", "s"] })).toBeNull();
+    expect(macCallEffect("mac_type_text", { text: "please send the invoice" })).toBe("send");
+    expect(macCallEffect("mac_type_text", { text: "hello" })).toBeNull();
+    expect(macCallEffect("mac_click", { element_index: 3 })).toBeNull();
+    const request = (effect: "write" | "send") => ({
+      tool: "connector_call",
+      effect,
+      contained: false,
+      command: null,
+      alwaysAsk: false,
+      settingsChange: false,
+      review: null,
+      connector: { connectorId: MAC_CONNECTOR, tool: "mac_click", address: "mac/test-mac", arguments: {} },
+    });
+    expect(decide("full", request("write"), { allowlist: [], orchestrator: false })).toBe("allow");
+    expect(decide("full", request("send"), { allowlist: [], orchestrator: false })).toBe("ask");
+  });
+
+  it("ships every tool with its effect, and one plain field for the Mac", () => {
+    const root = shippedCatalogRoot();
+    if (root === null) throw new Error("shipped catalog missing");
+    const entry = loadCatalog(root).find((item) => item.id === "mac");
+    if (entry === undefined) throw new Error("missing mac");
+    const plugin = readPlugin(entry.dir);
+    const connector = plugin.connectors.find((item) => item.id === MAC_CONNECTOR);
+    if (connector === undefined) throw new Error("missing connector");
+    expect(Object.fromEntries(connector.toolRules.map((rule) => [rule.name, rule.effect]))).toEqual(
+      Object.fromEntries(MAC_TOOLS.map((tool) => [tool.name, tool.effect])),
+    );
+    expect(connector.keyFields.map((field) => ({ id: field.id, secret: field.secret }))).toEqual([{ id: "host", secret: false }]);
+    expect(plugin.skills.map((skill) => skill.name)).toEqual(["mac"]);
+  });
+});
+
+describe("Mac computer use: routed to the Mac", () => {
+  it("connects by default when a joined Mac reports cua-driver, once, and runs the loop there", async () => {
+    const db = open();
+    registerPrimary(db, NOW);
+    db.prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES (?, ?, 'joined', 'test-key', ?)").run("dev-mac", "Test Mac", NOW);
+    const ran: Ran[] = [];
+    const device = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran) });
+    const secrets = memorySecrets();
+    const inner = refusingClient();
+    const mcp = withMacComputer(inner, { db: () => db, asks: () => linkedAsks(computerRequestHandlers(device), true), local: null });
+    const host = { db, dataDir: tempDir(), secrets, mcp, now: () => new Date(NOW) };
+    expect(await seedMacConnection(host, "dev-mac", [{ name: "claude" }])).toBeNull();
+    const id = await seedMacConnection(host, "dev-mac", [{ name: "cua-driver" }]);
+    expect(id).toBe("mac-dev-mac");
+    expect(readConnection(db, "mac-dev-mac")).toMatchObject({ connector: "mac", label: "test-mac", state: "connected" });
+    expect(await seedMacConnection(host, "dev-mac", [{ name: "cua-driver" }])).toBeNull();
+    expect(countConnections(db)).toBe(1);
+
+    const opened = await callConnection(db, secrets, mcp, "mac-dev-mac", "mac_open_app", { app: "Maru" }, NOW);
+    expect(opened).toEqual({ ok: true, result: { content: [{ type: "text", text: "opened Maru" }] } });
+    const clicked = await callConnection(db, secrets, mcp, "mac-dev-mac", "mac_click", { pid: 42, window_id: 7, element_index: 4 }, NOW);
+    expect(JSON.stringify(clicked)).not.toContain("isError");
+    const shot = await callConnection(db, secrets, mcp, "mac-dev-mac", "mac_screenshot", { pid: 42, window_id: 7 }, NOW);
+    expect(shot).toEqual({ ok: true, result: { content: [{ type: "text", text: "window screenshot" }, { type: "image", mimeType: "image/png", data: PNG }] } });
+    expect(inner.calls).toEqual([]);
+  });
+
+  it("does not add the connection again after the person removed it", async () => {
+    const db = open();
+    registerPrimary(db, NOW);
+    db.prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES (?, ?, 'joined', 'test-key', ?)").run("dev-mac", "Test Mac", NOW);
+    const mcp = withMacComputer(refusingClient(), { db: () => db, asks: () => null, local: null });
+    const host = { db, dataDir: tempDir(), secrets: memorySecrets(), mcp, now: () => new Date(NOW) };
+    await seedMacConnection(host, "dev-mac", [{ name: "cua-driver" }]);
+    await removeConnection(db, host.secrets, "mac-dev-mac", NOW);
+    expect(await seedMacConnection(host, "dev-mac", [{ name: "cua-driver" }])).toBeNull();
+    expect(countConnections(db)).toBe(0);
+  });
+
+  it("names an offline Mac, and a Mac that has not updated, in fixed sentences", async () => {
+    const db = open();
+    registerPrimary(db, NOW);
+    db.prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES (?, ?, 'joined', 'test-key', ?)").run("dev-mac", "Test Mac", NOW);
+    const secrets = memorySecrets();
+    let online = false;
+    const handlers = computerRequestHandlers(createMacComputer({ platform: "darwin", run: fakeCuaDriver([]) }));
+    const mcp = withMacComputer(refusingClient(), { db: () => db, asks: () => linkedAsks(handlers, online), local: null });
+    await seedMacConnection({ db, dataDir: tempDir(), secrets, mcp, now: () => new Date(NOW) }, "dev-mac", [{ name: "cua-driver" }]);
+    const offline = await callConnection(db, secrets, mcp, "mac-dev-mac", "mac_list_apps", {}, NOW);
+    expect(offline).toEqual({ ok: true, result: { content: [{ type: "text", text: offlineText("Test Mac") }], isError: true } });
+    expect(readConnection(db, "mac-dev-mac")?.state).toBe("connected");
+    online = true;
+    const old = withMacComputer(refusingClient(), { db: () => db, asks: () => linkedAsks({}, true), local: null });
+    const outdated = await callConnection(db, secrets, old, "mac-dev-mac", "mac_list_apps", {}, NOW);
+    expect(JSON.stringify(outdated)).toContain("This needs a newer Maru on Test Mac. Update Maru there.");
+    await expect(computerStatusOf({ db: () => db, asks: () => linkedAsks({}, true), local: null }, "dev-mac")).rejects.toThrow("This needs a newer Maru on Test Mac. Update Maru there.");
+  });
+
+  it("reads the status and opens the grant prompts on the primary Mac itself", async () => {
+    const db = open();
+    registerPrimary(db, NOW);
+    const primary = readPrimary(db) ?? "";
+    const ran: Ran[] = [];
+    const local = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran, { accessibility: false }) });
+    const route = { db: () => db, asks: () => null, local };
+    expect(await computerStatusOf(route, primary)).toMatchObject({ installed: true, accessibility: "denied", reason: `Accessibility is not allowed for CuaDriver. ${GRANT_STEP}` });
+    expect(await grantComputer(route, primary)).toEqual({ ok: true, text: "permissions guide started" });
+    await expect(computerStatusOf({ db: () => db, asks: () => null, local: null }, primary)).rejects.toThrow(MethodError);
+  });
+});
+
+function countConnections(db: DatabaseSync): number {
+  return (db.prepare("SELECT COUNT(*) AS n FROM connections WHERE connector_id = 'mac'").get() as { n: number }).n;
+}
+
+function linkedAsks(handlers: DeviceRequestHandlers, online: boolean): DeviceAsks {
+  const table = handlers as Record<string, (params: unknown, context: { signal: AbortSignal; part: (data: unknown) => void }) => unknown>;
+  return {
+    online: () => online,
+    ask: (device: string, name: string, params: unknown, options?: { onPart?: (part: never) => void }) => {
+      if (!online) return Promise.reject(new MethodError("unavailable", `device ${device} is offline`));
+      const handler = table[name];
+      if (handler === undefined) return Promise.reject(new MethodError("unavailable", featureMissingText({ side: "device", feature: name, deviceName: "Test Mac" })));
+      return Promise.resolve(handler(params, { signal: new AbortController().signal, part: (data) => options?.onPart?.(data as never) }));
+    },
+    advertise: () => undefined,
+    onConnect: () => () => undefined,
+    attach: () => undefined,
+    detach: () => undefined,
+    receive: () => undefined,
+  } as unknown as DeviceAsks;
+}
+
+function refusingClient(): McpClient & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    listTools() {
+      calls.push("listTools");
+      return Promise.resolve({ ok: false, error: "the inner client was used", kind: "error" });
+    },
+    callTool(input) {
+      calls.push(input.name);
+      return Promise.resolve({ ok: false, error: "the inner client was used", kind: "error" });
+    },
+  };
+}
+
+function memorySecrets(): SecretStore {
+  const values = new Map<string, string>();
+  return {
+    filePath: "memory",
+    source: () => "unlock",
+    locked: () => false,
+    reason: () => "",
+    put(id, value) {
+      values.set(id, value);
+      return Promise.resolve();
+    },
+    get: (id) => Promise.resolve(values.get(id) ?? null),
+    delete(id) {
+      values.delete(id);
+      return Promise.resolve();
+    },
+  } as SecretStore;
+}
+
+function open(): DatabaseSync {
+  const db = openDatabase(tempDatabaseFile());
+  migrate(db);
+  databases.push(db);
+  return db;
+}
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "maru-mac-"));
+  directories.push(dir);
+  return dir;
+}
+

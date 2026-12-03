@@ -50,6 +50,8 @@ function stub(previous: MaruServerReach, keepUntil: string, result: OldMainResul
     tally: vi.fn(),
     test: vi.fn(),
     oldMain,
+    computer: vi.fn(async () => ({ ok: false as const, error: 'not listed', missing: true })),
+    grant: vi.fn(),
     onChange: () => () => undefined,
   }
   return { api, oldMain }

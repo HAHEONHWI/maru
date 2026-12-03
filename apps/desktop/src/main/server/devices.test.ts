@@ -146,6 +146,24 @@ describe('server devices service', () => {
     expect(listed(client).map((device) => device.id)).toEqual(['primary'])
   })
 
+  it('names an older Maru Server that has no computer use, and does not call it', async () => {
+    const server = await startServer()
+    server.features = ['device.list', 'device.rename', 'device.revoke', 'primary.status']
+    const client = openClient()
+    await pair(server, client)
+
+    const status = await client.devices.computer('primary')
+    expect(status).toEqual({
+      ok: false,
+      error: 'This needs a newer Maru Server. Update Maru Server.',
+      missing: true,
+    })
+    expect(await client.devices.grant('primary')).toEqual({
+      ok: false,
+      text: 'This needs a newer Maru Server. Update Maru Server.',
+    })
+  })
+
   it('shows a refused revoke as an error', async () => {
     const server = await startServer()
     const client = openClient()

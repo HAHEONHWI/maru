@@ -1,0 +1,146 @@
+import type { DeviceResult } from "@chaeyn/maru-protocol";
+import { parseCuaReply } from "../desktop/mac-reply.js";
+import { CUA_DRIVER_INSTALL, CUA_DRIVER_PIN, pinnedRelease } from "../desktop/mac-pin.js";
+import { parseGuide, parsePermissions } from "../desktop/mac-permissions.js";
+import { spawnRunner, type CommandResult, type CommandRunner } from "../desktop/runner.js";
+import type { DeviceRequestHandlers } from "../join/requests.js";
+import { macTool, planMacCall } from "./tools.js";
+
+export type ComputerStatus = DeviceResult<"computer.status">;
+export type ComputerGrant = DeviceResult<"computer.grant">;
+export type ComputerCallResult = DeviceResult<"computer.call">;
+
+export interface MacComputer {
+  status(): Promise<ComputerStatus>;
+  grant(): Promise<ComputerGrant>;
+  call(tool: string, args: unknown, chunk?: (data: string) => void): Promise<ComputerCallResult>;
+}
+
+export interface MacComputerOptions {
+  readonly run?: CommandRunner;
+  readonly platform?: NodeJS.Platform;
+  readonly now?: () => number;
+}
+
+export const IN_USE_SECONDS = 30;
+export const NOT_A_MAC = "Computer use runs on a Mac with cua-driver.";
+export const GRANT_STEP = "Open Maru Settings > Devices and press Grant for this Mac, then allow CuaDriver in System Settings > Privacy & Security.";
+const TEXT_MAX = 100_000;
+const CHUNK = 699_052;
+const OWN_INPUT_MS = 2_000;
+
+export function installText(): string {
+  return `cua-driver ${CUA_DRIVER_PIN} is not installed on this Mac. Install it with ${CUA_DRIVER_INSTALL}.`;
+}
+
+export function inUseText(seconds: number): string {
+  return `The person used this Mac ${String(seconds)} seconds ago. Ask them before you act, then call again with in_use_ok true.`;
+}
+
+export function statusReason(status: Pick<ComputerStatus, "pinned" | "accessibility" | "screenRecording">): string | null {
+  if (!status.pinned) return installText();
+  if (status.accessibility !== "granted" && status.accessibility !== "not_required") return `Accessibility is not allowed for CuaDriver. ${GRANT_STEP}`;
+  if (status.screenRecording !== "granted" && status.screenRecording !== "not_required") return `Screen Recording is not allowed for CuaDriver. ${GRANT_STEP}`;
+  return null;
+}
+
+export function createMacComputer(options: MacComputerOptions = {}): MacComputer {
+  const run = options.run ?? spawnRunner;
+  const platform = options.platform ?? process.platform;
+  const now = options.now ?? (() => Date.now());
+  let lastAction: number | null = null;
+
+  const capture = async (command: string, args: readonly string[], stdin?: string): Promise<CommandResult> => {
+    try {
+      return await run(command, args, stdin);
+    } catch {
+      return { code: 1, stdout: "", stderr: "" };
+    }
+  };
+
+  const idleSeconds = async (): Promise<number | null> => {
+    const ran = await capture("ioreg", ["-c", "IOHIDSystem", "-r", "-d", "1"]);
+    if (ran.code !== 0) return null;
+    const match = /"HIDIdleTime"\s*=\s*(\d+)/.exec(ran.stdout);
+    if (match?.[1] === undefined) return null;
+    return Math.floor(Number(match[1]) / 1_000_000_000);
+  };
+
+  const status = async (): Promise<ComputerStatus> => {
+    if (platform !== "darwin") {
+      return { installed: false, version: null, pinned: false, accessibility: "unknown", screenRecording: "unknown", idleSeconds: null };
+    }
+    const version = await capture("cua-driver", ["--version"]);
+    const pin = pinnedRelease(version.code === 0 ? version.stdout : "");
+    if (pin.release === null) {
+      return { installed: false, version: null, pinned: false, accessibility: "unknown", screenRecording: "unknown", idleSeconds: await idleSeconds() };
+    }
+    const permissions = parsePermissions((await capture("cua-driver", ["permissions", "status", "--json"])).stdout);
+    return { installed: true, version: pin.release, pinned: pin.pinned, ...permissions, idleSeconds: await idleSeconds() };
+  };
+
+  const personActive = (idle: number | null): number | null => {
+    if (idle === null || idle >= IN_USE_SECONDS) return null;
+    const inputAt = now() - idle * 1000;
+    if (lastAction !== null && inputAt <= lastAction + OWN_INPUT_MS) return null;
+    return idle;
+  };
+
+  return {
+    status,
+    async grant() {
+      if (platform !== "darwin") return { ok: false, text: NOT_A_MAC };
+      const version = await capture("cua-driver", ["--version"]);
+      if (pinnedRelease(version.code === 0 ? version.stdout : "").release === null) return { ok: false, text: installText() };
+      const ran = await capture("cua-driver", ["permissions", "grant"]);
+      if (ran.code !== 0) return { ok: false, text: "The permission guide did not open." };
+      return { ok: true, text: parseGuide(ran.stdout) };
+    },
+    async call(name, args, chunk) {
+      if (platform !== "darwin") return { ok: false, text: NOT_A_MAC, image: null };
+      const tool = macTool(name);
+      if (tool === undefined) return { ok: false, text: "This connection has no tool with that name.", image: null };
+      const plan = planMacCall(name, args);
+      if (plan.kind === "refuse") return { ok: false, text: plan.text, image: null };
+      const current = await status();
+      const reason = statusReason(current);
+      if (reason !== null) return { ok: false, text: reason, image: null };
+      const active = personActive(current.idleSeconds);
+      if (tool.effect !== "read" && active !== null && !inUseAllowed(args)) return { ok: false, text: inUseText(active), image: null };
+      const notice = active === null ? "" : `${inUseText(active)}\n`;
+      if (plan.kind === "open") {
+        const opened = await capture("open", ["-a", plan.app]);
+        lastAction = now();
+        return opened.code === 0 ? { ok: true, text: `${notice}opened ${plan.app}`, image: null } : { ok: false, text: `No app named ${plan.app} opened.`, image: null };
+      }
+      const ran = await capture("cua-driver", ["call", plan.tool], JSON.stringify(plan.input));
+      if (tool.effect !== "read") lastAction = now();
+      if (plan.reply === "json") {
+        if (ran.code !== 0) return { ok: false, text: "cua-driver failed", image: null };
+        return { ok: true, text: `${notice}${ran.stdout.trim()}`.slice(0, TEXT_MAX), image: null };
+      }
+      const reply = parseCuaReply(plan.reply === "image" ? "screenshot" : "snapshot", ran.stdout, ran.code);
+      if (plan.reply === "image") {
+        if (!reply.ok || reply.imageBase64 === undefined) return { ok: false, text: reply.text, image: null };
+        for (let start = 0; start < reply.imageBase64.length; start += CHUNK) chunk?.(reply.imageBase64.slice(start, start + CHUNK));
+        return { ok: true, text: `${notice}window screenshot`, image: "image/png" };
+      }
+      return { ok: reply.ok, text: `${notice}${reply.text}`.slice(0, TEXT_MAX), image: null };
+    },
+  };
+}
+
+function inUseAllowed(args: unknown): boolean {
+  return typeof args === "object" && args !== null && (args as Record<string, unknown>)["in_use_ok"] === true;
+}
+
+export function computerRequestHandlers(computer: MacComputer): DeviceRequestHandlers {
+  return {
+    "computer.status": () => computer.status(),
+    "computer.grant": () => computer.grant(),
+    "computer.call": (params, context) =>
+      computer.call(params.tool, params.arguments, (data) => {
+        context.part({ data });
+      }),
+  };
+}

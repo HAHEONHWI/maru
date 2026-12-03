@@ -79,6 +79,20 @@ export const system = defineMessages(
     'system.devices.reachOver': 'This app reaches it over {reach}',
     'system.devices.reachAt': 'This app reaches it at',
     'system.devices.change': 'Change',
+    'system.devices.computer.summary':
+      'Computer use: cua-driver {version}. Accessibility {accessibility}. Screen Recording {screenRecording}.',
+    'system.devices.computer.unpinned':
+      'Computer use: cua-driver {version} is installed, but Maru uses 0.62.1. Install 0.62.1 on this Mac.',
+    'system.devices.computer.allowed': 'allowed',
+    'system.devices.computer.notAllowed': 'not allowed',
+    'system.devices.computer.unknown': 'not checked',
+    'system.devices.computer.grant': 'Grant',
+    'system.devices.computer.grantNamed': 'Grant computer use on {name}',
+    'system.devices.computer.granting': 'Opening…',
+    'system.devices.computer.checkAgain': 'Check again',
+    'system.devices.computer.grantStarted':
+      'CuaDriver asked for access on {name}. Allow it under Accessibility and Screen Recording in System Settings > Privacy & Security, then check again.',
+    'system.devices.computer.grantFailed': 'The permission prompts did not open: {error}',
     'system.devices.renameNamed': 'Rename {name}',
     'system.devices.mainDevice': 'Main device',
     'system.devices.thisDevice': 'This device',
@@ -496,6 +510,20 @@ export const system = defineMessages(
     'system.devices.reachOver': '이 앱은 {reach} 방식으로 연결해요',
     'system.devices.reachAt': '이 앱이 연결하는 주소',
     'system.devices.change': '변경',
+    'system.devices.computer.summary':
+      '컴퓨터 사용: cua-driver {version}. 손쉬운 사용 {accessibility}. 화면 기록 {screenRecording}.',
+    'system.devices.computer.unpinned':
+      '컴퓨터 사용: cua-driver {version}이(가) 설치돼 있지만 Maru는 0.62.1을 써요. 이 Mac에 0.62.1을 설치하세요.',
+    'system.devices.computer.allowed': '허용됨',
+    'system.devices.computer.notAllowed': '허용 안 됨',
+    'system.devices.computer.unknown': '확인 안 됨',
+    'system.devices.computer.grant': '권한 주기',
+    'system.devices.computer.grantNamed': '{name}에서 컴퓨터 사용 권한 주기',
+    'system.devices.computer.granting': '여는 중…',
+    'system.devices.computer.checkAgain': '다시 확인',
+    'system.devices.computer.grantStarted':
+      '{name}에서 CuaDriver가 권한을 요청했어요. 시스템 설정 > 개인정보 보호 및 보안의 손쉬운 사용과 화면 기록에서 허용한 뒤 다시 확인하세요.',
+    'system.devices.computer.grantFailed': '권한 요청 창이 열리지 않았어요: {error}',
     'system.devices.renameNamed': '{name} 이름 바꾸기',
     'system.devices.mainDevice': '주 기기',
     'system.devices.thisDevice': '이 기기',

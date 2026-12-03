@@ -102,6 +102,16 @@ export function registerServerDevicesIpc({
     const bot = parseDeviceId(raw)
     return bot ? service.test(bot) : invalid
   })
+  ipc.handle(SERVER_DEVICES_CHANNELS.computer, async (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return { ...unknown, missing: false }
+    const id = parseDeviceId(raw)
+    return id ? service.computer(id) : { ...invalid, missing: false }
+  })
+  ipc.handle(SERVER_DEVICES_CHANNELS.grant, async (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return { ok: false, text: unknown.error }
+    const id = parseDeviceId(raw)
+    return id ? service.grant(id) : { ok: false, text: invalid.error }
+  })
   ipc.handle(SERVER_DEVICES_CHANNELS.oldMain, async (event, raw: unknown) => {
     const action = parseOldMainAction(raw)
     if (!fromWindow(event.sender) || !action) {
@@ -123,6 +133,8 @@ export function registerServerDevicesIpc({
       SERVER_DEVICES_CHANNELS.tally,
       SERVER_DEVICES_CHANNELS.test,
       SERVER_DEVICES_CHANNELS.oldMain,
+      SERVER_DEVICES_CHANNELS.computer,
+      SERVER_DEVICES_CHANNELS.grant,
     ]) {
       ipc.removeHandler(channel)
     }

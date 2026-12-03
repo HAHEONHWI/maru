@@ -102,6 +102,8 @@ const OFF: ServerDevicesApi = {
   tally: vi.fn(),
   test: vi.fn(),
   oldMain: vi.fn(),
+  computer: vi.fn(async () => ({ ok: false as const, error: 'not listed', missing: true })),
+  grant: vi.fn(),
   onChange: () => () => undefined,
 }
 

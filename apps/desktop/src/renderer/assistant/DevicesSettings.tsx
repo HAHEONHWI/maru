@@ -4,11 +4,14 @@ import { isoDay, type MaruServerApi, type MaruServerReach } from '../../shared/c
 import { isSshHost } from '../../shared/runs'
 import {
   canBecomeMain,
+  computerAllowed,
   DEVICE_KIND_LABEL,
   DEVICE_NAME_MAX,
   oldMainWay,
   OLD_MAIN_COMMANDS,
   probeFixHint,
+  type ComputerPermission,
+  type DeviceComputer,
   type MainDeviceHandover,
   type MainDeviceView,
   type OldMainAction,
@@ -25,6 +28,7 @@ import { MainDeviceMove } from './MainDeviceMove'
 import { Group } from './ui'
 import { serverDevicesApi, useServerDevices } from './useServerDevices'
 import { t, useT, type MessageKey } from '../i18n'
+import { useServerFeature } from '../update/useServerFeature'
 
 type Notice = { tone: 'ok' | 'pending' | 'error'; text: string; hint?: string }
 
@@ -156,8 +160,86 @@ function ReachLine({ reach, onChange }: { reach: MaruServerReach; onChange: (() 
   )
 }
 
+const PERMISSION_LABEL: Record<ComputerPermission, MessageKey> = {
+  granted: 'system.devices.computer.allowed',
+  not_required: 'system.devices.computer.allowed',
+  denied: 'system.devices.computer.notAllowed',
+  unknown: 'system.devices.computer.unknown',
+}
+
+function ComputerUse({ api, device }: { api: ServerDevicesApi; device: ServerDevice }) {
+  const t = useT()
+  const feature = useServerFeature('computer.status')
+  const [status, setStatus] = useState<DeviceComputer | null>(null)
+  const [granting, setGranting] = useState(false)
+  const [note, setNote] = useState<Notice | null>(null)
+  const ready = feature.kind === 'ready'
+  const load = async () => {
+    setStatus(await api.computer(device.id))
+  }
+  useEffect(() => {
+    if (!ready) return
+    let live = true
+    void api.computer(device.id).then((next) => {
+      if (live) setStatus(next)
+    })
+    return () => {
+      live = false
+    }
+  }, [ready, api, device.id])
+  if (!status?.ok || !status.installed) return null
+  const allowed = computerAllowed(status.accessibility) && computerAllowed(status.screenRecording)
+  const grant = async () => {
+    setGranting(true)
+    const result = await api.grant(device.id)
+    setGranting(false)
+    setNote(
+      result.ok
+        ? {
+            tone: 'pending',
+            text: t('system.devices.computer.grantStarted', { name: device.name }),
+          }
+        : { tone: 'error', text: t('system.devices.computer.grantFailed', { error: result.text }) },
+    )
+    await load()
+  }
+  return (
+    <>
+      <span className="settings-row-description devices-computer">
+        <span className="devices-computer-text">
+          {status.pinned
+            ? t('system.devices.computer.summary', {
+                version: status.version ?? '',
+                accessibility: t(PERMISSION_LABEL[status.accessibility]),
+                screenRecording: t(PERMISSION_LABEL[status.screenRecording]),
+              })
+            : t('system.devices.computer.unpinned', { version: status.version ?? '' })}
+        </span>
+        {status.pinned && !allowed && (
+          <button
+            type="button"
+            className="link-button"
+            aria-label={t('system.devices.computer.grantNamed', { name: device.name })}
+            disabled={granting}
+            onClick={() => void grant()}
+          >
+            {granting ? t('system.devices.computer.granting') : t('system.devices.computer.grant')}
+          </button>
+        )}
+        {note && !allowed && (
+          <button type="button" className="link-button" onClick={() => void load()}>
+            {t('system.devices.computer.checkAgain')}
+          </button>
+        )}
+      </span>
+      {note && !allowed && <StatusLine notice={note} />}
+    </>
+  )
+}
+
 function DeviceRow({
   device,
+  api,
   disabled,
   reach,
   handover,
@@ -168,6 +250,7 @@ function DeviceRow({
   onOldMain,
 }: {
   device: ServerDevice
+  api: ServerDevicesApi | null
   disabled: boolean
   reach: MaruServerReach | null
   handover: MainDeviceHandover | null
@@ -245,6 +328,9 @@ function DeviceRow({
         </span>
         <span className="settings-row-description">{describe(device)}</span>
         {device.kind === 'primary' && reach && <ReachLine reach={reach} onChange={onChangeReach} />}
+        {api && device.online && (device.kind === 'primary' || device.kind === 'joined') && (
+          <ComputerUse api={api} device={device} />
+        )}
         {handover && (
           <span className="settings-row-description devices-reach">
             {t('system.devices.handover', {
@@ -576,6 +662,7 @@ export function DevicesSettings({
       <DeviceRow
         key={device.id}
         device={device}
+        api={offline ? null : api}
         disabled={offline}
         reach={main?.reach ?? null}
         handover={handover?.device === device.id ? handover : null}

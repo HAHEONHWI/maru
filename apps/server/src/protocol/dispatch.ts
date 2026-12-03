@@ -58,6 +58,8 @@ import { addSshDevice, listDevices, readDevice, recordDeviceVersion, renameDevic
 import { deviceAsks } from "../join/ask.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
 import { applyAgentReport, connectAgent, disconnectAgent, listAgentsFor } from "../agents/agents.js";
+import { computerGrant, computerStatus } from "../computer/methods.js";
+import { seedMacConnection } from "../computer/seed.js";
 import { agentsReady, refreshOwnAgents } from "../agents/detect.js";
 import { refreshSshAgents } from "../agents/ssh.js";
 import { listRuns, startRun, stopRun } from "../runs/runs.js";
@@ -326,11 +328,16 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return agent;
   },
   "agent.install": (services, _caller, params) => installAgent(services, params),
-  "agent.report": ({ db, now }, caller, params) => {
+  "agent.report": async (services, caller, params) => {
+    const { db, now } = services;
     if (caller.kind !== "device" || readDevice(db, caller.id)?.kind !== "joined") {
       throw new MethodError("forbidden", "agent.report runs for a joined device");
     }
-    return { agents: applyAgentReport(db, caller.id, params.agents, now().toISOString()) };
+    const agents = applyAgentReport(db, caller.id, params.agents, now().toISOString());
+    await seedMacConnection(services, caller.id, agents).catch((error: unknown) => {
+      services.log?.("error", "mac connection", { message: error instanceof Error ? error.message : "the Mac connection was not added" });
+    });
+    return { agents };
   },
   "features.report": ({ db }, caller, params) => {
     if (caller.kind !== "device") throw new MethodError("forbidden", "features.report runs for a connected device");
@@ -601,6 +608,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "desktop.stop": (services, _caller, params) => stopDesktopSession(services, params),
   "desktop.remove": (services, _caller, params) => removeDesktopSession(services, params),
   "desktop.call": (services, caller, params) => callDesktopSession(services, caller, params),
+  "computer.status": (services, _caller, params) => computerStatus(services, params),
+  "computer.grant": (services, _caller, params) => computerGrant(services, params),
 };
 
 export async function dispatch(services: Services, caller: Caller, request: RequestFrame): Promise<ResponseFrame> {
