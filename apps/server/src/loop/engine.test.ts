@@ -3,8 +3,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame, Message } from "@chaeyn/maru-protocol";
 import { isPlainObject } from "@chaeyn/maru-protocol";
+import { postConversation } from "../approvals/post.js";
 import { createBot, listBots } from "../bots/bots.js";
 import { callMethod } from "../cli/client.js";
+import { unavailableMcpClient } from "../connectors/connectors.js";
 import { insertMessage, readConversationPage } from "../conversations/messages.js";
 import { listStoredMessages } from "../conversations/messages.js";
 import { migrate, openDatabase } from "../db/database.js";
@@ -13,6 +15,8 @@ import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { PairingCodes } from "../devices/pairing.js";
+import { idleMoveLock } from "../primary/lock.test-util.js";
 import type { Subscriber } from "../protocol/hub.js";
 import { Hub } from "../protocol/hub.js";
 import {
@@ -26,6 +30,7 @@ import {
   type Stop,
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
+import { createTicketStore } from "../terminal/tickets.js";
 import {
   executeTool,
   interruptRunningTurns,
@@ -772,6 +777,73 @@ describe("turn engine", () => {
     expect(raw).not.toContain("test-key");
   });
 
+  it("ends the next request with the tool result when the step posted with maru send", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const bodies: WireBody[] = [];
+    const host = makeHost(db, null, (_input, init) => {
+      bodies.push(wireBody(init));
+      return Promise.resolve(new Response(bodies.length === 1 ? SHELL_SSE : HELLO_SSE, { status: 200 }));
+    });
+    setToolRunner(async (call) => {
+      await postConversation(
+        { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() },
+        { kind: "bot", botId: call.botId, conversationId: call.conversationId, turnId: call.turnId, orchestrator: false },
+        { id: "progress-1", text: "Making the PDF now.", key: "progress-key", post: "progress", conversation: call.conversationId },
+      );
+      return { status: "done", summary: "listed", text: "total 23000" };
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "make the PDF" });
+    await settle(db, sent.turn);
+    expect(listStoredMessages(db, conversationId).map((row) => row.message.id)).toContain("progress-1");
+    const messages = bodies[1]?.messages ?? [];
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+    expect(messages.at(-1)).toEqual({
+      role: "user",
+      content: [{ type: "tool_result", tool_use_id: "toolu_01synthetic000000000001", content: "total 23000" }],
+    });
+  });
+
+  it("keeps one batch whole when a stored post sits between its steps", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    db.prepare(
+      `INSERT INTO turns (id, conversation_id, trigger, status, started_at, attempts, queued)
+       VALUES ('turn-1', ?, 'user', 'done', ?, '[]', 0)`,
+    ).run(conversationId, NOW);
+    const row = (id: string, kind: "user" | "step" | "progress" | "assistant", body: string, data: unknown): void => {
+      insertMessage(db, { id, conversationId, kind, authorBotId: kind === "user" ? null : "bot-1", turnId: "turn-1", text: body, data, createdAt: NOW, unread: false });
+    };
+    const step = (callId: string, result: string): object => ({
+      tool: "shell",
+      status: "done",
+      summary: result,
+      narration: null,
+      callId,
+      arguments: "{\"command\":\"ls\"}",
+      batch: "batch-1",
+      result,
+    });
+    row("ask-1", "user", "find both", { attachments: [] });
+    row("step-a", "step", "", step("call-a", "a.txt"));
+    row("post-1", "progress", "Found the first one.", {});
+    row("step-b", "step", "", step("call-b", "b.txt"));
+    row("reply-1", "assistant", "Both found.", { post: "reply", attachments: [], model: null });
+    const bodies: WireBody[] = [];
+    const host = makeHost(db, null, (_input, init) => {
+      bodies.push(wireBody(init));
+      return Promise.resolve(new Response(HELLO_SSE, { status: 200 }));
+    });
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "thanks" });
+    await settle(db, sent.turn);
+    const messages = bodies[0]?.messages ?? [];
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+    expect(messages[1]?.content).toEqual([
+      { type: "tool_use", id: "call-a", name: "shell", input: { command: "ls" } },
+      { type: "tool_use", id: "call-b", name: "shell", input: { command: "ls" } },
+    ]);
+  });
+
   it("marks a turn that was running at startup interrupted, with Retry", async () => {
     const db = open();
     const { conversationId } = seed(db);
@@ -986,6 +1058,41 @@ const HELLO_SSE = [
   "",
   "",
 ].join("\n");
+
+const SHELL_SSE = [
+  "event: message_start",
+  'data: {"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":1}}}',
+  "",
+  "event: content_block_start",
+  'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_01synthetic000000000001","name":"shell","input":{}}}',
+  "",
+  "event: content_block_delta",
+  `data: ${JSON.stringify({
+    type: "content_block_delta",
+    index: 0,
+    delta: { type: "input_json_delta", partial_json: JSON.stringify({ command: "maru send --progress 'Making the PDF now.' && ls -l" }) },
+  })}`,
+  "",
+  "event: content_block_stop",
+  'data: {"type":"content_block_stop","index":0}',
+  "",
+  "event: message_delta",
+  'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}',
+  "",
+  "event: message_stop",
+  'data: {"type":"message_stop"}',
+  "",
+  "",
+].join("\n");
+
+interface WireBody {
+  readonly messages: readonly { readonly role: string; readonly content: unknown }[];
+}
+
+function wireBody(init: RequestInit | undefined): WireBody {
+  if (typeof init?.body !== "string") throw new Error("the request body is not text");
+  return JSON.parse(init.body) as WireBody;
+}
 
 function open(): DatabaseSync {
   const db = openDatabase(tempDatabaseFile());
