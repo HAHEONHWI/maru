@@ -1,5 +1,5 @@
 ---
-description: Find, read, and share files.
+description: Find, read, and share files and folders.
 ---
 
 # Google Drive
@@ -22,8 +22,20 @@ The default account of a connector is its first connection. Call it `drive-mcp` 
 
 ## Tools on `drive` (until 2027-02-01)
 
-- `drive_search_files` and `drive_get_file` read.
-- `drive_share_file` and `drive_delete_file` change who can see a file and cannot be undone from here.
+- `drive_search_files`, `drive_get_file`, `drive_list_permissions`, and `drive_get_sharing_link` read.
+- `drive_share_file` gives access to a person or group (`email`), a whole domain (`domain`), or anyone with the link (`type: anyone`). Roles are `reader`, `commenter`, `writer`, and in shared drives `fileOrganizer` and `organizer`.
+- `drive_update_permission` changes a role or an expiry, and `drive_remove_permission` removes one permission. Both take an id from `drive_list_permissions`.
+- `drive_transfer_ownership` makes another person the owner. In a personal account the new owner accepts the transfer in Drive first.
+- `drive_delete_file` deletes a file and cannot be undone from here.
+
+## Sharing on `drive`
+
+- List the current permissions with `drive_list_permissions` before changing them, and tell the person what is already shared.
+- Share the folder rather than each file: a folder's access applies to everything in it.
+- Sharing by link or with a domain, edit rights outside the person's domain, and ownership transfer always stop at an approval card. Never make an item public any other way, and say that copies people download stay after access is removed.
+- Sharing with a person or group as reader or commenter also asks, because it reaches someone else.
+- Removing access or lowering a role to reader runs at once.
+- When Drive refuses a change, report its reason as given; do not retry with a wider share.
 
 ## Reporting
 

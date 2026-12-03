@@ -4,6 +4,7 @@ import { chmod, mkdir, open, readFile, readdir, stat, writeFile } from "node:fs/
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { isPlainObject } from "@chaeyn/maru-protocol";
 import type { DraftSubject } from "../approvals/draft.js";
 import { TURN_TOKEN_ENV, tokenForTurn } from "../approvals/token.js";
 import { readBot } from "../bots/bots.js";
@@ -11,7 +12,8 @@ import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 import { errorCode } from "../daemon/errors.js";
 import { listStoredMessages } from "../conversations/messages.js";
 import { text, textOrNull } from "../db/rows.js";
-import type { McpClient } from "../connectors/connectors.js";
+import { callConnection, type McpClient } from "../connectors/connectors.js";
+import { driveApprovalNote, driveCallEffect, driveFileOf, driveItemOf, DRIVE_FOLDER, type DriveItem } from "../connectors/drive-sharing.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
 import type { FetchLike, ModelRequest } from "../providers/types.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
@@ -249,7 +251,7 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
         ? notesCallEffect(inspected.tool.name)
         : inspected.connector.id === IPHONE_CONNECTOR
           ? iphoneCallEffect(inspected.tool.name, inspected.arguments)
-          : null;
+          : driveCallEffect(inspected.tool.name, inspected.arguments);
   const effect = outbound ?? storedEffect;
   const mode = readResolvedMode(env.db, call.conversationId);
   const reviewed = reviewRequired(effect, inspected.tool.name) ? await connectorReview(env, call, inspected) : null;
@@ -278,7 +280,12 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     tool: inspected.tool.name,
     arguments: inspected.arguments,
   });
-  const note = decision === "ask" && inspected.connector.id === NOTES_CONNECTOR ? await notesApprovalNote(env, inspected.tool.name, inspected.arguments) : null;
+  const note =
+    decision !== "ask"
+      ? null
+      : inspected.connector.id === NOTES_CONNECTOR
+        ? await notesApprovalNote(env, inspected.tool.name, inspected.arguments)
+        : await driveNote(env, inspected);
   const line = note === null ? `${inspected.address} ${inspected.tool.name}` : `${inspected.address} ${inspected.tool.name}. ${note}`;
   const summary = reviewed === null ? line : `${reviewed.reason} ${line}`.trim();
   const rule = inspected.connector.toolRules.find((item) => item.name === inspected.tool.name);
@@ -296,6 +303,41 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
     binding,
     draft,
   };
+}
+
+async function driveNote(env: ToolEnvironment, inspected: Extract<InspectedCall, { ok: true }>): Promise<string | null> {
+  const fileId = driveFileOf(inspected.tool.name, inspected.arguments);
+  if (fileId === null) return null;
+  return driveApprovalNote(inspected.tool.name, inspected.arguments, inspected.connection.account ?? null, await driveItem(env, inspected, fileId));
+}
+
+async function driveItem(env: ToolEnvironment, inspected: Extract<InspectedCall, { ok: true }>, fileId: string): Promise<DriveItem | null> {
+  if (env.secrets === undefined || env.mcp === undefined || fileId.length === 0) return null;
+  const { secrets, mcp } = env;
+  const read = async (tool: string, args: Record<string, unknown>): Promise<unknown> => {
+    try {
+      const outcome = await callConnection(env.db, secrets, mcp, inspected.connection.id, tool, args, new Date().toISOString(), env.fetch);
+      return outcome.ok ? resultJson(outcome.result) : null;
+    } catch {
+      return null;
+    }
+  };
+  const file = await read("drive_get_file", { file_id: fileId });
+  const folder = isPlainObject(file) && file["mimeType"] === DRIVE_FOLDER;
+  const query = `'${fileId.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' in parents and trashed = false`;
+  const children = folder ? await read("drive_search_files", { query, limit: 100 }) : null;
+  return driveItemOf(file, children);
+}
+
+function resultJson(result: unknown): unknown {
+  if (!isPlainObject(result) || result["isError"] === true || !Array.isArray(result["content"])) return null;
+  const first: unknown = result["content"][0];
+  if (!isPlainObject(first) || typeof first["text"] !== "string") return null;
+  try {
+    return JSON.parse(first["text"]) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 async function notesApprovalNote(env: ToolEnvironment, tool: string, args: Record<string, unknown>): Promise<string | null> {

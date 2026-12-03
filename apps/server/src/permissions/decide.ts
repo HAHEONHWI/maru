@@ -1,3 +1,4 @@
+import { driveCallAsks } from "../connectors/drive-sharing.js";
 import { notesCallAsks } from "../vault/effects.js";
 import { isPublishShareInvite } from "./effect.js";
 
@@ -55,5 +56,6 @@ export function decide(mode: ResolvedMode, request: DecideRequest, bot: DecideBo
   if (request.effect === "send") return "ask";
   if (request.connector !== null && notesCallAsks(request.connector.connectorId, request.connector.tool)) return "ask";
   if (request.connector !== null && icloudCallAsks(request.connector.connectorId, request.connector.tool)) return "ask";
+  if (request.connector !== null && driveCallAsks(request.connector.tool, request.connector.arguments)) return "ask";
   return "allow";
 }

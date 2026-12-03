@@ -65,6 +65,7 @@ describe("shipped bridges", () => {
       gmail_send_message: { to: "ada@example.com", subject: "Hello", body: "A note" },
       respond_to_event: { eventId: "synthetic-event", responseStatus: "accepted" },
       figma_post_comment: { file_key: "synthetic-file", message: "A note" },
+      drive_share_file: { file_id: "synthetic-file", email: "ada@example.com", role: "reader", message: "A note" },
     };
     const sendRules = connectors.flatMap((connector) =>
       connector.toolRules.filter((rule) => rule.effect === "send").map((rule) => ({ connector, rule })),
