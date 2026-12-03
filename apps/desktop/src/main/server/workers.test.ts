@@ -100,6 +100,11 @@ describe('Workers from Maru Server', () => {
     ).toBeUndefined()
   })
 
+  it('shows a Cursor CLI Worker from an older server as Grok Build', () => {
+    const worker = testWorker('older', 'chief', { engine: 'cursor' })
+    expect(toWorkerView(worker, new Map()).engine).toBe('grok')
+  })
+
   it("lists the bot's Workers from worker.list when watched", async () => {
     const h = await setup()
     const chief = h.watch('chief')
@@ -480,7 +485,7 @@ describe('Workers from Maru Server', () => {
         status: 'signed-out',
         reason: 'Signed out on Home server',
       },
-      { id: 'cursor', label: 'Cursor CLI', status: 'ready' },
+      { id: 'grok', label: 'Grok Build', status: 'ready' },
     ])
 
     h.server.setWorker(

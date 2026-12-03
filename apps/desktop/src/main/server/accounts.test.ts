@@ -263,21 +263,6 @@ describe('signInPhaseOf', () => {
       code: 'WXYZ-2345',
     })
   })
-
-  it('waits for the browser with no code for a link-only device sign-in', () => {
-    expect(signInPhaseOf({ url: 'https://example.com/link' }, 'device-link')).toEqual({
-      phase: 'waiting-for-browser',
-      url: 'https://example.com/link',
-    })
-    expect(signInPhaseOf({ url: 'https://example.com/code' }, 'code-paste')).toEqual({
-      phase: 'waiting-for-code',
-      url: 'https://example.com/code',
-    })
-    expect(signInPhaseOf({ url: 'https://example.com/code' }, 'device-code')).toEqual({
-      phase: 'waiting-for-code',
-      url: 'https://example.com/code',
-    })
-  })
 })
 
 describe('Auggie pasted JSON in the accounts service', () => {

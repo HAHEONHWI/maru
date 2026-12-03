@@ -18,7 +18,7 @@ on a light tile. No file loads an image from the network.
 
 [Simple Icons](https://github.com/simple-icons/simple-icons) is CC0-1.0.
 
-- 16.38.1: Claude, Cursor, Google Gemini, GitHub Copilot, OpenRouter, Google, GitHub, and Cloudflare.
+- 16.38.1: Claude, Cursor (`provider/grok-build.svg`, the Grok Build mark), Google Gemini, GitHub Copilot, OpenRouter, Google, GitHub, and Cloudflare.
 - 15.22.0: OpenAI. Later Simple Icons releases dropped this icon. The CC0 dedication on 15.22.0 still applies.
 
 ## Lobe Icons

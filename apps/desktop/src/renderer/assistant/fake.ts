@@ -1418,6 +1418,7 @@ const SERVER_MODELS: ModelOption[] = (
       'current',
       false,
     ],
+    ['engine:grok/grok-4.7', 'Grok 4.7', 'Grok Build', 'grok', null, 'current', false],
     [
       'backup/claude-sonnet',
       'Claude Sonnet',

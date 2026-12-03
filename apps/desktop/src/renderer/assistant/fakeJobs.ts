@@ -193,7 +193,7 @@ const defaultStartOptions: WorkerStartOptions = {
   engines: [
     { id: 'claude', label: 'Claude Code', status: 'ready' },
     { id: 'codex', label: 'Codex', status: 'signed-out', reason: 'Signed out on Maru Server' },
-    { id: 'cursor', label: 'Cursor CLI', status: 'unavailable', reason: 'Not installed' },
+    { id: 'grok', label: 'Grok Build', status: 'unavailable', reason: 'Not installed' },
   ],
   accounts: [
     { id: 'claude', label: 'Claude', signedIn: true },

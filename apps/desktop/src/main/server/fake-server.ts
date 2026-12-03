@@ -10,6 +10,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   contentDispositionInline,
   decodeMediaName,
+  engineName,
   helloSignedText,
   MEDIA_DEVICE_HEADER,
   MEDIA_EXPIRES_HEADER,
@@ -92,7 +93,7 @@ const FAKE_DEVICE_ENGINES: Readonly<
       readonly label: string
       readonly bin: string
       readonly url: string
-      readonly userCode: string | null
+      readonly userCode: string
     }
   >
 > = {
@@ -119,12 +120,6 @@ const FAKE_DEVICE_ENGINES: Readonly<
     bin: 'grok',
     url: 'https://accounts.x.ai/oauth2/device?user_code=ABCD-1234',
     userCode: 'ABCD-1234',
-  },
-  cursor: {
-    label: 'Cursor CLI',
-    bin: 'cursor-agent',
-    url: 'https://cursor.com/loginDeepControl?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli',
-    userCode: null,
   },
 }
 
@@ -2143,7 +2138,7 @@ export class FakeMaruServer {
         this.removeAccount(request.params.id)
         return { ok: true, result: {} }
       case 'account.signIn': {
-        const engine = request.params.engine
+        const engine = request.params.engine && engineName(request.params.engine)
         if (engine !== undefined && engine !== 'claude') {
           const override = this.engineSignInErrors.get(engine)
           if (override) return fail(override.code, override.message)
@@ -2183,19 +2178,6 @@ export class FakeMaruServer {
           }
           this.#signInSeq += 1
           const signIn = `sgn-test-${String(this.#signInSeq)}`
-          if (meta.userCode === null) {
-            const session = { url: meta.url, signIn }
-            this.engineSignIns.set(`${engine}:${device.id}`, session)
-            this.emitSignIn({ signIn, account: device.id, engine, phase: 'preparing' })
-            this.emitSignIn({
-              signIn,
-              account: device.id,
-              engine,
-              phase: 'waiting-for-browser',
-              url: session.url,
-            })
-            return { ok: true, result: session }
-          }
           const session =
             engine === 'codex'
               ? { url: this.codexVerificationUrl, userCode: this.codexUserCode }
@@ -2230,7 +2212,7 @@ export class FakeMaruServer {
         }
       }
       case 'account.signIn.code': {
-        const engine = request.params.engine
+        const engine = request.params.engine && engineName(request.params.engine)
         if (engine === 'antigravity' || engine === 'auggie') {
           const paste = FAKE_PASTE_ENGINES[engine]
           const device = this.#devices.get(request.params.id)
@@ -2332,7 +2314,7 @@ export class FakeMaruServer {
         return { ok: true, result: { outcome: 'ok' } }
       }
       case 'account.signIn.wait': {
-        const engine = request.params.engine
+        const engine = request.params.engine && engineName(request.params.engine)
         if (engine === 'claude') {
           return fail('invalid_params', 'a Claude Code sign-in finishes with account.signIn.code')
         }
@@ -2372,7 +2354,7 @@ export class FakeMaruServer {
           this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(device.id)
           if (shouldEmit) this.setAgent(device.id, engine, true)
-          if (engine === 'grok' || engine === 'cursor') {
+          if (engine === 'grok') {
             const signIn = open.signIn ?? `sgn-test-${engine}`
             this.emitSignIn({ signIn, account: device.id, engine, phase: 'verifying' })
             this.emitSignIn({ signIn, account: device.id, engine, phase: 'done' })
@@ -2380,7 +2362,7 @@ export class FakeMaruServer {
         } else if (next.outcome === 'failed') {
           this.engineSignIns.delete(key)
           if (engine === 'codex') this.codexSignIns.delete(device.id)
-          if (engine === 'grok' || engine === 'cursor') {
+          if (engine === 'grok') {
             const signIn = open.signIn ?? `sgn-test-${engine}`
             this.emitSignIn({
               signIn,
@@ -2394,11 +2376,11 @@ export class FakeMaruServer {
         return { ok: true, result: next }
       }
       case 'account.signIn.key': {
-        const engine = request.params.engine
+        const engine = request.params.engine && engineName(request.params.engine)
         if (engine === 'claude') {
           return fail(
             'invalid_params',
-            'only Codex, Cursor CLI, GitHub Copilot, Auggie, Kiro and Grok Build sign in with a key',
+            'only Codex, GitHub Copilot, Auggie, Kiro and Grok Build sign in with a key',
           )
         }
         if (engine === 'antigravity') {
@@ -2451,7 +2433,7 @@ export class FakeMaruServer {
         return { ok: true, result }
       }
       case 'account.signIn.cancel': {
-        const engine = request.params.engine
+        const engine = request.params.engine && engineName(request.params.engine)
         if (engine !== undefined && engine !== 'claude') {
           const key = `${engine}:${request.params.id}`
           const open = this.engineSignIns.get(key)

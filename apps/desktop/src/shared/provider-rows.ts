@@ -28,7 +28,6 @@ const SHORT_NAMES: Readonly<Record<string, string>> = {
   auggie: 'Auggie',
   grok: 'Grok',
   antigravity: 'Antigravity',
-  cursor: 'Cursor',
 }
 
 const BLOCKING_STATUS = new Set([

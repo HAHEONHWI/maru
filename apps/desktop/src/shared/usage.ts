@@ -1,7 +1,7 @@
 export const USAGE_CHANNEL = 'usage:list'
 export const USAGE_EVENT_CHANNEL = 'usage:changed'
 
-export type UsageAgentName = 'claude' | 'codex' | 'cursor' | 'grok' | 'antigravity'
+export type UsageAgentName = 'claude' | 'codex' | 'grok' | 'antigravity'
 
 export type UsageLimitView = {
   readonly name: string

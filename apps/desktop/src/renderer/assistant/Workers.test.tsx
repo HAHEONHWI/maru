@@ -232,7 +232,7 @@ const defaultServerStartOptions: WorkerStartOptions = {
   engines: [
     { id: 'claude', label: 'Claude Code', status: 'ready' },
     { id: 'codex', label: 'Codex', status: 'signed-out', reason: 'Signed out on Maru Server' },
-    { id: 'cursor', label: 'Cursor CLI', status: 'unavailable', reason: 'Not installed' },
+    { id: 'grok', label: 'Grok Build', status: 'unavailable', reason: 'Not installed' },
   ],
   accounts: [],
   defaultDevice: 'dev-primary',
@@ -919,13 +919,13 @@ describe('Workers of a Maru Server bot', () => {
     const gpuChoice = within(dialog).getByRole('radio', { name: /GPU box/ })
     const claudeChoice = within(dialog).getByRole('radio', { name: /Claude Code/ })
     const codexChoice = within(dialog).getByRole('radio', { name: /Codex/ })
-    const cursorChoice = within(dialog).getByRole('radio', { name: /Cursor CLI/ })
+    const grokChoice = within(dialog).getByRole('radio', { name: /Grok Build/ })
 
     expect(claudeChoice).toHaveProperty('disabled', false)
     expect(codexChoice).toHaveProperty('disabled', true)
     expect(codexChoice.textContent).toContain('Signed out on Maru Server')
-    expect(cursorChoice).toHaveProperty('disabled', true)
-    expect(cursorChoice.textContent).toContain('Not installed')
+    expect(grokChoice).toHaveProperty('disabled', true)
+    expect(grokChoice.textContent).toContain('Not installed')
 
     const startButton = within(dialog).getByRole('button', { name: 'Start Worker' })
     expect(startButton).toHaveProperty('disabled', true)

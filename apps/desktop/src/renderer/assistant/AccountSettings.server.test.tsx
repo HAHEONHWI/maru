@@ -1673,140 +1673,19 @@ describe('Grok Build and Antigravity accounts on Maru Server', () => {
   })
 })
 
-describe('Cursor CLI account on Maru Server', () => {
-  it('adds the Cursor CLI from Settings → Account', async () => {
-    const server = await startServer()
-    server.setPrimaryDevice('This Mac', 'dev-primary')
+describe('Grok Build account on an older Maru Server', () => {
+  it('shows a Cursor CLI agent the server still reports as the one Grok Build row', async () => {
+    const server = await startEngineServer('cursor', false)
     const { view } = await settings(server)
 
-    const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
-    if (!add) throw new Error('no Add subscription button')
-    fireEvent.click(add)
-    await pick(view, /^Subscription kind/, /^Cursor CLI$/)
-    await act(async () => {
-      fireEvent.click(view.getByRole('button', { name: 'Save' }))
-    })
-
-    const card = await cardOf(view, 'Cursor CLI')
-    expect(within(card).getByText('Cursor CLI (cursor-agent)')).toBeTruthy()
-    expect(within(card).getAllByText('Signed out').length).toBeGreaterThan(0)
+    const card = await cardOf(view, 'Grok Build')
+    expect(within(card).getByText('Grok Build CLI')).toBeTruthy()
     expect(button(card, 'Sign in')).toBeTruthy()
-    expect(button(card, 'Use an API key')).toBeTruthy()
-  })
+    expect(view.queryByText(/Cursor/)).toBeNull()
 
-  it('shows a link with no code, loops account.signIn.wait, cancels, and takes an API key', async () => {
-    const server = await startEngineServer('cursor', false)
-    server.engineWaitQueues.set('cursor', [{ outcome: 'pending' }, { outcome: 'ok' }])
-    const written = mockClipboard()
-    const logs: string[] = []
-    const { view, openUrl, accounts } = await settings(server, {
-      log: (message) => logs.push(message),
-    })
-    const card = await cardOf(view, 'Cursor CLI')
-
-    server.hold('account.signIn.wait')
-    await act(async () => {
-      fireEvent.click(button(card, 'Sign in'))
-    })
-
-    const expectedUrl =
-      'https://cursor.com/loginDeepControl?challenge=test-challenge-0123456789&uuid=00000000-0000-4000-8000-000000000000&mode=login&redirectTarget=cli'
-    expect((await within(card).findByLabelText('Verification URL for This Mac')).textContent).toBe(
-      expectedUrl,
-    )
-    expect(
-      within(card).getByText(
-        'Open this link and finish signing in. Maru finishes when the browser is done.',
-      ),
-    ).toBeTruthy()
-    expect(within(card).queryByLabelText('Code for This Mac')).toBeNull()
-    expect(within(card).queryByRole('button', { name: 'Copy code for This Mac' })).toBeNull()
-    expect(within(card).queryByLabelText('Sign-in code for This Mac')).toBeNull()
-    expect(within(card).getByRole('link', { name: 'Open browser' }).getAttribute('href')).toBe(
-      expectedUrl,
-    )
-    expect(button(card, 'Check again')).toBeTruthy()
-    expect(openUrl).toHaveBeenCalledWith(expectedUrl)
-    expect(server.requests.find((r) => r.method === 'account.signIn')?.params).toEqual({
-      id: 'dev-primary',
-      engine: 'cursor',
-    })
-
-    await act(async () => {
-      fireEvent.click(button(card, 'Copy verification URL for This Mac'))
-    })
-    expect(written).toEqual([expectedUrl])
-
-    await vi.waitFor(() => expect(sent(server, 'account.signIn.wait')).toBe(1))
-    await act(async () => {
-      fireEvent.click(button(card, 'Cancel'))
-    })
-    await vi.waitFor(() => expect(button(card, 'Sign in').disabled).toBe(false))
-    expect(server.requests.find((r) => r.method === 'account.signIn.cancel')?.params).toEqual({
-      id: 'dev-primary',
-      engine: 'cursor',
-    })
-    expect(within(card).queryByText('the sign-in was cancelled')).toBeNull()
-
-    server.release('account.signIn.wait')
-    server.engineWaitQueues.set('cursor', [{ outcome: 'pending' }, { outcome: 'ok' }])
-    await act(async () => {
-      fireEvent.click(button(card, 'Sign in'))
-    })
-    expect(await within(card).findByText('Signed in to Cursor CLI.')).toBeTruthy()
-    expect(sent(server, 'account.signIn.code')).toBe(0)
-
-    const secretKey = 'cursor-synthetic-canary-24680'
-    fireEvent.click(button(card, 'Use an API key'))
-    const input = await within(card).findByLabelText<HTMLInputElement>('API key for This Mac')
-    expect(
-      within(card).getByText(
-        'Paste a Cursor API key for the Cursor CLI on This Mac. Sent directly to the server and never stored by Maru.',
-      ),
-    ).toBeTruthy()
-    fireEvent.change(input, { target: { value: secretKey } })
-    await act(async () => {
-      fireEvent.click(button(card, 'Submit key'))
-    })
-    expect(await within(card).findByText('Signed in to Cursor CLI.')).toBeTruthy()
-    const keyCalls = server.requests.filter((r) => r.method === 'account.signIn.key')
-    expect(keyCalls.at(-1)?.params).toEqual({
-      id: 'dev-primary',
-      engine: 'cursor',
-      apiKey: secretKey,
-    })
-    expect(card.textContent).not.toContain(secretKey)
-    expect(JSON.stringify(accounts.snapshot())).not.toContain(secretKey)
-    expect(logs.join('\n')).not.toContain(secretKey)
-
-    server.setAgent('dev-primary', 'cursor', true)
+    server.setAgent('dev-primary', 'grok', null)
     await vi.waitFor(() => {
-      expect(within(card).getAllByText('Signed in').length).toBeGreaterThan(0)
-      expect(within(card).queryByRole('button', { name: 'Sign in' })).toBeNull()
-      expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+      expect(view.getAllByText('Grok Build', { selector: '.settings-row-label' })).toHaveLength(1)
     })
-  })
-
-  it('takes the link from a waiting-for-browser event that carries no code', async () => {
-    const server = await startEngineServer('cursor', false)
-    const { view } = await settings(server)
-    const card = await cardOf(view, 'Cursor CLI')
-
-    server.hold('account.signIn')
-    await act(async () => {
-      fireEvent.click(button(card, 'Sign in'))
-    })
-    await vi.waitFor(() => expect(sent(server, 'account.signIn')).toBe(1))
-    server.emitSignIn({
-      signIn: 'sgn-test-event',
-      account: 'dev-primary',
-      engine: 'cursor',
-      phase: 'waiting-for-browser',
-      url: 'https://cursor.com/loginDeepControl?challenge=test-event',
-    })
-    expect((await within(card).findByLabelText('Verification URL for This Mac')).textContent).toBe(
-      'https://cursor.com/loginDeepControl?challenge=test-event',
-    )
-    expect(within(card).queryByLabelText('Code for This Mac')).toBeNull()
   })
 })

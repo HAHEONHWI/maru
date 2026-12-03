@@ -3,8 +3,7 @@ import type { UsageAgentName, UsageAgentView, UsageLimitView } from '../../share
 export const AGENT_LABEL: Record<UsageAgentName, string> = {
   claude: 'Claude',
   codex: 'Codex',
-  cursor: 'Cursor',
-  grok: 'Grok',
+  grok: 'Grok Build',
   antigravity: 'Antigravity',
 }
 
@@ -13,7 +12,7 @@ export type UsageSort = (typeof USAGE_SORTS)[number]
 
 export const WARNING_AT = 90
 
-const GENERIC = new Set(['all models', 'claude', 'codex', 'cursor', 'grok', 'antigravity', 'usage'])
+const GENERIC = new Set(['all models', 'claude', 'codex', 'grok', 'antigravity', 'usage'])
 
 const FIVE_HOURS = 300
 const DAY = 1_440

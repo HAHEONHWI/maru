@@ -38,7 +38,7 @@ const KIND_LABELS: Record<WorkerView['kind'], MessageKey> = {
 const ENGINE_NAMES: Record<string, string> = {
   claude: 'Claude Code',
   'claude-code': 'Claude Code',
-  cursor: 'Cursor',
+  grok: 'Grok Build',
   codex: 'Codex',
   agy: 'Antigravity',
 }
