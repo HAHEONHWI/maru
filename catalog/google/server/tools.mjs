@@ -2,6 +2,8 @@ import { base64UrlBytes, readableMessage } from "./message.mjs";
 
 export const ATTACHMENT_LIMIT = 20 * 1024 * 1024;
 
+export const MESSAGE_LIMIT = 25 * 1024 * 1024;
+
 export const PRODUCTS = ["gmail", "calendar", "drive"];
 
 export const SCOPES = {
@@ -113,15 +115,81 @@ function encodeSubject(value) {
   return `=?UTF-8?B?${base64(utf8(text))}?=`;
 }
 
-function rawMessage(to, subject, body, cc) {
+function wrap(encoded) {
+  return encoded.replace(/(.{76})/g, "$1\r\n");
+}
+
+function attachmentName(value) {
+  return headerSafe(value).replace(/[\\/]/g, "_");
+}
+
+function percentEncode(text) {
+  return Array.from(utf8(text), (byte) => {
+    const char = String.fromCharCode(byte);
+    if (/[A-Za-z0-9!#$&+.^_`|~-]/.test(char)) return char;
+    return `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }).join("");
+}
+
+function draftAttachments(args) {
+  const value = args?.attachments;
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) fail("the argument attachments must be a list");
+  const encodedLength = value.reduce((sum, item) => sum + (typeof item?.data === "string" ? item.data.length : 0), 0);
+  if (encodedLength > (MESSAGE_LIMIT * 4) / 3) {
+    fail(`the attachments are about ${sizeLabel((encodedLength * 3) / 4)} and Gmail's limit is ${sizeLabel(MESSAGE_LIMIT)}. Share a larger file as a Drive link instead`);
+  }
+  return value.map((item, index) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) fail(`attachment ${String(index + 1)} must be an object`);
+    const name = attachmentName(stringArg(item, "name"));
+    if (name.length === 0) fail(`attachment ${String(index + 1)} needs a file name`);
+    const type = headerSafe(stringArg(item, "type", true) ?? "application/octet-stream");
+    if (!/^[\w.+-]+\/[\w.+-]+$/.test(type)) fail(`attachment ${name} has an invalid type`);
+    const data = stringArg(item, "data");
+    let bytes;
+    try {
+      bytes = base64UrlBytes(data);
+    } catch {
+      fail(`attachment ${name} is not valid base64`);
+    }
+    return { name, type, bytes };
+  });
+}
+
+function rawMessage(to, subject, body, cc, attachments = []) {
   const headers = [`To: ${headerSafe(to)}`];
   if (cc !== undefined && cc.length > 0) headers.push(`Cc: ${headerSafe(cc)}`);
   headers.push(`Subject: ${encodeSubject(subject)}`);
   headers.push("MIME-Version: 1.0");
-  headers.push('Content-Type: text/plain; charset="UTF-8"');
-  headers.push("Content-Transfer-Encoding: base64");
-  const encoded = base64(utf8(String(body))).replace(/(.{76})/g, "$1\r\n");
-  return base64Url(utf8(`${headers.join("\r\n")}\r\n\r\n${encoded}\r\n`));
+  const text = ['Content-Type: text/plain; charset="UTF-8"', "Content-Transfer-Encoding: base64", "", wrap(base64(utf8(String(body))))];
+  if (attachments.length === 0) {
+    return base64Url(utf8(`${[...headers, text[0], text[1]].join("\r\n")}\r\n\r\n${text[3]}\r\n`));
+  }
+  const boundary = `maru-${base64Url(crypto.getRandomValues(new Uint8Array(12)))}`;
+  headers.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+  const lines = [headers.join("\r\n"), "", `--${boundary}`, ...text];
+  for (const part of attachments) {
+    const ascii = part.name.replace(/[^\x20-\x7E]/g, "_").replace(/["]/g, "_");
+    const encoded = `UTF-8''${percentEncode(part.name)}`;
+    lines.push(
+      `--${boundary}`,
+      `Content-Type: ${part.type}; name="${ascii}"; name*=${encoded}`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${ascii}"; filename*=${encoded}`,
+      "",
+      wrap(base64(part.bytes)),
+    );
+  }
+  lines.push(`--${boundary}--`, "");
+  return base64Url(utf8(lines.join("\r\n")));
+}
+
+function checkMessageSize(raw, attachments) {
+  const size = Math.floor((raw.length * 3) / 4);
+  if (size > MESSAGE_LIMIT) {
+    const names = attachments.map((part) => `${part.name} (${sizeLabel(part.bytes.length)})`).join(", ");
+    fail(`the message is ${sizeLabel(size)} and Gmail's limit is ${sizeLabel(MESSAGE_LIMIT)}; attachments: ${names}. Share a larger file as a Drive link instead`);
+  }
 }
 
 function eventTime(value) {
@@ -272,7 +340,8 @@ const gmailTools = [
   },
   {
     name: "gmail_create_draft",
-    description: "Create a draft in the mailbox. The user still decides whether to send it.",
+    description:
+      "Create a draft in the mailbox, with files attached when needed. The user still decides whether to send it. The whole message must stay under 25 MB; for a larger file, share a Drive link instead.",
     inputSchema: {
       type: "object",
       properties: {
@@ -280,6 +349,19 @@ const gmailTools = [
         cc: { type: "string" },
         subject: { type: "string" },
         body: { type: "string" },
+        attachments: {
+          type: "array",
+          description: "Files to attach to the draft",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "File name with extension; any language" },
+              type: { type: "string", description: "MIME type, for example application/pdf. Defaults to application/octet-stream" },
+              data: { type: "string", description: "The file bytes as base64" },
+            },
+            required: ["name", "data"],
+          },
+        },
       },
       required: ["to", "body"],
     },
@@ -288,7 +370,9 @@ const gmailTools = [
       const body = stringArg(args, "body");
       const subject = stringArg(args, "subject", true) ?? "";
       const cc = stringArg(args, "cc", true);
-      const raw = rawMessage(to, subject, body, cc);
+      const attachments = draftAttachments(args);
+      const raw = rawMessage(to, subject, body, cc, attachments);
+      checkMessageSize(raw, attachments);
       return api("/gmail/v1/users/me/drafts", { method: "POST", body: JSON.stringify({ message: { raw } }) });
     },
   },

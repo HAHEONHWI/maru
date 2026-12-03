@@ -25,7 +25,7 @@ The default account of a connector is its first connection. Call it `gmail-mcp` 
 
 - `gmail_search_messages` reads message ids, and `gmail_get_message` reads one message: subject, from, to, cc, date, the body as plain text, and attachments (name, size, type, `attachmentId`). A long body is cut, and `bodyCut` names the `offset` to read on from.
 - `gmail_get_attachment` downloads one attachment of up to 20 MB by `message_id` and `attachment_id`, or by `name` when there is no id. Maru saves it in your folder under `attachments/gmail/<message id>/` and returns `file` and `path` instead of the bytes.
-- `gmail_create_draft` writes a draft the person sends in Gmail.
+- `gmail_create_draft` writes a draft the person sends in Gmail. To attach files, pass `attachments`, a list of `{ name, type, data }` with the file as base64; attach them instead of asking the person to add them. The whole message must stay under 25 MB, and Maru refuses a larger one: share a Drive link instead.
 - `gmail_send_message` reaches other mailboxes, so it stops as a draft card.
 
 ## Reading an attachment

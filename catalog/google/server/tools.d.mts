@@ -19,6 +19,8 @@ export type ToolApi = (path: string, init?: ToolInit) => Promise<unknown>;
 
 export const ATTACHMENT_LIMIT: number;
 
+export const MESSAGE_LIMIT: number;
+
 export const PRODUCTS: readonly Product[];
 
 export const SCOPES: { readonly [P in Product]: readonly string[] };
