@@ -196,9 +196,10 @@ function headed(id: string, title: string, text: string): ContextSection {
   return { id, text: `# ${title}\n${text}` };
 }
 
-export function toContents(rows: readonly StoredMessage[]): ModelContent[] {
+export function toContents(stored: readonly StoredMessage[]): ModelContent[] {
+  const rows = stored.filter((row) => row.message.kind !== "assistant" || row.message.post === "reply");
   const out: ModelContent[] = [];
-  const byId = new Map(rows.map((row) => [row.message.id, row.message] as const));
+  const byId = new Map(stored.map((row) => [row.message.id, row.message] as const));
   let index = 0;
   while (index < rows.length) {
     const row = rows[index];
