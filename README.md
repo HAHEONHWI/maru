@@ -43,7 +43,7 @@ Light theme: [Workers](images/screenshots/workers-light.png), [Models](images/sc
 **Many devices, many subscriptions**
 
 - One server, many devices: a home server, a GPU box, your Mac. Workers go to the device with free memory.
-- Sign in with the subscriptions you have (Claude, ChatGPT/Codex, Copilot, Cursor, Kiro, Auggie, Grok Build, Antigravity) or add API keys. Each bot has a fallback chain, so a usage limit moves to the next account.
+- Sign in with the subscriptions you have (Claude, ChatGPT/Codex, Copilot, Kiro, Auggie, Grok Build (formerly Cursor), Antigravity) or add API keys. Each bot has a fallback chain, so a usage limit moves to the next account.
 - Task models (Fast, Standard, Deep, Visual) pick a model per kind of work.
 
 ## Status

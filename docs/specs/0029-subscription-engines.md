@@ -1,6 +1,6 @@
 # 0029. Subscription engines over ACP
 
-- Status: draft (research and decision for review; vendor pages read on 2026-11-22; Antigravity, Cursor, and Grok Build terms read again on 2026-12-04 for issue #1382)
+- Status: draft (research and decision for review; vendor pages read on 2026-11-22; Antigravity, Cursor, and Grok Build terms read again on 2026-12-04 for issue #1382; Cursor folded into Grok Build the same day)
 - Milestone: Maru Server, after task 5.7s (spec 0027 plan)
 - Issue: none (docs PR)
 - Related: spec [0027](0027-maru-server.md) (§2.2 accounts, §8 owner decisions and their vendor sources) and its [plan](0027-maru-server-plan.md) (0.7, 1.9b, 1.10s, 5.5s, 5.7s, 5.9d), `apps/server/src/engines/acp.ts`, `apps/server/src/engines/worker.ts`, `apps/server/src/accounts/claude-login.ts`
@@ -78,14 +78,16 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 - **Terms.** [Professional Terms of Service](https://www.augmentcode.com/legal/professional-terms-of-service) v1.9, §1.9: the customer may "have the Solution interoperate, integrate, or otherwise work in conjunction with third-party software". Credentials "cannot be shared or used by more than one individual Authorized User". Whether these terms or separate consumer terms apply to individual plans is unconfirmed.
 - **Version.** 1.2.2 (2026-11-17), per the [changelog](https://www.augmentcode.com/changelog).
 
-### Cursor CLI
+### Cursor CLI (folded into Grok Build on 2026-12-04)
+
+The notes below are the research on `cursor-agent` before the merge. Maru no longer has a `cursor` engine; see Grok Build below.
 
 - **ACP.** [Cursor CLI ACP](https://cursor.com/docs/cli/acp): start with `agent acp`; the advertised auth method is `cursor_login`; `--api-key` (or `CURSOR_API_KEY`) and `--auth-token` (or `CURSOR_AUTH_TOKEN`). "Team-level MCP servers configured through the Cursor dashboard are not supported in ACP mode." Version 2026.11.17-f532c45 answers ACP `initialize` on `cursor-agent acp` with protocol version 1 and the auth method `cursor_login` ("Authenticate using existing Cursor login credentials. Run 'agent login' first if not logged in."). Signed out, it answers `session/new` with error -32000 "Authentication required" and the data message "Authentication required. Please run 'agent login' first, then call authenticate() with methodId 'cursor_login'.", so a client calls `authenticate` with `cursor_login` before `session/new`. Whether a signed-in CLI accepts `session/new` without it was not observed. The docs and the help name the program `agent` and say it is the same as `cursor-agent`, but the Grok Build installer also installs a binary named `agent`, so Maru runs `cursor-agent` only.
 - **Sign-in.** [Authentication](https://cursor.com/docs/cli/reference/authentication): "The login command opens your default browser". "Set `NO_OPEN_BROWSER=1` to print the login URL without opening a browser." No device code is documented. `CURSOR_API_KEY` comes from Dashboard → API Keys. With `NO_OPEN_BROWSER=1`, `cursor-agent login` prints "Starting login process...", "Authenticating with Cursor...", "Waiting for browser authentication...", then "Open a browser and navigate to this link: " and one link on `cursor.com` (`loginDeepControl` with `challenge`, `uuid`, `mode=login`, and `redirectTarget=cli`), with no code, and waits. The link does not point at the machine that runs the CLI. `cursor-agent status --format json` prints `{"status":"unauthenticated","isAuthenticated":false,"hasAccessToken":false,"hasRefreshToken":false,"message":"Not logged in"}` and exits 0 when signed out; the signed-in output was not observed.
 - **Subscription.** [Pricing](https://cursor.com/docs/account/pricing): "The pool is shared across everything on your subscription: Agent in the editor, CLI, Cloud Agents". Whether `CURSOR_API_KEY` use bills the plan is unconfirmed.
 - **Terms.** [Terms of Service](https://cursor.com/terms-of-service) (updated 2026-09-03) are silent on running the CLI from another program and on token reuse. The nearest clauses forbid scraping and reverse engineering.
 - **Caveat.** The remote sign-in path is not confirmed end to end.
-- **Grok Build.** On 2026-11-30 the Cursor app was renamed Grok Build. The [terms page](https://cursor.com/terms-of-service) now carries the banner "Cursor is now Grok Build", and [pricing](https://grok.com/pricing) (redirected from `cursor.com/pricing`) says "One subscription. Access to everything. Grok Chat, Grok Build, Grok Bot and your X benefits on one plan." Plus and above list a "Shared" "AI usage pool"; "Third-party models in Grok Build are billed separately". Maru treats Cursor and Grok Build as one subscription with one usage pool. A chat account for it would be one row on the `grok` engine; `cursor-agent` stays a Worker engine.
+- **Grok Build.** On 2026-11-30 the Cursor app was renamed Grok Build. The [terms page](https://cursor.com/terms-of-service) now carries the banner "Cursor is now Grok Build", and [pricing](https://grok.com/pricing) (redirected from `cursor.com/pricing`) says "One subscription. Access to everything. Grok Chat, Grok Build, Grok Bot and your X benefits on one plan." Plus and above list a "Shared" "AI usage pool"; "Third-party models in Grok Build are billed separately". Maru treats Cursor and Grok Build as one subscription with one usage pool: one engine, `grok`, labelled Grok Build, with one chat account row (`engine:grok`) and one usage reading. The separate `cursor` engine is removed (owner decision, 2026-12-04, issue #1382).
 
 ### Google AI Pro/Ultra: Gemini CLI and Antigravity CLI
 
@@ -135,8 +137,8 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 - **Sign-in.** Same page: "`--device-auth` uses device-code authentication for headless or remote environments." [Overview](https://docs.x.ai/build/overview): `export XAI_API_KEY="xai-..."` for CI and scripts. The overview asks for "A SpaceXSI account to sign in with, or an API key." In 1.0.89, `grok login --device-auth` (alias `--device-code`) prints a link of the form `https://accounts.x.ai/oauth2/device?user_code=<code>`, prints the code again on its own line, and waits for the sign-in to finish in any browser. `grok login --oauth` forces a browser login on the same machine and does not work remotely. `grok logout` signs out. The CLI uses `XAI_API_KEY` only when no session token is stored. No command reports the sign-in state.
 - **Subscription.** The [launch post](https://x.ai/news/grok-build-cli) (2026-05-25) says "early beta for all SuperGrok and X Premium Plus subscribers". Since 2026-11-30 Grok Build is part of the Grok plan with one shared usage pool (see Cursor CLI above). Version 1.0.92 reports the signed-in tier in its `_x.ai/settings/update` notification.
 - **Terms.** [xAI terms](https://x.ai/legal/terms-of-service) still return HTTP 403 (read again 2026-12-04). The Cursor terms (updated 2026-09-03) that cover Grok Build are silent on a program driving the CLI and on automation. Maru follows the same rule as for Antigravity: the unmodified CLI runs its own agent loop, Maru tools go over MCP, and Maru never takes the token out of the CLI.
-- **Not an alias of Cursor yet.** On the stable channel, `grok agent stdio` (1.0.92) and `cursor-agent acp` (2026.11.17-f532c45) are different programs. Their `initialize` replies differ: Grok advertises `cached_token` and `grok.com` and `_x.ai` extensions, Cursor advertises `cursor_login`. Their model lists differ too. The `agent` binary the Grok installer adds is the `grok` binary, not `cursor-agent`. The [new Grok Build CLI](https://docs.grok.com/build/whats-new) (version 2.x) merges both: legacy Grok users run `grok update --channel unified`, legacy Cursor users run `cursor-agent update --channel grok`, and both end up on the `grok` CLI. So a Grok Build chat account would run `grok agent stdio`, the command that stays after the merge. The 2.x ACP command was not tested.
-- **Not a chat model yet (measured 2026-12-04, `grok` 1.0.100).** Over ACP, `grok agent stdio` runs its own tools without a `session/request_permission`: asked to, it ran `touch made.txt` in the session folder and read `/etc/hostname`. The top-level `--tools ""`, `--disallowed-tools`, and `--permission-mode` flags do not reach `agent stdio`, and a `[permission]` table in the session folder's `.grok/config.toml` was not loaded (`grok inspect` shows no permission source). It also loads the user's global agent instructions and skills. A chat model must use only Maru's tools, because a routine or another bot's message can start its turn, so Maru offers Grok Build as a Worker only until its own tools can be turned off or gated. Antigravity asks before its own commands and edits (`run_command`), and Maru refuses them. Its `read_file` does not ask: it read a file outside the session folder. Its `toolPermission: "strict"` and `permissions.deny` (`read_file(*)`) passed through `agy --settings` did not change that over ACP. Maru's own `read` also reads without asking, but it refuses Maru's secrets folder and shows in the transcript, so Antigravity's unasked reads are a smaller gap that the owner accepts or closes later.
+- **One engine since 2026-12-04.** On the stable channel, `grok agent stdio` (1.0.92) and `cursor-agent acp` (2026.11.17-f532c45) are different programs. Their `initialize` replies differ: Grok advertises `cached_token` and `grok.com` and `_x.ai` extensions, Cursor advertises `cursor_login`. Their model lists differ too. The `agent` binary the Grok installer adds is the `grok` binary, not `cursor-agent`. The [new Grok Build CLI](https://docs.grok.com/build/whats-new) (version 2.x) merges both: legacy Grok users run `grok update --channel unified`, legacy Cursor users run `cursor-agent update --channel grok`, and both end up on the `grok` CLI. So Maru runs `grok agent stdio`, the command that stays after the merge, and keeps no `cursor-agent` command. `cursor` stays only as a lookup alias: an older app or device that sends the engine `cursor` (sign-in, agent reports, `agent.connect`, `worker.start`, `usage.read`) gets `grok`. On upgrade, migration 53 moves Worker rows, the device Worker outbox, agent rows, and the `engine.cursor.auth*` settings to `grok`. A Cursor API key sealed as `engine:cursor` is not moved, because Grok Build reads `XAI_API_KEY`, not `CURSOR_API_KEY`; the user adds an xAI key or signs in to Grok Build again. The `cursor` run engine (tmux runs of `cursor-agent` read from its own transcript folder) and the `cursor-cloud` Worker adapter (the Cloud Agents API on `api.cursor.com`) keep their names, because they name that program's file format and that API, not the account. The 2.x ACP command was not tested.
+- **Chat model (measured 2026-12-04, `grok` 1.0.100).** A bot's chat account runs `grok agent stdio` on the `agent` wire, like Antigravity, with Maru's tools as the MCP server `maru`. Grok finds them through its own `search_tool` and calls them through `use_tool`, which asks `session/request_permission` with the title `maru__<tool>`; Maru allows that title and refuses any other request. Its turn usage comes in the `session/prompt` reply under `_meta.usage`, where `inputTokens` already counts cached reads. Signed out, `session/new` answers -32000 "Authentication required". Grok also runs its own shell and file tools without asking (asked to, it ran `touch made.txt` in the session folder and read `/etc/hostname`), and neither the top-level `--tools ""`, `--disallowed-tools`, and `--permission-mode` flags nor a `[permission]` table in the session folder's `.grok/config.toml` reach `agent stdio`. It also loads the user's global agent instructions and skills. Antigravity asks before its own commands and edits (`run_command`), and Maru refuses them, but its `read_file` does not ask and read a file outside the session folder; its `toolPermission: "strict"` and `permissions.deny` (`read_file(*)`) passed through `agy --settings` did not change that over ACP. The engine's own tools do not go through Maru's permission check; the maintainer accepted this risk on 2026-12-04. Both engines run as a bot's main chat model with no extra sandbox.
 
 ### Amp
 
@@ -163,7 +165,7 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 
 **Possible with a caveat**
 
-- Cursor and Grok Build (one Grok plan): remote completion of Cursor's printed login URL is unconfirmed; the xAI terms are not readable.
+- Grok Build (one Grok plan, formerly Cursor): the xAI terms are not readable, and the engine's own tools are not gated (accepted 2026-12-04).
 - Kimi Code: personal interactive use only.
 - Qwen Coding Plan: interactive use in tools only; key set through `settings.json`.
 - Mistral Vibe: only the API key route is remote; plan billing through it is unclear.
@@ -187,8 +189,8 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 1. **GitHub Copilot.** Clearest on all three points and the vendor documents ACP for third-party tools.
 2. **Kiro.** Same, with a key that draws plan credits for the token route.
 3. **Augment Auggie.** Token route is documented; the `--headless` flow needs one manual test.
-4. **Cursor over ACP.** Maru already has a Cursor engine without a transcript (`transcript: "none"`). Moving it to ACP gives a live transcript. Test the remote login first.
-5. **Antigravity CLI.** Worker and chat model (issue #1382), including background turns. **Grok Build** stays a Worker until its own tools can be turned off or gated over ACP (see Grok Build above).
+4. **Grok Build (formerly Cursor).** One engine, `grok`; the Cursor engine is folded into it. Worker and chat model (issue #1382), including background turns.
+5. **Antigravity CLI.** Worker and chat model (issue #1382), including background turns.
 6. **Qwen Coding Plan, Mistral Vibe, OpenCode Go.** Key-based. Add when a user asks; each needs a short check of where the key is stored.
 
 ### What each engine needs in Maru
@@ -200,14 +202,14 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 | `copilot` | GitHub Copilot | `["copilot", "--acp"]` |
 | `kiro` | Kiro | `["kiro-cli", "acp"]` |
 | `auggie` | Auggie | `["auggie", "--acp"]` |
-| `cursor` | Cursor CLI | `["cursor-agent", "acp"]` |
+| `grok` | Grok Build | `["grok", "agent", "stdio"]` |
 | `kimi` | Kimi Code | `["kimi", "acp"]` |
 | `antigravity` | Antigravity CLI | `["agy", "acp"]` |
 | `qwen` | Qwen Code | `["qwen", "--acp"]` |
 | `vibe` | Mistral Vibe | `["vibe-acp"]` |
 | `opencode` | OpenCode | `["opencode", "acp"]` |
 
-`acpEngine()` sets `signInArgs: null` today, so `maru agent ls` reports the sign-in state as unknown for every ACP engine. Add an optional sign-in status command to `AcpEngineConfig`, or read the state from the ACP `initialize` result: Kiro, Kimi, and Cursor advertise an auth method or answer `authRequired` when signed out.
+`acpEngine()` sets `signInArgs: null` today, so `maru agent ls` reports the sign-in state as unknown for every ACP engine. Add an optional sign-in status command to `AcpEngineConfig`, or read the state from the ACP `initialize` result: Kiro, Kimi, and Antigravity advertise an auth method or answer `authRequired` when signed out.
 
 **Sign-in engine.** `account.signIn` today runs `claude` on the server, scrapes the authorize URL, and takes a pasted code back (`claude-login.ts`). Generalize it into three recipes:
 
@@ -215,13 +217,13 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 | --- | --- | --- | --- |
 | Device code | the login command; scrape URL and user code | opens the URL on any device, enters the code; the server waits for the command to exit 0 | Copilot (`copilot login --device-code`), Kiro (`kiro-cli login --license free --use-device-flow`), Grok (`grok login --device-auth`) |
 | Pasted code | the login command; scrape URL | opens the URL, pastes the code back through `account.signIn.code` | Antigravity (`agy acp --login`), Auggie (`auggie auth login --headless --json`, where the code is a JSON reply), Claude (existing) |
-| Token in env | nothing; the server seals the value and passes it in the engine `env` | creates the token in the vendor console and enters it | Copilot (`COPILOT_GITHUB_TOKEN`), Kiro (`KIRO_API_KEY`), Auggie (`AUGMENT_SESSION_AUTH`), Cursor (`CURSOR_API_KEY`), Mistral (`MISTRAL_API_KEY`) |
+| Token in env | nothing; the server seals the value and passes it in the engine `env` | creates the token in the vendor console and enters it | Copilot (`COPILOT_GITHUB_TOKEN`), Kiro (`KIRO_API_KEY`), Auggie (`AUGMENT_SESSION_AUTH`), Grok Build (`XAI_API_KEY`), Mistral (`MISTRAL_API_KEY`) |
 
 Kimi's `/login` lives inside its TUI, and Auggie's `--headless` flow was not described when this was written ([spec 0030](0030-headless-signin-and-memory.md) later measured it as a pasted JSON reply). For a login that lives inside a TUI, use ACP terminal auth: the agent advertises a terminal auth method, and Maru opens it in a terminal pane on that device (plan task 5.9d already opens a terminal pane for sign-in). Prefer the vendor's own CLI sign-in in every case. Maru never reads the CLI's credential files.
 
 **`maru` command.** The sign-in belongs to a CLI on a device, not to a model account. Proposed: `maru agent signin <engine> [--device <id>]` runs the recipe and prints the URL and code; `maru agent signin <engine> --token` reads a token from stdin for the env recipe; `maru agent signout <engine>` runs the vendor's logout or drops the sealed token. `maru agent ls` shows the state.
 
-**No interactive-only rule.** An earlier draft planned an `interactiveOnly` engine flag for Kimi Code, the Qwen Coding Plan, and Antigravity. It is dropped. Antigravity's terms of 2026-12-04 allow a program to drive the unmodified CLI, so it runs from chats, routines, `maru later`, and bot-to-bot turns. Grok Build's terms do not forbid it either; what holds it back is a tool gate, not the terms. Kimi Code and the Qwen Coding Plan forbid non-interactive automation, so Maru leaves them out rather than gating them.
+**No interactive-only rule.** An earlier draft planned an `interactiveOnly` engine flag for Kimi Code, the Qwen Coding Plan, and Antigravity. It is dropped. Antigravity's terms of 2026-12-04 allow a program to drive the unmodified CLI, so it runs from chats, routines, `maru later`, and bot-to-bot turns. Grok Build's terms do not forbid it either, so it runs from the same places. Kimi Code and the Qwen Coding Plan forbid non-interactive automation, so Maru leaves them out rather than gating them.
 
 ### Leave out
 
@@ -237,12 +239,11 @@ Unconfirmed from a first-party source:
 
 - Copilot pre-release terms for ACP (not read).
 - Auggie `--headless` flow type; which Augment terms apply to individual plans.
-- Cursor: remote completion of the printed login URL; whether `CURSOR_API_KEY` bills the plan; the signed-in output of `cursor-agent status --format json`.
 - Kimi: CLI version; a standalone login command.
 - Qwen: device flow (source only); Qwen terms.
 - Mistral: account sign-in over ssh; plan billing through the key.
 - OpenCode: a non-TUI way to store the Go key.
-- Grok: xAI terms; the ACP command of the 2.x unified CLI; a way to turn off its own tools over ACP.
+- Grok: xAI terms; the ACP command of the 2.x unified CLI.
 - Amp: ACP, sign-in flow, plan use, version.
 - Every proposed `command` and `modes` entry until run against the installed CLI.
 
@@ -258,6 +259,6 @@ Unconfirmed from a first-party source:
 1. Settled 2026-12-04: Google's terms now allow the unmodified Antigravity harness over ACP, so it runs as a chat model and a Worker.
 2. Settled 2026-12-04: no interactive-only rule; Kimi Code and the Qwen Coding Plan stay out.
 3. Should the env-token recipe exist at all, or should Maru support only the vendor's own sign-in command?
-4. Move the existing Cursor engine to ACP, or keep both?
+4. Settled 2026-12-04: the Cursor engine is folded into Grok Build (`grok`); `cursor` is only a lookup alias.
 5. Ask xAI and Qwen for their terms in writing, or revisit when the pages load?
 6. Research the remaining ACP agents (Factory Droid, Junie, Cline, Qoder, Poolside) now or on request?

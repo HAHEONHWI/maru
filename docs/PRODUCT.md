@@ -81,7 +81,7 @@ The layers are not mixed.
 - **Maru app** = orchestrator UI + live observation
 - **ulw** = the one-shot invoke path (name not final). Its promise: `run → route → exec → artifact`
 
-The engine is **Maru Server**. Bots run on Maru's own agent loop (direct connection to model providers, subscription or API key, fallback). Agent CLIs the user already has (Claude Code, Codex, Cursor, and others) run as Worker engines (§7). **(v0.5: the earlier engine was OpenClaw)**  
+The engine is **Maru Server**. Bots run on Maru's own agent loop (direct connection to model providers, subscription or API key, fallback). Agent CLIs the user already has (Claude Code, Codex, Grok Build, and others) run as Worker engines (§7). **(v0.5: the earlier engine was OpenClaw)**  
 Desktop, Web, and iOS are thin screens over the same home server truth (§4).
 
 Name: *maru* is the central hall of a traditional Korean house, the space every room opens onto. Bots, devices, and tools connect around Maru in the same way.
@@ -271,7 +271,7 @@ Legend: ● supported · ◐ reduced support · ○ not supported · (Mn) milest
 |---|---|
 | Server | Maru Server: one daemon + the `maru` CLI. Built in this repository in TypeScript. One SQLite file and bot folders |
 | Bot runtime | Maru's own agent loop. Model provider adapters make every provider work the same way: API keys use one of three HTTP formats, and a subscription is reached by connecting that vendor's agent CLI over ACP and using it as a model. The tool set is kept small |
-| Worker engines | Agent CLIs the user installed and signed in to (Claude Code, Codex, and Cursor first; later other CLIs that speak ACP). They run in tmux on any registered device |
+| Worker engines | Agent CLIs the user installed and signed in to (Claude Code, Codex, and Grok Build first; later other CLIs that speak ACP). They run in tmux on any registered device |
 | Devices | One primary device (settings and data) + registered devices (`maru serve --join` or ssh). Other devices cache the settings read-only |
 | Model accounts | Both subscriptions (the sign-in of that vendor's agent CLI is used as it is; Maru does not store subscription tokens) and API keys (BYOK). An ordered fallback chain per bot. The model list is fetched live per account and cached. Secrets live only in the sealed store on the primary device. If there is no way to seal, saving is refused (no plain-text storage) |
 | Client connection | Maru protocol (WebSocket + HTTP), with public-key pairing per device |
