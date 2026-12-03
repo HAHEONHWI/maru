@@ -210,7 +210,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     const bot = createBot(db, start.params, now().toISOString());
     await provisionBotFolder(dataDir, bot.id, bot.name, start.instructions);
     await linkNewBotMemory(services, bot.id);
-    inBackground(draftSoul(fastHost(services), bot.id));
+    if (start.instructions !== undefined) inBackground(draftSoul(fastHost(services), bot.id));
     if (params.greet === true) greetNewBot(services, bot.id, params.greetingLanguage);
     return bot;
   },
