@@ -4,14 +4,21 @@ export class AgentError extends Error {
   readonly code: number | null;
   readonly stopReason: string | null;
   readonly data: unknown;
+  readonly engine: string | null;
 
-  constructor(message: string, code: number | null, stopReason: string | null, data?: unknown) {
+  constructor(message: string, code: number | null, stopReason: string | null, data?: unknown, engine: string | null = null) {
     super(message);
     this.name = "AgentError";
     this.code = code;
     this.stopReason = stopReason;
     this.data = data;
+    this.engine = engine;
   }
+}
+
+export function fromEngine(error: unknown, engine: string): unknown {
+  if (!(error instanceof AgentError) || error.engine !== null) return error;
+  return new AgentError(error.message, error.code, error.stopReason, error.data, engine);
 }
 
 const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;

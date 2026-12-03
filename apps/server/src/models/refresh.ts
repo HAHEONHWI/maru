@@ -3,6 +3,7 @@ import type { ModelInfo } from "@chaeyn/maru-protocol";
 import type { Hub } from "../protocol/hub.js";
 import { MethodError } from "../protocol/errors.js";
 import { providerAccountFor } from "../accounts/accounts.js";
+import { chatEngineName } from "../providers/agent/index.js";
 import {
   wireForProvider,
   type FetchLike,
@@ -198,7 +199,7 @@ async function perform(deps: ModelDeps, id: string): Promise<void> {
   if (header === undefined) throw new MethodError("not_found", `no account ${id}`);
   if (header.kind === "agent") {
     const blocked = agentListBlocked(header.accountStatus);
-    if (blocked !== null || header.provider !== "claude") {
+    if (blocked !== null || chatEngineName(header.provider) === null) {
       writeFailed(deps, id, blocked ?? "this account has no adapter yet", "replace");
       return;
     }

@@ -1,4 +1,4 @@
-import type { EventFrame, Params, Result } from "@chaeyn/maru-protocol";
+import type { Params, Result } from "@chaeyn/maru-protocol";
 import type { SpawnPty } from "@chaeyn/maru-runner";
 import { refreshOwnAgents, type DetectHost } from "../agents/detect.js";
 import { newestSeq } from "../db/database.js";
@@ -6,10 +6,13 @@ import { readDevice, readPrimary } from "../devices/devices.js";
 import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName, type AcpEngineEntry } from "../engines/acp-engines.js";
 import { installEngine } from "../engines/install.js";
 import { ENGINES, type WorkerEngine } from "../engines/worker.js";
+import { noteAccountAdded } from "../models/refresh.js";
 import { MethodError } from "../protocol/errors.js";
+import type { Hub } from "../protocol/hub.js";
+import type { FetchLike } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { loadNodePty } from "../terminal/attach.js";
-import { cancelSignInAccount, signInAccount, signInAccountCode } from "./accounts.js";
+import { cancelSignInAccount, lockedError, noteEngineSignedIn, rethrowSeal, signInAccount, signInAccountCode } from "./accounts.js";
 import { CODEX_DEVICE_CODE, signInCodexWithKey } from "./codex-login.js";
 import {
   cancelDeviceCodeLogin,
@@ -20,12 +23,13 @@ import {
   type DeviceCodeHost,
   type DeviceCodeRecipe,
 } from "./device-code-login.js";
-import { storeEngineToken } from "./engine-token.js";
+import { engineTokenId } from "./engine-token.js";
 import { signInProgress, type SignInEvent, type SignInOutcome, type SignInProgress } from "./sign-in.js";
 
 export interface SignInServices extends DetectHost {
   readonly secrets: SecretStore;
-  readonly hub: { flush(): void; pass(frame: EventFrame): void };
+  readonly hub: Hub;
+  readonly fetch: FetchLike;
   readonly loadPty?: () => Promise<SpawnPty>;
 }
 
@@ -49,6 +53,20 @@ function progressFor(services: SignInServices, account: string, engine: SignInEv
 
 function agentsChanged(services: SignInServices): () => Promise<void> {
   return () => refreshOwnAgents(services).then(() => undefined);
+}
+
+function engineSignedIn(services: SignInServices, engine: string): () => Promise<void> {
+  return async () => {
+    await chatAccountSignedIn(services, engine);
+    await refreshOwnAgents(services);
+  };
+}
+
+async function chatAccountSignedIn(services: SignInServices, engine: string): Promise<void> {
+  const id = await noteEngineSignedIn(services.db, engine, services.now().toISOString());
+  if (id === null) return;
+  services.hub.flush();
+  noteAccountAdded(services, id);
 }
 
 function isAccountEngine(engine: SignInEngine | undefined): boolean {
@@ -110,7 +128,7 @@ function signInHost(services: SignInServices, id: string, engine: SignInEngine):
     runEnv: services.runEnv,
     loadPty: services.loadPty ?? loadNodePty,
     progress: progressFor(services, id, engine),
-    signedIn: agentsChanged(services),
+    signedIn: engineSignedIn(services, engine),
   };
 }
 
@@ -135,7 +153,7 @@ export async function signInCode(services: SignInServices, params: Params<"accou
   const pasted = pasteCodeRecipe(params.engine);
   if (pasted !== null) {
     requirePrimaryDevice(services, params.id, pasted.engine);
-    return finishPasteCodeLogin(pasted, params.id, params.code, agentsChanged(services));
+    return finishPasteCodeLogin(pasted, params.id, params.code, engineSignedIn(services, pasted.engine.name));
   }
   if (params.engine !== undefined && !isAccountEngine(params.engine)) {
     throw new MethodError("invalid_params", `the ${engineOf(params.engine).label} device sign-in takes no code; wait for it with account.signIn.wait`);
@@ -194,8 +212,18 @@ async function sealEngineToken(services: SignInServices, engine: WorkerEngine, t
     progress.emit("failed", { reason: error instanceof Error ? error.message : `${engine.label} could not keep the token` });
     throw error;
   }
+  await chatAccountSignedIn(services, engine.name);
   progress.emit("done");
   return { outcome: "ok" };
+}
+
+async function storeEngineToken(secrets: SecretStore, engine: string, token: string): Promise<void> {
+  if (secrets.locked()) throw lockedError(secrets);
+  try {
+    await secrets.put(engineTokenId(engine), token);
+  } catch (error) {
+    rethrowSeal(error);
+  }
 }
 
 export function signInCancel(services: SignInServices, params: Params<"account.signIn.cancel">): Record<string, never> {

@@ -140,6 +140,7 @@ if (fakeDir !== undefined && fakeDir.length > 0)
 const sessions = new Map<string, Session>();
 const children: ChildProcess[] = [];
 let nextSession = 1;
+let authenticated = false;
 
 const client = new Peer(
   process.stdin,
@@ -182,7 +183,20 @@ function authState(): string {
 
 const NEVER = new Promise<never>(() => undefined);
 
+function signedOut(): boolean {
+  const wanted = process.env.MARU_FAKE_AUTH ?? "";
+  if (wanted.length > 0 && !authenticated) return true;
+  return fakeDir !== undefined && fakeDir.length > 0 && existsSync(join(fakeDir, "signed-out"));
+}
+
 async function handle(method: string, params: unknown): Promise<unknown> {
+  record("methods.log", `${method}\n`);
+  if (method === "authenticate") {
+    authenticated = readText(params, "methodId") === process.env.MARU_FAKE_AUTH;
+    if (!authenticated) throw new RpcError(-32000, "Authentication required");
+    return {};
+  }
+  if (method === "session/new" && signedOut()) throw new RpcError(-32000, "Authentication required");
   if (method === "initialize" && authState() === "silent") return NEVER;
   if (method === "auth/status" && authState() === "hang") return NEVER;
   if (method === "initialize") {
@@ -200,7 +214,7 @@ async function handle(method: string, params: unknown): Promise<unknown> {
   if (method === "auth/status") return authStatus();
   if (method === "session/new") return newSession(params);
   if (method === "session/set_config_option") return {};
-  if (method === "session/prompt") return prompt(params);
+  if (method === "session/prompt") return answerPrompt(params);
   if (method === "session/close") return closeSession(params);
   throw new RpcError(-32601, `fake agent has no ${method}`);
 }
@@ -291,6 +305,15 @@ async function callTool(
   say(sessionId, "working");
   await pause();
   await session.mcp.request("tools/call", { name, arguments: args });
+}
+
+async function answerPrompt(params: unknown): Promise<unknown> {
+  const result = await prompt(params);
+  const said = readList(params, "prompt").map((block) => readText(block, "text") ?? "").join("\n");
+  if (process.env.MARU_FAKE_USAGE_UPDATE === "1" && !said.includes("MARU_FAKE_LATE")) {
+    client.notify("session/update", { sessionId: readText(params, "sessionId") ?? "", update: { sessionUpdate: "usage_update", used: 5, size: 100 } });
+  }
+  return result;
 }
 
 async function prompt(params: unknown): Promise<unknown> {
@@ -394,6 +417,28 @@ async function prompt(params: unknown): Promise<unknown> {
       });
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+    say(sessionId, "done");
+    return { stopReason: "end_turn" };
+  }
+  if (said.includes("MARU_FAKE_LATE")) {
+    say(sessionId, "working ");
+    setTimeout(() => {
+      say(sessionId, "late");
+      client.notify("session/update", { sessionId, update: { sessionUpdate: "usage_update", used: 9, size: 100 } });
+    }, 200);
+    return { stopReason: "end_turn", usage: { inputTokens: 9, outputTokens: 5, cachedReadTokens: 3 } };
+  }
+  const asked = /MARU_FAKE_ASK[ \t]+([^\n]+)/.exec(said);
+  if (asked !== null) {
+    const answer = await client.request("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: "ask-1", title: asked[1] },
+      options: [
+        { optionId: "allow", kind: "allow_once" },
+        { optionId: "reject", kind: "reject_once" },
+      ],
+    });
+    if (readText(answer, "outcome", "optionId") === "allow") recordTool(await session.mcp.request("tools/call", { name: "read", arguments: { path: "note.txt" } }));
     say(sessionId, "done");
     return { stopReason: "end_turn" };
   }

@@ -1,0 +1,106 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentAccount, AgentToolResult, ChatEngineName, ModelContent, Provider, ProviderCallOptions } from "../types.js";
+import { closeAgentProcesses, createAgentProvider } from "./index.js";
+
+const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
+const MARU_TOOL_TITLES: Readonly<Record<Exclude<ChatEngineName, "claude">, string>> = {
+  antigravity: "Run mcp_maru_read",
+};
+const dirs: string[] = [];
+
+afterEach(async () => {
+  await closeAgentProcesses();
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe.each(["antigravity"] as const)("%s as a chat engine", (engine) => {
+  const account: AgentAccount = { id: `engine:${engine}`, provider: engine, wire: "agent" };
+
+  it("answers, runs a Maru tool over MCP, and keeps the session for the next turn", async () => {
+    const fixture = setup();
+    const calls: string[] = [];
+    const runTool = (call: { readonly name: string }): Promise<AgentToolResult> => {
+      calls.push(call.name);
+      return Promise.resolve({ text: "pineapple", isError: false });
+    };
+    const asked = user(`MARU_FAKE_ASK ${MARU_TOOL_TITLES[engine]}`);
+    const first = await turn(fixture.provider, account, [asked], runTool);
+    expect(first.text).toBe("done");
+    expect(calls).toEqual(["read"]);
+    expect(toolAnswers(fixture.fakeDir)).toEqual([{ content: [{ type: "text", text: "pineapple" }], isError: false }]);
+    const second = await turn(fixture.provider, account, [asked, assistant("done"), user("again")], runTool);
+    expect(second.text).toBe("ok");
+    const methods = lines(fixture.fakeDir, "methods.log");
+    expect(methods.filter((method) => method === "session/new")).toHaveLength(1);
+    expect(methods).not.toContain("auth/status");
+  });
+
+  it("refuses a tool of the engine's own", async () => {
+    const fixture = setup();
+    const calls: string[] = [];
+    const reply = await turn(fixture.provider, account, [user("MARU_FAKE_ASK run_terminal_command")], (call) => {
+      calls.push(call.name);
+      return Promise.resolve({ text: "ran", isError: false });
+    });
+    expect(reply.text).toBe("done");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("Antigravity after its prompt reply", () => {
+  it("keeps the text it sends after the reply and counts its cached reads", async () => {
+    const fixture = setup();
+    const account: AgentAccount = { id: "engine:antigravity", provider: "antigravity", wire: "agent" };
+    const reply = await turn(fixture.provider, account, [user("MARU_FAKE_LATE")], () => Promise.resolve({ text: "ran", isError: false }));
+    expect(reply.text).toBe("working late");
+    expect(reply.usage).toEqual({ input: 12, output: 5 });
+  });
+});
+
+function setup(): { readonly provider: Provider; readonly fakeDir: string } {
+  const fakeDir = mkdtempSync(join(tmpdir(), "maru-fake-"));
+  dirs.push(fakeDir);
+  const provider = createAgentProvider({ command: [process.execPath, FAKE], env: { MARU_FAKE_DIR: fakeDir, MARU_FAKE_USAGE_UPDATE: "1" }, idleMs: 60_000, liveIdleMs: 60_000 });
+  return { provider, fakeDir };
+}
+
+async function turn(
+  provider: Provider,
+  account: AgentAccount,
+  messages: readonly ModelContent[],
+  runTool: NonNullable<ProviderCallOptions["runTool"]>,
+): Promise<{ readonly text: string; readonly usage: { readonly input: number; readonly output: number } | null }> {
+  let text = "";
+  let usage: { input: number; output: number } | null = null;
+  const stream = provider.stream({ model: "", system: "You are a test bot.", messages }, account, {
+    conversation: { id: "conv-1", bot: "bot-1" },
+    runTool,
+  });
+  for await (const event of stream) {
+    if (event.type === "text") text += event.text;
+    if (event.type === "usage" && event.input > 0) usage = { input: event.input, output: event.output };
+  }
+  return { text, usage };
+}
+
+function user(text: string): ModelContent {
+  return { role: "user", text };
+}
+
+function assistant(text: string): ModelContent {
+  return { role: "assistant", text };
+}
+
+function lines(fakeDir: string, name: string): string[] {
+  const path = join(fakeDir, name);
+  if (!existsSync(path)) return [];
+  return readFileSync(path, "utf8").split("\n").filter((line) => line.length > 0);
+}
+
+function toolAnswers(fakeDir: string): unknown {
+  return JSON.parse(readFileSync(join(fakeDir, "tools.json"), "utf8")) as unknown;
+}

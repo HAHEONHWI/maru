@@ -7,6 +7,7 @@ import { AGENT_ENGINES, HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-pro
 import { derivedAccountLabel, unsignedSignIn } from "../accounts/display-name.js";
 import { acpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES } from "../engines/worker.js";
+import { CHAT_ENGINES, chatEngineName } from "../providers/agent/engines.js";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
 import { resolveDataDir } from "../daemon/paths.js";
@@ -39,6 +40,8 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        read an API key and store it; the label defaults to the provider
   account add <id> --engine claude [--label <label>]
                                        add a Claude subscription that uses Claude Code on this server
+  account add --engine antigravity [--label <label>]
+                                       add the signed-in Antigravity CLI of this server as a chat account
   account rm <id>                      remove an account and its key
   account rename <id> <label>          change the name an account shows
   account test <id>                    check that the key is accepted
@@ -204,12 +207,15 @@ function parseAdd(argv: readonly string[]): AccountArgs {
     id = token;
   }
   if (engine !== undefined) {
-    if (id === undefined || provider !== undefined || baseUrl !== undefined) {
+    const agent = AGENT_ENGINES.find((item) => item === engine);
+    const chat = agent === undefined ? null : chatEngineName(agent);
+    const own = chat === null || CHAT_ENGINES[chat].ownId === null ? null : CHAT_ENGINES[chat];
+    const accountId = id ?? own?.ownId ?? undefined;
+    if (accountId === undefined || provider !== undefined || baseUrl !== undefined) {
       throw new UsageError("usage: maru account add <id> --engine claude [--label <label>]");
     }
-    const agent = AGENT_ENGINES.find((item) => item === engine);
     if (agent === undefined) throw new UsageError(`unknown engine ${engine}`);
-    return { action: "add-subscription", id, engine: agent, label: label ?? derivedAccountLabel(agent) };
+    return { action: "add-subscription", id: accountId, engine: agent, label: label ?? own?.label ?? derivedAccountLabel(agent) };
   }
   if (id === undefined || provider === undefined) {
     throw new UsageError("usage: maru account add <id> --provider <name> [--label <label>] [--base-url <url>]");

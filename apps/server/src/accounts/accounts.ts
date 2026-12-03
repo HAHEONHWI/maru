@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  AGENT_ENGINES,
   HTTP_PROVIDERS,
   parse,
   timestamp,
@@ -10,14 +11,16 @@ import {
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull, type Row } from "../db/rows.js";
 import { DaemonError } from "../daemon/errors.js";
+import { readPrimary } from "../devices/devices.js";
 import { commitModelList } from "../models/store.js";
 import { syncTaskModels } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
-import { agentProvider, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
+import { CHAT_ENGINES, agentProvider, chatEngineName, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
 import { AgentError } from "../providers/agent/error.js";
 import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, logOutClaudeFolder, startClaudeLogin } from "./claude-login.js";
 import { claudeHomePath, createClaudeHome, hasClaudeHome, removeClaudeHome, signOutClaudeHome } from "./claude-homes.js";
+import { engineAuthMethod, engineTokenEnv } from "./engine-token.js";
 import { SILENT_PROGRESS, type SignInProgress } from "./sign-in.js";
 import { clearAccountUsage, readAccountUsage } from "./usage.js";
 import {
@@ -29,6 +32,8 @@ import {
   providerFor,
   wireForProvider,
   type FailureClass,
+  type AgentAccount,
+  type ChatEngineName,
   type FetchLike,
   type Provider,
   type ProviderAccount,
@@ -79,7 +84,7 @@ export async function providerAccountFor(
 ): Promise<{ readonly provider: Provider; readonly account: ProviderAccount }> {
   const row = readRow(db, id);
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
-  if (row.kind === "agent") return agentAccount(row);
+  if (row.kind === "agent") return agentAccount(db, secrets, row);
   if (row.kind === "chatgpt") return chatgptProviderAccount(db, secrets, row, options);
   const providerName = apiKeyProvider(row.provider);
   const wire = providerName === undefined ? undefined : wireForProvider(providerName);
@@ -116,7 +121,7 @@ export async function addAccount(
   fetchImpl: FetchLike,
 ): Promise<Account> {
   if (params.kind === "chatgpt") return addChatGpt(db, secrets, params, now, fetchImpl);
-  if (params.kind === "subscription") return addSubscription(db, params, now);
+  if (params.kind === "subscription") return addSubscription(db, secrets, params, now);
   if (params.provider === "openai-compatible" && params.baseUrl === undefined) {
     throw new MethodError("unavailable", "an openai-compatible account needs a base URL");
   }
@@ -161,10 +166,8 @@ export async function removeAccount(
   clearAccountUsage(db, id);
   if (existing === null) return {};
   const claude = existing.kind === "subscription" && existing.engine === "claude";
-  if (claude) {
-    cancelClaudeLogin(id);
-    await closeAgentProcess(id);
-  }
+  if (claude) cancelClaudeLogin(id);
+  if (existing.kind === "subscription") await closeAgentProcess(id);
   withTransaction(db, () => {
     db.prepare("DELETE FROM models WHERE account_id = ?").run(id);
     db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
@@ -204,7 +207,7 @@ export async function testAccount(
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
   if (row.kind === "agent") {
     if (row.status !== "signed-in") await closeAgentProcess(id);
-    const checked = await subscriptionCheck(id);
+    const checked = await subscriptionCheck(await agentAccountOf(db, secrets, row));
     if (!checked.signedIn) {
       recordStatus(db, id, "signed-out", null, now);
       if (checked.reason !== undefined) log?.("error", "account.test.status", { account: id, reason: checked.reason });
@@ -234,7 +237,7 @@ export async function testAccount(
 function requireAgentRow(db: DatabaseSync, id: string): StoredAccount {
   const row = readRow(db, id);
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
-  if (row.kind !== "agent") throw new MethodError("invalid_params", "only a Claude subscription signs in this way");
+  if (row.kind !== "agent" || row.provider !== "claude") throw new MethodError("invalid_params", "only a Claude subscription signs in this way");
   return row;
 }
 
@@ -259,7 +262,7 @@ export async function signInAccountCode(
   const finished = await finishClaudeLogin(id, code);
   if (finished.outcome === "failed") return finished;
   await closeAgentProcess(id);
-  const checked = await subscriptionCheck(id);
+  const checked = await subscriptionCheck({ id, provider: "claude", wire: "agent" });
   if (!checked.signedIn) {
     recordStatus(db, id, "signed-out", null, now());
     const error = checked.reason ?? "Claude Code finished the sign-in but still reports signed out";
@@ -454,13 +457,39 @@ type SealedChatGpt = {
   readonly idTokenIat: number;
 };
 
-function agentAccount(row: StoredAccount): { readonly provider: Provider; readonly account: ProviderAccount } {
-  if (row.provider !== "claude") {
-    throw new MethodError("unavailable", "Codex is not an engine of the agent wire");
-  }
+async function agentAccount(
+  db: DatabaseSync,
+  secrets: SecretStore,
+  row: StoredAccount,
+): Promise<{ readonly provider: Provider; readonly account: ProviderAccount }> {
+  const engine = rowEngine(row);
   if (row.status === "signed-out") throw new MethodError("unavailable", "this account is signed out");
   if (row.status === "needs-sign-in") throw new MethodError("unavailable", "this account needs sign-in");
-  return { provider: agentProvider, account: { id: row.id, provider: "claude", wire: "agent" } };
+  return { provider: agentProvider, account: await engineAccount(db, secrets, row.id, engine) };
+}
+
+async function agentAccountOf(db: DatabaseSync, secrets: SecretStore, row: StoredAccount): Promise<AgentAccount> {
+  return engineAccount(db, secrets, row.id, rowEngine(row));
+}
+
+function rowEngine(row: StoredAccount): ChatEngineName {
+  const engine = chatEngineName(row.provider);
+  if (engine === null) throw new MethodError("unavailable", "Codex is not an engine of the agent wire");
+  return engine;
+}
+
+async function engineAccount(db: DatabaseSync, secrets: SecretStore, id: string, engine: ChatEngineName): Promise<AgentAccount> {
+  const acp = CHAT_ENGINES[engine].acp;
+  if (acp === null) return { id, provider: engine, wire: "agent" };
+  const authMethod = engineAuthMethod(db, acp, readPrimary(db));
+  const env = await engineTokenEnv(secrets, acp);
+  return {
+    id,
+    provider: engine,
+    wire: "agent",
+    ...(authMethod === undefined ? {} : { authMethod }),
+    ...(Object.keys(env).length === 0 ? {} : { env }),
+  };
 }
 
 function readRow(db: DatabaseSync, id: string): StoredAccount | undefined {
@@ -489,8 +518,8 @@ function toAccount(db: DatabaseSync, row: Row): Account {
   const usage = readAccountUsage(db, id, new Date());
   const known = usage === null ? {} : { usage };
   if (kind === "agent") {
-    const provider = text(row, "provider");
-    if (provider !== "claude" && provider !== "codex") throw new Error(`stored account ${id} has an unknown engine`);
+    const provider = AGENT_ENGINES.find((item) => item === text(row, "provider"));
+    if (provider === undefined) throw new Error(`stored account ${id} has an unknown engine`);
     return { kind: "subscription", id, label, status: subscriptionStatus(stored, skipUntil, id), skipUntil, error, engine: provider, ...known };
   }
   if (kind === "chatgpt") {
@@ -564,34 +593,38 @@ function timeOrNull(value: string | null, id: string): string | null {
 
 async function addSubscription(
   db: DatabaseSync,
+  secrets: SecretStore,
   params: Extract<Params<"account.add">, { kind: "subscription" }>,
   now: string,
 ): Promise<Account> {
-  if (params.engine !== "claude") throw new MethodError("unavailable", "Codex is not an engine of the agent wire");
+  const engine = chatEngineName(params.engine);
+  if (engine === null) throw new MethodError("unavailable", "Codex is not an engine of the agent wire");
+  const { ownId, label } = CHAT_ENGINES[engine];
+  if (ownId !== null && params.id !== ownId) throw new MethodError("invalid_params", `the ${label} account id is ${ownId}`);
   const existing = readRow(db, params.id);
   if (existing !== undefined) {
-    if (existing.kind !== "agent" || existing.provider !== "claude") {
+    if (existing.kind !== "agent" || existing.provider !== engine) {
       throw new MethodError("conflict", "the account id is already used");
     }
     const account = readAccount(db, params.id);
     if (account === null) throw new MethodError("not_found", `no account ${params.id}`);
     return account;
   }
-  const ownHome = claudeHomePath(params.id) !== null && defaultLoginTaken(db, params.id) && !hasClaudeHome(params.id);
+  const ownHome = engine === "claude" && claudeHomePath(params.id) !== null && defaultLoginTaken(db, params.id) && !hasClaudeHome(params.id);
   if (ownHome) await createClaudeHome(params.id);
   try {
     withTransaction(db, () => {
       db.prepare(
         `INSERT INTO accounts (
           id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
-        ) VALUES (?, 'claude', 'agent', ?, NULL, 'signed-out', NULL, 'stale', NULL, NULL)`,
-      ).run(params.id, params.label);
+        ) VALUES (?, ?, 'agent', ?, NULL, 'signed-out', NULL, 'stale', NULL, NULL)`,
+      ).run(params.id, engine, params.label);
     });
   } catch (error) {
     if (ownHome) await removeClaudeHome(params.id);
     throw error;
   }
-  const { signedIn } = await subscriptionCheck(params.id);
+  const { signedIn } = await subscriptionCheck(await engineAccount(db, secrets, params.id, engine));
   const status = signedIn ? "signed-in" : "signed-out";
   withTransaction(db, () => {
     if (status !== "signed-out") db.prepare("UPDATE accounts SET status = ? WHERE id = ?").run(status, params.id);
@@ -609,15 +642,40 @@ function defaultLoginTaken(db: DatabaseSync, id: string): boolean {
 
 export type AccountLog = (level: "info" | "error", event: string, fields: Readonly<Record<string, string>>) => void;
 
-async function subscriptionCheck(accountId: string): Promise<{ readonly signedIn: boolean; readonly reason?: string }> {
+async function subscriptionCheck(account: AgentAccount): Promise<{ readonly signedIn: boolean; readonly reason?: string }> {
   try {
-    const signedIn = signInReader !== null ? await signInReader(accountId) : await subscriptionSignIn(accountId);
+    const signedIn = signInReader !== null ? await signInReader(account.id) : await subscriptionSignIn(account);
     return { signedIn };
   } catch (error) {
     if (error instanceof AgentError && error.stopReason === "timeout") return { signedIn: false, reason: error.message };
     const detail = error instanceof Error && error.message.length > 0 ? error.message : "it did not start";
-    return { signedIn: false, reason: clip(`Claude Code could not check the sign-in: ${detail}`) };
+    return { signedIn: false, reason: clip(`${CHAT_ENGINES[account.provider].label} could not check the sign-in: ${detail}`) };
   }
+}
+
+export async function noteEngineSignedIn(db: DatabaseSync, engine: string, now: string): Promise<string | null> {
+  const name = chatEngineName(engine);
+  const chat = name === null ? null : CHAT_ENGINES[name];
+  if (chat === null || chat.ownId === null) return null;
+  const id = chat.ownId;
+  await closeAgentProcess(id);
+  withTransaction(db, () => {
+    const row = readRow(db, id);
+    if (row !== undefined && (row.kind !== "agent" || row.provider !== chat.name)) return;
+    if (row === undefined) {
+      db.prepare(
+        `INSERT INTO accounts (
+          id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+        ) VALUES (?, ?, 'agent', ?, NULL, 'signed-in', NULL, 'stale', NULL, NULL)`,
+      ).run(id, chat.name, chat.label);
+    } else if (row.status === "signed-out" || row.status === "needs-sign-in") {
+      db.prepare("UPDATE accounts SET status = 'signed-in', error = NULL WHERE id = ?").run(id);
+    } else {
+      return;
+    }
+    appendEvent(db, { type: "account", ref: id, createdAt: now });
+  });
+  return id;
 }
 
 async function signOutChatGpt(db: DatabaseSync, secrets: SecretStore, id: string, now: string): Promise<Record<string, never>> {

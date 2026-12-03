@@ -6,11 +6,11 @@ import type { Readable } from "node:stream";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { acpPromptUsage } from "../../engines/acp.js";
 import {
   CLAUDE_ENGINE,
   CLAUDE_SESSION_OPTIONS,
-  ENGINES,
-  claudeSessionFields,
+  readClaudeSignIn,
 } from "../../engines/index.js";
 import {
   notInstalledText,
@@ -20,6 +20,8 @@ import {
 import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
 import type { AgentToolCall, AgentToolResult, ContentBlock, ModelContent, ModelRequest } from "../types.js";
+import { AUTH_REQUIRED, isAgentAuthError } from "./classify.js";
+import { CHAT_ENGINES, type AfterReply, type ChatEngine } from "./engines.js";
 import { AgentError, STEP_LIMIT_FAILURE, lastOutputLine } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
@@ -59,6 +61,7 @@ const CANCEL_GRACE_MS = 200;
 const STDERR_TAIL = 4096;
 const STDERR_SETTLE_MS = 100;
 const KILL_AFTER_MS = 1_000;
+const QUIET_MS = 50;
 
 export type AgentLogFields = Readonly<Record<string, string | number>>;
 type AgentLog = (level: "info" | "error", event: string, fields: AgentLogFields) => void;
@@ -83,6 +86,8 @@ export type AgentConversation = { readonly id: string; readonly bot: string };
 
 export type AgentCommand = {
   readonly accountId: string;
+  readonly engine: ChatEngine;
+  readonly authMethod?: string;
   readonly command: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
@@ -106,6 +111,7 @@ type ToolHandler = (call: AgentToolCall) => Promise<AgentToolResult>;
 
 type Entry = {
   accountId: string;
+  engine: ChatEngine;
   commandKey: string;
   child: ChildProcess;
   peer: Peer;
@@ -148,6 +154,11 @@ type Live = {
   closing: Promise<void> | undefined;
   pendingText: string;
   usage: AgentUsage | null;
+  replied: boolean;
+  usageClosed: boolean;
+  openCalls: Set<string>;
+  toolsRunning: number;
+  settle: (() => void) | undefined;
   runTool: ToolHandler | undefined;
   onActivity: () => void;
   onText: (text: string) => void;
@@ -227,10 +238,11 @@ export function liveAgentProcesses(): number {
 export function permissionChoice(
   title: string,
   options: readonly { readonly optionId: string; readonly kind: string }[],
+  engine: ChatEngine = CHAT_ENGINES.claude,
 ):
   | { readonly outcome: "selected"; readonly optionId: string }
   | { readonly outcome: "cancelled" } {
-  const allow = title.startsWith(CLAUDE_ENGINE.toolPrefix);
+  const allow = engine.maruTool(title);
   const wanted = allow
     ? ["allow_once", "allow_always"]
     : ["reject_once", "reject_always"];
@@ -259,7 +271,7 @@ export function listAgentModels(
   });
 }
 
-export function readAgentSignIn(input: AgentCommand): Promise<unknown> {
+export function readAgentSignIn(input: AgentCommand): Promise<boolean> {
   const ms = statusTimeoutMs ?? STATUS_TIMEOUT_MS;
   const expired = new AbortController();
   const timer = setTimeout(() => {
@@ -298,7 +310,15 @@ export function readAgentSignIn(input: AgentCommand): Promise<unknown> {
 async function askSignIn(
   input: AgentCommand,
   expired: AbortSignal,
-): Promise<unknown> {
+): Promise<boolean> {
+  if (input.engine.signIn === "session") {
+    try {
+      return await sessionOpens(input, expired);
+    } catch (error) {
+      if (isAgentAuthError(error)) return false;
+      throw error;
+    }
+  }
   const entry = await getEntry(input, expired);
   const stop = (): void => {
     void stopEntry(entry, "status check timed out");
@@ -306,7 +326,25 @@ async function askSignIn(
   expired.addEventListener("abort", stop, { once: true });
   entry.busy += 1;
   try {
-    return await entry.peer.request(CLAUDE_ENGINE.signInMethod, {});
+    return readClaudeSignIn(await entry.peer.request(CLAUDE_ENGINE.signInMethod, {})).signedIn;
+  } finally {
+    entry.busy -= 1;
+    expired.removeEventListener("abort", stop);
+    await finish(entry);
+  }
+}
+
+async function sessionOpens(input: AgentCommand, expired: AbortSignal): Promise<boolean> {
+  const entry = await getEntry(input, expired);
+  const stop = (): void => {
+    void stopEntry(entry, "status check timed out");
+  };
+  expired.addEventListener("abort", stop, { once: true });
+  entry.busy += 1;
+  try {
+    const live = await openLive(entry, input, null, settingsOf(input.cwd, null), "sign-in check");
+    await closeLive(live, "sign-in check");
+    return true;
   } finally {
     entry.busy -= 1;
     expired.removeEventListener("abort", stop);
@@ -348,8 +386,13 @@ async function runTurn(input: AgentSession): Promise<AgentTurn> {
         }),
         abandoned,
       ]);
+      const replied = usageOf(entry.engine, field(result, "usage"));
+      if (replied !== null) current.usage = replied;
+      current.replied = true;
+      const rule = entry.engine.afterReply;
+      if (rule !== null) await Promise.race([afterReply(current, rule), abandoned]);
       const stopReason = text(field(result, "stopReason")) ?? "end_turn";
-      const usage = readUsage(field(result, "usage")) ?? current.usage;
+      const usage = current.usage;
       const reply = current.pendingText;
       current.pendingText = "";
       current.sent = input.request.messages.map(messagePrint);
@@ -384,6 +427,9 @@ function beginTurn(live: Live, input: AgentSession): void {
   live.callsAfterLimit = 0;
   live.pendingText = "";
   live.usage = null;
+  live.replied = false;
+  live.usageClosed = false;
+  live.openCalls.clear();
 }
 
 function endTurn(live: Live): void {
@@ -395,6 +441,49 @@ function endTurn(live: Live): void {
   live.onTextTaken = () => undefined;
   live.onUsage = undefined;
   live.abandon = () => undefined;
+  live.settle = undefined;
+}
+
+function afterReply(live: Live, rule: AfterReply): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const end = (error?: Error): void => {
+      clearTimeout(quiet);
+      live.settle = undefined;
+      if (error === undefined) resolve();
+      else reject(error);
+    };
+    const check = (fromTimer: boolean): void => {
+      if (live.entry.stopped) {
+        end(new AgentError("the agent stopped", null, null));
+        return;
+      }
+      if (held(live, rule)) {
+        clearTimeout(quiet);
+        quiet = undefined;
+        return;
+      }
+      if (!rule.quiet || fromTimer) {
+        end();
+        return;
+      }
+      if (quiet !== undefined) return;
+      quiet = setTimeout(() => {
+        quiet = undefined;
+        check(true);
+      }, QUIET_MS);
+    };
+    live.settle = () => {
+      check(false);
+    };
+    check(false);
+  });
+}
+
+function held(live: Live, rule: AfterReply): boolean {
+  if (live.toolsRunning > 0) return true;
+  if (rule.background && live.openCalls.size > 0) return true;
+  return rule.usage && !live.usageClosed;
 }
 
 async function afterTurn(live: Live, clean: boolean, input: AgentSession): Promise<void> {
@@ -431,7 +520,7 @@ async function pickLive(
   if (existing !== undefined) {
     const changed = whyRestart(existing, entry, settings, input.request.messages);
     if (changed.from !== null) {
-      log("info", "claude process reuse", {
+      log("info", `${entry.engine.name} process reuse`, {
         conversation: conversation.id,
         bot: conversation.bot,
         session: existing.sessionId,
@@ -527,7 +616,7 @@ async function getEntry(
   starting?: AbortSignal,
 ): Promise<Entry> {
   return enqueue(`start\0${input.accountId}`, async () => {
-    const key = commandKey(input.command, input.env);
+    const key = commandKey(input);
     const current = entries.get(input.accountId);
     if (
       current !== undefined &&
@@ -540,27 +629,19 @@ async function getEntry(
       return current;
     }
     if (current !== undefined) await stopEntry(current, "agent command changed");
-    return startEntry(
-      input.accountId,
-      input.command,
-      input.env,
-      input.idleMs,
-      starting,
-    );
+    return startEntry(input, starting);
   });
 }
 
 async function startEntry(
-  accountId: string,
-  command: readonly string[],
-  env: Readonly<Record<string, string>>,
-  idleMs: number,
+  input: AgentCommand,
   starting?: AbortSignal,
 ): Promise<Entry> {
+  const { accountId, command, engine, idleMs } = input;
   const bin = command[0];
   if (bin === undefined)
     throw new AgentError("empty agent command", null, null);
-  const launch = await agentLaunch(bin, childEnv(env));
+  const launch = await agentLaunch(engine, bin, childEnv(input.env));
   const dir = await mkdtemp(join(tmpdir(), "maru-agent-"));
   const child = spawn(launch.path, command.slice(1), {
     env: launch.env,
@@ -568,8 +649,16 @@ async function startEntry(
     detached: true,
   });
   const stderr = { tail: "" };
+  const signInAsked: { reject: (error: Error) => void } = { reject: () => undefined };
+  const asksSignIn = new Promise<never>((_resolve, reject) => {
+    signInAsked.reject = reject;
+  });
+  asksSignIn.catch(() => undefined);
   child.stderr.on("data", (chunk: Buffer) => {
     stderr.tail = `${stderr.tail}${chunk.toString("utf8")}`.slice(-STDERR_TAIL);
+    if (engine.signInHost !== null && stderr.tail.includes(engine.signInHost)) {
+      signInAsked.reject(new AgentError(`${engine.label} is not signed in: it asks for a browser sign-in`, AUTH_REQUIRED, null));
+    }
   });
   const stdin = child.stdin;
   const stdout = child.stdout;
@@ -577,11 +666,12 @@ async function startEntry(
     notify: (method, params) => {
       onNotify(method, params);
     },
-    request: (method, params) => answerPermission(method, params),
+    request: (method, params) => answerPermission(engine, method, params),
   });
   const entry: Entry = {
     accountId,
-    commandKey: commandKey(command, env),
+    engine,
+    commandKey: commandKey(input),
     child,
     peer,
     dir,
@@ -621,17 +711,21 @@ async function startEntry(
   try {
     if (starting?.aborted === true)
       throw new AgentError("the agent start was abandoned", null, null);
-    const initialized = await peer.request("initialize", {
-      protocolVersion: 1,
-      clientCapabilities: {
-        fs: { readTextFile: false, writeTextFile: false },
-        terminal: false,
-      },
-      clientInfo: { name: "maru", version: "0.0.0" },
-    });
+    const initialized = await Promise.race([
+      peer.request("initialize", {
+        protocolVersion: 1,
+        clientCapabilities: {
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+        },
+        clientInfo: { name: "maru", version: "0.0.0" },
+      }),
+      asksSignIn,
+    ]);
     if (field(initialized, "protocolVersion") !== 1) {
       throw new AgentError("the agent protocol is not version 1", null, null);
     }
+    if (input.authMethod !== undefined) await Promise.race([authenticate(engine, peer, input.authMethod), asksSignIn]);
     entry.imagesInPrompt =
       field(initialized, "agentCapabilities", "promptCapabilities", "image") === true;
     if (entry.stopped)
@@ -644,10 +738,19 @@ async function startEntry(
     await settled(child.stderr, STDERR_SETTLE_MS);
     const crashed = exited.code !== null && !(error instanceof AgentError) && !(error instanceof RpcError);
     const failed = crashed ? new AgentError(exitText(exited.code, exited.signal, stderr.tail), null, null) : toAgentError(error);
-    if (!(starting?.aborted ?? false)) log("error", "claude process start failed", { account: accountId, reason: failed.message });
+    if (!(starting?.aborted ?? false)) log("error", `${engine.name} process start failed`, { account: accountId, reason: failed.message });
     throw failed;
   } finally {
     starting?.removeEventListener("abort", abandon);
+  }
+}
+
+async function authenticate(engine: ChatEngine, peer: Peer, methodId: string): Promise<void> {
+  try {
+    await peer.request("authenticate", { methodId });
+  } catch (error) {
+    const detail = error instanceof Error && error.message.length > 0 ? error.message : "authenticate failed";
+    throw new AgentError(`${engine.label} is not signed in: ${detail}`, AUTH_REQUIRED, null);
   }
 }
 
@@ -692,7 +795,7 @@ async function openLive(
           env: [{ name: "MARU_MCP_SOCKET", value: socket }],
         },
       ],
-      ...claudeSessionFields(),
+      ...entry.engine.sessionFields,
     });
     const sessionId = text(field(raw, "sessionId"));
     if (sessionId === undefined)
@@ -721,6 +824,11 @@ async function openLive(
     closing: undefined,
     pendingText: "",
     usage: null,
+    replied: false,
+    usageClosed: false,
+    openCalls: new Set(),
+    toolsRunning: 0,
+    settle: undefined,
     runTool: undefined,
     onActivity: () => undefined,
     onText: () => undefined,
@@ -746,7 +854,7 @@ async function openLive(
   }
   live.startMs = Date.now() - began;
   if (conversation !== null) {
-    log("info", "claude process start", {
+    log("info", `${entry.engine.name} process start`, {
       conversation: conversation.id,
       bot: conversation.bot,
       account: entry.accountId,
@@ -834,7 +942,7 @@ function dropLive(live: Live, reason: string): void {
     stoppedFor.set(live.key, `restart after ${reason}`);
   }
   if (live.conversation === null) return;
-  log("info", "claude process stop", {
+  log("info", `${live.entry.engine.name} process stop`, {
     conversation: live.conversation.id,
     bot: live.conversation.bot,
     session: live.sessionId,
@@ -879,6 +987,12 @@ function onNotify(method: string, params: unknown): void {
   const update = field(params, "update");
   const kind = text(field(update, "sessionUpdate"));
   live.onActivity();
+  noteUpdate(live, kind, update);
+  live.settle?.();
+}
+
+function noteUpdate(live: Live, kind: string | undefined, update: unknown): void {
+  if (live.replied && (kind === "agent_message_chunk" || kind === "tool_call" || kind === "tool_call_update")) live.usageClosed = false;
   if (kind === "agent_message_chunk") {
     const content = field(update, "content");
     const piece = text(field(content, "type")) === "text" ? (text(field(content, "text")) ?? "") : "";
@@ -889,7 +1003,8 @@ function onNotify(method: string, params: unknown): void {
     return;
   }
   if (kind === "usage_update") {
-    const usage = readUsage(update);
+    live.usageClosed = true;
+    const usage = usageOf(live.entry.engine, field(update, "usage") ?? update);
     if (usage !== null) live.usage = usage;
     const info = field(update, "_meta", CLAUDE_RATE_LIMIT_META);
     reportRateLimit(live, info);
@@ -905,11 +1020,14 @@ function noteToolCall(live: Live, kind: string, update: unknown): void {
   if (id === undefined) return;
   const status = text(field(update, "status"));
   if (status === "completed" || status === "failed") {
+    live.openCalls.delete(id);
     live.writing.delete(id);
     if (live.writing.size === 0) stopWriting(live);
     return;
   }
-  if (kind === "tool_call") startWriting(live, id);
+  if (kind !== "tool_call") return;
+  live.openCalls.add(id);
+  startWriting(live, id);
 }
 
 function startWriting(live: Live, id: string): void {
@@ -949,7 +1067,7 @@ function reportRateLimit(live: Live, info: unknown): void {
   if (windows.length > 0) live.onUsage(windows);
 }
 
-function answerPermission(method: string, params: unknown): Promise<unknown> {
+function answerPermission(engine: ChatEngine, method: string, params: unknown): Promise<unknown> {
   if (method !== "session/request_permission") {
     return Promise.reject(new RpcError(-32601, `no handler for ${method}`));
   }
@@ -960,7 +1078,7 @@ function answerPermission(method: string, params: unknown): Promise<unknown> {
     if (optionId === undefined || kind === undefined) return [];
     return [{ optionId, kind }];
   });
-  const choice = permissionChoice(title, options);
+  const choice = permissionChoice(title, options, engine);
   if (choice.outcome === "cancelled")
     return Promise.resolve({ outcome: { outcome: "cancelled" } });
   return Promise.resolve({
@@ -993,9 +1111,19 @@ function mcpRequest(
   if (method === "ping") return Promise.resolve({});
   if (method === "tools/call") {
     if (live === undefined) return Promise.reject(new RpcError(-32603, "the agent is not ready"));
-    return callTool(live, params);
+    return runningTool(live, () => callTool(live, params));
   }
   return Promise.reject(new RpcError(-32601, `no handler for ${method}`));
+}
+
+async function runningTool(live: Live, work: () => Promise<unknown>): Promise<unknown> {
+  live.toolsRunning += 1;
+  try {
+    return await work();
+  } finally {
+    live.toolsRunning -= 1;
+    live.settle?.();
+  }
 }
 
 async function callTool(live: Live, params: unknown): Promise<unknown> {
@@ -1118,6 +1246,7 @@ async function stopEntry(entry: Entry, reason: string): Promise<void> {
   const owned = [...entry.lives];
   for (const live of owned) {
     clearAbortTimers(live);
+    live.settle?.();
     if (live.closing !== undefined) continue;
     dropLive(live, reason);
     live.closing = closeServer(live.server);
@@ -1168,26 +1297,25 @@ function alive(entry: Entry): boolean {
 }
 
 async function agentLaunch(
+  engine: ChatEngine,
   bin: string,
   env: NodeJS.ProcessEnv,
 ): Promise<{ readonly path: string; readonly env: NodeJS.ProcessEnv }> {
-  const adapter = await resolveEngine({ label: bin, bin }, env);
+  const binary = engine.binary !== null && engine.binary.bin === bin ? engine.binary : { label: bin, bin };
+  const adapter = await resolveEngine(binary, env);
   if (!adapter.found)
     throw new AgentError(
-      notInstalledText({ label: bin }, adapter.checked),
+      notInstalledText(binary, adapter.checked),
       null,
       null,
     );
-  const cli = await resolveEngine(ENGINES.claude, env);
-  const withCli = cli.found ? withBinDir(env, cli.path) : env;
+  const cli = engine.beside === null ? null : await resolveEngine(engine.beside, env);
+  const withCli = cli?.found === true ? withBinDir(env, cli.path) : env;
   return { path: adapter.path, env: withBinDir(withCli, adapter.path) };
 }
 
-function commandKey(
-  command: readonly string[],
-  env: Readonly<Record<string, string>>,
-): string {
-  return `${command.join("\0")}\0${JSON.stringify(env)}`;
+function commandKey(input: AgentCommand): string {
+  return `${input.engine.name}\0${input.authMethod ?? ""}\0${input.command.join("\0")}\0${JSON.stringify(input.env)}`;
 }
 
 function childEnv(extra: Readonly<Record<string, string>>): NodeJS.ProcessEnv {
@@ -1216,6 +1344,12 @@ function modelNames(raw: unknown): string[] {
     }
   }
   return names;
+}
+
+function usageOf(engine: ChatEngine, value: unknown): AgentUsage | null {
+  if (engine.acp === null) return readUsage(value);
+  const counted = acpPromptUsage(value, engine.omitsCachedReads);
+  return counted === null ? null : { input: counted.input, output: counted.output };
 }
 
 function readUsage(value: unknown): AgentUsage | null {

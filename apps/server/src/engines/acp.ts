@@ -11,7 +11,7 @@ import type { WorkerEngine } from "./worker.js";
 const SUMMARY_MAX = 200;
 const CANCEL_GRACE_MS = 200;
 const QUIET_MS = 50;
-const SIGN_IN_HOST = "accounts.google.com";
+export const ACP_SIGN_IN_HOST = "accounts.google.com";
 const DEFAULT_MODES = { guarded: [] } as const;
 const RUNNING_TITLE = /^Run(?:ning)? (\S+?)\??$/;
 const MCP_TITLE = /^mcp_([^_]+)_(.+)$/;
@@ -454,8 +454,8 @@ function drainStderr(stderr: Readable | null, state: AcpState, onSignIn: () => v
   stderr.on("data", (chunk: string | Buffer) => {
     const textChunk = typeof chunk === "string" ? chunk : chunk.toString("utf8");
     const seen = tail + textChunk;
-    tail = seen.slice(-SIGN_IN_HOST.length);
-    if (state.sessionId.length > 0 || !seen.includes(SIGN_IN_HOST)) return;
+    tail = seen.slice(-ACP_SIGN_IN_HOST.length);
+    if (state.sessionId.length > 0 || !seen.includes(ACP_SIGN_IN_HOST)) return;
     onSignIn();
   });
 }

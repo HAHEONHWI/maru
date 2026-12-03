@@ -30,5 +30,3 @@ export type {
 export { ENGINES, WORKER_ENGINES, detectEngine, engineCapabilities, engineRunner, engineModes, launchArgs, parseVersion, readSignIn } from "./worker.js";
 export type { Runner, WorkerEngine, WorkerEngineName } from "./worker.js";
 export { checkEngineContract } from "./contract.js";
-
-export const AGENT_WIRE_ENGINES = ["claude"] as const;

@@ -1,4 +1,4 @@
-import type { ModelInfo, UsageWindow } from "@chaeyn/maru-protocol";
+import type { AGENT_ENGINES, ModelInfo, UsageWindow } from "@chaeyn/maru-protocol";
 import type { ModelEvent, Stop, ToolCall, Wire } from "./reduce.js";
 
 export type { ModelEvent, Stop, ToolCall, Wire };
@@ -12,10 +12,14 @@ export type HttpAccount = {
   readonly plan?: true;
 };
 
+export type ChatEngineName = Exclude<(typeof AGENT_ENGINES)[number], "codex">;
+
 export type AgentAccount = {
   readonly id: string;
-  readonly provider: "claude";
+  readonly provider: ChatEngineName;
   readonly wire: "agent";
+  readonly authMethod?: string;
+  readonly env?: Readonly<Record<string, string>>;
 };
 
 export type ProviderAccount = HttpAccount | AgentAccount;
