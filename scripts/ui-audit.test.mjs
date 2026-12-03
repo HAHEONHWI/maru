@@ -120,6 +120,8 @@ test("every state has a unique id and a known scenario", () => {
         "devices-reconnect-failed",
         "devices-moved",
         "devices-moved-far",
+        "devices-computer",
+        "devices-computer-ready",
         "import-conflict",
         "media-size",
         "media-size-empty",
