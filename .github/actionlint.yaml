@@ -1,5 +1,0 @@
-self-hosted-runner:
-  labels:
-    - maru-mac
-    - maru-ci
-    - maru-ci-linux

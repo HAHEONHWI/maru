@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     name: image ${{ matrix.arch }}
-    runs-on: [self-hosted, Linux, X64, maru-ci-linux]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -26,8 +26,10 @@ jobs:
         include:
           - arch: amd64
             platform: linux/amd64
+            runner: ubuntu-24.04
           - arch: arm64
             platform: linux/arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - name: Build maru-desktop

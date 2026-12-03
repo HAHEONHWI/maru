@@ -4,8 +4,7 @@ on:
   workflow_dispatch:
   release:
     types: [published]
-  # Do not add pull_request here. Self-hosted mac runners must never run
-  # untrusted PR code.
+  # Do not add pull_request here. These jobs hold the release secrets.
 
 permissions:
   contents: write
@@ -17,17 +16,10 @@ concurrency:
 jobs:
   build-mac:
     name: mac arm64
-    runs-on: [self-hosted, macOS, ARM64, maru-mac]
+    runs-on: macos-15
     environment: release
-    concurrency:
-      group: maru-mac-runner
-      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
-      - name: Clean previous desktop build outputs
-        run: |
-          set -euo pipefail
-          rm -rf apps/desktop/out apps/desktop/release
       - uses: ./.github/actions/setup-npm
       - name: Require the tag to name the version it builds
         if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/'))
@@ -172,19 +164,3 @@ jobs:
             apps/desktop/release/*.dmg
             apps/desktop/release/latest-mac.yml
           if-no-files-found: error
-      - name: Remove built app bundles from the runner
-        if: always()
-        run: |
-          set -uo pipefail
-          LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister
-          for dir in apps/desktop/release apps/desktop/dist; do
-            [ -d "${dir}" ] || continue
-            find "${dir}" -maxdepth 3 -type d -name '*.app' -prune -print0 |
-              while IFS= read -r -d '' app; do
-                if [ -x "${LSREGISTER}" ]; then
-                  "${LSREGISTER}" -u "${app}" || true
-                fi
-                rm -rf "${app}"
-                echo "removed ${app}"
-              done
-          done

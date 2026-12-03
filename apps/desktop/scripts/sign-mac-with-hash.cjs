@@ -7,7 +7,7 @@
  * SHA-1 hash, but MacPackager.doSign overwrites it with `identity.name`
  * before calling @electron/osx-sign. codesign then gets
  * `--sign "Developer ID Application: …"`, which is ambiguous when the same
- * common name also exists in the user's login keychain (self-hosted Mac).
+ * common name also exists in the user's login keychain (a developer Mac).
  *
  * This hook keeps the hash (preferring CSC_NAME from CI prepare) so codesign
  * receives `--sign <SHA-1>`.

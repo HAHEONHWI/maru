@@ -14,7 +14,7 @@ automated one, and it starts from the `v0.1.0` tag.
 ## How to check a change
 
 Pick the lightest check that answers the question. A Beta is not a way to look at
-one fix: it holds the Mac runner for 12 to 26 minutes, signs, notarizes, and uploads
+one fix: it takes a macOS runner for 12 to 26 minutes, signs, notarizes, and uploads
 to R2.
 
 | Change | Check | Build | Upload |
@@ -22,8 +22,8 @@ to R2.
 | UI or renderer | The desktop from source on the Mac, paired with the home server | none | none |
 | Server only | The home server updated to `main` or the branch | none | none |
 | Behaviour only an installed app has: auto-update, Keychain, macOS permissions, deep links | A local build on the Mac, not notarized | local | none |
-| Several fixes to test together, or one installed app on several devices | A Beta | Mac runner | R2 |
-| A release | A stable, after the site update and the maintainer's check | Mac runner | R2 |
+| Several fixes to test together, or one installed app on several devices | A Beta | macOS runner | R2 |
+| A release | A stable, after the site update and the maintainer's check | macOS runner | R2 |
 
 1. **UI or renderer.** On the Mac, from a checkout of the branch:
 
@@ -263,28 +263,21 @@ only lists what it would delete until the repository variable `R2_PRUNE_APPLY` i
 hand with the R2 secrets in the environment:
 `node scripts/prune-desktop-r2.mjs --channel beta` (add `--apply` to delete).
 
-## Runner network
+## CI runners and signing
 
-`scripts/runner-route-probe.sh [interface ...]` measures, from the machine it runs
-on, one 64 MiB upload and four at once to the Cloudflare edge that also serves R2,
-and connect, TLS, and first-byte times to the Beta feed and to Apple's notary API.
-It runs the default route, then one route per interface it is given
-(`curl --interface`). The exit column is a short hash of the public address, so two
-routes with the same hash left through the same network. Run it on the build Mac as
-`bash scripts/runner-route-probe.sh en0`, with and without the exit node.
+Every workflow runs on a GitHub-hosted runner. `desktop-build` and the Beta
+`build-mac` job run on `macos-15` (Apple Silicon) in the `release` environment;
+the Beta version job, `site-publish`, `release-please`, and `CI` run on
+`ubuntu-24.04`. Each run starts on a fresh machine, so nothing carries over from an
+earlier build.
 
-Measured on 2026-11-30 (UTC) from the runners, two runs each:
-
-| Runner | One upload | Four at once | Apple first byte |
-|---|---|---|---|
-| Mac, default route and `en0` | 1.5 to 6.4 MB/s | 3.9 to 5.3 MB/s | 330 to 520 ms |
-| Linux runner | 24 to 51 MB/s | 87 to 101 MB/s | 215 to 250 ms |
-
-The Mac had no exit node on during the runs: the default route was `en0`, and both
-routes left through the same network. The Mac's uplink is the limit. Four uploads at
-once are no faster than one there, so the parallel upload of the version folder
-saves little on the Mac, while the same zip, DMG, and server archive would upload
-about ten times faster from the Linux runner.
+`scripts/ci-mac-signing-prepare.sh` writes the App Store Connect key under
+`RUNNER_TEMP` and exports `CSC_NAME`, the SHA-1 of the `CSC_LINK` certificate.
+electron-builder imports `CSC_LINK` into a temporary keychain, and
+`apps/desktop/scripts/sign-mac-with-hash.cjs` signs by that hash, so `codesign`
+never matches a second identity with the same common name, as it can on a
+developer Mac. `scripts/ci-mac-signing-cleanup.sh` deletes the key and the
+temporary keychain and restores the keychain search list.
 
 ## install.sh and llms.txt
 

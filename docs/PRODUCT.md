@@ -409,7 +409,7 @@ The project is run **as a public project** from the first commit, so that nothin
 | Branches | `main` is protected (no direct push; PR + passing CI required). Work branches are named `type/short-description` |
 | Issues | Three templates (bug, feature, task) + labels (`type:*`, `area:*`, `priority:*`, linked `milestone`). Every PR links to an issue |
 | PRs | PR template (what, why, verification, screenshots), **merge commit** (the branch commits stay on main as they are; no squash or rebase), PR title in Conventional Commit form |
-| CI | Pull requests, forks included, run `PR checks` (`npm run check` with changed tests) on a GitHub-hosted runner. The full `check` (shellcheck, actionlint, markdownlint, notices, lint, typecheck, full tests, build) runs on the self-hosted runner on pushes to `main` and tags, and on same-repository pull requests while the repository is private. Contributors also paste their local `npm run check` result in the PR |
+| CI | Pull requests, forks included, run `PR checks` (`npm run check` with changed tests) on a GitHub-hosted runner. The full `check` (shellcheck, actionlint, markdownlint, notices, lint, typecheck, full tests, build) runs on a GitHub-hosted runner on pushes to `main` and tags. Contributors also paste their local `npm run check` result in the PR |
 | Releases | release-please automates CHANGELOG, version, and tag |
 | Dependencies | Dependabot (npm, GitHub Actions) weekly updates. Manual bumps of the OpenClaw packages ended with the transition (v0.5, §7)           |
 | Documents | `docs/specs/` (feature spec first), `docs/adr/` (decision records; decisions in this document are moved into ADRs), `AGENTS.md` (rules for AI coding agents) |
