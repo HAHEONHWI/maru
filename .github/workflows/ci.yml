@@ -14,10 +14,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  check:
-    name: check
+  static:
+    name: static
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -36,10 +36,64 @@ jobs:
           for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
-      - name: npm run check + full test suite
-        env:
-          MARU_CHECK_SKIP_TESTS: "1"
-          MARU_TEST_MODE: full
+      - name: Lint, notices and typecheck
+        run: node scripts/check.mjs static
+      - name: Skills and scripts tests
+        run: node scripts/ci-test.mjs node
+
+  build:
+    name: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-npm
+        with:
+          ignore-scripts: "true"
+      - name: Build
+        run: node scripts/check.mjs build
+
+  test:
+    name: test (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-npm
+        with:
+          ignore-scripts: "true"
+      - name: tmux
         run: |
-          npm run check
-          node scripts/ci-test.mjs
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tmux
+      - name: Build workspace dependencies
+        run: npm run build:deps
+      - name: Vitest shard
+        env:
+          MARU_TEST_MODE: full
+          MARU_TEST_SHARD: ${{ matrix.shard }}/4
+        run: node scripts/ci-test.mjs vitest
+
+  check:
+    name: check
+    if: ${{ always() }}
+    needs: [static, build, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "static, build, test: ${RESULTS}"
+          for result in ${RESULTS}; do
+            test "${result}" = success || exit 1
+          done
