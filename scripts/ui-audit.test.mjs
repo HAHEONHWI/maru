@@ -123,6 +123,7 @@ test("every state has a unique id and a known scenario", () => {
         "media-size-error",
         "usage-unknown",
         "usage-ring",
+        "signin-not-installed",
         "usage-error",
         "usage-seats",
         "work-steps",
