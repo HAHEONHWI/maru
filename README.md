@@ -46,7 +46,7 @@ curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service
 maru status
 ```
 
-The installer builds the server from the release source into `~/.local/share/maru-server` and links `~/.local/bin/maru`. It downloads the release source from GitHub, so while the repository is private, install from a checkout: `MARU_SERVER_SOURCE=<checkout> sh scripts/install.sh --server --service`.
+The installer downloads the release source from GitHub, builds the server into `~/.local/share/maru-server`, and links `~/.local/bin/maru`.
 
 **2. Desktop app** (macOS, Apple Silicon):
 
@@ -54,7 +54,9 @@ The installer builds the server from the release source into `~/.local/share/mar
 curl -fsSL https://maru.chaeyn.com/install.sh | sh
 ```
 
-It downloads the signed and notarized app from [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com), checks its SHA-512, and installs it into Applications. `MARU_CHANNEL=beta` installs the Beta line.
+It downloads the signed and notarized app from [`releases.maru.chaeyn.com`](https://releases.maru.chaeyn.com), checks its SHA-512, and installs it into Applications. `MARU_CHANNEL=beta` installs the Beta line. To install by hand, download the stable DMG from the [latest release](https://github.com/chaeyn/maru/releases/latest).
+
+**From a checkout.** To install your own build, clone the repository and run the installer from it: `MARU_SERVER_SOURCE=<checkout> sh scripts/install.sh --server --service`.
 
 **3. Pair and sign in.** On the server, run `maru device pair <name>` and enter the code in the app. Then connect a model account on the **Models** page and send your first message.
 
