@@ -12,7 +12,7 @@ Contributors and Cursor Cloud Agents run the same checks GitHub Actions runs, wi
 - Root `npm run check`: fail-fast sequence matching CI order available locally (shellcheck → actionlint → markdownlint → `notices:check` → `check:case-collisions` → `lint` → `typecheck` → `test:changed` → `build`).
 - Missing shellcheck / actionlint: skip with a clear message (not a failure). Cursor `scripts/cloud-agent-setup.sh` installs the same pinned versions as `.github/workflows/ci.yml` (shellcheck 0.10.0, actionlint 1.7.7).
 - `markdownlint-cli2` as a root devDependency so markdown lint matches CI without a global install.
-- `npm run test:changed`: `scripts/ci-test.mjs` in `changed` mode against the merge base with `origin/main` by default (`MARU_TEST_CHANGED` or `MARU_TEST_BASE` override). `npm test` stays the full suite.
+- `npm run test:changed`: `scripts/ci-test.mjs` in `changed` mode against the merge base with `origin/main` by default (`MARU_TEST_CHANGED` or `MARU_TEST_BASE` override). A change under `.github/`, to a `package.json`, or to a Vitest config runs the full suite (`forceRerunTriggers` in the root `vitest.config.ts`). `npm test` stays the full suite.
 - `.nvmrc` = `24`; `packageManager` = `npm@11.19.1` (Node 24.22.x ships this npm; same as Actions `setup-node` with `node-version: "24"`).
 - Docs (`AGENTS.md`, `CONTRIBUTING.md`, `docs/agent-pr-hygiene.md`) tell agents to run and report `npm run check`.
 
