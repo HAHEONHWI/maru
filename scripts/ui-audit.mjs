@@ -580,6 +580,11 @@ export const STATES = [
     enter: ["composer-model-server", "Gemini 4 Neon (High)"],
   },
   {
+    id: "composer-model-grok-build",
+    scenario: "usage-ring",
+    enter: ["composer-model-server", "Grok 4.7"],
+  },
+  {
     id: "composer-model-overridden",
     scenario: "default",
     enter: ["composer-model", "overridden"],

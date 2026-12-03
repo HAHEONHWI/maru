@@ -129,7 +129,7 @@ describe('Models providers', () => {
     expect(
       within(row('Subscription · team@example.com')).getByText('Plan sharing not granted'),
     ).toBeTruthy()
-    const grok = screen.getByText('Grok').closest('li')
+    const grok = screen.getByText('Grok Build').closest('li')
     expect(grok?.querySelector('.models-status')?.getAttribute('title')).toContain('Grok Build')
   })
 
