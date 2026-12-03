@@ -1,9 +1,7 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import {
   isSlug,
-  type ServerCatalogPlugin,
-  type ServerConnector,
   type ServerConnectorAuth,
   type ServerConnectorsApi,
   type ServerCustomConnector,
@@ -24,127 +22,15 @@ function splitCommand(line: string): string[] {
   )
 }
 
-function Catalog({
+export function CustomConnector({
   api,
   disabled,
-  refresh,
-  installed,
+  onAdded,
 }: {
   api: ServerConnectorsApi
   disabled: boolean
-  refresh: number
-  installed: readonly ServerConnector[]
+  onAdded?(): void
 }) {
-  const t = useT()
-  const [query, setQuery] = useState('')
-  const [plugins, setPlugins] = useState<readonly ServerCatalogPlugin[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<string | null>(null)
-  const [notice, setNotice] = useState<Notice | null>(null)
-  const searchId = useId()
-  const installedPlugins = installed.map((connector) => connector.plugin).join(',')
-
-  useEffect(() => {
-    let live = true
-    const timer = setTimeout(() => {
-      void api.catalog(query).then((result) => {
-        if (!live) return
-        if (result.ok) {
-          setPlugins(result.plugins)
-          setError(null)
-        } else setError(result.error)
-      })
-    }, 150)
-    return () => {
-      live = false
-      clearTimeout(timer)
-    }
-  }, [api, query, refresh, installedPlugins])
-
-  const install = async (plugin: ServerCatalogPlugin) => {
-    setBusy(plugin.id)
-    setNotice({ tone: 'pending', text: t('connectors.installingName', { name: plugin.title }) })
-    const result = await api.install(plugin.id)
-    setBusy(null)
-    setNotice(resultNotice(result))
-  }
-
-  let list
-  if (error !== null)
-    list = <StatusLine notice={{ tone: 'error', text: t('connectors.catalogFailed', { error }) }} />
-  else if (plugins === null)
-    list = <p className="settings-empty">{t('connectors.catalogLoading')}</p>
-  else if (plugins.length === 0)
-    list = (
-      <p className="settings-empty">
-        {query.trim()
-          ? t('connectors.catalogNoMatch', { query: query.trim() })
-          : t('connectors.catalogEmpty')}
-      </p>
-    )
-  else
-    list = (
-      <ul className="connector-catalog" aria-label={t('connectors.catalog')}>
-        {plugins.map((plugin) => (
-          <li key={plugin.id} className="settings-row connector-catalog-item">
-            <div className="settings-row-text">
-              <span className="settings-row-label">{plugin.title}</span>
-              <span className="settings-row-description">{plugin.summary}</span>
-            </div>
-            <div className="settings-row-control">
-              {plugin.installed ? (
-                <span className="devices-badge">{t('connectors.installed')}</span>
-              ) : (
-                <button
-                  type="button"
-                  className="text-button"
-                  aria-label={t('connectors.installFor', { name: plugin.title })}
-                  disabled={disabled || busy !== null}
-                  onClick={() => void install(plugin)}
-                >
-                  {busy === plugin.id ? t('connectors.installing') : t('connectors.install')}
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    )
-
-  return (
-    <section className="settings-group" aria-labelledby={`${searchId}-title`}>
-      <h4 className="settings-group-title" id={`${searchId}-title`}>
-        {t('connectors.catalog')}
-      </h4>
-      <div className="settings-card">
-        <div className="settings-row">
-          <div className="settings-row-text">
-            <label className="settings-row-label" htmlFor={searchId}>
-              {t('common.search')}
-            </label>
-            <span className="settings-row-description">{t('connectors.catalogHint')}</span>
-          </div>
-          <div className="settings-row-control">
-            <input
-              id={searchId}
-              className="text-input"
-              type="search"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={t('connectors.catalogPlaceholder')}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
-        </div>
-        {list}
-        {notice && <StatusLine notice={notice} />}
-      </div>
-    </section>
-  )
-}
-
-function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled: boolean }) {
   const t = useT()
   const [id, setId] = useState('')
   const [title, setTitle] = useState('')
@@ -199,6 +85,7 @@ function CustomConnector({ api, disabled }: { api: ServerConnectorsApi; disabled
       setId('')
       setTitle('')
       setAddress('')
+      onAdded?.()
     }
   }
 
@@ -368,23 +255,4 @@ function slugOf(value: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 32)
-}
-
-export function ConnectorAddForms({
-  api,
-  disabled,
-  refresh,
-  installed,
-}: {
-  api: ServerConnectorsApi
-  disabled: boolean
-  refresh: number
-  installed: readonly ServerConnector[]
-}) {
-  return (
-    <>
-      <Catalog api={api} disabled={disabled} refresh={refresh} installed={installed} />
-      <CustomConnector api={api} disabled={disabled} />
-    </>
-  )
 }

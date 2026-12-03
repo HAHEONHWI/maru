@@ -30,7 +30,7 @@ import { DevicesSettings } from './DevicesSettings'
 import { ImportSettings } from './ImportSettings'
 import { importApi } from './fakeImport'
 import { useServerDevices } from './useServerDevices'
-import { ConnectorsSettings } from './ConnectorsSettings'
+import { requestOpenConnectApps } from './connectAppsNav'
 import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
 import { DiscordPresenceSettings } from './DiscordPresenceSettings'
 import { UpdateSettings } from './UpdateSettings'
@@ -504,7 +504,26 @@ export function SettingsModal({
                         devices={devices}
                       />
                     )}
-                    {candidate.id === 'connectors' && <ConnectorsSettings api={connectorsApi} />}
+                    {candidate.id === 'connectors' && (
+                      <div className="settings-card">
+                        <Row
+                          label={t('settings.section.connectors')}
+                          description={t('settings.connectors.description')}
+                        >
+                          <button
+                            type="button"
+                            className="text-button"
+                            data-variant="primary"
+                            onClick={() => {
+                              onClose()
+                              requestOpenConnectApps({ view: 'connected' })
+                            }}
+                          >
+                            {t('settings.connectors.open')}
+                          </button>
+                        </Row>
+                      </div>
+                    )}
                     {candidate.id === 'setup' && <SetupCheckSettings />}
                     {candidate.id === 'computer' && <MacComputerSettings />}
                     {candidate.id === 'cleanup' && (

@@ -29,6 +29,10 @@ export const sidebar = defineMessages(
     'sidebar.connection': 'Connection',
     'sidebar.settings': 'Settings',
     'sidebar.connectApps': 'Connect apps',
+    'sidebar.connectAppsAttention': {
+      one: 'Connect apps, {count} needs attention',
+      other: 'Connect apps, {count} need attention',
+    },
     'sidebar.botRoster': 'Bot roster',
     'sidebar.bots': 'Bots',
     'sidebar.pinnedBots': 'Pinned bots',
@@ -358,6 +362,7 @@ export const sidebar = defineMessages(
     'sidebar.connection': '연결',
     'sidebar.settings': '설정',
     'sidebar.connectApps': '앱 연결',
+    'sidebar.connectAppsAttention': '앱 연결, {count}개 확인 필요',
     'sidebar.botRoster': '봇 목록',
     'sidebar.bots': '봇',
     'sidebar.pinnedBots': '고정된 봇',

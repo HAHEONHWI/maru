@@ -1,4 +1,5 @@
 import {
+  CONNECTION_STATE_KEY,
   type ServerConnection,
   type ServerConnectionState,
   type ServerConnectorResult,
@@ -51,4 +52,8 @@ export function connectionSummary(connection: ServerConnection): string {
     case 'disabled':
       return t('connectors.summary.disabled')
   }
+}
+
+export function attentionLine(connection: ServerConnection): string {
+  return `${t(CONNECTION_STATE_KEY[connection.state])} · ${connectionSummary(connection)}`
 }

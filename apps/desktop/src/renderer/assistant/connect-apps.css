@@ -1,7 +1,3 @@
-.connect-apps-settings {
-  margin-bottom: var(--space-3);
-}
-
 .connect-apps {
   display: flex;
   flex-direction: column;
@@ -401,4 +397,228 @@
   gap: var(--space-2);
   color: var(--text-secondary);
   font-size: var(--text-sm);
+}
+
+.icon-button[data-attention='true'] {
+  position: relative;
+}
+
+.icon-button[data-attention='true']::after {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--text-danger-primary);
+  content: '';
+}
+
+.connect-app-dot {
+  flex-shrink: 0;
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--text-danger-primary);
+}
+
+.connect-app-attention {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 50%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text-danger-primary);
+}
+
+.connect-apps-attention {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: var(--hairline) solid var(--border-secondary-translucent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-chrome);
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.connect-apps-attention:hover {
+  background: var(--bg-hover);
+}
+
+.connect-apps-attention-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.connect-apps-attention-title {
+  font-weight: var(--weight-medium);
+}
+
+.connect-apps-attention-reason {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.connect-apps-hero .connect-apps-section {
+  align-self: stretch;
+  text-align: start;
+}
+
+.connect-accounts-group,
+.connect-permissions-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.connect-accounts-group + .connect-accounts-group,
+.connect-permissions-group + .connect-permissions-group {
+  margin-top: var(--space-3);
+}
+
+.connect-accounts-group[data-enabled='false'] .connect-accounts-list {
+  opacity: 0.6;
+}
+
+.connect-accounts-title {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.connect-accounts-list,
+.connect-tools {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--hairline) solid var(--border-secondary-translucent);
+  border-radius: var(--radius-lg);
+  background: var(--bg-chrome);
+}
+
+.connect-account,
+.connect-tool {
+  position: relative;
+  padding: var(--space-3);
+}
+
+.connect-account + .connect-account::before,
+.connect-tool + .connect-tool::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: var(--space-3);
+  border-block-start: var(--hairline) solid var(--border-secondary-translucent);
+  content: '';
+}
+
+.connect-account[data-focused='true'] {
+  background: var(--bg-hover);
+  border-radius: var(--radius-lg);
+}
+
+.connect-account-row,
+.connect-tool {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.connect-account-text,
+.connect-tool-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.connect-account-name,
+.connect-tool-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.connect-account-address,
+.connect-tool-description {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.connect-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.connect-account-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+}
+
+.connect-account-panel-label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.connect-account-panel-hint {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.connect-account-panel-actions {
+  justify-content: flex-end;
+}
+
+.connect-accounts-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.connect-accounts-actions .switch {
+  margin-inline-start: auto;
+}
+
+.connect-accounts-empty {
+  margin: 0;
+}
+
+.connect-effect {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.connect-effect-title {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.connect-tool .connect-tool-rule {
+  flex: 0 0 auto;
+  width: calc(var(--space-8) * 4);
+}
+
+.connect-apps-hero .connector-signin {
+  align-self: stretch;
+  text-align: start;
 }

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type { ServerCatalogPlugin, ServerConnector } from '../../shared/server-connectors'
+import type {
+  ServerCatalogPlugin,
+  ServerConnection,
+  ServerConnector,
+} from '../../shared/server-connectors'
 import {
+  attentionCount,
+  connectedApps,
+  firstAttention,
   includedItems,
   macConnector,
   passwordConnector,
@@ -152,5 +159,75 @@ describe('iCloud on a Mac in the store', () => {
     expect(macConnector(icloud, null)).toBeNull()
     expect(macConnector(icloud, { device: 'dev-mac', name: 'Test Mac' })?.id).toBe('icloud-mac')
     expect(passwordConnector(icloud)?.id).toBe('icloud')
+  })
+})
+
+describe('connection attention', () => {
+  function connection(state: ServerConnection['state'], id: string = state): ServerConnection {
+    return {
+      id,
+      connector: 'mail',
+      label: id,
+      state,
+      detail: null,
+      lastError: null,
+      scopes: [],
+      notes: '',
+      tools: [],
+      toolsFetchedAt: null,
+      isDefault: false,
+      account: null,
+    }
+  }
+  function connector(
+    id: string,
+    states: ServerConnection['state'][],
+    change: Partial<ServerConnector> = {},
+  ): ServerConnector {
+    return {
+      id,
+      title: id,
+      plugin: id,
+      transport: 'http',
+      target: 'https://example.com/mcp',
+      auth: 'oauth',
+      enabled: true,
+      keyFields: [],
+      connections: states.map((state, index) => connection(state, `${id}-${String(index)}`)),
+      ...change,
+    }
+  }
+
+  it('counts error, sign-in, and permission states on enabled connectors only', () => {
+    expect(
+      attentionCount([
+        connector('a', ['connected', 'error', 'needs_auth']),
+        connector('b', ['needs_permission', 'loading', 'disabled']),
+        connector('c', ['error'], { enabled: false }),
+      ]),
+    ).toBe(3)
+  })
+
+  it('lists a failing app before a working one and keeps a custom connector with no account', () => {
+    const working = plugin('zeta', { title: 'Zeta' })
+    const failing = plugin('omega', { title: 'Omega' })
+    const found = connectedApps(
+      [working, failing],
+      [
+        connector('zeta', ['connected']),
+        connector('omega', ['connected', 'error']),
+        connector('own', [], { plugin: null }),
+      ],
+    )
+    expect(found.map((item) => item.id)).toEqual(['omega', 'zeta', 'own'])
+  })
+
+  it('finds the first failing connection of an app', () => {
+    const found = firstAttention([
+      connector('a', ['connected']),
+      connector('b', ['connected', 'error']),
+    ])
+    expect(found?.connector.id).toBe('b')
+    expect(found?.connection.state).toBe('error')
   })
 })

@@ -32,6 +32,8 @@ import { shortcutLabel, useAssistant, useAssistantState, usePortalContainer } fr
 import { DeleteBotDialog } from './DeleteBotDialog'
 import { BotComputerMark } from './BotComputer'
 import { ConnectAppsDialog } from './ConnectApps'
+import { bindConnectAppsNav, type ConnectAppsTarget } from './connectAppsNav'
+import { attentionCount } from './connect-apps'
 import { EditBotDialog } from './EditBotDialog'
 import { loadBotTeams, loadPendingBotTeams, subscribeBotTeams } from './teams'
 import { hideBot, loadHiddenBots, subscribeHiddenBots, unhideBot } from './hiddenBots'
@@ -42,7 +44,7 @@ import { setAgentMuted, setGroupMuted, useNotificationSettings } from './notific
 import { NewTeamDialog } from './NewTeamDialog'
 import { loadPinnedBots, pinBot, savePinnedBots, subscribePinnedBots, unpinBot } from './pinnedBots'
 import { PanelResizeHandle } from './PanelResizeHandle'
-import { useServerConnectorsApi } from './useServerConnectors'
+import { useServerConnectors, useServerConnectorsApi } from './useServerConnectors'
 import { rosterLayout, truncatePreview, type RosterLayout } from './rosterLayout'
 import { selectAgentPending, selectAgents } from './store'
 import { resolveTheme, sidebarSurfaceColor, useAppearance } from './settings'
@@ -721,16 +723,24 @@ function HiddenRow({
   )
 }
 
+function connectAppsLabel(t: ReturnType<typeof useT>, attention: number): string {
+  return attention > 0
+    ? t('sidebar.connectAppsAttention', { count: attention })
+    : t('sidebar.connectApps')
+}
+
 function UserChip({
   layout,
   accountName,
   onOpenSettings,
   onConnectApps,
+  attention,
 }: {
   layout: RosterLayout
   accountName: string | null
   onOpenSettings(section: SettingsSection): void
   onConnectApps(): void
+  attention: number
 }) {
   const t = useT()
   const container = usePortalContainer()
@@ -779,9 +789,10 @@ function UserChip({
       {!compact && (
         <>
           <IconButton
-            label={t('sidebar.connectApps')}
+            label={connectAppsLabel(t, attention)}
             icon="apps"
             hintSide="top"
+            data-attention={attention > 0 ? 'true' : undefined}
             onClick={onConnectApps}
           />
           <SidebarUpdateButton hintSide="top" />
@@ -880,7 +891,22 @@ export function Sidebar({
   } | null>(null)
   const [connectAppsOpen, setConnectAppsOpen] = useState(false)
   const [invite, setInvite] = useState<string | null>(null)
+  const [connectTarget, setConnectTarget] = useState<ConnectAppsTarget | null>(null)
   const serverConnectors = useServerConnectorsApi()
+  const connectorsSnapshot = useServerConnectors(serverConnectors)
+  const attention =
+    connectorsSnapshot.state === 'ready' || connectorsSnapshot.state === 'offline'
+      ? attentionCount(connectorsSnapshot.connectors ?? [])
+      : 0
+
+  useEffect(
+    () =>
+      bindConnectAppsNav((target) => {
+        setConnectTarget(target)
+        setConnectAppsOpen(true)
+      }),
+    [],
+  )
 
   useEffect(() => {
     const menu = window.maru?.appMenu
@@ -1318,9 +1344,10 @@ export function Sidebar({
               onClick={() => setCreatingGroup(true)}
             />
             <IconButton
-              label={t('sidebar.connectApps')}
+              label={connectAppsLabel(t, attention)}
               icon="apps"
               hintSide="right"
+              data-attention={attention > 0 ? 'true' : undefined}
               onClick={() => setConnectAppsOpen(true)}
             />
             <SidebarUpdateButton hintSide="right" />
@@ -1329,6 +1356,7 @@ export function Sidebar({
               accountName={accountName}
               onOpenSettings={onOpenSettings}
               onConnectApps={() => setConnectAppsOpen(true)}
+              attention={attention}
             />
           </div>
         ) : (
@@ -1337,6 +1365,7 @@ export function Sidebar({
             accountName={accountName}
             onOpenSettings={onOpenSettings}
             onConnectApps={() => setConnectAppsOpen(true)}
+            attention={attention}
           />
         )}
       </div>
@@ -1344,9 +1373,13 @@ export function Sidebar({
         api={serverConnectors}
         open={connectAppsOpen}
         invite={invite}
+        target={connectTarget}
         onOpenChange={(open) => {
           setConnectAppsOpen(open)
-          if (!open) setInvite(null)
+          if (!open) {
+            setInvite(null)
+            setConnectTarget(null)
+          }
         }}
       />
       {editing && (
