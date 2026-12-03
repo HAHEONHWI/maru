@@ -3,6 +3,8 @@ export const LOCAL_FILE_CHANNELS = {
   reveal: 'local-files:reveal',
   thumbnail: 'local-files:thumbnail',
   save: 'local-files:save',
+  openWith: 'local-files:open-with',
+  saveToDownloads: 'local-files:save-to-downloads',
 } as const
 
 export const THUMB_MAX_EDGE = 144
@@ -13,16 +15,23 @@ export const PREVIEW_MAX_EDGE = 2048
 
 export const THUMB_MAX_BYTES = 40 * 1024 * 1024
 
-export type LocalFileOpenResult = { ok: true } | { ok: false; error: string }
+export type LocalFileOpenFailure = 'no-app' | 'missing' | 'remote' | 'failed'
+
+export type LocalFileOpenResult =
+  { ok: true } | { ok: false; error: string; reason: LocalFileOpenFailure }
+
+export type LocalFileSaveResult = { ok: true } | { ok: false; error: string }
 
 export type LocalFileThumbnailResult =
   { ok: true; url: string; width: number; height: number } | { ok: false; error: string }
 
 export type LocalFilesApi = {
-  open(path: string): Promise<LocalFileOpenResult>
-  reveal(path: string): Promise<boolean>
+  open(path: string, name?: string): Promise<LocalFileOpenResult>
+  openWith(path: string, name?: string): Promise<LocalFileSaveResult>
+  reveal(path: string, name?: string): Promise<boolean>
   thumbnail(path: string, maxEdge?: number): Promise<LocalFileThumbnailResult>
-  save(path: string, name: string): Promise<LocalFileOpenResult>
+  save(path: string, name: string): Promise<LocalFileSaveResult>
+  saveToDownloads(path: string, name: string): Promise<LocalFileSaveResult>
   pathForFile(file: File): string | null
 }
 

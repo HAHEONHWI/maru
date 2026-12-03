@@ -349,6 +349,27 @@ export const STATES = [
     reveal: ".toast-host[data-placement='titlebar'] .toast",
   },
   {
+    id: "open-file-no-app-toast",
+    scenario: "default",
+    enter: ["open-file-toast", "no-app"],
+    localizedEntry: true,
+    reveal: ".toast[data-tone='error'] .toast-actions",
+  },
+  {
+    id: "open-file-missing-toast",
+    scenario: "default",
+    enter: ["open-file-toast", "missing"],
+    localizedEntry: true,
+    reveal: ".toast[data-tone='error'] .toast-message",
+  },
+  {
+    id: "open-file-remote-toast",
+    scenario: "default",
+    enter: ["open-file-toast", "remote"],
+    localizedEntry: true,
+    reveal: ".toast[data-tone='error'] .toast-actions",
+  },
+  {
     id: "composer-images",
     scenario: "default",
     enter: ["composer-images", 4],
@@ -2708,6 +2729,21 @@ export async function enterState(action, arg, mac) {
       throw new Error(`unknown work step ${arg}`);
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "open-file-toast") {
+    const files = window.maru && window.maru.localFiles;
+    if (!files) throw new Error("local files bridge is missing");
+    files.open = async () => ({ ok: false, error: "x", reason: arg });
+    const open = await wait(
+      () =>
+        [...document.querySelectorAll("button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Open notes.txt"),
+        ),
+      "Open notes.txt",
+    );
+    open.click();
+    await wait(() => document.querySelector(".toast[data-tone='error']"), "open file toast");
     return true;
   }
   if (action === "composer-voice-notice") {
