@@ -8,6 +8,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The public line starts at 0.1.0. History from the previous line is not in this file.
 The steps that publish this version are in [docs/releasing.md](docs/releasing.md).
 
+## [0.2.5](https://github.com/chaeyn/maru/compare/v0.2.4...v0.2.5) (2026-12-03)
+
+
+### Features
+
+* **connectors:** attach files to Gmail drafts ([222aa1d](https://github.com/chaeyn/maru/commit/222aa1d383db83090be2ade1f19ad75d1a360fb3))
+* **connectors:** attach files to Gmail drafts ([#1371](https://github.com/chaeyn/maru/issues/1371)) ([d212171](https://github.com/chaeyn/maru/commit/d212171c34184ba2733dad29150e9e49b344ac36))
+* **connectors:** manage Drive sharing by link, group, domain, and owner ([f166176](https://github.com/chaeyn/maru/commit/f16617644eef78eab99bde2e4aef80e8b58e00cf)), closes [#1317](https://github.com/chaeyn/maru/issues/1317)
+* **connectors:** manage Drive sharing by link, group, domain, and owner ([#1375](https://github.com/chaeyn/maru/issues/1375)) ([4bf9d47](https://github.com/chaeyn/maru/commit/4bf9d4727ce6e858b2a5891f0c5fde9c9328ef24))
+* **desktop:** show cua-driver permissions on a Mac in Settings &gt; Devices with a Grant link ([7dd7012](https://github.com/chaeyn/maru/commit/7dd70123e81eb241b030396a2354e8ce1f592e77)), closes [#1305](https://github.com/chaeyn/maru/issues/1305)
+* **server:** connect cua-driver on a Mac as a computer use connector by default ([#1376](https://github.com/chaeyn/maru/issues/1376)) ([7a750b0](https://github.com/chaeyn/maru/commit/7a750b0ee08106159a1e7f005c0ccd3372ea8087))
+* **server:** connect cua-driver on a Mac as the mac connector by default ([7f2dec3](https://github.com/chaeyn/maru/commit/7f2dec3391b15a1b7c9066f973a322ca7024837b)), closes [#1305](https://github.com/chaeyn/maru/issues/1305)
+* **server:** draft a new bot's SOUL and propose SOUL changes when history is compacted ([0e73116](https://github.com/chaeyn/maru/commit/0e73116fccccfecb7a41eec45167ac860736c756))
+* **server:** draft a new bot's SOUL and propose SOUL changes when history is compacted ([#1370](https://github.com/chaeyn/maru/issues/1370)) ([0c2d09f](https://github.com/chaeyn/maru/commit/0c2d09f5527e81c19eb4d39fb9a404cd0234b3bd))
+* **server:** follow the hand-off recommendation after 30 seconds ([8999ff1](https://github.com/chaeyn/maru/commit/8999ff16d86f0cceda9c4f36d48cf5ba32ee8a21))
+* **server:** follow the hand-off recommendation after 30 seconds ([#1374](https://github.com/chaeyn/maru/issues/1374)) ([d1ac6a3](https://github.com/chaeyn/maru/commit/d1ac6a33526e6ed9eb85365d1126cda13f5712e0))
+
+
+### Bug Fixes
+
+* **catalog:** bump the Gmail plugin to 1.1.2 for its changed skill ([aa6bac0](https://github.com/chaeyn/maru/commit/aa6bac008dfd35befd7940ba768a2e8e5542f3a9))
+* **catalog:** bump the Gmail plugin version after the draft attachments change ([93b8199](https://github.com/chaeyn/maru/commit/93b8199268106a1cd76b7bf88af0007c4dd169dc))
+* **desktop:** tell people when no app can open a file and open server files read-only under their real names ([7608172](https://github.com/chaeyn/maru/commit/7608172ce286686478c6329678dd46865a5b4931)), closes [#1308](https://github.com/chaeyn/maru/issues/1308) [#1338](https://github.com/chaeyn/maru/issues/1338)
+* **desktop:** tell people when no app can open a file and open server files read-only under their real names ([#1373](https://github.com/chaeyn/maru/issues/1373)) ([56ec24d](https://github.com/chaeyn/maru/commit/56ec24d4d198c452ad334600397d2f1ca3cd52c6))
+* **server:** draft a new bot's SOUL only when instructions were given ([23e50e9](https://github.com/chaeyn/maru/commit/23e50e98c4f1651a70142d22541cc1abc07ca594))
+* **server:** leave maru send posts out of the model context ([#1365](https://github.com/chaeyn/maru/issues/1365)) ([ddb0ab4](https://github.com/chaeyn/maru/commit/ddb0ab486531c6f6c3f23a6e24d038e63bc71839))
+
+
+### Miscellaneous Chores
+
+* release 0.2.5 ([9b14dce](https://github.com/chaeyn/maru/commit/9b14dceecdbf19fdd7048b8c55d1623e45a54bd9))
+
 ## [0.2.4](https://github.com/chaeyn/maru/compare/v0.2.3...v0.2.4) (2026-12-03)
 
 
