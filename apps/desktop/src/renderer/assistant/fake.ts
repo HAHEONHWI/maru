@@ -1410,6 +1410,15 @@ const SERVER_MODELS: ModelOption[] = (
       false,
     ],
     [
+      'engine:antigravity/gemini-4-neon-high',
+      'Gemini 4 Neon (High)',
+      'Antigravity',
+      'antigravity',
+      null,
+      'current',
+      false,
+    ],
+    [
       'backup/claude-sonnet',
       'Claude Sonnet',
       'Anthropic API key · Anthropic backup',

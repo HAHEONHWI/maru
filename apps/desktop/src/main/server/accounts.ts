@@ -380,6 +380,7 @@ export function createServerAccountsService(
         connected: state.source.isConnected(),
       })
       for (const account of state.accounts.values()) {
+        if (account.kind === 'subscription' && isAgentStorageEngine(account.engine)) continue
         const cliEngine =
           account.kind === 'subscription'
             ? account.engine

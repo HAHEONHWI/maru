@@ -178,6 +178,33 @@ describe('createServerAccountsService', () => {
     }
   })
 
+  it('shows a signed-in engine once when the server also keeps its chat account', async () => {
+    const box = await connectServer('box', 'test-box')
+    box.server.setAgent('primary', 'antigravity', true)
+    box.server.setAccount({
+      kind: 'subscription',
+      id: 'engine:antigravity',
+      label: 'Antigravity',
+      engine: 'antigravity',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+    })
+    const service = createServerAccountsService({ sources: [box.source] })
+    try {
+      await vi.waitFor(() => {
+        const rows = service
+          .snapshot()
+          .accounts.filter((item) => item.devices.some((device) => device.engine === 'antigravity'))
+        expect(rows).toHaveLength(1)
+        expect(rows[0]?.devices).toHaveLength(1)
+        expect(rows[0]?.devices[0]?.status).toBe('signed-in')
+      })
+    } finally {
+      service.stop()
+    }
+  })
+
   it('adds and tests an API key account without logging the key', async () => {
     const home = await connectServer('home', 'Home server')
     const logs: string[] = []

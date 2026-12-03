@@ -193,6 +193,35 @@ describe('Maru Server chat controls', () => {
     expect(view.models.find((option) => option.ref === 'plan/gpt-5')?.account).toBe('Personal')
   })
 
+  it('names an engine subscription group once when its label is the engine name', async () => {
+    const h = await setup()
+    h.server.setAccount({
+      kind: 'subscription',
+      id: 'engine:antigravity',
+      label: 'Antigravity',
+      engine: 'antigravity',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+    })
+    h.server.setModelList({
+      state: 'fresh',
+      account: 'engine:antigravity',
+      models: [{ ...SONNET, id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', efforts: [] }],
+      builtIn: false,
+      fetchedAt: null,
+    })
+    const view = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    const gemini = view.models.find(
+      (option) => option.ref === 'engine:antigravity/gemini-4-neon-high',
+    )
+    expect([gemini?.group, gemini?.short, gemini?.unavailable]).toEqual([
+      'Antigravity',
+      'Gemini 4 Neon (High)',
+      null,
+    ])
+  })
+
   it('says why the list is empty when every list failed, and Retry asks for a refresh', async () => {
     const h = await setup()
     h.server.setModelList({
