@@ -8,6 +8,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The public line starts at 0.1.0. History from the previous line is not in this file.
 The steps that publish this version are in [docs/releasing.md](docs/releasing.md).
 
+## [0.2.4](https://github.com/chaeyn/maru/compare/v0.2.3...v0.2.4) (2026-12-03)
+
+
+### Features
+
+* **connectors:** make the Google gateway invite-only and default to own client or a self-hosted gateway ([#1348](https://github.com/chaeyn/maru/issues/1348)) ([ba903a9](https://github.com/chaeyn/maru/commit/ba903a952a90ab1fd47b22c864772d9086b4fef2))
+* **connectors:** point catalog Google gateway connectors at no gateway by default ([364b37e](https://github.com/chaeyn/maru/commit/364b37e709ff627c5b50a1f2cd3183c6596f4a2d))
+* **desktop:** add a Gateway URL field and the Google invite link to Connect apps ([a46576e](https://github.com/chaeyn/maru/commit/a46576eced04499d92e36f3bfaff2f80f8ffdb7b))
+* **desktop:** manage every connector in Connect Apps and remove Settings → Connectors ([cd2d72b](https://github.com/chaeyn/maru/commit/cd2d72b3aff52d64c5eb503c5de488380b2c2ddb)), closes [#1328](https://github.com/chaeyn/maru/issues/1328)
+* **desktop:** manage every connector in Connect Apps and remove Settings → Connectors ([#1361](https://github.com/chaeyn/maru/issues/1361)) ([094dd46](https://github.com/chaeyn/maru/commit/094dd469b2599ce1e130c989b9059c4ec11e75f3))
+* **desktop:** rename from the bot context menu, red delete, Bots label, no hover pin, bot info from the title bar chip ([542d1db](https://github.com/chaeyn/maru/commit/542d1dbcd41cf9c6a0e99489bd0b21385b6e9520))
+* **desktop:** rename from the bot context menu, red delete, Bots label, no hover pin, bot info from the title bar chip ([#1346](https://github.com/chaeyn/maru/issues/1346)) ([2801423](https://github.com/chaeyn/maru/commit/28014235e72b0cd16a7525446011ee38e146955a))
+* **google-mcp:** admit only allow-listed accounts and add the allow-list script ([1486eba](https://github.com/chaeyn/maru/commit/1486ebae8194594146f5c10bc4e3b5f83a128568))
+
+
+### Bug Fixes
+
+* **desktop:** guide the user to install a missing engine CLI and continue sign-in ([af1d79c](https://github.com/chaeyn/maru/commit/af1d79cbdc57431a95bcd8aa2b47adfd62569e0b))
+* **desktop:** guide the user to install a missing engine CLI and continue sign-in ([#1360](https://github.com/chaeyn/maru/issues/1360)) ([bfb6173](https://github.com/chaeyn/maru/commit/bfb6173670c74b11c85083ea82e75283cdf19fd4))
+* **server:** record the catalog guideline at install and refresh unedited ones ([e66e575](https://github.com/chaeyn/maru/commit/e66e575e7d0ddfb76c5d6894f1d93534791d70a0))
+* **server:** refresh catalog guidelines the person did not edit after a plugin update ([#1335](https://github.com/chaeyn/maru/issues/1335)) ([c8d5837](https://github.com/chaeyn/maru/commit/c8d58375da82b2128e6e761afe7d4de55d5849eb))
+
+
+### Miscellaneous Chores
+
+* release 0.2.4 ([3f122e2](https://github.com/chaeyn/maru/commit/3f122e2df9af56f90d0cad6e4af1af6a5de734f2))
+
 ## [0.2.3](https://github.com/chaeyn/maru/compare/v0.2.2...v0.2.3) (2026-12-02)
 
 
