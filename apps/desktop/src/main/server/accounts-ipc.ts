@@ -36,7 +36,7 @@ function parseActionInput(raw: unknown): SubscriptionActionInput | null {
     serverId: value.serverId,
     accountId: value.accountId,
     ...(value.engine !== undefined ? { engine: value.engine } : {}),
-    ...(value.intent === 'remove' ? { intent: 'remove' as const } : {}),
+    ...(value.intent === 'remove' || value.intent === 'install' ? { intent: value.intent } : {}),
   }
 }
 

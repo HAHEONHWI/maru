@@ -2887,6 +2887,8 @@ export class FakeMaruServer {
         if (worker.account === account) return fail('conflict', 'this Worker already runs on it')
         return { ok: true, result: this.updateWorker(id, { account, status: 'running' }) }
       }
+      case 'agent.install':
+        return { ok: true, result: { outcome: 'ok' } }
       case 'agent.list': {
         const device = request.params.device
         const agents =

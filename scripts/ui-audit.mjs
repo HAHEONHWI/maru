@@ -481,6 +481,18 @@ export const STATES = [
     enter: ["models-page", "chatgpt-plan"],
     reveal: ".models-row[data-provider='chatgpt']",
   },
+  {
+    id: "models-engine-not-installed",
+    scenario: "signin-not-installed",
+    enter: ["models-page", "not-installed"],
+    reveal: ".models-signin-missing",
+  },
+  {
+    id: "models-engine-install-failed",
+    scenario: "signin-install-failed",
+    enter: ["models-page", "install-failed"],
+    reveal: ".models-signin-missing",
+  },
   { id: "signin-page-ok", scenario: "default", enter: ["callback-page", CALLBACK_PAGES.ok] },
   {
     id: "signin-page-failed",
@@ -727,41 +739,6 @@ export const STATES = [
     enter: ["devices", "done"],
   },
   { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
-  {
-    id: "connectors-details",
-    scenario: "server",
-    enter: ["connectors", "details"],
-    reveal: ".connector-details",
-  },
-  {
-    id: "connectors-signin",
-    scenario: "server",
-    enter: ["connectors", "signin"],
-    reveal: ".connector-signin",
-  },
-  {
-    id: "connectors-google",
-    scenario: "server",
-    enter: ["connectors", GOOGLE_MCP_ENABLED ? "google" : "google-gateway"],
-    reveal: ".connector-signin",
-  },
-  ...(GOOGLE_MCP_ENABLED
-    ? [
-        {
-          id: "connectors-google-own",
-          scenario: "server",
-          enter: ["connectors", "google-own"],
-          reveal: ".connector-signin",
-        },
-      ]
-    : []),
-  {
-    id: "connectors-custom",
-    scenario: "server",
-    enter: ["connectors", "custom"],
-    reveal: ".connectors-settings > section:last-of-type",
-  },
-  { id: "connectors-remove", scenario: "server", enter: ["connectors", "remove"] },
   { id: "connect-apps", scenario: "server", enter: ["connect-apps"] },
   {
     id: "connect-apps-all-apps",
@@ -861,6 +838,48 @@ export const STATES = [
     id: "connect-apps-connected",
     scenario: "server",
     enter: ["connect-apps", "connected"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-attention",
+    scenario: "server",
+    enter: ["connect-apps", "attention"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-connected-attention",
+    scenario: "server",
+    enter: ["connect-apps", "connected-attention"],
+    reveal: ".connect-apps",
+  },
+  {
+    id: "connect-apps-accounts",
+    scenario: "server",
+    enter: ["connect-apps", "accounts"],
+    reveal: '.connect-apps-section[aria-label="Accounts"]',
+  },
+  {
+    id: "connect-apps-add-account",
+    scenario: "server",
+    enter: ["connect-apps", "add-account"],
+    reveal: ".connector-signin",
+  },
+  {
+    id: "connect-apps-account-error",
+    scenario: "server",
+    enter: ["connect-apps", "account-error"],
+    reveal: '.connect-apps-section[aria-label="Accounts"]',
+  },
+  {
+    id: "connect-apps-permissions",
+    scenario: "server",
+    enter: ["connect-apps", "permissions"],
+    reveal: '.connect-apps-section[aria-label="Permissions"]',
+  },
+  {
+    id: "connect-apps-custom",
+    scenario: "server",
+    enter: ["connect-apps", "custom"],
     reveal: ".connect-apps",
   },
   {
@@ -1178,6 +1197,8 @@ export const SCENARIOS = {
   "signin-codex-failed": { messages: 0, query: { fakeSignIn: "codex-failed" } },
   "signin-chatgpt-failed": { messages: 0, query: { fakeSignIn: "chatgpt-failed" } },
   "signin-chatgpt-plan": { messages: 0, query: { fakeSignIn: "chatgpt-plan" } },
+  "signin-not-installed": { messages: 0, query: { fakeSignIn: "not-installed" } },
+  "signin-install-failed": { messages: 0, query: { fakeSignIn: "install-failed" } },
   "codex-only": { messages: 0, query: { fakeSubscriptions: "codex-only" } },
   "chatgpt-single": { messages: 0, query: { fakeSubscriptions: "chatgpt-single" } },
   "first-run": {
@@ -2427,6 +2448,42 @@ export async function enterState(action, arg, mac) {
         () => document.querySelectorAll(".models-notice").length >= 2,
         "ChatGPT sign-in failure notices",
       );
+    } else if (arg === "not-installed" || arg === "install-failed") {
+      const menu = await wait(
+        () => document.querySelector("button[aria-label='Claude actions']"),
+        "Claude actions",
+      );
+      menu.focus();
+      menu.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+      const again = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find((entry) =>
+            ["Sign in again", "다시 로그인"].includes(entry.textContent.trim()),
+          ),
+        "Sign in again item",
+      );
+      again.click();
+      const install = await wait(
+        () =>
+          [...document.querySelectorAll(".models-signin-missing button")].find(
+            (button) => ["Install", "설치"].includes(button.textContent.trim()),
+          ),
+        "Install button",
+      );
+      if (arg === "install-failed") {
+        install.click();
+        await wait(
+          () => (document.body.textContent || "").includes("could not reach the network"),
+          "install failure",
+        );
+      }
     } else if (arg === "chatgpt-plan") {
       await wait(
         () => document.querySelector(".models-notice"),
@@ -3153,7 +3210,7 @@ export async function enterState(action, arg, mac) {
   }
   if (action === "connect-apps") {
     const open = await wait(
-      () => document.querySelector("button[aria-label='Connect apps']"),
+      () => document.querySelector("button[aria-label^='Connect apps']"),
       "Connect apps",
     );
     open.click();
@@ -3290,7 +3347,42 @@ export async function enterState(action, arg, mac) {
     if (arg === "toast") {
       await wait(() => document.querySelector(".connect-apps-toast"), "added toast");
     }
-    if (arg === "connected") {
+    const openApp = async (title) => {
+      const card = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-app-open")].find(
+            (button) => button.getAttribute("aria-label") === title,
+          ),
+        title,
+      );
+      card.click();
+      await wait(() => document.querySelector("[data-view=detail]"), `${title} detail`);
+      await wait(
+        () => document.querySelector(".connect-apps-section[aria-label='Accounts']"),
+        `${title} accounts`,
+      );
+    };
+    if (arg === "attention") {
+      await wait(() => document.querySelector(".connect-apps-attention"), "attention banner");
+    }
+    if (arg === "accounts" || arg === "add-account" || arg === "permissions") {
+      await openApp("Notes");
+    }
+    if (arg === "add-account") {
+      const add = await wait(
+        () => document.querySelector("button[aria-label='Add Notes account']"),
+        "Add Notes account",
+      );
+      add.click();
+      await wait(() => document.querySelector(".connector-signin"), "sign-in form");
+    }
+    if (arg === "permissions") {
+      await wait(
+        () => document.querySelector(".connect-apps-section[aria-label='Permissions']"),
+        "permissions",
+      );
+    }
+    if (arg === "account-error") {
       const list = await wait(
         () =>
           [...document.querySelectorAll("button")].find((button) =>
@@ -3300,6 +3392,30 @@ export async function enterState(action, arg, mac) {
       );
       list.click();
       await wait(() => document.querySelector("[data-view=connected]"), "connected apps");
+      await openApp("Team chat");
+      await wait(() => document.querySelector(".connect-account[data-focused=true]"), "failing row");
+    }
+    if (arg === "custom") {
+      const entry = await wait(
+        () => document.querySelector("button[aria-label='Add a custom connector']"),
+        "custom connector entry",
+      );
+      entry.click();
+      await wait(() => document.querySelector(".connect-apps .settings-card"), "custom connector form");
+    }
+    if (arg === "connected" || arg === "connected-attention") {
+      const list = await wait(
+        () =>
+          [...document.querySelectorAll("button")].find((button) =>
+            /connected/.test(button.textContent || ""),
+          ),
+        "connected list",
+      );
+      list.click();
+      await wait(() => document.querySelector("[data-view=connected]"), "connected apps");
+    }
+    if (arg === "connected-attention") {
+      await wait(() => document.querySelector(".connect-app-attention"), "attention rows");
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
@@ -3316,53 +3432,13 @@ export async function enterState(action, arg, mac) {
     tab.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
     tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     tab.click();
-    await wait(() => document.querySelector(".connector-card"), "connector cards");
-    const press = async (selector, label) => {
-      const button = await wait(() => document.querySelector(selector), label);
-      button.click();
-      return button;
-    };
-    if (arg === "details") {
-      await press("button[aria-label='Show details for notes/work']", "notes/work details");
-      await wait(() => document.querySelector(".connector-details"), "details open");
-    }
-    if (arg === "signin") {
-      await press("button[aria-label='Add Files account']", "Add Files account");
-      const own = await wait(
-        () => document.querySelector(".connector-signin button[role='switch']"),
-        "own app switch",
-      );
-      own.click();
-      await wait(
-        () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
-        "client fields",
-      );
-    }
-    if (arg === "google-gateway") {
-      await press("button[aria-label='Add Google Drive account']", "Add Google Drive account");
-      await wait(() => document.querySelector(".connector-signin"), "Google sign-in form");
-    }
-    if (arg === "google") {
-      await press("button[aria-label='Add Google Drive (Google MCP) account']", "Add Google Drive (Google MCP) account");
-      await wait(() => document.querySelector(".connector-signin .connector-google-note"), "unverified app note");
-      await wait(
-        () => document.querySelectorAll(".connector-signin .settings-row").length === 2,
-        "one-click Google sign-in",
-      );
-    }
-    if (arg === "google-own") {
-      await press("button[aria-label='Add Google Drive (Google MCP) account']", "Add Google Drive (Google MCP) account");
-      await press("button[role=switch][aria-label='Use my own Google client']", "Use my own Google client");
-      await wait(() => document.querySelector(".connector-signin .google-client-guide"), "Google client guide");
-      await wait(
-        () => document.querySelectorAll(".connector-signin .settings-row").length === 4,
-        "Google client fields",
-      );
-    }
-    if (arg === "remove") {
-      await press("button[aria-label='Remove Team wiki']", "Remove Team wiki");
-      await settleDialog();
-    }
+    await wait(
+      () =>
+        [...document.querySelectorAll(".modal button")].find(
+          (item) => item.textContent.trim() === "Open Connect apps",
+        ),
+      "Open Connect apps",
+    );
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

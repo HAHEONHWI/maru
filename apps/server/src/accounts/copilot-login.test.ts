@@ -111,11 +111,11 @@ describe("GitHub Copilot sign-in driven by Maru Server", () => {
     await expect(callMethod(world.daemon.socketPath, "account.signIn", { id: "nobody", engine: "copilot" })).rejects.toThrow(/no device nobody/);
     const missing = await bootCopilotWorld(false);
     await expect(callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "copilot" })).rejects.toThrow(
-      /^GitHub Copilot is not installed on this device\. Checked: .*\/bin\/copilot/,
+      /^GitHub Copilot isn't installed on this device\.\nChecked: .*\/bin\/copilot/,
     );
     expect(phases(missing)).toEqual([
       { phase: "preparing" },
-      { phase: "failed", reason: expect.stringMatching(/^GitHub Copilot is not installed on this device\. Checked: /) as unknown },
+      { phase: "failed", reason: expect.stringMatching(/^GitHub Copilot isn't installed on this device\.\nChecked: /) as unknown },
     ]);
   });
 

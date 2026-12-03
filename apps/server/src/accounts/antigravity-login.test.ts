@@ -166,18 +166,19 @@ describe("Antigravity sign-in driven by Maru Server", () => {
     const bin = join(missing.box, "bin");
     const error = await callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "antigravity" }).catch((caught: unknown) => caught);
     const message = error instanceof Error ? error.message : "";
-    expect(message).toMatch(/^Antigravity is not installed on this device\. Checked: /);
+    expect(message).toMatch(/^Antigravity isn't installed on this device\.\nChecked: /);
     for (const path of [
       join(bin, "agy"),
       "/usr/bin/agy",
       "/bin/agy",
-      join(missing.home, ".local", "bin", "agy"),
+      "~/.local/bin/agy",
       "/opt/homebrew/bin/agy",
       "/usr/local/bin/agy",
-      join(missing.home, ".npm-global", "bin", "agy"),
+      "~/.npm-global/bin/agy",
     ]) {
       expect(message).toContain(path);
     }
+    expect(message).not.toContain(missing.home);
     expect(phases(missing)).toEqual([{ phase: "preparing" }, { phase: "failed", reason: message }]);
     await expect(callMethod(missing.daemon.socketPath, "account.signIn", { id: "dev-nowhere", engine: "antigravity" })).rejects.toThrow("no device dev-nowhere");
   });

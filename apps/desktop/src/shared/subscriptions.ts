@@ -34,6 +34,10 @@ export const ENGINE_CLI_INSTALL: Readonly<Record<SubscriptionEngine, string | nu
   cursor: 'curl https://cursor.com/install -fsS | bash',
 }
 
+export function engineCliName(engine: SubscriptionEngine): string {
+  return engine === 'claude' ? 'Claude Code' : subscriptionEngineSpec(engine).label
+}
+
 export function engineCliState(
   engine: SubscriptionEngine,
   agent: { readonly version: string; readonly signedIn: boolean | null } | null,
@@ -419,7 +423,7 @@ export type SubscriptionActionInput = {
   readonly serverId: string
   readonly accountId: string
   readonly engine?: SubscriptionEngine
-  readonly intent?: 'remove'
+  readonly intent?: 'remove' | 'install'
 }
 
 export type SignInPhase =
@@ -428,6 +432,13 @@ export type SignInPhase =
   | { readonly phase: 'waiting-for-code'; readonly url: string }
   | { readonly phase: 'waiting-for-browser'; readonly url: string; readonly code?: string }
   | { readonly phase: 'on-device'; readonly message: string; readonly command?: string }
+  | {
+      readonly phase: 'not-installed'
+      readonly details: string
+      readonly command: string | null
+      readonly failure?: { readonly text: string; readonly url?: string }
+    }
+  | { readonly phase: 'installing' }
   | { readonly phase: 'verifying' }
   | { readonly phase: 'done' }
   | { readonly phase: 'failed'; readonly reason: string }
@@ -441,7 +452,7 @@ export type SignInProgress = SubscriptionActionInput & Partial<DeviceSignIn>
 
 export type SignInRowView = {
   readonly text: string
-  readonly panel: 'code' | 'device-code' | 'on-device' | null
+  readonly panel: 'code' | 'device-code' | 'on-device' | 'not-installed' | null
   readonly url: string | null
   readonly code: string | null
   readonly message: string | null
@@ -480,6 +491,16 @@ export function signInRowView(phase: SignInPhase | null): SignInRowView {
         code: phase.command ?? null,
         message: phase.message,
       }
+    case 'not-installed':
+      return {
+        text: t('models.signIn.notInstalled'),
+        panel: 'not-installed',
+        url: phase.failure?.url ?? null,
+        code: phase.command,
+        message: phase.failure?.text ?? null,
+      }
+    case 'installing':
+      return { text: t('models.signIn.installing'), ...NO_PANEL }
     case 'verifying':
       return { text: t('models.signIn.checking'), ...NO_PANEL }
     case 'done':

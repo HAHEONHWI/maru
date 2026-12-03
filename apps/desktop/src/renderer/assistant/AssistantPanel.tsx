@@ -32,6 +32,7 @@ import { useBotAppearanceSync, useBotAccent } from './botAppearance'
 import { notificationSettingsStore } from './notificationPrefs'
 import { resolveTheme, useAppearance } from './settings'
 import { Sidebar, type SettingsSection } from './Sidebar'
+import { requestOpenConnectApps } from './connectAppsNav'
 import { bindNewBotNav, bindSettingsNav } from './settingsNav'
 import type { LastChatStore } from './lastChat'
 import { botConnection, useMaruServerView } from './connection'
@@ -196,10 +197,12 @@ function Panel() {
 
     const stopMenu = window.maru?.appMenu?.onAction((action) => {
       if (action === 'settings') openSettingsShortcut()
-      if (action === 'sign-in-models' || action === 'sign-in-connectors') {
-        const section = action === 'sign-in-models' ? 'account' : 'connectors'
-        setOverlay((current) => (current.kind === 'none' ? { kind: 'settings', section } : current))
+      if (action === 'sign-in-models') {
+        setOverlay((current) =>
+          current.kind === 'none' ? { kind: 'settings', section: 'account' } : current,
+        )
       }
+      if (action === 'sign-in-connectors') requestOpenConnectApps({ view: 'connected' })
     })
 
     return () => {

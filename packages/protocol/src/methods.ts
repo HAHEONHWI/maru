@@ -816,6 +816,13 @@ export const METHODS = {
     params: object({ device: id, name: slug, key }),
     result: agent,
   },
+  "agent.install": {
+    params: object({ name: oneOf(SIGN_IN_ENGINES) }),
+    result: tagged("outcome", {
+      ok: object({}),
+      failed: object({ error: text, url }),
+    }),
+  },
   "agent.report": {
     params: object({
       agents: array(object({ name: slug, version: string({ min: 1, max: 80 }), signedIn: nullable(boolean) }, { identity: string({ min: 3, max: 200 }) })),

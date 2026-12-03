@@ -16,6 +16,7 @@ import {
   type SubscriptionEngine,
   type SubscriptionsApi,
   type SubscriptionsSnapshot,
+  ENGINE_CLI_INSTALL,
 } from '../../shared/subscriptions'
 
 const FAKE_SERVERS: readonly ConnectedServerSummary[] = [
@@ -377,6 +378,8 @@ export type FakeSignIn =
   | 'codex-failed'
   | 'chatgpt-failed'
   | 'chatgpt-plan'
+  | 'not-installed'
+  | 'install-failed'
 
 export function fakeSignInOf(value: string | null): FakeSignIn {
   return value === 'preparing' ||
@@ -384,7 +387,9 @@ export function fakeSignInOf(value: string | null): FakeSignIn {
     value === 'check-timeout' ||
     value === 'codex-failed' ||
     value === 'chatgpt-failed' ||
-    value === 'chatgpt-plan'
+    value === 'chatgpt-plan' ||
+    value === 'not-installed' ||
+    value === 'install-failed'
     ? value
     : 'code'
 }
@@ -426,8 +431,32 @@ const FAKE_ANTIGRAVITY_URL = `https://accounts.google.com/o/oauth2/auth?access_t
 const FAKE_AUGGIE_URL =
   'https://auth.augmentcode.com/authorize?response_type=code&client_id=auggie-cli-json-paste&code_challenge=test-challenge&code_challenge_method=S256&state=test-state'
 
-function fakeSignInPhase(signIn: FakeSignIn, engine?: SubscriptionEngine): SignInPhase {
+const FAKE_CHECKED =
+  'Checked: ~/.local/bin/claude, /opt/homebrew/bin/claude, /usr/local/bin/claude, ~/.npm-global/bin/claude, ~/.claude/local/claude'
+
+function fakeSignInPhase(
+  signIn: FakeSignIn,
+  engine?: SubscriptionEngine,
+  install = false,
+): SignInPhase {
   if (signIn === 'preparing') return { phase: 'preparing' }
+  if (signIn === 'not-installed' || signIn === 'install-failed') {
+    if (!install || signIn === 'install-failed') {
+      return {
+        phase: 'not-installed',
+        details: FAKE_CHECKED,
+        command: ENGINE_CLI_INSTALL[engine ?? 'claude'],
+        ...(install
+          ? {
+              failure: {
+                text: 'The installer for Claude Code could not reach the network.',
+                url: 'https://docs.claude.com/en/docs/claude-code/setup',
+              },
+            }
+          : {}),
+      }
+    }
+  }
   if (engine && subscriptionEngineSpec(engine).signIn === 'on-device') {
     const spec = subscriptionEngineSpec(engine)
     return {
@@ -562,7 +591,7 @@ export function createFakeSubscriptions(
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    async signIn({ serverId, accountId, engine }) {
+    async signIn({ serverId, accountId, engine, intent }) {
       const lookup: SubscriptionActionInput = {
         serverId,
         accountId,
@@ -599,7 +628,7 @@ export function createFakeSubscriptions(
         }
         codes.set(keyOf(input), {
           ...input,
-          phase: fakeSignInPhase(fakeSignIn, target.account.engine),
+          phase: fakeSignInPhase(fakeSignIn, target.account.engine, intent === 'install'),
           startedAt: Date.now() - 12_000,
         })
         notices.delete(keyOf(input))

@@ -91,18 +91,19 @@ describe("Kiro sign-in driven by Maru Server", () => {
     const bin = join(missing.box, "bin");
     const error = await callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "kiro" }).catch((caught: unknown) => caught);
     const message = error instanceof Error ? error.message : "";
-    expect(message).toMatch(/^Kiro is not installed on this device\. Checked: /);
+    expect(message).toMatch(/^Kiro isn't installed on this device\.\nChecked: /);
     for (const path of [
       join(bin, "kiro-cli"),
       "/usr/bin/kiro-cli",
       "/bin/kiro-cli",
-      join(missing.home, ".local", "bin", "kiro-cli"),
+      "~/.local/bin/kiro-cli",
       "/opt/homebrew/bin/kiro-cli",
       "/usr/local/bin/kiro-cli",
-      join(missing.home, ".npm-global", "bin", "kiro-cli"),
+      "~/.npm-global/bin/kiro-cli",
     ]) {
       expect(message).toContain(path);
     }
+    expect(message).not.toContain(missing.home);
     expect(message.endsWith(", /Applications/Kiro CLI.app/Contents/MacOS/kiro-cli")).toBe(true);
     expect(phases(missing)).toEqual([{ phase: "preparing" }, { phase: "failed", reason: message }]);
   });

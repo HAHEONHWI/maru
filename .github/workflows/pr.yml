@@ -30,6 +30,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends tmux
           bash scripts/cloud-agent-setup.sh --tools-only
           echo "${HOME}/.local/bin" >> "$GITHUB_PATH"
+      - name: Required project files
+        run: |
+          for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
+            test -f "$f" || { echo "missing $f"; exit 1; }
+          done
       - name: npm run check
         env:
           MARU_TEST_BASE: origin/${{ github.base_ref }}

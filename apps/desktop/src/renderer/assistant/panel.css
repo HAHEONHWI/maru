@@ -7967,46 +7967,8 @@ p.subscription-add-note {
   user-select: all;
 }
 
-.connectors-settings .connector-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.connector-card[data-enabled='false'] .connector-connection {
-  opacity: 0.6;
-}
-
-.connector-head {
-  align-items: flex-start;
-}
-
-.connector-source,
-.connector-state-detail,
-.connector-tool-description {
+.connector-state-detail {
   overflow-wrap: anywhere;
-}
-
-.connector-connection,
-.connector-empty,
-.connector-signin,
-.connector-add-account {
-  position: relative;
-}
-
-.connector-card
-  > :is(
-    .connector-connection,
-    .connector-empty,
-    .connector-signin,
-    .connector-add-account
-  )::before {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline: var(--space-4);
-  border-block-start: var(--hairline) solid var(--border-secondary-translucent);
-  pointer-events: none;
-  content: '';
 }
 
 .google-client-guide {
@@ -8054,22 +8016,6 @@ p.subscription-add-note {
   padding-inline-start: var(--space-4);
 }
 
-.connector-connection-row {
-  align-items: flex-start;
-}
-
-.connector-account {
-  display: block;
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-
-.connector-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
 .connector-state {
   display: flex;
   flex-wrap: wrap;
@@ -8108,13 +8054,6 @@ p.subscription-add-note {
   color: var(--text-danger-primary);
 }
 
-.connector-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: 0 var(--space-4) var(--space-3);
-}
-
 .connector-notes {
   min-height: calc(var(--size-input) * 2);
   margin: var(--space-1) 0 0;
@@ -8134,69 +8073,7 @@ p.subscription-add-note {
   background: var(--bg-elevated-hover);
 }
 
-.connector-details-actions,
 .connector-form-actions {
   justify-content: flex-end;
-}
-
-.connector-details-actions {
-  margin-bottom: var(--space-2);
-}
-
-.connector-form-actions,
-.connector-add-account {
   padding: var(--space-3) var(--space-4);
-}
-
-.connector-tools,
-.connector-catalog {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.connector-tools {
-  gap: var(--space-1);
-  margin-top: var(--space-1);
-}
-
-.connector-tool {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-md);
-  background: var(--bg-chrome);
-}
-
-.connector-tool-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.connector-tool-name {
-  font-size: var(--text-sm);
-}
-
-.connector-tool-description {
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
-}
-
-.connector-catalog-item {
-  border-top: var(--hairline) solid var(--border-secondary-translucent);
-}
-
-.connector-details-head {
-  flex-wrap: wrap;
-  margin-bottom: var(--space-2);
-}
-
-.connector-details-head > .settings-row-description {
-  flex: 1;
-  min-width: 0;
 }

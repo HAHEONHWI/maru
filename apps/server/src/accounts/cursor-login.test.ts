@@ -134,18 +134,19 @@ describe("Cursor CLI sign-in driven by Maru Server", () => {
     const bin = join(missing.box, "bin");
     const error = await callMethod(missing.daemon.socketPath, "account.signIn", { id: missing.primary, engine: "cursor" }).catch((caught: unknown) => caught);
     const message = error instanceof Error ? error.message : "";
-    expect(message).toMatch(/^Cursor CLI is not installed on this device\. Checked: /);
+    expect(message).toMatch(/^Cursor CLI isn't installed on this device\.\nChecked: /);
     for (const path of [
       join(bin, "cursor-agent"),
       "/usr/bin/cursor-agent",
       "/bin/cursor-agent",
-      join(missing.home, ".local", "bin", "cursor-agent"),
+      "~/.local/bin/cursor-agent",
       "/opt/homebrew/bin/cursor-agent",
       "/usr/local/bin/cursor-agent",
-      join(missing.home, ".npm-global", "bin", "cursor-agent"),
+      "~/.npm-global/bin/cursor-agent",
     ]) {
       expect(message).toContain(path);
     }
+    expect(message).not.toContain(missing.home);
     expect(message).not.toMatch(/\/agent(,|$)/);
     expect(phases(missing)).toEqual([{ phase: "preparing" }, { phase: "failed", reason: message }]);
   });

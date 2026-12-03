@@ -5,6 +5,7 @@ import type { Agent, AssistantApi, AssistantIndex } from '../../shared/assistant
 import type { UpdaterSnapshot } from '../../shared/updater'
 import { resetBotOrderCache } from './botOrder'
 import { AssistantContext } from './context'
+import { createFakeConnectors } from './fakeConnectors'
 import { resetHiddenBotsCache } from './hiddenBots'
 import { SIDEBAR_WIDTH } from './panelWidths'
 import { resetPinnedBotsCache } from './pinnedBots'
@@ -64,7 +65,7 @@ function api(): AssistantApi {
   } satisfies AssistantApi
 }
 
-async function renderSidebar(collapsed: boolean) {
+async function renderSidebar(collapsed: boolean, withConnectors = false) {
   const store = createAssistantStore(api())
   store.start()
   await vi.waitFor(() => expect(store.getState().view?.session?.key).toBe('agent:chief:main'))
@@ -80,6 +81,7 @@ async function renderSidebar(collapsed: boolean) {
         memory: null,
         workers: null,
         workspaceLayout: null,
+        ...(withConnectors ? { serverConnectors: createFakeConnectors() } : {}),
       }}
     >
       <UiProvider container={document.body}>
@@ -115,6 +117,19 @@ describe('sidebar footer', () => {
     resetPinnedBotsCache()
     resetHiddenBotsCache()
     resetBotOrderCache()
+  })
+
+  it('marks the Connect apps icon while a connection needs attention', async () => {
+    await renderSidebar(false, true)
+    const connect = await screen.findByRole('button', { name: 'Connect apps, 3 need attention' })
+    expect(connect.getAttribute('data-attention')).toBe('true')
+  })
+
+  it('shows no attention mark when every connection works', async () => {
+    await renderSidebar(false)
+    expect(
+      screen.getByRole('button', { name: 'Connect apps' }).getAttribute('data-attention'),
+    ).toBe(null)
   })
 
   it('puts a Connect apps icon on the profile row and keeps account actions on that row', async () => {

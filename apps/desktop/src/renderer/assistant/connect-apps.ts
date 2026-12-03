@@ -160,6 +160,49 @@ function skillLabel(name: string): string {
   return trimmed
 }
 
+export type Attention = {
+  readonly connector: ServerConnector
+  readonly connection: ServerConnection
+}
+
+export function needsAttention(connection: ServerConnection): boolean {
+  return (
+    connection.state === 'error' ||
+    connection.state === 'needs_auth' ||
+    connection.state === 'needs_permission'
+  )
+}
+
+export function appConnectors(
+  plugin: ServerCatalogPlugin,
+  connectors: readonly ServerConnector[],
+): ServerConnector[] {
+  const ids = new Set(plugin.connectors.map((connector) => connector.id))
+  return connectors.filter((connector) => connector.plugin === plugin.id || ids.has(connector.id))
+}
+
+export function firstAttention(connectors: readonly ServerConnector[]): Attention | null {
+  for (const connector of connectors) {
+    if (!connector.enabled) continue
+    const connection = connector.connections.find(needsAttention)
+    if (connection) return { connector, connection }
+  }
+  return null
+}
+
+export function attentionCount(connectors: readonly ServerConnector[]): number {
+  return connectors
+    .filter((connector) => connector.enabled)
+    .reduce((total, connector) => total + connector.connections.filter(needsAttention).length, 0)
+}
+
+export function isCustomApp(
+  plugin: ServerCatalogPlugin,
+  connectors: readonly ServerConnector[],
+): boolean {
+  return connectors.some((connector) => connector.plugin === null && connector.id === plugin.id)
+}
+
 export function connectedApps(
   plugins: readonly ServerCatalogPlugin[],
   connectors: readonly ServerConnector[],
@@ -167,7 +210,11 @@ export function connectedApps(
   const seen = new Set<string>()
   const found: ServerCatalogPlugin[] = []
   for (const connector of connectors) {
-    if (!connector.connections.some((item) => item.state === 'connected')) continue
+    if (
+      connector.plugin !== null &&
+      !connector.connections.some((item) => item.state !== 'disabled')
+    )
+      continue
     const plugin = plugins.find(
       (item) =>
         item.id === connector.plugin || item.connectors.some((entry) => entry.id === connector.id),
@@ -177,7 +224,12 @@ export function connectedApps(
     seen.add(id)
     found.push(plugin ?? localPlugin(connector))
   }
-  return found.sort(byTitle)
+  const failing = (plugin: ServerCatalogPlugin) =>
+    firstAttention(appConnectors(plugin, connectors)) !== null
+  return found.sort((left, right) => {
+    const order = Number(failing(right)) - Number(failing(left))
+    return order !== 0 ? order : byTitle(left, right)
+  })
 }
 
 function thisMacPlugins(

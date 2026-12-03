@@ -63,7 +63,11 @@ describe('Connect apps, iCloud on a Mac', () => {
       plugin: 'icloud',
       fields: [{ field: 'mac', value: 'dev-test-mac' }],
     })
-    expect(await screen.findByText(/Contacts denied/)).toBeTruthy()
+    await waitFor(() =>
+      expect(document.querySelector('.connect-apps-access')?.textContent).toMatch(
+        /Contacts denied/,
+      ),
+    )
   })
 
   it('keeps the app-specific password as the second way, which works when the Mac is off', async () => {
