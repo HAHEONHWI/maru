@@ -124,6 +124,7 @@ test("every state has a unique id and a known scenario", () => {
         "usage-unknown",
         "usage-ring",
         "signin-not-installed",
+        "signin-install-failed",
         "usage-error",
         "usage-seats",
         "work-steps",
