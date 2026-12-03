@@ -130,8 +130,29 @@ export const SERVER_DEVICES_CHANNELS = {
   tally: 'server-devices:tally',
   test: 'server-devices:test',
   oldMain: 'server-devices:old-main',
+  computer: 'server-devices:computer',
+  grant: 'server-devices:grant',
   changed: 'server-devices:changed',
 } as const
+
+export type ComputerPermission = 'granted' | 'denied' | 'not_required' | 'unknown'
+
+export type DeviceComputer =
+  | {
+      ok: true
+      installed: boolean
+      version: string | null
+      pinned: boolean
+      accessibility: ComputerPermission
+      screenRecording: ComputerPermission
+    }
+  | { ok: false; error: string; missing: boolean }
+
+export type DeviceComputerGrant = { ok: boolean; text: string }
+
+export function computerAllowed(state: ComputerPermission): boolean {
+  return state === 'granted' || state === 'not_required'
+}
 
 export type ServerDevicesApi = {
   snapshot(): Promise<ServerDevicesSnapshot>
@@ -144,6 +165,8 @@ export type ServerDevicesApi = {
   tally(): Promise<MainDeviceOutcome<{ tally: MainDeviceTally }>>
   test(bot: string): Promise<MainDeviceOutcome<{ reply: string }>>
   oldMain(action: OldMainAction): Promise<OldMainResult>
+  computer(device: string): Promise<DeviceComputer>
+  grant(device: string): Promise<DeviceComputerGrant>
   onChange(listener: (snapshot: ServerDevicesSnapshot) => void): () => void
 }
 

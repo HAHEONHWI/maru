@@ -8,7 +8,14 @@ import type {
 } from '../../shared/server-devices'
 
 export type FakeDevicesMode =
-  'ready' | 'blocked' | 'moving' | 'reconnect-failed' | 'moved' | 'moved-far'
+  | 'ready'
+  | 'blocked'
+  | 'moving'
+  | 'reconnect-failed'
+  | 'moved'
+  | 'moved-far'
+  | 'computer'
+  | 'computer-ready'
 
 const AT = '2026-01-02T03:04:05.000Z'
 
@@ -74,6 +81,7 @@ function moveOf(phase: Move['phase']): Move {
 
 export function createFakeDevices(mode: FakeDevicesMode): ServerDevicesApi {
   const listeners = new Set<(snapshot: ServerDevicesSnapshot) => void>()
+  let granted = mode === 'computer-ready'
   const after = mode === 'moved' || mode === 'moved-far'
   let main: MainDeviceView = {
     reach: { kind: 'address', url: 'wss://maru-home-primary.example.com:8443' },
@@ -122,6 +130,18 @@ export function createFakeDevices(mode: FakeDevicesMode): ServerDevicesApi {
       },
     }),
     test: async () => ({ ok: true, reply: 'Hello from GPU box. Everything is here.' }),
+    computer: async (device) => ({
+      ok: true,
+      installed: device === 'dev-laptop' && (mode === 'computer' || mode === 'computer-ready'),
+      version: '0.62.1',
+      pinned: true,
+      accessibility: 'granted',
+      screenRecording: granted ? 'granted' : 'denied',
+    }),
+    grant: async () => {
+      granted = true
+      return { ok: true, text: 'permissions guide started' }
+    },
     oldMain: async (action) =>
       mode === 'moved-far'
         ? { state: 'manual', command: `maru primary ${action}` }
@@ -140,7 +160,9 @@ export function fakeDevicesMode(query: URLSearchParams): FakeDevicesMode | null 
     wanted === 'moving' ||
     wanted === 'reconnect-failed' ||
     wanted === 'moved' ||
-    wanted === 'moved-far'
+    wanted === 'moved-far' ||
+    wanted === 'computer' ||
+    wanted === 'computer-ready'
     ? wanted
     : null
 }

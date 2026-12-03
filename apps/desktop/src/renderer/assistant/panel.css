@@ -7844,6 +7844,22 @@ p.subscription-add-note {
   overflow-wrap: normal;
 }
 
+.devices-computer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  min-width: 0;
+}
+
+.devices-computer-text {
+  min-width: 0;
+}
+
+.devices-row .settings-row-text > .status-line {
+  margin-top: var(--space-1);
+}
+
 .devices-reach-lead {
   flex: 0 0 auto;
   white-space: nowrap;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ShellExec } from '@chaeyn/maru-runner'
-import type { Device, EventFrame, Move } from '@chaeyn/maru-protocol'
+import { FeatureMissingError, type Device, type EventFrame, type Move } from '@chaeyn/maru-protocol'
 import type { MaruServerReach } from '../../shared/connection'
 import {
   handoverOf,
@@ -15,6 +15,8 @@ import {
   type OldMainAction,
   type OldMainResult,
   type OldMainWay,
+  type DeviceComputer,
+  type DeviceComputerGrant,
   type ServerDevice,
   type ServerDeviceAdd,
   type ServerDeviceRename,
@@ -37,6 +39,8 @@ export type ServerDevicesService = {
   tally(): Promise<MainDeviceOutcome<{ tally: MainDeviceTally }>>
   test(bot: string): Promise<MainDeviceOutcome<{ reply: string }>>
   oldMain(action: OldMainAction): Promise<OldMainResult>
+  computer(device: string): Promise<DeviceComputer>
+  grant(device: string): Promise<DeviceComputerGrant>
   onChange(listener: (snapshot: ServerDevicesSnapshot) => void): () => void
   stop(): void
 }
@@ -286,6 +290,36 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
         },
         bot,
       ),
+    async computer(device) {
+      const refused = offline()
+      if (refused) return { ok: false, error: refused.error, missing: false }
+      try {
+        const status = await source.call('computer.status', { device })
+        return {
+          ok: true,
+          installed: status.installed,
+          version: status.version,
+          pinned: status.pinned,
+          accessibility: status.accessibility,
+          screenRecording: status.screenRecording,
+        }
+      } catch (failed) {
+        return {
+          ok: false,
+          error: errorText(failed),
+          missing: failed instanceof FeatureMissingError,
+        }
+      }
+    },
+    async grant(device) {
+      const refused = offline()
+      if (refused) return { ok: false, text: refused.error }
+      try {
+        return await source.call('computer.grant', { device, key: newKey() })
+      } catch (failed) {
+        return { ok: false, text: errorText(failed) }
+      }
+    },
     async oldMain(action) {
       const stored = deps.server.stored()
       const way = oldMainWay(stored?.previous ?? null)

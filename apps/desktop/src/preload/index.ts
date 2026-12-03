@@ -338,6 +338,8 @@ const serverDevices: ServerDevicesApi = {
   tally: () => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.tally),
   test: (bot) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.test, bot),
   oldMain: (action) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.oldMain, action),
+  computer: (device) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.computer, device),
+  grant: (device) => ipcRenderer.invoke(SERVER_DEVICES_CHANNELS.grant, device),
   onChange: (listener) => listen<ServerDevicesSnapshot>(SERVER_DEVICES_CHANNELS.changed, listener),
 }
 

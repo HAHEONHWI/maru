@@ -715,6 +715,16 @@ export const STATES = [
     enter: ["import-settings", "conflict"],
   },
   {
+    id: "settings-devices-computer",
+    scenario: "devices-computer",
+    enter: ["settings", "Devices"],
+  },
+  {
+    id: "settings-devices-computer-ready",
+    scenario: "devices-computer-ready",
+    enter: ["settings", "Devices"],
+  },
+  {
     id: "settings-devices-old-main",
     scenario: "devices-moved",
     enter: ["settings", "Devices"],
@@ -1210,6 +1220,14 @@ export const SCENARIOS = {
   "devices-moved-far": {
     messages: 0,
     query: { fakeServer: "1", fakeDevices: "moved-far" },
+  },
+  "devices-computer": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "computer" },
+  },
+  "devices-computer-ready": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "computer-ready" },
   },
   imported: { messages: 0, query: { fakeImported: "1" } },
   "signin-preparing": { messages: 0, query: { fakeSignIn: "preparing" } },
