@@ -45,7 +45,7 @@ console.log(`test:changed since ${since}`);
 
 const result = spawnSync(
   process.execPath,
-  [path.join(root, "scripts", "ci-test.mjs")],
+  [path.join(root, "scripts", "ci-test.mjs"), ...process.argv.slice(2)],
   {
     cwd: root,
     stdio: "inherit",

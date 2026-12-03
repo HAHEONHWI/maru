@@ -11,15 +11,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: check
+  static:
+    name: static
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-npm
         with:
@@ -35,7 +34,67 @@ jobs:
           for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
-      - name: npm run check
+      - name: Lint, notices and typecheck
+        run: node scripts/check.mjs static
+      - name: Skills and scripts tests
+        run: node scripts/ci-test.mjs node
+
+  build:
+    name: build
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-npm
+        with:
+          ignore-scripts: "true"
+      - name: Build
+        run: node scripts/check.mjs build
+
+  test:
+    name: test (${{ matrix.shard }}/4)
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-npm
+        with:
+          ignore-scripts: "true"
+      - name: tmux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tmux
+      - name: Build workspace dependencies
+        run: npm run build:deps
+      - name: Changed tests shard
         env:
           MARU_TEST_BASE: origin/${{ github.base_ref }}
-        run: npm run check
+          MARU_TEST_SHARD: ${{ matrix.shard }}/4
+        run: node scripts/test-changed.mjs vitest
+
+  check:
+    name: check
+    if: ${{ always() && !github.event.repository.private }}
+    needs: [static, build, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "static, build, test: ${RESULTS}"
+          for result in ${RESULTS}; do
+            test "${result}" = success || exit 1
+          done
