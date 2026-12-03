@@ -39,6 +39,7 @@ import {
 import { formatBytes } from './format'
 import { Icon, type IconName } from './icons'
 import { ImageActionMenu } from './ImageActionMenu'
+import { openFile } from './openFile'
 import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
 import { useT, type MessageKey } from '../i18n'
@@ -49,7 +50,7 @@ import { useImageCopy } from './useImageCopy'
 async function openAttachment(attachment: AttachmentInfo): Promise<void> {
   const localPath = localPathOf(attachment)
   if (localPath && window.maru?.localFiles) {
-    await window.maru.localFiles.open(localPath)
+    await openFile(localPath, attachment.name)
     return
   }
   if (attachment.url && isHttpUrl(attachment.url) && window.maru?.browser) {
@@ -60,7 +61,7 @@ async function openAttachment(attachment: AttachmentInfo): Promise<void> {
 async function revealAttachment(attachment: AttachmentInfo): Promise<void> {
   const localPath = localPathOf(attachment)
   if (!localPath || !window.maru?.localFiles) return
-  await window.maru.localFiles.reveal(localPath)
+  await window.maru.localFiles.reveal(localPath, attachment.name)
 }
 
 type ChipProps = {
@@ -519,7 +520,7 @@ function ImageThumb({
                 iconSize={13}
                 className="icon-button attachment-thumb-action attachment-thumb-action-direct"
                 onClick={() => {
-                  void openImageTarget(openTarget)
+                  void openImageTarget(openTarget, attachment.name)
                 }}
               />
             )}
@@ -530,7 +531,7 @@ function ImageThumb({
                 iconSize={13}
                 className="icon-button attachment-thumb-action attachment-thumb-action-direct"
                 onClick={() => {
-                  void revealLocalImage(localPath)
+                  void revealLocalImage(localPath, attachment.name)
                 }}
               />
             )}

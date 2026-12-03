@@ -3,6 +3,7 @@ import { isHttpUrl } from '../../shared/browser'
 import { writeClipboardImage, writeClipboardText } from '../clipboard'
 import { isRemoteMedia } from '../../shared/local-files'
 import { t } from '../i18n'
+import { openFile } from './openFile'
 import { localPathOf, type PreviewImage } from './attachmentModel'
 
 export type ImageCopyResult = 'image' | 'link'
@@ -86,10 +87,10 @@ export function previewOpenTarget(image: PreviewImage): ImageOpenTarget {
   return null
 }
 
-export async function openImageTarget(target: ImageOpenTarget): Promise<void> {
+export async function openImageTarget(target: ImageOpenTarget, name?: string): Promise<void> {
   if (!target) return
   if (target.kind === 'local' && window.maru?.localFiles) {
-    await window.maru.localFiles.open(target.path)
+    await openFile(target.path, name)
     return
   }
   if (target.kind === 'http' && window.maru?.browser) {
@@ -97,7 +98,10 @@ export async function openImageTarget(target: ImageOpenTarget): Promise<void> {
   }
 }
 
-export async function revealLocalImage(path: string | null | undefined): Promise<void> {
+export async function revealLocalImage(
+  path: string | null | undefined,
+  name?: string,
+): Promise<void> {
   if (!path || !window.maru?.localFiles) return
-  await window.maru.localFiles.reveal(path)
+  await window.maru.localFiles.reveal(path, name)
 }

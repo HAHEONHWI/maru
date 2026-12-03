@@ -1,0 +1,26 @@
+import { join, posix, win32 } from 'node:path'
+import { rm } from 'node:fs/promises'
+
+const BUNDLE_ID = 'com.chaeyn.maru'
+const LEGACY_DIR = 'server-media-cache'
+const SUBDIR = 'server-media'
+
+export type CacheDirInput = {
+  platform: NodeJS.Platform
+  home: string
+  env: Readonly<Record<string, string | undefined>>
+}
+
+export function mediaCacheDir({ platform, home, env }: CacheDirInput): string {
+  if (platform === 'darwin') return posix.join(home, 'Library', 'Caches', BUNDLE_ID, SUBDIR)
+  if (platform === 'win32') {
+    const base = env.LOCALAPPDATA?.trim() || win32.join(home, 'AppData', 'Local')
+    return win32.join(base, 'Maru', 'Cache', SUBDIR)
+  }
+  const base = env.XDG_CACHE_HOME?.trim() || posix.join(home, '.cache')
+  return posix.join(base, 'maru', SUBDIR)
+}
+
+export async function removeLegacyMediaCache(userData: string): Promise<void> {
+  await rm(join(userData, LEGACY_DIR), { recursive: true, force: true })
+}

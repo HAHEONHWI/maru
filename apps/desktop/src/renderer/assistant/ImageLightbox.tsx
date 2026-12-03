@@ -104,7 +104,7 @@ function LightboxBody({
               label={t('composer.image.openInDefaultApp')}
               icon={openTarget.kind === 'http' ? 'globe' : 'file'}
               onClick={() => {
-                void openImageTarget(openTarget)
+                void openImageTarget(openTarget, image.name)
               }}
             />
           )}
@@ -113,7 +113,7 @@ function LightboxBody({
               label={t('composer.image.reveal')}
               icon="folder"
               onClick={() => {
-                void revealLocalImage(image.localPath)
+                void revealLocalImage(image.localPath, image.name)
               }}
             />
           )}

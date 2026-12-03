@@ -56,6 +56,8 @@ import { MODEL_TOOLS } from "../tools/catalog.js";
 import { connectionLines } from "../tools/connector.js";
 import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
+import type { VaultHost } from "../vault/host.js";
+import { inBackground, proposeFromHistory } from "../bots/soul-fast.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary } from "./context.js";
 import { quietAnswer } from "./quiet-answer.js";
@@ -142,6 +144,7 @@ export interface LoopHost {
   readonly fetch: FetchLike;
   readonly now: () => Date;
   readonly dataDir?: string;
+  readonly vault?: VaultHost;
   readonly loadProvider?: ProviderSource;
   readonly tools?: readonly ModelTool[];
   readonly wait?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -1805,6 +1808,9 @@ function compactionRequest(
     signal,
     reason,
     extraChars: (systemFor(host, active.botId, lines) ?? "").length,
+    onFolded: (fold) => {
+      inBackground(proposeFromHistory(host, active.botId, fold));
+    },
   };
 }
 

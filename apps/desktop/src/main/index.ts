@@ -89,6 +89,7 @@ import { registerServerDevicesIpc } from './server/devices-ipc'
 import { registerImportIpc } from './import/ipc'
 import { createImportService } from './import/upload'
 import { createServerMedia } from './server/media'
+import { mediaCacheDir, removeLegacyMediaCache } from './server/media-cache-dir'
 import { registerMediaUploadIpc } from './server/media-ipc'
 import { configureArtifacts, registerArtifactScheme } from './artifacts'
 import { registerArtifactIpc } from './artifactIpc'
@@ -703,8 +704,14 @@ async function runApp(): Promise<void> {
     getWindow: () => mainWindow,
   })
   app.on('will-quit', stopBrowser)
+  const mediaDir = mediaCacheDir({
+    platform: process.platform,
+    home: app.getPath('home'),
+    env: process.env,
+  })
+  void removeLegacyMediaCache(userData).catch(() => undefined)
   const serverMedia = createServerMedia({
-    cacheDir: join(userData, 'server-media-cache'),
+    cacheDir: mediaDir,
     target: () => maruServer.target(),
     sign: (text) => loaded.devices.sign(text),
     headers: (url) => cloudflareAccessHeaders(url, loaded.access),
@@ -784,6 +791,7 @@ async function runApp(): Promise<void> {
   const stopLocalFiles = registerLocalFiles({
     getWindow: () => mainWindow,
     serverMedia: (ref) => serverMedia.resolve(ref),
+    cacheDir: mediaDir,
   })
   app.on('will-quit', stopLocalFiles)
   const stopArtifactIpc = registerArtifactIpc({

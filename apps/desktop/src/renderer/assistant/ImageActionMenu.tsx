@@ -70,7 +70,7 @@ export function ImageActionMenu({
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => {
-                void openImageTarget(openTarget)
+                void openImageTarget(openTarget, image.name)
               }}
             >
               <Icon name={openTarget.kind === 'http' ? 'globe' : 'file'} />
@@ -81,7 +81,7 @@ export function ImageActionMenu({
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => {
-                void revealLocalImage(image.localPath)
+                void revealLocalImage(image.localPath, image.name)
               }}
             >
               <Icon name="folder" />

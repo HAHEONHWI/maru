@@ -9,6 +9,7 @@ export type Toast = {
   id: string
   message: string
   action?: ToastAction
+  secondaryAction?: ToastAction
   placement?: 'titlebar'
   icon?: IconName
   tone?: 'error'
@@ -78,7 +79,12 @@ export function dismissToast(id: string): void {
 export function showToast(
   message: string,
   action?: ToastAction,
-  { placement, icon, tone }: Pick<Toast, 'placement' | 'icon' | 'tone'> = {},
+  {
+    placement,
+    icon,
+    tone,
+    secondaryAction,
+  }: Pick<Toast, 'placement' | 'icon' | 'tone' | 'secondaryAction'> = {},
 ): string {
   const existing = placement && toasts.find((toast) => toast.placement === placement)
   const id = existing?.id ?? `toast-${String(++seq)}`
@@ -87,6 +93,7 @@ export function showToast(
     existing.dismissing ||
     existing.message !== message ||
     existing.action !== action ||
+    existing.secondaryAction !== secondaryAction ||
     existing.icon !== icon ||
     existing.tone !== tone
   ) {
@@ -94,6 +101,7 @@ export function showToast(
       id,
       message,
       ...(action ? { action } : {}),
+      ...(secondaryAction ? { secondaryAction } : {}),
       ...(placement ? { placement } : {}),
       ...(icon ? { icon } : {}),
       ...(tone ? { tone } : {}),

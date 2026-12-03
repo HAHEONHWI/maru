@@ -193,7 +193,7 @@ describe('AttachmentList', () => {
 
     renderList([report])
     fireEvent.click(screen.getByRole('button', { name: 'Open report.pdf' }))
-    expect(open).toHaveBeenCalledWith(report.ref)
+    expect(open).toHaveBeenCalledWith(report.ref, 'report.pdf')
     fireEvent.click(screen.getByRole('button', { name: 'Save report.pdf' }))
     expect(save).toHaveBeenCalledWith(report.ref, 'report.pdf')
     expect(screen.queryByRole('button', { name: 'Reveal report.pdf in folder' })).toBeNull()
@@ -245,10 +245,10 @@ describe('AttachmentList', () => {
 
     renderList([zip])
     fireEvent.click(screen.getByRole('button', { name: 'Open bundle.zip' }))
-    expect(open).toHaveBeenCalledWith('/tmp/bundle.zip')
+    expect(open).toHaveBeenCalledWith('/tmp/bundle.zip', 'bundle.zip')
 
     fireEvent.click(screen.getByRole('button', { name: 'Reveal bundle.zip in folder' }))
-    expect(reveal).toHaveBeenCalledWith('/tmp/bundle.zip')
+    expect(reveal).toHaveBeenCalledWith('/tmp/bundle.zip', 'bundle.zip')
   })
 
   it('renders inline thumbnails from real-shaped server user transcript rows', () => {
@@ -378,9 +378,9 @@ describe('AttachmentList', () => {
 
     renderList([transcriptLocalImage], 'above-bubble')
     fireEvent.click(screen.getByRole('button', { name: 'Open in default app' }))
-    expect(open).toHaveBeenCalledWith('/tmp/desk.png')
+    expect(open).toHaveBeenCalledWith('/tmp/desk.png', 'desk.png')
     fireEvent.click(screen.getByRole('button', { name: 'Reveal file' }))
-    expect(reveal).toHaveBeenCalledWith('/tmp/desk.png')
+    expect(reveal).toHaveBeenCalledWith('/tmp/desk.png', 'desk.png')
   })
 
   it('opens the image action menu from the context menu', async () => {
@@ -444,9 +444,9 @@ describe('AttachmentList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open desk.png' }))
     const dialog = screen.getByRole('dialog')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Open in default app' }))
-    expect(open).toHaveBeenCalledWith('/tmp/desk.png')
+    expect(open).toHaveBeenCalledWith('/tmp/desk.png', 'desk.png')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Reveal file' }))
-    expect(reveal).toHaveBeenCalledWith('/tmp/desk.png')
+    expect(reveal).toHaveBeenCalledWith('/tmp/desk.png', 'desk.png')
   })
 })
 

@@ -25,6 +25,7 @@ import { switchWorkerAccount } from "../workers/switch.js";
 import { armAdapter, setAdapterKey, syncAdapters } from "../workers/adapters.js";
 import { deleteBotFile, listBotFiles, provisionBotFolder, readBotFile, removeBotFolder, writeBotFile } from "../bots/files.js";
 import { readProfile, writeProfile } from "../bots/profile.js";
+import { draftSoul, inBackground, type FastHost } from "../bots/soul-fast.js";
 import { readSoul, resolveSoul, revertSoul, soulHistory, updateSoul } from "../bots/soul.js";
 import { answerRoute, holdRoute, undoRoute } from "../conversations/route.js";
 import { proposeConnectCard, resolveConnectCards } from "../connectors/card.js";
@@ -188,6 +189,19 @@ async function linkNewBotMemory(services: Services, botId: string): Promise<void
   }
 }
 
+function fastHost(services: Services): FastHost {
+  return {
+    db: services.db,
+    hub: services.hub,
+    secrets: services.secrets,
+    fetch: services.fetch,
+    now: services.now,
+    dataDir: services.dataDir,
+    ...(services.loadProvider === undefined ? {} : { loadProvider: services.loadProvider }),
+    ...(services.vault === undefined ? {} : { vault: services.vault }),
+  };
+}
+
 const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "bot.list": ({ db }) => atSeq(db, () => listBots(db)),
   "bot.create": async (services, _caller, params) => {
@@ -196,6 +210,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     const bot = createBot(db, start.params, now().toISOString());
     await provisionBotFolder(dataDir, bot.id, bot.name, start.instructions);
     await linkNewBotMemory(services, bot.id);
+    if (start.instructions !== undefined) inBackground(draftSoul(fastHost(services), bot.id));
     if (params.greet === true) greetNewBot(services, bot.id, params.greetingLanguage);
     return bot;
   },
