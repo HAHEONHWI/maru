@@ -6,6 +6,7 @@ import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { fetchStatus } from "../cli/client.js";
 import { DEFAULT_BUSY_TIMEOUT_MS } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
+import { purgeQuick } from "../quick/store.js";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import {
   DATABASE_FILENAME,
@@ -150,6 +151,17 @@ function snapshotDatabase(source: string, destination: string): void {
     db.exec(`VACUUM INTO ${sqlLiteral(destination)}`);
   } finally {
     db.close();
+  }
+  dropQuickFrom(destination);
+}
+
+function dropQuickFrom(snapshot: string): void {
+  const copy = new DatabaseSync(snapshot, { timeout: DEFAULT_BUSY_TIMEOUT_MS });
+  try {
+    purgeQuick(copy);
+    copy.exec("VACUUM");
+  } finally {
+    copy.close();
   }
 }
 

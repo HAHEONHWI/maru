@@ -3,6 +3,7 @@ import type { Conversation, Params, TeamMember } from "@chaeyn/maru-protocol";
 import { readBot, readConversation } from "../bots/bots.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text } from "../db/rows.js";
+import { dropConversation } from "./drop.js";
 import { MethodError } from "../protocol/errors.js";
 
 const KEY_LIMIT = 256;
@@ -131,18 +132,7 @@ export function deleteTeam(db: DatabaseSync, params: Params<"team.delete">): voi
     if (existing === undefined || text(existing, "kind") !== "team") {
       throw new MethodError("not_found", `no team ${params.id}`);
     }
-    db.prepare("UPDATE messages SET replaced_by = NULL WHERE conversation_id = ?").run(params.id);
-    db.prepare(
-      "UPDATE messages SET replaced_by = NULL WHERE replaced_by IN (SELECT id FROM messages WHERE conversation_id = ?)",
-    ).run(params.id);
-    db.prepare("DELETE FROM reactions WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)").run(params.id);
-    db.prepare("DELETE FROM messages WHERE conversation_id = ?").run(params.id);
-    db.prepare("DELETE FROM turns WHERE conversation_id = ?").run(params.id);
-    db.prepare("DELETE FROM approvals WHERE conversation_id = ?").run(params.id);
-    db.prepare("DELETE FROM wakes WHERE conversation_id = ?").run(params.id);
-    db.prepare("UPDATE media SET conversation_id = NULL WHERE conversation_id = ?").run(params.id);
-    db.prepare("DELETE FROM team_members WHERE conversation_id = ?").run(params.id);
-    db.prepare("DELETE FROM conversations WHERE id = ?").run(params.id);
+    dropConversation(db, params.id);
   });
   remember(deleteKeys, db, params.key, params.id);
 }

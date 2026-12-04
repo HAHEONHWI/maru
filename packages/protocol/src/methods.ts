@@ -425,6 +425,18 @@ export const METHODS = {
     ),
     result: conversation,
   },
+  "quick.open": {
+    params: object({ bot: id }),
+    result: object({ conversation, expiresAt: timestamp }),
+  },
+  "quick.clear": {
+    params: object({ bot: id }),
+    result: empty,
+  },
+  "quick.continue": {
+    params: object({ conversation: id, message: id, id }),
+    result: object({ message: id, turn: id }),
+  },
   "conversation.markRead": {
     params: object({ conversation: id, seq }),
     result: object({ readSeq: seq, unread: count }),

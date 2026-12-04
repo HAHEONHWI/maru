@@ -86,7 +86,7 @@ describe("MCP tokens", () => {
       turnId: "turn-1",
       orchestrator: true,
     };
-    const frame = await dispatch({} as Services, caller, {
+    const frame = await dispatch({ db: open() } as Services, caller, {
       id: 1,
       method: "mcp.token.add",
       params: { name: "agent", key: "k-bot" },

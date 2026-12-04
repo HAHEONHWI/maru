@@ -2,6 +2,7 @@ import type { MethodName } from "@chaeyn/maru-protocol";
 import { CONNECTOR_CHANGE_METHODS } from "../permissions/changes.js";
 import { decide } from "../permissions/decide.js";
 import { MethodError } from "../protocol/errors.js";
+import { isQuickConversation, QUICK_REFUSAL } from "../quick/context.js";
 import type { Caller, Services } from "../protocol/dispatch.js";
 import { writeAudit } from "./audit.js";
 import { requestApproval } from "./store.js";
@@ -84,6 +85,7 @@ const SECRET_KEYS: ReadonlySet<string> = new Set([
 
 export async function gateBot(services: Services, caller: Caller, method: string, params: unknown): Promise<void> {
   if (caller.kind !== "bot") return;
+  if (isQuickConversation(services.db, caller.conversationId)) throw new MethodError("forbidden", QUICK_REFUSAL);
   const named = conversationOf(params);
   if (named !== null) assertTurnConversation(caller.conversationId, named);
   if (

@@ -53,6 +53,7 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
+import { isQuickConversation, QUICK_COMMANDS_TEXT, quickSystemExtra, quickTools } from "../quick/context.js";
 import { connectionLines } from "../tools/connector.js";
 import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
@@ -868,13 +869,14 @@ async function collect(
   lines: readonly string[],
 ): Promise<CollectResult> {
   const collected: Collected = { text: "", messageId: null, calls: [], done: null };
-  const tools = toolsFor(host, last);
+  const quick = isQuickConversation(host.db, active.conversationId);
+  const tools = toolsFor(host, last, quick);
   const chain = active.entry;
   if (chain !== null) {
     await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window", lines));
   }
   const compaction = readCompaction(host.db, active.conversationId);
-  const base = withSummary(systemFor(host, active.botId, lines) ?? "", compaction.text);
+  const base = withSummary(systemFor(host, active.botId, lines, quick ? active.conversationId : undefined) ?? "", compaction.text);
   const replayPrompt =
     active.trigger === "routine" || (active.trigger === "retry" && active.prompt !== null && active.prompt.length > 0);
   const system = [
@@ -1814,14 +1816,16 @@ function compactionRequest(
   };
 }
 
-function systemFor(host: LoopHost, botId: string, reactions: readonly string[]): string | undefined {
+function systemFor(host: LoopHost, botId: string, reactions: readonly string[], quickId?: string): string | undefined {
   if (host.dataDir === undefined) return undefined;
   const composed = composeSystem({
     ...readTurnSources(host.dataDir, botId),
+    ...(quickId === undefined ? {} : { commands: QUICK_COMMANDS_TEXT }),
     connections: connectionLines(host.db),
     reactions,
   });
-  return composed.length === 0 ? undefined : composed;
+  if (quickId === undefined) return composed.length === 0 ? undefined : composed;
+  return [composed, quickSystemExtra(host.db, host.dataDir, quickId)].filter((part) => part.length > 0).join("\n\n");
 }
 
 function reactionLines(host: LoopHost, active: ActiveTurn): readonly string[] {
@@ -1830,9 +1834,10 @@ function reactionLines(host: LoopHost, active: ActiveTurn): readonly string[] {
   return userReactionLines(host.db, active.conversationId, text(row, "started_at"));
 }
 
-function toolsFor(host: LoopHost, last: boolean): readonly ModelTool[] | undefined {
+function toolsFor(host: LoopHost, last: boolean, quick: boolean): readonly ModelTool[] | undefined {
   if (last) return undefined;
-  const tools = host.tools ?? MODEL_TOOLS;
+  const all = host.tools ?? MODEL_TOOLS;
+  const tools = quick ? quickTools(all) : all;
   return tools.length > 0 ? tools : undefined;
 }
 

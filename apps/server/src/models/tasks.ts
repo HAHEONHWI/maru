@@ -212,6 +212,10 @@ function baseChain(
     const fast = chainOf(tasks.fast);
     if (fast.length > 0) return { chain: fast, effort: tasks.fast.effort };
   }
+  if (!hasOverride && db.prepare("SELECT 1 FROM conversations WHERE id = ? AND kind = 'quick'").get(conversationId) !== undefined) {
+    const fast = chainOf(tasks.fast);
+    if (fast.length > 0) return { chain: fast, effort: tasks.fast.effort };
+  }
   const routineId = running === undefined ? null : textOrNull(running, "routine_id");
   if (routineId !== null) {
     const routine = db.prepare("SELECT model_tier FROM routines WHERE id = ?").get(routineId);

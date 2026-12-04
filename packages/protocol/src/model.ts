@@ -148,7 +148,9 @@ export const bot = object({
 }, { checkIn: nullable(checkInMinutes), tier: nullable(taskTierName), handoff: handoffMode, handoffCountdown: boolean });
 export type Bot = Infer<typeof bot>;
 
-export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
+export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker", "quick"] as const;
+
+export const QUICK_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export const TEAM_ROLES = ["leader", "member"] as const;
 export const teamMember = object({

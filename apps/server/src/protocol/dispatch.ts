@@ -46,6 +46,7 @@ import { assertRunBinding, finishRunApproval } from "../approvals/run.js";
 import { listApprovals, resolveApprovalResult } from "../approvals/store.js";
 import { postConversation } from "../approvals/post.js";
 import { readConversationPage } from "../conversations/messages.js";
+import { clearQuick, continueInMain, openQuick } from "../quick/quick.js";
 import { listArtifacts } from "../media/artifact-list.js";
 import { mediaSize } from "../media/size.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
@@ -408,6 +409,9 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     markConversationWorkersSeen(services.db, params.conversation, services.now().toISOString());
     return result;
   },
+  "quick.open": (services, _caller, params) => openQuick(services, params),
+  "quick.clear": (services, _caller, params) => clearQuick(services, params),
+  "quick.continue": (services, _caller, params) => continueInMain(services, params),
   "conversation.post": (services, caller, params) => postConversation(services, caller, params),
   "secret.answer": (services, caller, params) => answerSecret(services, caller, params),
   "conversation.stop": (services, _caller, params) => stopConversation(services, params),

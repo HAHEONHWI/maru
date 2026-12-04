@@ -15,6 +15,7 @@ export interface TurnSources {
   readonly facts: string;
   readonly brief: string;
   readonly decisions: string;
+  readonly commands?: string;
   readonly skills: readonly { readonly name: string; readonly description: string }[];
   readonly connections?: readonly ConnectionLine[];
   readonly reactions?: readonly string[];
@@ -163,7 +164,7 @@ export function composeSystem(sources: TurnSources): string {
     facts: sources.facts,
     brief: sources.brief,
     decisions: sources.decisions,
-    commands: MARU_COMMANDS_TEXT,
+    commands: sources.commands ?? MARU_COMMANDS_TEXT,
   });
   const unread = sources.unread;
   const cuts: { kind: string; kept: number }[] = [];
