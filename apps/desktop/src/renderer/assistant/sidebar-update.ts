@@ -7,7 +7,8 @@ export const FAKE_SIDEBAR_UPDATE_VERSION = '0.2.0'
 export const FAKE_SIDEBAR_UPDATE_INSTALLED = '0.1.0'
 export const FAKE_SIDEBAR_UPDATE_SEEN = '2026-03-04T09:30:00.000Z'
 
-export type SidebarUpdateState = 'ready' | 'downloading' | 'updating' | 'waiting' | 'failed'
+export type SidebarUpdateState =
+  'ready' | 'downloading' | 'updating' | 'offline' | 'queued' | 'busy' | 'old' | 'failed'
 
 export type SidebarUpdateRow = {
   readonly key: string
@@ -20,11 +21,13 @@ export type SidebarUpdateRow = {
   readonly reason?: string
   readonly offline?: boolean
   readonly lastSeenAt?: string | null
+  readonly deviceId?: string
+  readonly workers?: number
 }
 
 export type SidebarUpdate = readonly SidebarUpdateRow[]
 
-export type SidebarUpdateTarget = 'app' | 'server'
+export type SidebarUpdateTarget = 'app' | 'server' | 'devices'
 
 type UpdateView = Pick<UpdaterSnapshot, 'status' | 'gate' | 'currentVersion' | 'server' | 'devices'>
 
@@ -52,16 +55,25 @@ function offeredApp(snapshot: UpdateView): string | null {
   return gate.kind === 'optional' ? versionText(gate.latest) : null
 }
 
+function joinedState(device: UpdateDevice): SidebarUpdateState {
+  if (device.result) return device.result.state
+  return device.online ? 'ready' : 'offline'
+}
+
 function joinedRow(device: UpdateDevice, offered: string): SidebarUpdateRow {
+  const { result } = device
   return {
     key: `joined:${device.id}`,
     device: 'joined',
     name: device.name,
     installed: device.version,
     offered,
-    state: 'waiting',
+    state: joinedState(device),
     offline: !device.online,
     lastSeenAt: device.lastSeenAt,
+    deviceId: device.id,
+    ...(result?.workers === undefined ? {} : { workers: result.workers }),
+    ...(result?.message === undefined || result.message === '' ? {} : { reason: result.message }),
   }
 }
 
@@ -117,7 +129,8 @@ export function sidebarUpdate(snapshot: UpdateView | null | undefined): SidebarU
 
 export function sidebarUpdateTarget(update: SidebarUpdate): SidebarUpdateTarget | null {
   if (update.some((row) => row.device === 'app')) return 'app'
-  return update.some((row) => row.device === 'server') ? 'server' : null
+  if (update.some((row) => row.device === 'server')) return 'server'
+  return update.some((row) => row.device === 'joined') ? 'devices' : null
 }
 
 export function sidebarUpdateProgress(
@@ -126,7 +139,9 @@ export function sidebarUpdateProgress(
 ): SidebarUpdate {
   const target = sidebarUpdateTarget(update)
   return update.map((row) => {
-    if (row.device === 'joined') return row
+    if (row.device === 'joined') {
+      return progress.busy && row.state === 'ready' ? { ...row, state: 'updating' } : row
+    }
     if (progress.failure !== null && row.device === target) {
       return { ...row, state: 'failed', reason: progress.failure }
     }
@@ -158,17 +173,21 @@ function rowState(row: SidebarUpdateRow, translate: T): string {
       return translate('sidebar.update.state.updating')
     case 'failed':
       return translate('sidebar.update.state.failed', { reason: row.reason ?? '' })
-    case 'waiting': {
+    case 'offline': {
       const seen = seenText(row)
-      if (row.offline) {
-        return seen
-          ? translate('sidebar.update.state.offlineSeen', { time: seen })
-          : translate('sidebar.update.state.offline')
-      }
       return seen
-        ? translate('sidebar.update.state.waitingSeen', { time: seen })
-        : translate('sidebar.update.state.waiting')
+        ? translate('sidebar.update.state.offlineSeen', { time: seen })
+        : translate('sidebar.update.state.offline')
     }
+    case 'queued':
+      return translate('sidebar.update.state.queued')
+    case 'busy':
+      return translate(
+        (row.workers ?? 0) === 1 ? 'sidebar.update.state.busyOne' : 'sidebar.update.state.busy',
+        { workers: row.workers ?? 0 },
+      )
+    case 'old':
+      return translate('sidebar.update.state.old', { name: row.name ?? '' })
   }
 }
 
@@ -177,6 +196,7 @@ export type SidebarUpdateLine = {
   readonly name: string
   readonly versions: string
   readonly state: string
+  readonly retry: string | null
 }
 
 export function sidebarUpdateLines(update: SidebarUpdate, translate: T): SidebarUpdateLine[] {
@@ -188,6 +208,10 @@ export function sidebarUpdateLines(update: SidebarUpdate, translate: T): Sidebar
       offered: displayVersion(row.offered),
     }),
     state: rowState(row, translate),
+    retry:
+      row.deviceId !== undefined && (row.state === 'failed' || row.state === 'busy')
+        ? row.deviceId
+        : null,
   }))
 }
 
@@ -227,9 +251,10 @@ const fakeMac = (offline: boolean): SidebarUpdateRow => ({
   name: 'Test Mac',
   installed: '0.0.9',
   offered: FAKE_SIDEBAR_UPDATE_VERSION,
-  state: 'waiting',
+  state: offline ? 'offline' : 'ready',
   offline,
   lastSeenAt: FAKE_SIDEBAR_UPDATE_SEEN,
+  deviceId: 'mac',
 })
 
 export function fakeSidebarUpdate(search: string): FakeSidebarUpdate | null {
@@ -249,6 +274,39 @@ export function fakeSidebarUpdate(search: string): FakeSidebarUpdate | null {
           fakeServer,
           fakeMac(false),
           { ...fakeMac(true), key: 'joined:box', name: 'Test Box' },
+        ],
+        percent: null,
+      }
+    case 'devices':
+      return {
+        update: [
+          fakeApp('ready'),
+          fakeServer,
+          fakeMac(false),
+          {
+            ...fakeMac(false),
+            key: 'joined:busy',
+            name: 'Test Studio',
+            deviceId: 'studio',
+            state: 'busy',
+            workers: 2,
+          },
+          {
+            ...fakeMac(false),
+            key: 'joined:failed',
+            name: 'Test Laptop',
+            deviceId: 'laptop',
+            state: 'failed',
+            reason: 'no network',
+          },
+          {
+            ...fakeMac(true),
+            key: 'joined:queued',
+            name: 'Test Box',
+            deviceId: 'box',
+            state: 'queued',
+          },
+          { ...fakeMac(false), key: 'joined:old', name: 'Test Pi', deviceId: 'pi', state: 'old' },
         ],
         percent: null,
       }

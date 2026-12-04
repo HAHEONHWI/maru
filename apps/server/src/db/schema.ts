@@ -1461,6 +1461,11 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "cursor_is_grok",
     sql: CURSOR_IS_GROK_SQL,
   },
+  {
+    version: 54,
+    name: "device_update_target",
+    sql: "ALTER TABLE devices ADD COLUMN update_target TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

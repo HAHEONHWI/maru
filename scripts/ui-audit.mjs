@@ -425,6 +425,13 @@ export const STATES = [
     tooltip: true,
   },
   {
+    id: "sidebar-update-hint-devices",
+    scenario: "update-devices",
+    enter: null,
+    hover: ".sidebar-footer-update",
+    tooltip: true,
+  },
+  {
     id: "sidebar-update-restarting",
     scenario: "update-ready",
     enter: ["update-restart"],
@@ -1191,6 +1198,7 @@ export const SCENARIOS = {
     query: { fakeUpdate: "server-behind" },
   },
   "update-several": { messages: 0, query: { fakeUpdate: "several" } },
+  "update-devices": { messages: 0, query: { fakeUpdate: "devices" } },
   "media-size": { messages: 0, query: { fakeMediaSize: "large" } },
   "media-size-empty": { messages: 0, query: { fakeMediaSize: "empty" } },
   "media-size-error": { messages: 0, query: { fakeMediaSize: "error" } },
