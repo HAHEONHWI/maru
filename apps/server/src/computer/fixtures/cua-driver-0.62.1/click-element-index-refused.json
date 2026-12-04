@@ -1,0 +1,7 @@
+{
+  "status": "refused",
+  "refusal": {
+    "code": "invalid_arguments",
+    "message": "click: unknown argument element_index; accepted: action, button, capture_id, count, debug_image_out, delivery_mode, element_token, from_zoom, modifier, pid, post_action_wait, scope, target, ui_tree_revision, window_id, x, y"
+  }
+}

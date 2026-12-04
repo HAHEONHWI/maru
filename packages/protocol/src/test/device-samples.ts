@@ -243,7 +243,7 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     result: [{ ok: true, text: "permissions guide started" }],
   },
   "computer.call": {
-    params: [{ tool: "mac_list_apps" }, { tool: "mac_click", arguments: { pid: 42, window_id: 7, element_index: 3 } }],
+    params: [{ tool: "mac_list_apps" }, { tool: "mac_click", arguments: { pid: 42, window_id: 7, element_token: "s000000a1:3" } }],
     part: [{ data: "iVBORw0KGgo=" }],
     result: [{ ok: true, text: "{\"apps\":[]}", image: null }, { ok: true, text: "captured", image: "image/png" }],
   },

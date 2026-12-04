@@ -1,0 +1,10 @@
+{
+  "status": "refused",
+  "refusal": {
+    "code": "stale_revision",
+    "message": "ui_tree_revision does not match the current tree of this window; call get_window_state again",
+    "reason": "changed",
+    "expected": 1764800000000000,
+    "current": 1764800000000001
+  }
+}
