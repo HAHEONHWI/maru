@@ -143,6 +143,44 @@ describe("createSelfUpdate", () => {
     ).rejects.toThrow(/does not run as a user service/);
   });
 
+  it("refuses with conflict and the Worker count while Workers run, and leaves them alone", async () => {
+    const runInstaller = vi.fn<SelfUpdateDeps["runInstaller"]>();
+    const fake = deps({ runInstaller, workers: () => 2 });
+    await expect(createSelfUpdate(fake)("0.2.0")).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(createSelfUpdate(fake)("0.2.0")).rejects.toThrow(
+      "busy: 2 Workers are running",
+    );
+    await expect(
+      createSelfUpdate(deps({ runInstaller, workers: () => 1 }))("0.2.0"),
+    ).rejects.toThrow("busy: 1 Worker is running");
+    expect(runInstaller).not.toHaveBeenCalled();
+    expect(fake.launched).toEqual([]);
+  });
+
+  it("answers already current and refuses a downgrade before it looks at Workers", async () => {
+    const busy = deps({ workers: () => 3 });
+    await expect(createSelfUpdate(busy)("0.1.0")).resolves.toEqual({
+      from: "0.1.0",
+      to: "0.1.0",
+    });
+    await expect(createSelfUpdate(busy)("0.0.9")).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+  });
+
+  it("installs once the Workers are gone", async () => {
+    let running = 1;
+    const update = createSelfUpdate(deps({ workers: () => running }));
+    await expect(update("0.2.0")).rejects.toMatchObject({ code: "conflict" });
+    running = 0;
+    await expect(update("0.2.0")).resolves.toEqual({
+      from: "0.1.0",
+      to: "0.2.0",
+    });
+  });
+
   it("refuses a second update while one runs", async () => {
     let finish: (value: { code: number; output: string }) => void = () =>
       undefined;

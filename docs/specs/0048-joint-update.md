@@ -15,6 +15,7 @@ In production the desktop app and the paired Maru Server stay on the same releas
 | A 30-minute check on the desktop, on app start, and on wake from sleep | Updating a server that the desktop refuses for being below `minServer` (the connection is not live) |
 | A 30-minute check of `support.json` on the server, logged when a newer release exists | Updating the server by itself without a person |
 | `server.update` on the server, run by the person only | A `maru update` command |
+| `device.update` on a joined device, asked by the primary | Starting `device.update` from the sidebar button (#1378) |
 | One update action in the sidebar button | A new design token |
 | The sidebar button when the app and the server run different versions | |
 | Beta builds of the server (`install.sh --server` with `MARU_CHANNEL=beta`) | |
@@ -43,6 +44,21 @@ The server:
 4. Answers `{ from, to }`, then starts a restart helper apart from itself (`systemd-run --user` on Linux, a detached shell on macOS). The helper restarts the service and waits up to 90 seconds for `GET /healthz` to report `version`. On success it deletes `app.previous/`. Otherwise it moves the new build to `app.failed/`, puts `app.previous/` back, and restarts again.
 
 A second call while an install runs is `conflict`. A server on another computer reached over ssh or a joined address updates through the same method, because the desktop calls it over its live connection.
+
+## `device.update`
+
+Issue: #1377. A joined device does not update itself. Nothing on it checks for a release, so without this request it stays on the version it was installed with.
+
+| | Shape |
+|---|---|
+| params | `{ version }` |
+| result | `{ from, to }` |
+
+It is a device request (spec [0027](0027-maru-server.md)), asked by the primary only, and answered by the joined daemon with the same self-update as `server.update`. The same rules hold: `{ from, to: from }` when the device already runs `version`, `invalid_params` for a lower version or one that is not a release version, `unavailable` for a device not installed by `install.sh --server` or not running as a user service, and `unavailable` with the installer's last line for a failed install, which leaves the device untouched. A Beta version installs from the Beta feed. The restart helper waits for `GET /healthz` on the daemon's own loopback port to report `version`, and puts `app.previous/` back when it does not.
+
+A device that runs Workers answers `conflict` with a message that starts `busy: N Workers are running` and does not install. Its Workers keep running. The check comes after the version and install checks, so an up-to-date device answers `{ from, to: from }` even with Workers.
+
+The device lists `device.update` in `features.report`. Before the primary sends the request, the check in [Feature lists](#feature-lists) applies: a device without it gets "This needs a newer Maru on <device name>. Update Maru there." and is not sent the request. After the restart the daemon reconnects and reports its new version with `features.report`, so `device.list` and the update hint show it.
 
 ## Desktop flow
 
@@ -82,7 +98,7 @@ A joined device sends its version with `features.report` (`version`, optional) a
 
 The desktop reads the list with `device.list` each time it reads the server version and keeps joined, unrevoked devices with a version in the snapshot as `devices`. The rows come from `sidebarUpdate(snapshot)`, a list ordered app, server, joined devices.
 
-Each row has one state: ready to update, downloading with the percent, updating, waiting for the device to update itself (a joined device, with its last seen time), or failed with the reason (shown on the row the click started). An offline device shows "Offline" and its last seen time. One press keeps the order of this spec: the server first, then the app. Joined devices update themselves, so they are listed but never started from the button. When only joined devices are behind, the button is shown with `aria-disabled` and a press does nothing. A forced update hides the button and the list.
+Each row has one state: ready to update, downloading with the percent, updating, behind (a joined device, with its last seen time), or failed with the reason (shown on the row the click started). An offline device shows "Offline" and its last seen time. One press keeps the order of this spec: the server first, then the app. Joined devices are updated with `device.update`, but the button does not start it yet (#1378). When only joined devices are behind, the button is shown with `aria-disabled` and a press does nothing. A forced update hides the button and the list.
 
 ## Feature lists
 
@@ -108,4 +124,5 @@ Issue: #1184. The app, the server, and joined devices update at different times,
 - Server: `startReleaseCheck` with fake timers (start, 30 minutes, stop, failed read). `createSelfUpdate` with a fake installer (success, already current, failed install leaves no restart, downgrade, no install, no service, busy). The restart helper with a fake `curl` (success drops `app.previous`, timeout puts it back). `server.update` dispatch: a paired app and the CLI run it, a bot and a joined computer are refused.
 - Installer: `MARU_SERVER_KEEP_PREVIOUS=1` keeps `app.previous`.
 - Feature lists: the server's `app.version` answer lists its handlers and events; `features.report` is refused for anyone but a joined device; the primary refuses a device request the device did not list, by device name, without sending it, and maps `unknown_method` from a device with no list to the same sentence. The desktop client refuses a method the server does not list without sending it and maps `unknown_method` from a server with no list to `FeatureMissingError`; the Notes pane shows one update-needed notice and no raw error. The client reports its events only to a server that lists `features.report`, and the server then sends it no other event kind. The Notes pane does not call a server whose list lacks `vault.call`. A message of an unknown kind becomes the muted line and the rest of the conversation still loads.
+- Joined device: `device.update` through the request table with a fake installer (success, already current, failed install with no restart, downgrade, no install, no service, busy with Workers). The primary refuses `device.update` for a device whose list lacks it, by device name, without sending it.
 - Desktop: the updater checks on start, every 30 minutes, and on wake (fake timers). The joint update calls the server first, then `quitAndInstall`. A fake server failure and a server that never returns both leave `quitAndInstall` uncalled. A server that is behind updates from the sidebar button. The hint lists the app, the server, and joined devices that are behind, with an offline device and a failure reason, and lists nothing for a forced update (`sidebar-update.test.ts`). A joined device reports its version after `hello`, and `device.list` keeps it while the device is offline. A server that is ahead starts a check at once. The button appears for a mismatch either way, shows the failure reason in its dialog, and stays hidden when versions match or an update is forced.

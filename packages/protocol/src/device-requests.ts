@@ -1,6 +1,6 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { execAskParams, execAskPart, execResult } from "./exec.js";
-import { SECRET_VALUE_MAX, usageAgentName, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
+import { SECRET_VALUE_MAX, releaseVersion, usageAgentName, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
 import { DEVICE_WORK_REQUESTS } from "./device-work.js";
 import { COMPUTER_DEVICE_REQUESTS } from "./computer.js";
 import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Fields, type Infer, type Issue, type Schema } from "./schema.js";
@@ -39,6 +39,11 @@ export const DEVICE_REQUESTS = {
     params: object({}, { count: integer({ min: 0, max: 16 }) }),
     part: object({ index: integer({ min: 0, max: 15 }) }),
     result: object({ device: id, time: timestamp }),
+  },
+  "device.update": {
+    params: object({ version: releaseVersion }),
+    part: object({}),
+    result: object({ from: releaseVersion, to: releaseVersion }),
   },
   "import.files": {
     params: object({ source: importSourceName }, { from: string({ min: 1, max: 4096 }) }),
