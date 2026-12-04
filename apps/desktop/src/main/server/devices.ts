@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { ShellExec } from '@chaeyn/maru-runner'
-import { FeatureMissingError, type Device, type EventFrame, type Move } from '@chaeyn/maru-protocol'
+import {
+  FeatureMissingError,
+  type Device,
+  type EventFrame,
+  type Machine,
+  type MachinePart,
+  type Move,
+} from '@chaeyn/maru-protocol'
 import type { MaruServerReach } from '../../shared/connection'
 import {
   handoverOf,
@@ -22,6 +29,8 @@ import {
   type ServerDeviceRename,
   type ServerDeviceResult,
   type ServerDevicesSnapshot,
+  type ServerMachine,
+  type ServerMachinePart,
 } from '../../shared/server-devices'
 import { MaruServerCallError } from './client'
 import { readTally, runOldMain, sendTestMessage } from './primary'
@@ -33,6 +42,8 @@ export type ServerDevicesService = {
   add(input: ServerDeviceAdd): Promise<ServerDeviceResult>
   rename(input: ServerDeviceRename): Promise<ServerDeviceResult>
   revoke(id: string): Promise<ServerDeviceResult>
+  revokeMachine(id: string): Promise<ServerDeviceResult>
+  stopDaemon(id: string): Promise<ServerDeviceResult>
   check(input: MainDeviceCheckInput): Promise<MainDeviceOutcome<{ check: MainDeviceCheck }>>
   move(input: MainDeviceMoveInput): Promise<MainDeviceOutcome<{ move: Move }>>
   reconnect(input: { move: string; reach: MaruServerReach }): Promise<MainDeviceOutcome>
@@ -67,11 +78,38 @@ function failure(error: unknown): ServerDeviceResult {
   return { ok: false, error: errorText(error), problem: null }
 }
 
+function toMachinePart(part: MachinePart): ServerMachinePart {
+  return {
+    id: part.id,
+    kind: part.kind,
+    lastSeenAt: part.lastSeenAt,
+    state: part.state ?? null,
+    version: part.version ?? null,
+    sshAlias: part.sshAlias ?? null,
+  }
+}
+
+function toServerMachine(machine: Machine, self: string | null): ServerMachine {
+  return {
+    id: machine.id,
+    name: machine.name,
+    merged: machine.merged,
+    state: machine.state ?? null,
+    version: machine.version ?? null,
+    self: self !== null && (machine.app?.id === self || machine.daemon?.id === self),
+    app: machine.app ? toMachinePart(machine.app) : null,
+    daemon: machine.daemon ? toMachinePart(machine.daemon) : null,
+  }
+}
+
 export function createServerDevicesService(deps: ServerDevicesServiceDeps): ServerDevicesService {
   const { source } = deps
   const newKey = deps.newId ?? randomUUID
   const listeners = new Set<(snapshot: ServerDevicesSnapshot) => void>()
   const rows = new Map<string, Device>()
+  let machineRows: readonly Machine[] | null = null
+  let machinesSupported = true
+  let machineRefresh = 0
   let loaded = false
   let error: string | null = null
   let loading = false
@@ -108,12 +146,25 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
       .sort((a, b) => Number(b.kind === 'primary') - Number(a.kind === 'primary'))
   }
 
+  const machinesView = (): ServerMachine[] | null => {
+    if (machineRows === null) return null
+    const self = deps.server.stored()?.device ?? null
+    return machineRows
+      .map((machine) => toServerMachine(machine, self))
+      .sort((a, b) => Number(b.daemon?.kind === 'primary') - Number(a.daemon?.kind === 'primary'))
+  }
+
   const snapshot = (): ServerDevicesSnapshot => {
     if (source.url() === null) return { state: 'off' }
     if (!source.isConnected()) {
-      return { state: 'offline', devices: loaded ? view() : null, main: main() }
+      return {
+        state: 'offline',
+        devices: loaded ? view() : null,
+        machines: loaded ? machinesView() : null,
+        main: main(),
+      }
     }
-    if (loaded) return { state: 'ready', devices: view(), main: main() }
+    if (loaded) return { state: 'ready', devices: view(), machines: machinesView(), main: main() }
     if (error !== null && !loading) return { state: 'failed', error }
     return { state: 'loading' }
   }
@@ -133,19 +184,54 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
     emit()
   }
 
+  const fetchMachines = async (): Promise<readonly Machine[] | null> => {
+    try {
+      const result = await source.call('machine.list', {})
+      machinesSupported = true
+      return result.machines
+    } catch (failed) {
+      if (failed instanceof FeatureMissingError) {
+        machinesSupported = false
+        return null
+      }
+      throw failed
+    }
+  }
+
+  const refreshMachines = async () => {
+    if (!machinesSupported || !source.isConnected()) return
+    const run = generation
+    const serial = ++machineRefresh
+    try {
+      const next = await fetchMachines()
+      if (run !== generation || serial !== machineRefresh) return
+      machineRows = next
+      emit()
+    } catch (failed) {
+      if (run !== generation) return
+      deps.log?.(`machine.list failed: ${errorText(failed)}`)
+    }
+  }
+
   const hydrate = async () => {
     generation += 1
     const run = generation
     loading = true
+    machinesSupported = true
     emit()
     try {
-      const [result, status] = await Promise.all([
+      const [result, status, machines] = await Promise.all([
         source.call('device.list', {}),
         source.call('primary.status', {}).catch(() => ({ move: null })),
+        fetchMachines().catch((failed) => {
+          deps.log?.(`machine.list failed: ${errorText(failed)}`)
+          return null
+        }),
       ])
       if (run !== generation) return
       rows.clear()
       for (const device of result.devices) rows.set(device.id, device)
+      machineRows = machines
       move = status.move
       loaded = true
       loading = false
@@ -164,6 +250,8 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
     if (source.url() === null) {
       generation += 1
       rows.clear()
+      machineRows = null
+      machinesSupported = true
       loaded = false
       loading = false
       error = null
@@ -179,8 +267,10 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
   }
 
   const handleEvent = (frame: EventFrame) => {
-    if (frame.event === 'device') upsert(frame.data)
-    else if (frame.event === 'move') {
+    if (frame.event === 'device') {
+      upsert(frame.data)
+      if (loaded) void refreshMachines()
+    } else if (frame.event === 'move') {
       move = frame.data
       emit()
     } else if (frame.event === 'reset' && source.isConnected()) void hydrate()
@@ -207,7 +297,10 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
           host: input.host,
           key: newKey(),
         })
-        if (result.kind === 'ssh') upsert(result.device)
+        if (result.kind === 'ssh') {
+          upsert(result.device)
+          await refreshMachines()
+        }
         return { ok: true }
       } catch (failed) {
         if (failed instanceof MaruServerCallError && failed.code === 'unavailable') {
@@ -221,6 +314,7 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
       if (refused) return refused
       try {
         upsert(await source.call('device.rename', { ...input, key: newKey() }))
+        await refreshMachines()
         return { ok: true }
       } catch (failed) {
         return failure(failed)
@@ -233,6 +327,29 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
         await source.call('device.revoke', { id, key: newKey() })
         const row = rows.get(id)
         if (row) upsert({ ...row, revoked: true })
+        await refreshMachines()
+        return { ok: true }
+      } catch (failed) {
+        return failure(failed)
+      }
+    },
+    async revokeMachine(id) {
+      const refused = offline()
+      if (refused) return refused
+      try {
+        await source.call('machine.revoke', { id, key: newKey() })
+        await refreshMachines()
+        return { ok: true }
+      } catch (failed) {
+        return failure(failed)
+      }
+    },
+    async stopDaemon(id) {
+      const refused = offline()
+      if (refused) return refused
+      try {
+        await source.call('machine.daemon.stop', { id, key: newKey() })
+        await refreshMachines()
         return { ok: true }
       } catch (failed) {
         return failure(failed)

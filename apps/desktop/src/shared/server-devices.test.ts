@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   canBecomeMain,
+  canMachineBecomeMain,
   handoverOf,
+  machineMoveDevice,
+  machineRenameTarget,
   oldMainWay,
   parseDeviceAdd,
   parseDeviceRename,
@@ -10,6 +13,7 @@ import {
   probeFailure,
   serverLocations,
   type ServerDevice,
+  type ServerMachine,
 } from './server-devices'
 
 const device = (patch: Partial<ServerDevice>): ServerDevice => ({
@@ -124,5 +128,76 @@ describe('server devices', () => {
       { id: 'device:p', device: 'p', kind: 'primary', label: 'home-server' },
       { id: 'device:s', device: 's', kind: 'ssh', label: 'Build box' },
     ])
+  })
+
+  it('derives main-move eligibility and rename target from a machine', () => {
+    const machine = (patch: Partial<ServerMachine>): ServerMachine => ({
+      id: 'm',
+      name: 'mac',
+      merged: false,
+      state: 'online',
+      version: null,
+      self: false,
+      app: null,
+      daemon: null,
+      ...patch,
+    })
+    const joined = machine({
+      merged: true,
+      app: {
+        id: 'a',
+        kind: 'client',
+        lastSeenAt: null,
+        state: 'online',
+        version: null,
+        sshAlias: null,
+      },
+      daemon: {
+        id: 'd',
+        kind: 'joined',
+        lastSeenAt: null,
+        state: 'online',
+        version: null,
+        sshAlias: null,
+      },
+    })
+    const offlineJoined = machine({
+      daemon: {
+        id: 'd',
+        kind: 'joined',
+        lastSeenAt: null,
+        state: 'offline',
+        version: null,
+        sshAlias: null,
+      },
+    })
+    const appOnly = machine({
+      app: {
+        id: 'a',
+        kind: 'client',
+        lastSeenAt: null,
+        state: 'online',
+        version: null,
+        sshAlias: null,
+      },
+    })
+    const ssh = machine({
+      daemon: {
+        id: 's',
+        kind: 'ssh',
+        lastSeenAt: null,
+        state: null,
+        version: null,
+        sshAlias: 'gpu',
+      },
+    })
+    expect(canMachineBecomeMain(joined)).toBe(true)
+    expect(canMachineBecomeMain(offlineJoined)).toBe(false)
+    expect(canMachineBecomeMain(appOnly)).toBe(false)
+    expect(canMachineBecomeMain(ssh)).toBe(true)
+    expect(machineRenameTarget(joined)).toBe('d')
+    expect(machineRenameTarget(appOnly)).toBe('a')
+    expect(machineMoveDevice(ssh)).toMatchObject({ id: 's', kind: 'ssh', sshAlias: 'gpu' })
+    expect(machineMoveDevice(appOnly)).toBeNull()
   })
 })

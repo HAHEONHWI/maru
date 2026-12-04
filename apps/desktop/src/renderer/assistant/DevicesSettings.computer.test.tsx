@@ -77,6 +77,8 @@ function devicesApi(statuses: Record<string, DeviceComputer[]>) {
     add: vi.fn(),
     rename: vi.fn(),
     revoke: vi.fn(),
+    revokeMachine: vi.fn(),
+    stopDaemon: vi.fn(),
     check: vi.fn(),
     move: vi.fn(),
     reconnect: vi.fn(),

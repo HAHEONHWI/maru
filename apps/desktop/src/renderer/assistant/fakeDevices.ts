@@ -5,6 +5,8 @@ import type {
   ServerDevice,
   ServerDevicesApi,
   ServerDevicesSnapshot,
+  ServerMachine,
+  ServerMachinePart,
 } from '../../shared/server-devices'
 
 export type FakeDevicesMode =
@@ -16,8 +18,92 @@ export type FakeDevicesMode =
   | 'moved-far'
   | 'computer'
   | 'computer-ready'
+  | 'merged'
+  | 'app-only'
+  | 'cua-warning'
+  | 'unmerged'
 
 const AT = '2026-01-02T03:04:05.000Z'
+const VERSION = '20261204.1.0'
+
+const part = (
+  patch: Partial<ServerMachinePart> & Pick<ServerMachinePart, 'id' | 'kind'>,
+): ServerMachinePart => ({
+  lastSeenAt: AT,
+  state: 'online',
+  version: VERSION,
+  sshAlias: null,
+  ...patch,
+})
+
+const PRIMARY_MACHINE: ServerMachine = {
+  id: 'm-primary',
+  name: 'Home server',
+  merged: false,
+  state: 'online',
+  version: VERSION,
+  self: false,
+  app: null,
+  daemon: part({ id: 'dev-primary', kind: 'primary' }),
+}
+
+const GPU_MACHINE: ServerMachine = {
+  id: 'm-gpu',
+  name: 'GPU box',
+  merged: false,
+  state: null,
+  version: null,
+  self: false,
+  app: null,
+  daemon: part({ id: 'dev-gpu', kind: 'ssh', state: null, version: null, sshAlias: 'gpu-box' }),
+}
+
+const MERGED_MAC: ServerMachine = {
+  id: 'm-mac',
+  name: 'mac',
+  merged: true,
+  state: 'online',
+  version: VERSION,
+  self: true,
+  app: part({ id: 'dev-app', kind: 'client' }),
+  daemon: part({ id: 'dev-mac', kind: 'joined' }),
+}
+
+const APP_ONLY_MAC: ServerMachine = {
+  id: 'm-app-only',
+  name: 'Maru (desktop)',
+  merged: false,
+  state: 'online',
+  version: VERSION,
+  self: true,
+  app: part({ id: 'dev-app', kind: 'client' }),
+  daemon: null,
+}
+
+const UNMERGED_DAEMON: ServerMachine = {
+  id: 'dev-mac',
+  name: 'mac',
+  merged: false,
+  state: 'online',
+  version: VERSION,
+  self: false,
+  app: null,
+  daemon: part({ id: 'dev-mac', kind: 'joined' }),
+}
+
+function machinesFor(mode: FakeDevicesMode): ServerMachine[] | null {
+  switch (mode) {
+    case 'merged':
+    case 'cua-warning':
+      return [PRIMARY_MACHINE, MERGED_MAC, GPU_MACHINE]
+    case 'app-only':
+      return [PRIMARY_MACHINE, APP_ONLY_MAC]
+    case 'unmerged':
+      return [PRIMARY_MACHINE, UNMERGED_DAEMON, APP_ONLY_MAC]
+    default:
+      return null
+  }
+}
 
 const row = (patch: Partial<ServerDevice> & Pick<ServerDevice, 'id' | 'kind' | 'name'>) => ({
   sshAlias: null,
@@ -96,9 +182,18 @@ export function createFakeDevices(mode: FakeDevicesMode): ServerDevicesApi {
       : null,
     move: null,
   }
-  const snapshot = (): ServerDevicesSnapshot => ({ state: 'ready', devices: DEVICES, main })
+  let machines = machinesFor(mode)
+  const snapshot = (): ServerDevicesSnapshot => ({
+    state: 'ready',
+    devices: DEVICES,
+    machines,
+    main,
+  })
   const push = (move: Move | null) => {
     main = { ...main, move }
+    for (const listener of listeners) listener(snapshot())
+  }
+  const emit = () => {
     for (const listener of listeners) listener(snapshot())
   }
   return {
@@ -106,6 +201,30 @@ export function createFakeDevices(mode: FakeDevicesMode): ServerDevicesApi {
     add: async () => ({ ok: true }),
     rename: async () => ({ ok: true }),
     revoke: async () => ({ ok: true }),
+    revokeMachine: async (id) => {
+      if (machines) {
+        machines = machines.filter((machine) => machine.id !== id)
+        emit()
+      }
+      return { ok: true }
+    },
+    stopDaemon: async (id) => {
+      if (machines) {
+        machines = machines.flatMap((machine) => {
+          if (machine.id !== id) return [machine]
+          if (!machine.app) return []
+          return [
+            {
+              ...machine,
+              merged: false,
+              daemon: null,
+            },
+          ]
+        })
+        emit()
+      }
+      return { ok: true }
+    },
     check: async () => ({ ok: true, check: mode === 'blocked' ? BLOCKED : CHECK }),
     async move() {
       push(moveOf('locked'))
@@ -130,15 +249,28 @@ export function createFakeDevices(mode: FakeDevicesMode): ServerDevicesApi {
       },
     }),
     test: async () => ({ ok: true, reply: 'Hello from GPU box. Everything is here.' }),
-    computer: async (device) => ({
-      ok: true,
-      installed: device === 'dev-laptop' && (mode === 'computer' || mode === 'computer-ready'),
-      version: '0.62.1',
-      pinned: true,
-      accessibility: 'granted',
-      screenRecording: granted ? 'granted' : 'denied',
-      reason: null,
-    }),
+    computer: async (device) => {
+      if (mode === 'cua-warning' && device === 'dev-mac') {
+        return {
+          ok: true,
+          installed: true,
+          version: '0.59.0',
+          pinned: false,
+          accessibility: 'granted',
+          screenRecording: 'granted',
+          reason: null,
+        }
+      }
+      return {
+        ok: true,
+        installed: device === 'dev-laptop' && (mode === 'computer' || mode === 'computer-ready'),
+        version: '0.62.1',
+        pinned: true,
+        accessibility: 'granted',
+        screenRecording: granted ? 'granted' : 'denied',
+        reason: null,
+      }
+    },
     grant: async () => {
       granted = true
       return { ok: true, text: 'permissions guide started' }
@@ -163,7 +295,11 @@ export function fakeDevicesMode(query: URLSearchParams): FakeDevicesMode | null 
     wanted === 'moved' ||
     wanted === 'moved-far' ||
     wanted === 'computer' ||
-    wanted === 'computer-ready'
+    wanted === 'computer-ready' ||
+    wanted === 'merged' ||
+    wanted === 'app-only' ||
+    wanted === 'cua-warning' ||
+    wanted === 'unmerged'
     ? wanted
     : null
 }

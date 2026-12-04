@@ -952,6 +952,8 @@ export class FakeMaruServer {
 
   setMachineId(device: string, machineId: string): void {
     this.#machineIds.set(device, machineId)
+    const row = this.#devices.get(device)
+    if (row) this.#store({ event: 'device', seq: 0, data: row })
   }
 
   #machineMembers(key: string): Device[] {
@@ -967,25 +969,40 @@ export class FakeMaruServer {
       const key = this.#machineIds.get(device.id) ?? device.id
       groups.set(key, [...(groups.get(key) ?? []), device])
     }
-    const part = (device: Device): MachinePart => ({
-      id: device.id,
-      kind: device.kind,
-      lastSeenAt: device.lastSeenAt,
-      ...(device.state === undefined ? {} : { state: device.state }),
-      ...(device.version === undefined ? {} : { version: device.version }),
-    })
+    const connected = (id: string) => [...this.#live].some((live) => live.device === id)
+    const part = (device: Device): MachinePart => {
+      const state =
+        device.kind === 'primary'
+          ? 'online'
+          : device.kind === 'client'
+            ? (device.state ?? (connected(device.id) ? 'online' : 'offline'))
+            : device.state
+      return {
+        id: device.id,
+        kind: device.kind,
+        lastSeenAt: device.lastSeenAt,
+        ...(state === undefined ? {} : { state }),
+        ...(device.version === undefined ? {} : { version: device.version }),
+        ...(device.kind === 'ssh' ? { sshAlias: device.sshAlias } : {}),
+      }
+    }
     return [...groups].map(([key, members]) => {
       const app = members.find((device) => device.kind === 'client') ?? null
       const daemon = members.find((device) => device.kind !== 'client') ?? null
+      const appPart = app === null ? null : part(app)
+      const daemonPart = daemon === null ? null : part(daemon)
       const named = daemon ?? app
       if (named === null) throw new Error('machine without a device')
-      const version = (daemon ?? app)?.version
+      const states = [daemonPart?.state, appPart?.state].filter((s) => s !== undefined)
+      const state = states.includes('online') ? 'online' : states.length > 0 ? 'offline' : undefined
+      const version = daemonPart?.version ?? appPart?.version
       return {
         id: key,
         name: named.name,
         merged: this.#machineIds.has(named.id) && app !== null && daemon !== null,
-        app: app === null ? null : part(app),
-        daemon: daemon === null ? null : part(daemon),
+        app: appPart,
+        daemon: daemonPart,
+        ...(state === undefined ? {} : { state }),
         ...(version === undefined ? {} : { version }),
       }
     })
@@ -2981,8 +2998,20 @@ export class FakeMaruServer {
       }
       case 'machine.list':
         return { ok: true, result: { machines: this.#machines() } }
-      case 'machine.report':
+      case 'machine.report': {
+        const caller = [...this.#live].find((live) => live.socket === this.#caller)
+        if (caller) {
+          this.#machineIds.set(caller.device, request.params.machineId)
+          const row = this.#devices.get(caller.device)
+          if (row) {
+            this.setDevice({
+              ...row,
+              ...(request.params.version === undefined ? {} : { version: request.params.version }),
+            })
+          }
+        }
         return { ok: true, result: {} }
+      }
       case 'machine.revoke':
       case 'machine.daemon.stop': {
         const members = this.#machineMembers(request.params.id)
