@@ -1,0 +1,6 @@
+{
+  "common": ["session", "post_action_wait", "target"],
+  "click": ["pid", "window_id", "element_token", "capture_id", "x", "y", "action", "button", "count", "modifier", "from_zoom", "debug_image_out", "delivery_mode", "scope", "ui_tree_revision"],
+  "type_text": ["pid", "text", "window_id", "element_token", "x", "y", "delay_ms", "scope", "delivery_mode", "ui_tree_revision"],
+  "punctuation_keys": ["=", "-", "]", "[", "'", ";", "\\", ",", "/", ".", "`"]
+}

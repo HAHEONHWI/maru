@@ -10,12 +10,12 @@ describe("desktop CLI detection", () => {
       if (engine.bin === "aside") return Promise.resolve({ code: 0, stdout: "aside 1.2.3\n" });
       return Promise.resolve({ code: 1, stdout: "" });
     };
-    expect(await detectDesktopAgents(installed)).toEqual([
+    expect(await detectDesktopAgents(installed, "darwin")).toEqual([
       { name: "cua-driver", version: "cua-driver 0.62.1", signedIn: null },
       { name: "aside", version: "aside 1.2.3", signedIn: null },
     ]);
     const missing: Runner = () => Promise.resolve({ code: null, stdout: "", checked: ["cua-driver"] });
-    expect(await detectDesktopAgents(missing)).toEqual([]);
+    expect(await detectDesktopAgents(missing, "darwin")).toEqual([]);
   });
 
   it("keeps a found CLI when the other one is missing", async () => {
@@ -23,7 +23,16 @@ describe("desktop CLI detection", () => {
       if (engine.bin === "cua-driver") return Promise.resolve({ code: 0, stdout: "cua-driver 0.62.1\n" });
       return Promise.resolve({ code: 1, stdout: "" });
     };
-    expect(await detectDesktopAgents(run)).toEqual([{ name: "cua-driver", version: "cua-driver 0.62.1", signedIn: null }]);
-    expect(await detectAgents(run)).toEqual([{ name: "cua-driver", version: "cua-driver 0.62.1", signedIn: null }]);
+    expect(await detectDesktopAgents(run, "darwin")).toEqual([{ name: "cua-driver", version: "cua-driver 0.62.1", signedIn: null }]);
+    expect(await detectAgents(run, "darwin")).toEqual([{ name: "cua-driver", version: "cua-driver 0.62.1", signedIn: null }]);
+  });
+
+  it("does not report cua-driver on a device that is not a Mac", async () => {
+    const run: Runner = (engine) => {
+      if (engine.bin === "cua-driver") return Promise.resolve({ code: 0, stdout: "cua-driver 0.62.1\n" });
+      return Promise.resolve({ code: 1, stdout: "" });
+    };
+    expect(await detectDesktopAgents(run, "linux")).toEqual([]);
+    expect(await detectAgents(run, "linux")).toEqual([]);
   });
 });

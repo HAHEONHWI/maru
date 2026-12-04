@@ -1,21 +1,18 @@
 import { CUA_SESSION, type CuaCall } from "./mac-plan.js";
+import { cuaFailure } from "./mac-reply.js";
 
-export type ResolveStep =
-  | { readonly kind: "call"; readonly tool: string; readonly input: Record<string, unknown> }
-  | { readonly kind: "done"; readonly call: CuaCall }
-  | { readonly kind: "fail"; readonly text: string };
+type Fail = { readonly kind: "fail"; readonly text: string };
 
-export function afterApps(stdout: string, code: number, app: string): ResolveStep {
+export function afterApps(stdout: string, code: number, app: string, stderr = ""): { readonly kind: "call"; readonly pid: number; readonly input: Record<string, unknown> } | Fail {
   const pid = pidOf(stdout, app);
-  if (pid !== null) return { kind: "call", tool: "list_windows", input: { session: CUA_SESSION, pid } };
-  if (code !== 0) return { kind: "fail", text: "cua-driver failed" };
-  return { kind: "fail", text: `No running app matches ${app}.` };
+  if (pid !== null) return { kind: "call", pid, input: { session: CUA_SESSION, pid } };
+  return { kind: "fail", text: cuaFailure(stdout, code, stderr) ?? `No running app matches ${app}.` };
 }
 
-export function afterWindows(stdout: string, code: number, app: string, pid: number, includeScreenshot: boolean): ResolveStep {
+export function afterWindows(stdout: string, code: number, app: string, pid: number, includeScreenshot: boolean, stderr = ""): { readonly kind: "done"; readonly call: CuaCall } | Fail {
   const windowId = windowOf(stdout);
   if (windowId === null) {
-    return { kind: "fail", text: code === 0 ? `${app} has no window.` : "cua-driver failed" };
+    return { kind: "fail", text: cuaFailure(stdout, code, stderr) ?? `${app} has no window.` };
   }
   return {
     kind: "done",

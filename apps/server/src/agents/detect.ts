@@ -29,10 +29,10 @@ const SIGNED_IN: Readonly<Record<"signed-in" | "signed-out" | "unknown", boolean
 const running = new WeakMap<DatabaseSync, Promise<Agent[]>>();
 const detected = new WeakSet<DatabaseSync>();
 
-export async function detectAgents(run: Runner): Promise<AgentReport[]> {
+export async function detectAgents(run: Runner, platform: NodeJS.Platform = process.platform): Promise<AgentReport[]> {
   const [found, desktop] = await Promise.all([
     Promise.all(WORKER_ENGINES.map((name) => detectAgent(ENGINES[name], run))),
-    detectDesktopAgents(run),
+    detectDesktopAgents(run, platform),
   ]);
   return [...found.filter((entry) => entry !== null), ...desktop];
 }

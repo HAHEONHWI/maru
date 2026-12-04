@@ -50,19 +50,16 @@ export async function runMacTool(
 
 async function runCua(ctx: DesktopContext, name: string, call: CuaCall): Promise<MacReply> {
   const ran = await capture(ctx, "cua-driver", ["call", call.tool], JSON.stringify(call.input));
-  return parseCuaReply(name, ran.stdout, ran.code);
+  return parseCuaReply(name, ran.stdout, ran.code, ran.stderr);
 }
 
 async function runCuaApp(ctx: DesktopContext, name: string, app: string, includeScreenshot: boolean): Promise<MacReply> {
   const listed = await capture(ctx, "cua-driver", ["call", "list_apps"], JSON.stringify({ session: CUA_SESSION }));
-  const apps = afterApps(listed.stdout, listed.code, app);
+  const apps = afterApps(listed.stdout, listed.code, app, listed.stderr);
   if (apps.kind === "fail") return { ok: false, text: apps.text };
-  if (apps.kind !== "call") return { ok: false, text: "cua-driver failed" };
-  const windows = await capture(ctx, "cua-driver", ["call", apps.tool], JSON.stringify(apps.input));
-  const pid = typeof apps.input["pid"] === "number" ? apps.input["pid"] : 0;
-  const next = afterWindows(windows.stdout, windows.code, app, pid, includeScreenshot);
+  const windows = await capture(ctx, "cua-driver", ["call", "list_windows"], JSON.stringify(apps.input));
+  const next = afterWindows(windows.stdout, windows.code, app, apps.pid, includeScreenshot, windows.stderr);
   if (next.kind === "fail") return { ok: false, text: next.text };
-  if (next.kind !== "done") return { ok: false, text: "cua-driver failed" };
   return runCua(ctx, name, next.call);
 }
 

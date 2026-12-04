@@ -3,28 +3,39 @@ export type MacReply = {
   readonly text: string;
   readonly imageBase64?: string;
   readonly scale?: number;
+  readonly revision?: number;
 };
 
-const IMAGE_KEYS = ["screenshot_base64", "image_base64", "imageBase64", "png_base64", "screenshot"] as const;
+const FAILED = "cua-driver failed";
+const REASON_MAX = 600;
+const IMAGE_KEYS = ["screenshot_png_b64", "screenshot_base64", "image_base64", "imageBase64", "png_base64", "screenshot"] as const;
 
-export function parseCuaReply(name: string, stdout: string, code: number): MacReply {
+export function parseCuaReply(name: string, stdout: string, code: number, stderr = ""): MacReply {
   const row = objectOf(parseJson(stdout.trim()));
-  if (row === null) return plain(stdout, code);
+  if (row === null) return plain(stdout, code, stderr);
   const data = objectOf(row["data"]) ?? row;
   const image = imageOf(data) ?? imageOf(row);
   const scale = scaleOf(data) ?? scaleOf(row);
-  if (name === "screenshot") return screenshotReply(row, code, image, scale);
+  if (name === "screenshot") return screenshotReply(row, code, image, scale, stderr);
   const tree = treeOf(data) ?? treeOf(row);
-  const ok = row["ok"] !== false && row["effect"] !== "refused" && code === 0;
-  if (tree !== null) {
+  const ok = !refused(row) && code === 0;
+  if (tree !== null && ok) {
+    const revision = revisionOf(data) ?? revisionOf(row);
     return {
       ok,
       text: tree,
       ...(image === undefined ? {} : { imageBase64: image }),
       ...(scale === undefined ? {} : { scale }),
+      ...(revision === undefined ? {} : { revision }),
     };
   }
-  return { ok, text: ok ? "ok" : errorText(row) };
+  return { ok, text: ok ? "ok" : errorText(row, stderr) };
+}
+
+export function cuaFailure(stdout: string, code: number, stderr = ""): string | null {
+  const row = objectOf(parseJson(stdout.trim()));
+  if (row === null) return code === 0 ? null : clip(stdout) ?? clip(stderr) ?? FAILED;
+  return refused(row) || code !== 0 ? errorText(row, stderr) : null;
 }
 
 export function parseAsideReply(stdout: string): MacReply {
@@ -86,11 +97,12 @@ function screenshotReply(
   code: number,
   image: string | undefined,
   scale: number | undefined,
+  stderr: string,
 ): MacReply {
-  const ok = row["ok"] !== false && row["effect"] !== "refused" && code === 0 && image !== undefined;
+  const ok = !refused(row) && code === 0 && image !== undefined;
   return {
     ok,
-    text: ok ? "captured" : errorText(row),
+    text: ok ? "captured" : errorText(row, stderr),
     scale: scale ?? 1,
     ...(image === undefined ? {} : { imageBase64: image }),
   };
@@ -100,10 +112,24 @@ function treeOf(row: Record<string, unknown> | null): string | null {
   if (row === null) return null;
   for (const key of ["tree_markdown", "tree", "markdown"]) {
     const value = row[key];
-    if (typeof value === "string") return value;
+    if (typeof value === "string") return withTokens(value, textOf(row["snapshot_id"]));
     if (key === "tree" && value !== undefined && typeof value === "object") return jsonLine(value);
   }
   return elementsText(row["elements"] ?? row["nodes"]);
+}
+
+function withTokens(tree: string, snapshot: string | null): string {
+  if (snapshot === null) return tree;
+  return tree.replace(/^(\s*-\s*)\[(\d+)\]/gm, (_row, lead: string, index: string) => `${lead}[${snapshot}:${index}]`);
+}
+
+function revisionOf(row: Record<string, unknown>): number | undefined {
+  const value = row["ui_tree_revision"];
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+}
+
+function refused(row: Record<string, unknown>): boolean {
+  return row["ok"] === false || row["effect"] === "refused" || row["status"] === "refused" || row["isError"] === true;
 }
 
 function elementsText(value: unknown): string | null {
@@ -139,8 +165,8 @@ function scaleOf(row: Record<string, unknown> | null): number | undefined {
   return undefined;
 }
 
-function plain(stdout: string, code: number): MacReply {
-  if (code !== 0) return { ok: false, text: "cua-driver failed" };
+function plain(stdout: string, code: number, stderr: string): MacReply {
+  if (code !== 0) return { ok: false, text: clip(stdout) ?? clip(stderr) ?? FAILED };
   const text = stdout.trim();
   if (text.length === 0 || text.length > 4_000 || looksLikeBase64(text)) {
     return { ok: false, text: "cua-driver returned no result" };
@@ -152,11 +178,21 @@ function looksLikeBase64(text: string): boolean {
   return text.length > 200 && /^[A-Za-z0-9+/=\s]+$/.test(text);
 }
 
-function errorText(row: Record<string, unknown>): string {
-  const data = objectOf(row["data"]);
-  const message = typeof data?.["message"] === "string" ? data["message"] : typeof row["message"] === "string" ? row["message"] : "";
-  if (message.length > 0 && message.length <= 200 && !message.includes("\n")) return message;
-  return "cua-driver failed";
+function errorText(row: Record<string, unknown>, stderr: string): string {
+  for (const place of [objectOf(row["refusal"]), objectOf(row["error"]), objectOf(row["data"]), row]) {
+    if (place === null) continue;
+    const message = textOf(place["message"]) ?? textOf(place["detail"]) ?? textOf(place["error"]) ?? textOf(place["reason"]);
+    if (message === null) continue;
+    const code = textOf(place["code"]);
+    return clip(code === null || message.includes(code) ? message : `${code}: ${message}`) ?? FAILED;
+  }
+  return clip(stderr) ?? FAILED;
+}
+
+function clip(text: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || looksLikeBase64(trimmed)) return null;
+  return trimmed.length <= REASON_MAX ? trimmed : `${trimmed.slice(0, REASON_MAX)}…`;
 }
 
 function jsonLine(value: unknown): string {

@@ -14,8 +14,7 @@ export type MacPlan =
 const INTEGER = { type: "integer", minimum: 0 } as const;
 const PID = { ...INTEGER, description: "The app's pid from mac_list_apps." } as const;
 const WINDOW = { ...INTEGER, description: "The window_id from mac_list_windows." } as const;
-const ELEMENT_INDEX = { ...INTEGER, description: "The element_index from the latest mac_get_window_state of this window." } as const;
-const ELEMENT_TOKEN = { type: "string", minLength: 1, maxLength: 80, description: "The element_token from the latest mac_get_window_state, when it lists tokens." } as const;
+const ELEMENT_TOKEN = { type: "string", minLength: 1, maxLength: 80, description: "The element_token from the latest mac_get_window_state of this window, such as s000000a1:14." } as const;
 const COORD = { type: "number", description: "Screen point, only when the window state has no element for the target." } as const;
 const IN_USE_OK = { type: "boolean", description: "True only after the person said you may act while they use this Mac." } as const;
 
@@ -36,7 +35,7 @@ export const MAC_TOOLS: readonly MacTool[] = [
   tool(
     "mac_get_window_state",
     "read",
-    "Read one window as an accessibility tree. Each element has an element_index (or element_token) for mac_click and mac_type_text. Read again after every action, because indexes change.",
+    "Read one window as an accessibility tree. Each element row starts with its element_token in brackets, such as [s000000a1:14], for mac_click and mac_type_text. Read again after every action, because tokens change.",
     { pid: PID, window_id: WINDOW },
     ["pid", "window_id"],
   ),
@@ -44,20 +43,20 @@ export const MAC_TOOLS: readonly MacTool[] = [
   tool(
     "mac_click",
     "write",
-    "Click an element of a window by element_index (or element_token). Use x and y only when the window state has no element for the target.",
-    { pid: PID, window_id: WINDOW, element_index: ELEMENT_INDEX, element_token: ELEMENT_TOKEN, x: COORD, y: COORD, in_use_ok: IN_USE_OK },
+    "Click an element of a window by its element_token. Use x and y only when the window state has no element for the target.",
+    { pid: PID, window_id: WINDOW, element_token: ELEMENT_TOKEN, x: COORD, y: COORD, in_use_ok: IN_USE_OK },
   ),
   tool(
     "mac_type_text",
     "write",
-    "Type text into an element (pid, window_id, and element_index or element_token), or into the focused field when no element is given.",
-    { text: { type: "string", minLength: 1, maxLength: 20_000 }, pid: PID, window_id: WINDOW, element_index: ELEMENT_INDEX, element_token: ELEMENT_TOKEN, in_use_ok: IN_USE_OK },
+    "Type text into an element (pid, window_id, and element_token), or into the focused field when no element is given.",
+    { text: { type: "string", minLength: 1, maxLength: 20_000 }, pid: PID, window_id: WINDOW, element_token: ELEMENT_TOKEN, in_use_ok: IN_USE_OK },
     ["text"],
   ),
   tool(
     "mac_hotkey",
     "write",
-    "Press a key or a combination, such as [\"cmd\", \"s\"] or [\"escape\"]. Return and Enter can send, so they ask the person first.",
+    "Press a key or a combination, such as [\"cmd\", \"s\"], [\"escape\"], or [\"=\"]. Punctuation keys are the character itself or its name, such as equal or comma. Return and Enter can send, so they ask the person first.",
     { keys: { type: "array", items: { type: "string", minLength: 1, maxLength: 20 }, minItems: 1, maxItems: 5 }, in_use_ok: IN_USE_OK },
     ["keys"],
   ),
@@ -86,6 +85,26 @@ export function macCallEffect(name: string, args: Readonly<Record<string, unknow
 const APP_PATTERN = /^[A-Za-z0-9 ._-]{1,64}$/;
 const TOKEN_PATTERN = /^[A-Za-z0-9:_-]{1,80}$/;
 const KEY_PATTERN = /^[A-Za-z0-9_-]{1,20}$/;
+const PUNCTUATION: ReadonlySet<string> = new Set(["=", "-", ",", ".", "/", ";", "'", "[", "]", "\\", "`"]);
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  equal: "=",
+  equals: "=",
+  minus: "-",
+  hyphen: "-",
+  comma: ",",
+  period: ".",
+  dot: ".",
+  slash: "/",
+  semicolon: ";",
+  quote: "'",
+  apostrophe: "'",
+  leftbracket: "[",
+  rightbracket: "]",
+  backslash: "\\",
+  grave: "`",
+  backtick: "`",
+};
+const USE_TOKEN = "Use element_token from mac_get_window_state.";
 const DESKTOP = { kind: "desktop", display_id: "primary" } as const;
 
 export function planMacCall(name: string, raw: unknown): MacPlan {
@@ -120,6 +139,7 @@ export function planMacCall(name: string, raw: unknown): MacPlan {
 }
 
 function click(args: Record<string, unknown>): MacPlan {
+  if (args["element_index"] !== undefined) return refuse(USE_TOKEN);
   const element = elementOf(args);
   if (element === "bad") return refuse("element_token has characters a token never has.");
   if (element !== null) {
@@ -129,13 +149,14 @@ function click(args: Record<string, unknown>): MacPlan {
   }
   const x = point(args["x"]);
   const y = point(args["y"]);
-  if (x === null || y === null) return refuse("mac_click needs an element_index from mac_get_window_state, or x and y.");
+  if (x === null || y === null) return refuse("mac_click needs an element_token from mac_get_window_state, or x and y.");
   return cua("click", { x, y, target: DESKTOP, delivery_mode: "foreground" }, "done");
 }
 
 function typeText(args: Record<string, unknown>): MacPlan {
   const text = typeof args["text"] === "string" ? args["text"] : "";
   if (text.length === 0 || text.length > 20_000) return refuse("mac_type_text needs text of at most 20,000 characters.");
+  if (args["element_index"] !== undefined) return refuse(USE_TOKEN);
   const element = elementOf(args);
   if (element === "bad") return refuse("element_token has characters a token never has.");
   if (element === null) return cua("type_text", { text, target: DESKTOP, delivery_mode: "foreground" }, "done");
@@ -146,12 +167,20 @@ function typeText(args: Record<string, unknown>): MacPlan {
 
 function hotkey(args: Record<string, unknown>): MacPlan {
   const keys = Array.isArray(args["keys"]) ? args["keys"] : [];
-  if (keys.length === 0 || keys.length > 5 || !keys.every((key) => typeof key === "string" && KEY_PATTERN.test(key))) {
-    return refuse("mac_hotkey needs one to five key names, such as [\"cmd\", \"s\"].");
+  const names = keys.map(keyName);
+  if (names.length === 0 || names.length > 5 || !names.every((name): name is string => name !== null)) {
+    return refuse("mac_hotkey needs one to five key names, such as [\"cmd\", \"s\"] or [\"=\"].");
   }
-  const names = keys.map((key) => String(key).toLowerCase());
   if (names.length === 1) return cua("press_key", { key: names[0], target: DESKTOP, delivery_mode: "foreground" }, "done");
   return cua("hotkey", { keys: names, target: DESKTOP, delivery_mode: "foreground" }, "done");
+}
+
+function keyName(key: unknown): string | null {
+  if (typeof key !== "string") return null;
+  if (PUNCTUATION.has(key)) return key;
+  if (!KEY_PATTERN.test(key)) return null;
+  const lower = key.toLowerCase();
+  return KEY_NAMES[lower.replace(/[_-]/g, "")] ?? lower;
 }
 
 function cua(tool: string, input: Record<string, unknown>, reply: "json" | "tree" | "image" | "done"): MacPlan {
@@ -168,9 +197,7 @@ function windowOf(args: Record<string, unknown>): { pid: number; window_id: numb
   return pid === null || windowId === null ? null : { pid, window_id: windowId };
 }
 
-function elementOf(args: Record<string, unknown>): { element_index: number } | { element_token: string } | "bad" | null {
-  const index = whole(args["element_index"]);
-  if (index !== null) return { element_index: index };
+function elementOf(args: Record<string, unknown>): { element_token: string } | "bad" | null {
   const token = args["element_token"];
   if (typeof token !== "string" || token.length === 0) return null;
   const bare = token.startsWith("@") ? token.slice(1) : token;
