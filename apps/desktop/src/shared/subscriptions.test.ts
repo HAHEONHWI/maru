@@ -1,6 +1,7 @@
 import type { Account } from '@chaeyn/maru-protocol'
 import { describe, expect, it } from 'vitest'
 import {
+  SUBSCRIPTION_ENGINE_LIST,
   SUBSCRIPTION_ENGINES,
   engineCliState,
   accountKindLabel,
@@ -674,35 +675,17 @@ describe('signInRowView', () => {
     expect(signInJsonSecrets('not json')).toEqual([])
   })
 
-  it('defines the Cursor CLI as a link-only device sign-in with an API key route', () => {
-    expect(SUBSCRIPTION_ENGINES.cursor).toMatchObject({
-      label: 'Cursor CLI',
-      storage: 'agent',
-      signIn: 'device-link',
-      codePaste: null,
-      reportsStatus: true,
-      onDeviceCommand: 'cursor-agent login',
-    })
-    expect(SUBSCRIPTION_ENGINES.cursor.apiKey?.hint).toContain('Cursor API key')
-    const grouped = groupSubscriptions([
-      {
-        serverId: 'mac',
-        deviceName: 'This Mac',
-        account: {
-          kind: 'subscription',
-          id: 'primary',
-          label: 'Cursor CLI',
-          engine: 'cursor',
-          status: 'signed-out',
-          skipUntil: null,
-          error: null,
-        },
-      },
+  it('lists Grok Build as the one Grok engine, with an API key route and no Cursor CLI', () => {
+    expect(SUBSCRIPTION_ENGINE_LIST.filter((spec) => /grok|cursor/i.test(spec.label))).toEqual([
+      SUBSCRIPTION_ENGINES.grok,
     ])
-    expect(grouped.map((g) => [g.provider, g.statusLabel])).toEqual([['cursor', 'Signed out']])
-    expect(grouped[0]?.devices[0]?.action).toBe('sign-in')
-    expect(grouped[0]?.devices[0]?.canUseApiKey).toBe(true)
-    expect(needsBackupAccount(grouped)).toBe(false)
+    expect(SUBSCRIPTION_ENGINES.grok).toMatchObject({
+      label: 'Grok Build',
+      storage: 'agent',
+      signIn: 'device-code',
+      onDeviceCommand: 'grok login',
+    })
+    expect(SUBSCRIPTION_ENGINES.grok.apiKey).not.toBeNull()
   })
 })
 

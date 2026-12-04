@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
+  engineName,
   HTTP_PROVIDERS,
   id as protocolId,
   parse,
@@ -36,7 +37,6 @@ import {
   type ChatGptFailureReason,
   type ConnectedServerSummary,
   type DeviceSignInEngine,
-  type EngineSignInVariant,
   type ServerAccountEntry,
   type SignInNotice,
   type SignInNoticeText,
@@ -108,16 +108,23 @@ export const ACCOUNT_TEST_MS = 15 * 1000
 export const CODEX_WAIT_MS = 35 * 1000
 export const CODEX_KEY_MS = 35 * 1000
 
-export function signInPhaseOf(
-  result: Result<'account.signIn'>,
-  variant?: EngineSignInVariant,
-): SignInPhase {
+export function signInPhaseOf(result: Result<'account.signIn'>): SignInPhase {
   if (result.userCode !== undefined) {
     return { phase: 'waiting-for-browser', url: result.url, code: result.userCode }
   }
-  return variant === 'device-link'
-    ? { phase: 'waiting-for-browser', url: result.url }
-    : { phase: 'waiting-for-code', url: result.url }
+  return { phase: 'waiting-for-code', url: result.url }
+}
+
+function currentAgents(agents: readonly Agent[]): Agent[] {
+  const current = agents.filter((agent) => engineName(agent.name) === agent.name)
+  const seen = new Set(current.map((agent) => `${agent.device}\u0000${agent.name}`))
+  return [
+    ...current,
+    ...agents
+      .filter((agent) => engineName(agent.name) !== agent.name)
+      .map((agent) => ({ ...agent, name: engineName(agent.name) }))
+      .filter((agent) => !seen.has(`${agent.device}\u0000${agent.name}`)),
+  ]
 }
 
 export function deriveServerDeviceName(url: string | null, platform: string): string {
@@ -380,6 +387,7 @@ export function createServerAccountsService(
         connected: state.source.isConnected(),
       })
       for (const account of state.accounts.values()) {
+        if (account.kind === 'subscription' && isAgentStorageEngine(account.engine)) continue
         const cliEngine =
           account.kind === 'subscription'
             ? account.engine
@@ -487,7 +495,7 @@ export function createServerAccountsService(
         ) {
           return
         }
-        state.agents = [...result.agents]
+        state.agents = currentAgents(result.agents)
         emit()
       })
       .catch(() => undefined)
@@ -538,7 +546,7 @@ export function createServerAccountsService(
     }
     if (frame.event === 'agent') {
       state.agentVersion += 1
-      state.agents = [...frame.data.agents]
+      state.agents = currentAgents(frame.data.agents)
       let emitted = false
       if (state.primaryId !== null) {
         for (const spec of AGENT_ENGINE_SPECS) {
@@ -608,8 +616,6 @@ export function createServerAccountsService(
           advanceSignIn(state, open, { phase: 'waiting-for-code', url })
         } else if (phase === 'waiting-for-browser' && url && userCode) {
           advanceSignIn(state, open, { phase: 'waiting-for-browser', url, code: userCode })
-        } else if (phase === 'waiting-for-browser' && url && spec.signIn === 'device-link') {
-          advanceSignIn(state, open, { phase: 'waiting-for-browser', url })
         }
       }
       return
@@ -834,7 +840,7 @@ export function createServerAccountsService(
               return
             }
             if (result.signIn && entry.server) entry.server.signInId = result.signIn
-            const phase = signInPhaseOf(result, spec.signIn)
+            const phase = signInPhaseOf(result)
             if (spec.signIn === 'device-code' && phase.phase !== 'waiting-for-browser') {
               advanceSignIn(state, entry, {
                 phase: 'failed',
@@ -849,7 +855,7 @@ export function createServerAccountsService(
             })
             if (
               agentEngine &&
-              (spec.signIn === 'device-code' || spec.signIn === 'device-link') &&
+              spec.signIn === 'device-code' &&
               phase.phase === 'waiting-for-browser'
             ) {
               void waitForDeviceEngine(state, entry, accountId, agentEngine)
@@ -1262,7 +1268,7 @@ export function createServerAccountsService(
               engine: input.engine,
             })
           }
-          const matched = result.agents.find(
+          const matched = currentAgents(result.agents).find(
             (agent) => agent.device === deviceId && agent.name === input.engine,
           )
           if (matched?.signedIn !== true) {
@@ -1359,7 +1365,7 @@ export function createServerAccountsService(
             if (refreshed && state.agentVersion === agentVersion) {
               state.agents = [
                 ...state.agents.filter((agent) => agent.device !== deviceId),
-                ...refreshed.agents,
+                ...currentAgents(refreshed.agents),
               ]
             }
             const detected = agentOf(state, input.engine)

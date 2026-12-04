@@ -133,10 +133,6 @@ export const models = defineMessages(
     'models.engine.antigravity.codePlaceholder': 'Paste the code or landing-page URL',
     'models.engine.antigravity.hint':
       'Sign in to Antigravity in your browser, then paste the authorization code or landing-page URL.',
-    'models.engine.cursor.addNote':
-      'Maru uses the Cursor CLI on {device}. After you add it, select Sign in or Use an API key.',
-    'models.engine.cursor.keyHint':
-      'Paste a Cursor API key for the Cursor CLI on {device}. Sent directly to the server and never stored by Maru.',
 
     'models.signIn.finishInBrowser': 'Finish in your browser',
     'models.signIn.preparing': 'Preparing…',
@@ -452,10 +448,6 @@ export const models = defineMessages(
     'models.engine.antigravity.codePlaceholder': '코드 또는 랜딩 페이지 URL 붙여넣기',
     'models.engine.antigravity.hint':
       '브라우저에서 Antigravity에 로그인한 뒤 인증 코드나 랜딩 페이지 URL을 붙여넣으세요.',
-    'models.engine.cursor.addNote':
-      'Maru는 {device}의 Cursor CLI를 사용해요. 추가한 뒤 로그인 또는 API 키 사용을 선택하세요.',
-    'models.engine.cursor.keyHint':
-      '{device}의 Cursor CLI에 쓸 Cursor API 키를 붙여넣으세요. 서버로 바로 보내고 Maru에는 저장하지 않아요.',
 
     'models.signIn.finishInBrowser': '브라우저에서 마무리하세요',
     'models.signIn.preparing': '준비 중…',

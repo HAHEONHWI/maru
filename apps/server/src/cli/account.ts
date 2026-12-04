@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import type { Account, SignInPhase, UsageWindow } from "@chaeyn/maru-protocol";
-import { AGENT_ENGINES, HTTP_PROVIDERS, SIGN_IN_ENGINES } from "@chaeyn/maru-protocol";
+import { AGENT_ENGINES, HTTP_PROVIDERS, SIGN_IN_ENGINES, engineName } from "@chaeyn/maru-protocol";
 import { derivedAccountLabel, unsignedSignIn } from "../accounts/display-name.js";
 import { acpEngineEntry } from "../engines/acp-engines.js";
 import { ENGINES } from "../engines/worker.js";
+import { CHAT_ENGINES, chatEngineName } from "../providers/agent/engines.js";
 import { UsageError } from "../daemon/errors.js";
 import { readOrCreateHostId, SIGNIN_HOST_ID_FILENAME } from "../daemon/host-id.js";
 import { resolveDataDir } from "../daemon/paths.js";
@@ -39,6 +40,10 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        read an API key and store it; the label defaults to the provider
   account add <id> --engine claude [--label <label>]
                                        add a Claude subscription that uses Claude Code on this server
+  account add --engine antigravity [--label <label>]
+                                       add the signed-in Antigravity CLI of this server as a chat account
+  account add --engine grok [--label <label>]
+                                       add the signed-in Grok Build CLI of this server as a chat account
   account rm <id>                      remove an account and its key
   account rename <id> <label>          change the name an account shows
   account test <id>                    check that the key is accepted
@@ -80,12 +85,6 @@ export const ACCOUNT_USAGE = `  account ls                           list accoun
                                        sign in Antigravity on the primary: open the Google link, paste the code
   account signin <device> --engine antigravity --cancel
                                        end an open Antigravity sign-in
-  account signin <device> --engine cursor
-                                       sign in the Cursor CLI on the primary: show the page, wait
-  account signin <device> --engine cursor --api-key
-                                       seal a Cursor API key read from the terminal for Cursor Workers
-  account signin <device> --engine cursor --cancel
-                                       end an open Cursor CLI sign-in
 `;
 
 const SIGN_IN_TIMEOUT_MS = 90_000;
@@ -204,12 +203,15 @@ function parseAdd(argv: readonly string[]): AccountArgs {
     id = token;
   }
   if (engine !== undefined) {
-    if (id === undefined || provider !== undefined || baseUrl !== undefined) {
+    const agent = AGENT_ENGINES.find((item) => item === engine);
+    const chat = agent === undefined ? null : chatEngineName(agent);
+    const own = chat === null || CHAT_ENGINES[chat].ownId === null ? null : CHAT_ENGINES[chat];
+    const accountId = id ?? own?.ownId ?? undefined;
+    if (accountId === undefined || provider !== undefined || baseUrl !== undefined) {
       throw new UsageError("usage: maru account add <id> --engine claude [--label <label>]");
     }
-    const agent = AGENT_ENGINES.find((item) => item === engine);
     if (agent === undefined) throw new UsageError(`unknown engine ${engine}`);
-    return { action: "add-subscription", id, engine: agent, label: label ?? derivedAccountLabel(agent) };
+    return { action: "add-subscription", id: accountId, engine: agent, label: label ?? own?.label ?? derivedAccountLabel(agent) };
   }
   if (id === undefined || provider === undefined) {
     throw new UsageError("usage: maru account add <id> --provider <name> [--label <label>] [--base-url <url>]");
@@ -296,7 +298,7 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     }
     if (token === "--engine" || token.startsWith("--engine=")) {
       const read = readOption(argv, index, "--engine");
-      engine = read.value;
+      engine = engineName(read.value);
       index = read.index;
       continue;
     }
@@ -304,11 +306,11 @@ function parseSignin(argv: readonly string[]): AccountArgs {
     if (id !== undefined) throw new UsageError("usage: maru account signin <id> [--label <label>]");
     id = token;
   }
-  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok|antigravity|cursor] [--cancel]");
+  if (id === undefined) throw new UsageError("usage: maru account signin <id> [--label <label>] [--engine codex|copilot|auggie|kiro|grok|antigravity] [--cancel]");
   if (engine !== undefined && !isSignInEngine(engine)) throw new UsageError(`unknown engine ${engine}`);
   if (engine !== undefined && label !== undefined) throw new UsageError("--engine takes no --label");
   const device = engine === undefined || engine === "claude" ? null : engine;
-  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie, --engine kiro, --engine grok or --engine cursor");
+  if (apiKey && device === null) throw new UsageError("--api-key signs in a device engine only: add --engine codex, --engine copilot, --engine auggie, --engine kiro or --engine grok");
   if (cancel) {
     if (label !== undefined) throw new UsageError("--cancel takes no --label");
     if (apiKey) throw new UsageError("--cancel takes no --api-key");

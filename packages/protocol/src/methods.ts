@@ -91,7 +91,7 @@ import {
   taskModels,
   taskPatch,
   taskTierName,
-  SIGN_IN_ENGINES,
+  signInEngine,
   skillEvidence,
   skillInfo,
   skillLoop,
@@ -630,18 +630,18 @@ export const METHODS = {
     }),
   },
   "account.signIn": {
-    params: object({ id }, { engine: oneOf(SIGN_IN_ENGINES) }),
+    params: object({ id }, { engine: signInEngine }),
     result: object({ url }, { userCode: string({ min: 1, max: 64 }), signIn: id }),
   },
   "account.signIn.code": {
-    params: object({ id, code: string({ min: 1, max: 4096 }) }, { engine: oneOf(SIGN_IN_ENGINES) }),
+    params: object({ id, code: string({ min: 1, max: 4096 }) }, { engine: signInEngine }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),
     }),
   },
   "account.signIn.wait": {
-    params: object({ id, engine: oneOf(SIGN_IN_ENGINES) }),
+    params: object({ id, engine: signInEngine }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),
@@ -649,14 +649,14 @@ export const METHODS = {
     }),
   },
   "account.signIn.key": {
-    params: object({ id, engine: oneOf(SIGN_IN_ENGINES), apiKey: string({ min: 1, max: 4096 }) }),
+    params: object({ id, engine: signInEngine, apiKey: string({ min: 1, max: 4096 }) }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text }),
     }),
   },
   "account.signIn.cancel": {
-    params: object({ id }, { engine: oneOf(SIGN_IN_ENGINES) }),
+    params: object({ id }, { engine: signInEngine }),
     result: empty,
   },
 
@@ -829,7 +829,7 @@ export const METHODS = {
     result: agent,
   },
   "agent.install": {
-    params: object({ name: oneOf(SIGN_IN_ENGINES) }),
+    params: object({ name: signInEngine }),
     result: tagged("outcome", {
       ok: object({}),
       failed: object({ error: text, url }),

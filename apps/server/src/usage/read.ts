@@ -12,8 +12,6 @@ import {
   parseClaudeControl,
   parseClaudeUsage,
   parseCodexRateLimits,
-  parseCursorPeriod,
-  parseCursorPlan,
   parseGrokBilling,
   parseGrokUsage,
 } from "./parse.js";
@@ -34,7 +32,6 @@ export type UsageDeps = {
   readonly exec: (path: string, args: readonly string[]) => Promise<string>;
   readonly codexRateLimits: (path: string) => Promise<unknown>;
   readonly claudeControl: (path: string) => Promise<unknown>;
-  readonly cursorPeriod: () => Promise<unknown>;
   readonly grokBilling: () => Promise<unknown>;
   readonly antigravityQuota: (path: string) => Promise<unknown>;
 };
@@ -59,11 +56,6 @@ export const SOURCES: Readonly<Record<UsageAgentName, Source>> = {
       return figures(usage.plan, usage.limits);
     },
   },
-  cursor: {
-    bin: "cursor-agent",
-    installDirs: [],
-    read: readCursor,
-  },
   grok: { bin: "grok", installDirs: ["~/.grok/bin"], read: readGrok },
   antigravity: { bin: "agy", installDirs: [], read: readAntigravity },
 };
@@ -71,7 +63,6 @@ export const SOURCES: Readonly<Record<UsageAgentName, Source>> = {
 const AGENT_LABEL: Readonly<Record<UsageAgentName, string>> = {
   claude: "Claude",
   codex: "Codex",
-  cursor: "Cursor",
   grok: "Grok",
   antigravity: "Antigravity",
 };
@@ -142,21 +133,6 @@ async function readClaude(path: string, deps: UsageDeps): Promise<AgentReading> 
   return figures(null, parseClaudeUsage(await deps.exec(path, ["-p", "/usage"]), deps.now()));
 }
 
-async function readCursor(path: string, deps: UsageDeps): Promise<AgentReading> {
-  const plan = await deps
-    .exec(path, ["about", "--format", "json"])
-    .then(parseCursorPlan)
-    .catch(() => null);
-  try {
-    const limits = parseCursorPeriod(await deps.cursorPeriod());
-    if (limits.length === 0) return { plan, limits: [], unknown: "Cursor CLI reports no usage" };
-    return { plan, limits, unknown: null };
-  } catch (error) {
-    if (error instanceof Error && error.message === "not signed in") return { plan, limits: [], unknown: "Not signed in" };
-    throw error;
-  }
-}
-
 async function readAntigravity(path: string, deps: UsageDeps): Promise<AgentReading> {
   const limits = await deps
     .antigravityQuota(path)
@@ -195,7 +171,6 @@ export function systemUsageDeps(env: NodeJS.ProcessEnv, now: () => Date): UsageD
     exec: (path, args) => run(path, args, withBinDir(env, path)),
     codexRateLimits: (path) => codexRateLimits(path, withBinDir(env, path)),
     claudeControl: (path) => claudeControl(path, withBinDir(env, path)),
-    cursorPeriod: () => cursorPeriod(env),
     grokBilling: () => grokBilling(env),
     antigravityQuota: (path) => antigravityQuota(path, env, now, versions),
   };
@@ -310,7 +285,6 @@ function claudeControl(path: string, env: NodeJS.ProcessEnv): Promise<unknown> {
 const HTTP_MS = 15_000;
 export const ANTIGRAVITY_QUOTA_URL = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary";
 const TOKEN_MARGIN_MS = 60_000;
-const CURSOR_ENDPOINT = "https://api2.cursor.sh";
 const GROK_USAGE_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 const GROK_CLIENTS = ["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828", "https://accounts.x.ai/sign-in"] as const;
 const GROK_CUSTOM_ENV = [
@@ -328,25 +302,6 @@ const GROK_CUSTOM_ENV = [
   "GROK_CONFIG_PATH",
 ] as const;
 const GROK_CUSTOM_CONFIG = /^\s*(?:\[\[?\s*)?["']?(?:auth|grok_com_config|endpoints)["']?\s*[.\]=]/m;
-
-export function cursorAuthFile(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
-  if (platform === "win32") {
-    const base = env.APPDATA?.trim() || join(home, "AppData", "Roaming");
-    return join(base, "Cursor", "auth.json");
-  }
-  if (platform === "darwin") return join(home, ".cursor", "auth.json");
-  const base = env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
-  return join(base, "cursor", "auth.json");
-}
-
-export function cursorEndpoint(env: NodeJS.ProcessEnv): string {
-  return (env.CURSOR_API_ENDPOINT?.trim() || CURSOR_ENDPOINT).replace(/\/$/, "");
-}
-
-export function cursorAccessToken(parsed: unknown): string | null {
-  const token = record(parsed)?.["accessToken"];
-  return typeof token === "string" && token.trim().length > 0 ? token.trim() : null;
-}
 
 export function grokAuthKey(env: NodeJS.ProcessEnv, read: (path: string) => string | null, home: string): string | null {
   if ((env.XAI_API_KEY ?? "").trim().length > 0) return null;
@@ -409,19 +364,6 @@ async function antigravityQuota(path: string, env: NodeJS.ProcessEnv, now: () =>
     versions.delete(path);
     throw error;
   }
-}
-
-function cursorPeriod(env: NodeJS.ProcessEnv): Promise<unknown> {
-  const home = homeOf(env);
-  const token = cursorAccessToken(parseJson(readText(cursorAuthFile(process.platform, env, home))));
-  if (token === null) return Promise.reject(new Error("not signed in"));
-  const url = `${cursorEndpoint(env)}/aiserver.v1.DashboardService/GetCurrentPeriodUsage`;
-  return requestJson(url, {
-    method: "POST",
-    token,
-    body: "{}",
-    headers: { "content-type": "application/json", "connect-protocol-version": "1", "x-cursor-client-type": "cli" },
-  });
 }
 
 function grokBilling(env: NodeJS.ProcessEnv): Promise<unknown> {

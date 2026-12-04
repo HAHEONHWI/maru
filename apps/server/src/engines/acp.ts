@@ -11,15 +11,10 @@ import type { WorkerEngine } from "./worker.js";
 const SUMMARY_MAX = 200;
 const CANCEL_GRACE_MS = 200;
 const QUIET_MS = 50;
-const SIGN_IN_HOST = "accounts.google.com";
+export const ACP_SIGN_IN_HOST = "accounts.google.com";
 const DEFAULT_MODES = { guarded: [] } as const;
 const RUNNING_TITLE = /^Run(?:ning)? (\S+?)\??$/;
 const MCP_TITLE = /^mcp_([^_]+)_(.+)$/;
-
-export type AcpStatus = {
-  readonly args: readonly string[];
-  readonly signedInField: string;
-};
 
 export type AcpEngineConfig = {
   readonly name: string;
@@ -29,7 +24,6 @@ export type AcpEngineConfig = {
   readonly installDirs?: readonly string[];
   readonly versionArgs?: readonly string[];
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
-  readonly status?: AcpStatus;
   readonly authMethod?: string;
   readonly authMethods?: readonly string[];
   readonly detachedRequests?: boolean;
@@ -114,8 +108,7 @@ export function acpEngine(config: AcpEngineConfig): WorkerEngine {
     bin,
     installDirs: config.installDirs ?? [],
     versionArgs: config.versionArgs ?? ["--version"],
-    signInArgs: config.status?.args ?? null,
-    ...(config.status === undefined ? {} : { signInField: config.status.signedInField }),
+    signInArgs: null,
     transcript: "live",
     modes: config.modes ?? DEFAULT_MODES,
   };
@@ -454,8 +447,8 @@ function drainStderr(stderr: Readable | null, state: AcpState, onSignIn: () => v
   stderr.on("data", (chunk: string | Buffer) => {
     const textChunk = typeof chunk === "string" ? chunk : chunk.toString("utf8");
     const seen = tail + textChunk;
-    tail = seen.slice(-SIGN_IN_HOST.length);
-    if (state.sessionId.length > 0 || !seen.includes(SIGN_IN_HOST)) return;
+    tail = seen.slice(-ACP_SIGN_IN_HOST.length);
+    if (state.sessionId.length > 0 || !seen.includes(ACP_SIGN_IN_HOST)) return;
     onSignIn();
   });
 }

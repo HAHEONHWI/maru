@@ -1,3 +1,4 @@
+import { ENGINE_ALIASES } from "@chaeyn/maru-protocol";
 import { join } from "node:path";
 import { followClaude } from "./claude-transcript.js";
 import { followCodex } from "./codex-transcript.js";
@@ -10,7 +11,7 @@ export interface TranscriptPlace {
   readonly depth: number;
 }
 
-const ALIASES: Readonly<Record<string, WorkerEngineName>> = { "claude-code": "claude" };
+const ALIASES: Readonly<Record<string, WorkerEngineName>> = { "claude-code": "claude", ...ENGINE_ALIASES };
 
 const FOLLOWERS: Readonly<Partial<Record<WorkerEngineName, TranscriptFollower>>> = {
   claude: followClaude,

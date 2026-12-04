@@ -2052,7 +2052,7 @@ export const EVENT_SAMPLES: EventSamples = {
     { signIn: "sgn-test-5", account: "dev-primary", engine: "kiro", phase: "waiting-for-browser", url: "https://auth.example.com/device?user_code=TEST-0003", userCode: "TEST-0003" },
     { signIn: "sgn-test-6", account: "dev-primary", engine: "grok", phase: "waiting-for-browser", url: "https://accounts.example.com/oauth2/device?user_code=TEST-0004", userCode: "TEST-0004" },
     { signIn: "sgn-test-7", account: "dev-primary", engine: "antigravity", phase: "waiting-for-code", url: "https://accounts.example.com/o/oauth2/auth?client_id=test&state=test-state" },
-    { signIn: "sgn-test-8", account: "dev-primary", engine: "cursor", phase: "waiting-for-browser", url: "https://login.example.com/loginDeepControl?challenge=test-challenge&uuid=test-uuid&mode=login&redirectTarget=cli" },
+    { signIn: "sgn-test-8", account: "dev-primary", engine: "grok", phase: "waiting-for-browser", url: "https://login.example.com/loginDeepControl?challenge=test-challenge&uuid=test-uuid&mode=login&redirectTarget=cli" },
     { signIn: "sgn-test-1", account: "acct-claude", engine: "claude", phase: "failed", reason: "the sign-in timed out; start again" },
   ],
   turn: [

@@ -164,8 +164,9 @@ describe("migrate from an empty file", () => {
         { version: 50, name: "handoff" },
         { version: 51, name: "guidelines_origin" },
         { version: 52, name: "handoff_countdown" },
+        { version: 53, name: "cursor_is_grok" },
       ]);
-      expect(SCHEMA_VERSION).toBe(52);
+      expect(SCHEMA_VERSION).toBe(53);
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -391,6 +392,7 @@ describe("migrate from an empty file", () => {
         { version: 50, name: "handoff" },
         { version: 51, name: "guidelines_origin" },
         { version: 52, name: "handoff_countdown" },
+        { version: 53, name: "cursor_is_grok" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -548,6 +550,7 @@ describe("migrate from an empty file", () => {
         { version: 50, name: "handoff" },
         { version: 51, name: "guidelines_origin" },
         { version: 52, name: "handoff_countdown" },
+        { version: 53, name: "cursor_is_grok" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -1156,6 +1159,50 @@ describe("migrate from an empty file", () => {
       expect(db.prepare("SELECT created_at FROM approvals WHERE id = 'ap-1'").get()).toEqual({
         created_at: "2026-01-02T03:04:05.250Z",
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("moves Cursor Workers, agents, and sign-in settings to Grok Build (migration 53)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 52),
+      );
+      const at = "2026-01-02T03:04:05.000Z";
+      db.prepare("INSERT INTO bots (id, name, created_at) VALUES ('bot-1', 'Bot', ?)").run(at);
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES ('conv-1', 'bot-1', 'main', ?)").run(at);
+      const worker = db.prepare(
+        "INSERT INTO workers (id, bot_id, conversation_id, kind, engine, prompt, status, title, capabilities, started_at, updated_at) VALUES (?, 'bot-1', 'conv-1', 'local-agent', ?, 'Fix it', 'done', 'Fix', '[]', ?, ?)",
+      );
+      worker.run("wrk-cursor", "cursor", at, at);
+      worker.run("wrk-claude", "claude", at, at);
+      db.prepare("INSERT INTO device_workers (worker, tmux, run, engine) VALUES ('wrk-cursor', 'maru:1', 'run-1', 'cursor')").run();
+      db.prepare("INSERT INTO devices (id, name, kind) VALUES ('dev-a', 'test-box', 'primary'), ('dev-b', 'other-box', 'ssh')").run();
+      const agent = db.prepare("INSERT INTO agents (device_id, name, version, checked_at) VALUES (?, ?, '1.0.0', ?)");
+      agent.run("dev-a", "cursor", at);
+      agent.run("dev-b", "cursor", at);
+      agent.run("dev-b", "grok", at);
+      const setting = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
+      setting.run("engine.cursor.auth", JSON.stringify("cursor_login"));
+      setting.run("engine.cursor.auth.dev-a", JSON.stringify("cursor_login"));
+      setting.run("engine.grok.auth.dev-a", JSON.stringify("cached_token"));
+      migrate(db);
+      expect(db.prepare("SELECT id, engine FROM workers ORDER BY id").all()).toEqual([
+        { id: "wrk-claude", engine: "claude" },
+        { id: "wrk-cursor", engine: "grok" },
+      ]);
+      expect(db.prepare("SELECT engine FROM device_workers").all()).toEqual([{ engine: "grok" }]);
+      expect(db.prepare("SELECT device_id, name FROM agents ORDER BY device_id, name").all()).toEqual([
+        { device_id: "dev-a", name: "grok" },
+        { device_id: "dev-b", name: "grok" },
+      ]);
+      expect(db.prepare("SELECT key, value FROM settings WHERE key LIKE 'engine.%' ORDER BY key").all()).toEqual([
+        { key: "engine.grok.auth", value: '"cursor_login"' },
+        { key: "engine.grok.auth.dev-a", value: '"cached_token"' },
+      ]);
     } finally {
       db.close();
     }

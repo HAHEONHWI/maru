@@ -26,9 +26,8 @@ const SHORT_NAMES: Readonly<Record<string, string>> = {
   copilot: 'GitHub Copilot',
   kiro: 'Kiro',
   auggie: 'Auggie',
-  grok: 'Grok',
+  grok: 'Grok Build',
   antigravity: 'Antigravity',
-  cursor: 'Cursor',
 }
 
 const BLOCKING_STATUS = new Set([

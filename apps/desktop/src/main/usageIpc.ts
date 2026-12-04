@@ -1,5 +1,5 @@
 import type { IpcMain } from 'electron'
-import type { EventFrame, Result } from '@chaeyn/maru-protocol'
+import { engineName, type EventFrame, type Result } from '@chaeyn/maru-protocol'
 import { USAGE_CHANNEL, USAGE_EVENT_CHANNEL, type UsageListResult } from '../shared/usage'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -26,6 +26,20 @@ export function usageReason(error: unknown): string {
   return cleaned.length <= REASON_MAX ? cleaned : `${cleaned.slice(0, REASON_MAX - 1)}…`
 }
 
+type ServerUsageList = Result<'usage.list'>
+
+function currentUsageList(list: ServerUsageList) {
+  const key = (row: ServerUsageList['agents'][number]) =>
+    `${engineName(row.agent)}\u0000${row.device}\u0000${row.account ?? ''}`
+  const current = new Set(list.agents.filter((row) => engineName(row.agent) === row.agent).map(key))
+  return {
+    ...list,
+    agents: list.agents
+      .filter((row) => engineName(row.agent) === row.agent || !current.has(key(row)))
+      .map((row) => ({ ...row, agent: engineName(row.agent) })),
+  }
+}
+
 function fromAppWindow(getWindow: UsageIpcDeps['getWindow'], sender: unknown): boolean {
   const window = getWindow()
   if (window && !window.isDestroyed() && sender === window.webContents) return true
@@ -42,7 +56,7 @@ export function registerUsageIpc(deps: UsageIpcDeps): () => void {
       return { ok: false, reason: 'Usage is not available' }
     }
     try {
-      const list = await deps.call(raw === true)
+      const list = currentUsageList(await deps.call(raw === true))
       return { ok: true, list }
     } catch (error) {
       return { ok: false, reason: usageReason(error) }
@@ -51,7 +65,8 @@ export function registerUsageIpc(deps: UsageIpcDeps): () => void {
   const stopEvents = deps.onEvent?.((frame) => {
     if (frame.event !== 'usage') return
     const window = deps.getWindow()
-    if (window && !window.isDestroyed()) window.webContents.send?.(USAGE_EVENT_CHANNEL, frame.data)
+    if (window && !window.isDestroyed())
+      window.webContents.send?.(USAGE_EVENT_CHANNEL, currentUsageList(frame.data))
   })
   return () => {
     stopEvents?.()

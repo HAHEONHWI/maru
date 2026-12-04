@@ -67,6 +67,15 @@ const DUMMIES = {
 };
 
 describe("agent reports", () => {
+  it("keeps a cursor agent an older device reports as the one Grok Build agent", () => {
+    const { db } = open();
+    const cursor = { name: "cursor", version: "2026.11.17", signedIn: true };
+    expect(applyAgentReport(db, "test-box", [cursor], NOW).map((agent) => [agent.name, agent.version])).toEqual([["grok", "2026.11.17"]]);
+    const grok = { name: "grok", version: "1.0.100", signedIn: true };
+    expect(applyAgentReport(db, "test-box", [grok, cursor], NOW).map((agent) => [agent.name, agent.version])).toEqual([["grok", "1.0.100"]]);
+    expect(connectAgent(db, { device: "test-box", name: "cursor", key: "k-old" }, NOW)).toMatchObject({ name: "grok", connected: true });
+  });
+
   it("starts a primary agent connected and a joined one not connected", () => {
     const { db, primary } = open();
     expect(applyAgentReport(db, primary, [CLAUDE, CODEX], NOW)).toEqual([

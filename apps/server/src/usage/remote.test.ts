@@ -8,7 +8,6 @@ import { readAgent } from "./read.js";
 import {
   antigravityQuotaScript,
   codexLimitsScript,
-  cursorPeriodScript,
   grokBillingScript,
   parseUsageFrame,
   sshUsageDeps,
@@ -39,7 +38,7 @@ describe("parseUsageFrame", () => {
 
 describe("remote usage scripts", () => {
   it("parses as node and does not write the bearer token", () => {
-    for (const script of [grokBillingScript(), cursorPeriodScript(), codexLimitsScript("/opt/codex"), antigravityQuotaScript("/opt/agy")]) {
+    for (const script of [grokBillingScript(), codexLimitsScript("/opt/codex"), antigravityQuotaScript("/opt/agy")]) {
       const source = usageNodeSource(script);
       expect(source).not.toBeNull();
       const dir = mkdtempSync(join(tmpdir(), "maru-usage-"));
@@ -49,7 +48,6 @@ describe("remote usage scripts", () => {
       rmSync(dir, { recursive: true, force: true });
     }
     expect(grokBillingScript()).not.toContain("stdout.write(key");
-    expect(cursorPeriodScript()).not.toContain("stdout.write(token");
     expect(antigravityQuotaScript("/opt/agy")).not.toContain("stdout.write(token");
     expect(usageLocateScript("grok")).toContain("command -v grok || true");
   });

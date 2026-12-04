@@ -70,7 +70,7 @@ The Worker pane of such a Worker on a primary shows one primary button, **Sign i
 
 `maru account add` and `maru account signin` take an optional `--label`. When it is omitted, the label is the short provider name. `maru account signin <id>` with no engine and no label still parses as the Claude command. At runtime, a missing account starts ChatGPT with the label "ChatGPT". An existing Claude subscription stays on Claude's page. An existing ChatGPT account uses its stored label. An API key is refused.
 
-Agent engines (GitHub Copilot, Kiro, Auggie, Grok, Antigravity, Cursor) sign out with `agent.disconnect` and `account.remove` of `engine:<engine>`. The row stays signed out so Sign in again works. Remove hides it until Connect adds it again. The override is in memory for the session.
+Agent engines (GitHub Copilot, Kiro, Auggie, Grok Build, Antigravity) sign out with `agent.disconnect` and `account.remove` of `engine:<engine>`. The row stays signed out so Sign in again works. Remove hides it until Connect adds it again. The override is in memory for the session.
 
 ## Marks
 

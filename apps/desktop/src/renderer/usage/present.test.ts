@@ -51,11 +51,6 @@ describe('barLabel', () => {
       'Claude/GPT wk',
       'Claude/GPT 5h',
     ])
-    const cursor = agent(previewUsage(NOW), 'cursor')
-    expect(cursor.limits.map((limit) => barLabel(limit, cursor.limits))).toEqual([
-      'Cursor Models',
-      'wk',
-    ])
     const grok = agent(previewUsage(NOW), 'grok')
     const grokLimit = grok.limits[0]
     if (!grokLimit) throw new Error('missing grok limit')
@@ -66,7 +61,7 @@ describe('barLabel', () => {
 describe('topLimit', () => {
   it('picks the fullest limit and nothing when the agent cannot report', () => {
     expect(topLimit(agent(previewUsage(NOW), 'claude'))?.name).toBe('Fable')
-    expect(topLimit(agent(unknownPreview(NOW), 'cursor'))).toBeNull()
+    expect(topLimit(agent(unknownPreview(NOW), 'grok'))).toBeNull()
   })
 })
 
@@ -113,14 +108,12 @@ describe('sortAgents', () => {
     expect(sortAgents(agents, 'used', NOW).map((item) => item.agent)).toEqual([
       'claude',
       'antigravity',
-      'cursor',
       'grok',
       'codex',
     ])
     expect(sortAgents(agents, 'resets', NOW).map((item) => item.agent)).toEqual([
       'antigravity',
       'claude',
-      'cursor',
       'grok',
       'codex',
     ])
@@ -128,7 +121,6 @@ describe('sortAgents', () => {
       'antigravity',
       'claude',
       'codex',
-      'cursor',
       'grok',
     ])
   })
@@ -154,7 +146,6 @@ describe('sortAgents', () => {
       'antigravity',
       'claude',
       'codex',
-      'cursor',
       'grok',
     ])
   })
@@ -164,9 +155,8 @@ describe('sortAgents', () => {
     expect(sortAgents(agents, 'used', NOW).map((item) => item.agent)).toEqual([
       'claude',
       'antigravity',
-      'grok',
       'codex',
-      'cursor',
+      'grok',
     ])
   })
 })

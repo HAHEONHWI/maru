@@ -1,6 +1,6 @@
 import { anyObject, protocolError, stringRecord, type ProtocolError } from "./frames.js";
 import { execAskParams, execAskPart, execResult } from "./exec.js";
-import { SECRET_VALUE_MAX, USAGE_AGENTS, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
+import { SECRET_VALUE_MAX, usageAgentName, id, importSourceName, permissionMode, timestamp, usageReading, workerPrompt } from "./model.js";
 import { DEVICE_WORK_REQUESTS } from "./device-work.js";
 import { COMPUTER_DEVICE_REQUESTS } from "./computer.js";
 import { array, boolean, integer, isPlainObject, jsonValue, nullable, object, oneOf, parse, string, tagged, type Fields, type Infer, type Issue, type Schema } from "./schema.js";
@@ -161,7 +161,7 @@ export const DEVICE_REQUESTS = {
     result: object({}),
   },
   "usage.read": {
-    params: object({ agent: oneOf(USAGE_AGENTS) }),
+    params: object({ agent: usageAgentName }),
     part: object({}),
     result: usageReading,
   },

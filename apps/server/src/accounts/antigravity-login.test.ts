@@ -92,6 +92,8 @@ describe("Antigravity sign-in driven by Maru Server", () => {
     ]);
     const { agents } = await callMethod(world.daemon.socketPath, "agent.list", { device: world.primary });
     expect(agents.find((agent) => agent.name === "antigravity")).toMatchObject({ signedIn: true, identity: "person@example.com" });
+    const { accounts } = await callMethod(world.daemon.socketPath, "account.list", {});
+    expect(accounts.find((item) => item.id === "engine:antigravity")).toMatchObject({ kind: "subscription", engine: "antigravity", label: "Antigravity" });
     const listed = await run(["agent", "ls"], world.cli);
     expect(listed.stdout).toMatch(/antigravity {2}1\.0\.0-test {2}signed in {2}/);
     for (const text of storedText(world)) {

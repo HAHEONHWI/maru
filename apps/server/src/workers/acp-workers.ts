@@ -4,13 +4,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Params, PermissionMode, Worker } from "@chaeyn/maru-protocol";
-import { readEngineToken } from "../accounts/engine-token.js";
+import { engineAuthMethod, engineTokenEnv } from "../accounts/engine-token.js";
 import { agentProblem } from "../agents/agents.js";
 import { agentsReady } from "../agents/detect.js";
-import { json, text } from "../db/rows.js";
+import { text } from "../db/rows.js";
 import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
 import { decideAcpEnd, openStepIds, type AcpEndSignal } from "../engines/acp-end.js";
-import { ACP_ENGINE_NAMES, acpAuthMethod, acpEngineEntry, engineAuthSettingKey, type AcpEngineEntry } from "../engines/acp-engines.js";
+import { ACP_ENGINE_NAMES, acpEngineEntry, type AcpEngineEntry } from "../engines/acp-engines.js";
 import { RECONNECTING_PREFIX, acpRelayWindow, openSshAcpTransport } from "../engines/acp-transport.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
 import { rowChanges } from "../engines/rows.js";
@@ -76,10 +76,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   const problem = missing ?? agentProblem(host.db, device, worker.engine) ?? (ssh ? null : folderProblem(host, place.folder));
   if (problem !== null) return settleFailed(host, worker.id, base, problem);
   let agent: AcpWorker;
-  const authMethod = acpAuthMethod(entry, {
-    account: settingString(host.db, engineAuthSettingKey(entry.name)),
-    device: settingString(host.db, engineAuthSettingKey(entry.name, device.id)),
-  });
+  const authMethod = engineAuthMethod(host.db, entry, device.id);
   try {
     const transport =
       device.kind === "ssh" ? await openSshAcpTransport(sshTarget(host, worker, device, entry, place.folder, env)) : undefined;
@@ -168,10 +165,7 @@ async function launchJoinedAcp(
   const problem = agentProblem(host.db, device, worker.engine);
   if (problem !== null) return settleFailed(host, worker.id, base, problem);
   const env = await workerEnv(host, entry);
-  const authMethod = acpAuthMethod(entry, {
-    account: settingString(host.db, engineAuthSettingKey(entry.name)),
-    device: settingString(host.db, engineAuthSettingKey(entry.name, device.id)),
-  });
+  const authMethod = engineAuthMethod(host.db, entry, device.id);
   const started = await startAcpOnJoined(host.db, device, {
     worker: worker.id,
     engine: entry.name,
@@ -357,22 +351,7 @@ async function missingEngine(entry: AcpEngineEntry, env: NodeJS.ProcessEnv): Pro
 }
 
 async function workerEnv(host: WorkerHost, entry: AcpEngineEntry): Promise<NodeJS.ProcessEnv> {
-  const name = entry.signIn.tokenEnv;
-  if (name === null) return host.runEnv;
-  const token = await readEngineToken(host.secrets, entry.name);
-  return token === null ? host.runEnv : { ...host.runEnv, [name]: token };
-}
-
-function settingString(db: DatabaseSync, key: string): string | null {
-  const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
-  if (row === undefined) return null;
-  let parsed: unknown;
-  try {
-    parsed = json(row, "value");
-  } catch {
-    return null;
-  }
-  return typeof parsed === "string" && parsed.length > 0 ? parsed : null;
+  return { ...host.runEnv, ...(await engineTokenEnv(host.secrets, entry)) };
 }
 
 function modeOf(_db: DatabaseSync, _botId: string): PermissionMode {

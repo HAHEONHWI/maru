@@ -14,7 +14,6 @@ describe("Antigravity engine flags", () => {
       runningToolTitles: true,
     });
     expect(ACP_ENGINES.grok.detachedRequests).toBeUndefined();
-    expect(ACP_ENGINES.cursor.authMethod).toBe("cursor_login");
   });
 });
 
@@ -27,6 +26,6 @@ describe("acpAuthMethod", () => {
     expect(acpAuthMethod(entry, { account: "oauth-business", device: "gemini-api-key" })).toBe("gemini-api-key");
     expect(acpAuthMethod(entry, { account: "agent-platform", device: "nope" })).toBe("agent-platform");
     expect(acpAuthMethod(entry, { account: "nope", device: "" })).toBe("oauth-personal");
-    expect(acpAuthMethod(ACP_ENGINES.cursor, { account: "oauth-personal", device: "oauth-business" })).toBe("cursor_login");
+    expect(acpAuthMethod(ACP_ENGINES.grok, { account: "oauth-personal", device: "oauth-business" })).toBeUndefined();
   });
 });

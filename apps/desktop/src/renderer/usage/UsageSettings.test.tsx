@@ -45,7 +45,7 @@ describe('UsageSettings', () => {
         }
       },
     })
-    const grok = await screen.findByRole('button', { name: 'Grok usage' })
+    const grok = await screen.findByRole('button', { name: 'Grok Build usage' })
     expect(grok.textContent).toContain('Reading…')
     act(() =>
       push?.({
@@ -55,7 +55,9 @@ describe('UsageSettings', () => {
         ),
       }),
     )
-    expect(screen.getByRole('button', { name: 'Grok usage' }).textContent).not.toContain('Reading…')
+    expect(screen.getByRole('button', { name: 'Grok Build usage' }).textContent).not.toContain(
+      'Reading…',
+    )
     expect(screen.getByRole('button', { name: 'Claude usage' }).textContent).toContain(
       'Refreshing…',
     )
@@ -69,7 +71,7 @@ describe('UsageSettings', () => {
     expect((await screen.findByRole('region', { name: 'Usage' })).getAttribute('data-view')).toBe(
       'detailed',
     )
-    expect(order()).toEqual(['claude', 'antigravity', 'cursor', 'grok', 'codex'])
+    expect(order()).toEqual(['claude', 'antigravity', 'grok', 'codex'])
     const claude = screen.getByRole('button', { name: 'Claude usage' })
     const claudeText = (claude.textContent ?? '').replaceAll('\u00a0', ' ')
     expect(claudeText).toContain('Claude · Team')
@@ -88,10 +90,8 @@ describe('UsageSettings', () => {
     const anti = screen.getByRole('button', { name: 'Antigravity usage' })
     expect(within(anti).getByRole('meter', { name: 'Gemini wk' })).toBeTruthy()
     expect(within(anti).getByRole('meter', { name: 'Claude/GPT 5h' })).toBeTruthy()
-    const cursor = screen.getByRole('button', { name: 'Cursor usage' })
-    expect((cursor.textContent ?? '').replaceAll('\u00a0', ' ')).toContain('Cursor · Unified Ultra')
-    expect(within(cursor).getByRole('meter', { name: 'Cursor Models' })).toBeTruthy()
-    expect(within(cursor).getByRole('meter', { name: 'wk' })).toBeTruthy()
+    const grok = screen.getByRole('button', { name: 'Grok Build usage' })
+    expect(within(grok).getByRole('meter', { name: 'wk' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Codex usage' }).textContent).toContain(
       'Not installed',
     )
@@ -126,10 +126,10 @@ describe('UsageSettings', () => {
 
   it('shows why an agent cannot report, and sorts that agent last', async () => {
     renderUsage({ list: async () => ({ ok: true, list: unknownPreview(NOW) }) })
-    const cursor = await screen.findByRole('button', { name: 'Cursor usage' })
-    expect(cursor.textContent).toContain('Cursor CLI reports no usage')
-    expect(within(cursor).queryByRole('meter')).toBeNull()
-    expect(order().at(-1)).toBe('cursor')
+    const grok = await screen.findByRole('button', { name: 'Grok Build usage' })
+    expect(grok.textContent).toContain('Grok Build reports no usage')
+    expect(within(grok).queryByRole('meter')).toBeNull()
+    expect(order().at(-1)).toBe('grok')
   })
 
   it('shows the word unknown when an agent has no phrase and no limits', async () => {
@@ -138,7 +138,7 @@ describe('UsageSettings', () => {
       agent.agent === 'grok' ? { ...agent, limits: [], unknown: null } : agent,
     )
     renderUsage({ list: async () => ({ ok: true, list: { ...list, agents } }) })
-    expect((await screen.findByRole('button', { name: 'Grok usage' })).textContent).toContain(
+    expect((await screen.findByRole('button', { name: 'Grok Build usage' })).textContent).toContain(
       'unknown',
     )
   })
@@ -218,7 +218,7 @@ describe('UsageSettings', () => {
   it('sorts by name', async () => {
     renderUsage({ list: async () => ({ ok: true, list: previewUsage(NOW) }) })
     fireEvent.click(await screen.findByRole('button', { name: 'Sort by Used' }))
-    expect(order()).toEqual(['antigravity', 'claude', 'codex', 'cursor', 'grok'])
+    expect(order()).toEqual(['antigravity', 'claude', 'codex', 'grok'])
   })
 
   it('refreshes and records the new checked time', async () => {

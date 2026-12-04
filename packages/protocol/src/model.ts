@@ -565,8 +565,15 @@ export const approval = tagged("kind", {
 export type Approval = Infer<typeof approval>;
 
 export const HTTP_PROVIDERS = ["anthropic", "openai", "google", "xai", "openrouter", "openai-compatible"] as const;
-export const AGENT_ENGINES = ["claude", "codex"] as const;
-export const SIGN_IN_ENGINES = ["claude", "codex", "copilot", "auggie", "kiro", "grok", "antigravity", "cursor"] as const;
+export const AGENT_ENGINES = ["claude", "codex", "antigravity", "grok"] as const;
+export const SIGN_IN_ENGINES = ["claude", "codex", "copilot", "auggie", "kiro", "grok", "antigravity"] as const;
+export type SignInEngineName = (typeof SIGN_IN_ENGINES)[number];
+export const ENGINE_ALIASES = { cursor: "grok" } as const;
+export type EngineAlias = keyof typeof ENGINE_ALIASES;
+export const signInEngine = oneOf<SignInEngineName | EngineAlias>([...SIGN_IN_ENGINES, "cursor"]);
+export function engineName<T extends string>(name: T): Exclude<T, EngineAlias> | (typeof ENGINE_ALIASES)[EngineAlias] {
+  return (name === "cursor" ? ENGINE_ALIASES.cursor : name) as Exclude<T, EngineAlias>;
+}
 export const SIGN_IN_PHASES = ["preparing", "downloading", "waiting-for-code", "waiting-for-browser", "verifying", "done", "failed"] as const;
 export type SignInPhase = (typeof SIGN_IN_PHASES)[number];
 export const API_KEY_STATUSES = ["ok", "needs-sign-in", "unusable", "unknown"] as const;
@@ -1491,8 +1498,9 @@ export const collectionGroup = object({
   rows: array(id, { max: 10_000 }),
 });
 
-export const USAGE_AGENTS = ["claude", "codex", "cursor", "grok", "antigravity"] as const;
+export const USAGE_AGENTS = ["claude", "codex", "grok", "antigravity"] as const;
 export type UsageAgentName = (typeof USAGE_AGENTS)[number];
+export const usageAgentName = oneOf<UsageAgentName | EngineAlias>([...USAGE_AGENTS, "cursor"]);
 export const MAX_USAGE_LIMITS = 16;
 
 export const usageLimit = object({
@@ -1514,7 +1522,7 @@ export type UsageReading = Infer<typeof usageReading>;
 
 export const usageAgent = object(
   {
-    agent: oneOf(USAGE_AGENTS),
+    agent: usageAgentName,
     device: label,
     plan: nullable(label),
     limits: array(usageLimit, { max: MAX_USAGE_LIMITS }),

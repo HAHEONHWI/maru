@@ -1,0 +1,89 @@
+import { AGENT_ENGINES } from "@chaeyn/maru-protocol";
+import { claudeAccountEnv } from "../../accounts/claude-homes.js";
+import { engineTokenId } from "../../accounts/engine-token.js";
+import { ACP_ENGINES, type AcpEngineEntry } from "../../engines/acp-engines.js";
+import { ACP_SIGN_IN_HOST } from "../../engines/acp.js";
+import { CLAUDE_ENGINE, claudeSessionFields } from "../../engines/claude.js";
+import type { EngineBinary } from "../../engines/resolve.js";
+import { ENGINES } from "../../engines/worker.js";
+import type { ChatEngineName } from "../types.js";
+import { claudeAdapterCommand } from "./adapter.js";
+
+export type AfterReply = {
+  readonly usage: boolean;
+  readonly background: boolean;
+  readonly quiet: boolean;
+};
+
+export type ChatEngine = {
+  readonly name: ChatEngineName;
+  readonly label: string;
+  readonly acp: AcpEngineEntry | null;
+  readonly ownId: string | null;
+  readonly binary: EngineBinary | null;
+  readonly beside: EngineBinary | null;
+  readonly command: () => Promise<readonly string[]>;
+  readonly env: Readonly<Record<string, string>>;
+  readonly accountEnv: (accountId: string) => Readonly<Record<string, string>>;
+  readonly sessionFields: Readonly<Record<string, unknown>>;
+  readonly signIn: "status" | "session";
+  readonly signInHost: string | null;
+  readonly maruTool: (title: string) => boolean;
+  readonly afterReply: AfterReply | null;
+  readonly omitsCachedReads: boolean;
+};
+
+const MCP = CLAUDE_ENGINE.mcpServerName;
+
+function acpChatEngine(
+  name: Exclude<ChatEngineName, "claude">,
+  maruTool: RegExp,
+): ChatEngine {
+  const entry = ACP_ENGINES[name];
+  const waits = entry.continueAfterSettle === true || entry.replyEndsWithUsage === true || entry.deferWhileBackground === true;
+  return {
+    name,
+    label: entry.label,
+    acp: entry,
+    ownId: engineTokenId(name),
+    binary: ENGINES[name],
+    beside: null,
+    command: () => Promise.resolve(entry.command),
+    env: entry.env ?? {},
+    accountEnv: () => ({}),
+    sessionFields: {},
+    signIn: "session",
+    signInHost: ACP_SIGN_IN_HOST,
+    maruTool: (title) => maruTool.test(title),
+    afterReply: waits
+      ? { usage: entry.replyEndsWithUsage === true, background: entry.deferWhileBackground === true, quiet: entry.continueAfterSettle === true }
+      : null,
+    omitsCachedReads: entry.usageOmitsCachedReads === true,
+  };
+}
+
+export const CHAT_ENGINES: Readonly<Record<ChatEngineName, ChatEngine>> = {
+  claude: {
+    name: "claude",
+    label: "Claude Code",
+    acp: null,
+    ownId: null,
+    binary: null,
+    beside: ENGINES.claude,
+    command: claudeAdapterCommand,
+    env: CLAUDE_ENGINE.env,
+    accountEnv: claudeAccountEnv,
+    sessionFields: claudeSessionFields(),
+    signIn: "status",
+    signInHost: null,
+    maruTool: (title) => title.startsWith(CLAUDE_ENGINE.toolPrefix),
+    afterReply: null,
+    omitsCachedReads: false,
+  },
+  antigravity: acpChatEngine("antigravity", new RegExp(`^Run(?:ning)? mcp_${MCP}_\\S+?\\??$`)),
+  grok: acpChatEngine("grok", new RegExp(`^${MCP}__\\S+$`)),
+};
+
+export function chatEngineName(value: string): ChatEngineName | null {
+  return AGENT_ENGINES.find((item): item is ChatEngineName => item === value && item !== "codex") ?? null;
+}

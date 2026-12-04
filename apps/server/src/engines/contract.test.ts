@@ -4,7 +4,7 @@ import { ENGINES, WORKER_ENGINES } from "./worker.js";
 import type { WorkerEngine } from "./worker.js";
 import { WORKER_LAUNCHERS } from "../workers/launch.js";
 
-const LAUNCHERS = ["claude", "codex", "cursor"] as const;
+const LAUNCHERS = ["claude", "codex", "grok"] as const;
 
 describe("checkEngineContract", () => {
   it("finds no problem in the engines the server ships", () => {
@@ -14,11 +14,11 @@ describe("checkEngineContract", () => {
   });
 
   it("reports an engine with no launcher", () => {
-    expect(checkEngineContract(ENGINES.codex, ["claude", "cursor"])).toEqual(["no launcher"]);
+    expect(checkEngineContract(ENGINES.codex, ["claude", "grok"])).toEqual(["no launcher"]);
   });
 
   it("reports an engine with no permission mode", () => {
-    const bare: WorkerEngine = { ...ENGINES.cursor, modes: {} };
+    const bare: WorkerEngine = { ...ENGINES.grok, modes: {} };
     expect(checkEngineContract(bare, LAUNCHERS)).toEqual(["no permission mode"]);
   });
 

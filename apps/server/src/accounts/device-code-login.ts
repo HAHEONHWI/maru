@@ -38,8 +38,6 @@ const REDACTED = "[redacted]";
 export interface DeviceCodeRecipe {
   readonly engine: WorkerEngine;
   readonly args: readonly string[];
-  readonly userCode?: boolean;
-  readonly env?: Readonly<Record<string, string>>;
   readonly paste?: "json";
 }
 
@@ -131,13 +129,12 @@ export async function confirmSignedIn(
 function signInProblem(engine: WorkerEngine, state: "signed-in" | "signed-out" | "unknown"): string | null {
   if (state === "signed-in") return null;
   const command = [engine.bin, ...(engine.signInArgs ?? [])].join(" ");
-  if (engine.signInField === undefined) return `${engine.label} finished the sign-in but ${command} does not report a sign-in`;
-  return state === "signed-out" ? `${engine.label} finished the sign-in but ${command} still reports it signed out` : null;
+  return `${engine.label} finished the sign-in but ${command} does not report a sign-in`;
 }
 
 export function startDeviceCodeLogin(host: DeviceCodeHost, recipe: DeviceCodeRecipe, deviceId: string): Promise<DeviceCodeStart> {
   return reportStart(host, recipe, async (progress) => {
-    const { session, found } = await openPtyLogin(host, recipe, deviceId, progress, recipe.userCode === false ? signInLinkIn : deviceCodeIn);
+    const { session, found } = await openPtyLogin(host, recipe, deviceId, progress, deviceCodeIn);
     progress.emit("waiting-for-browser", found);
     settling.set(session.key, settleDeviceLogin(host, recipe, session));
     return { ...found, signIn: progress.id };
@@ -175,7 +172,7 @@ async function openPtyLogin<T>(
   const spawnPty = await loadSpawnPty(host, label);
   let session: SignInSession;
   try {
-    session = openSignIn(recipeKey(recipe, deviceId), ptyStarter(spawnPty, command.path, recipe.args, ptyEnv({ ...command.env, ...recipe.env })), progress);
+    session = openSignIn(recipeKey(recipe, deviceId), ptyStarter(spawnPty, command.path, recipe.args, ptyEnv(command.env)), progress);
   } catch {
     throw new MethodError("unavailable", `${label} sign-in did not start`);
   }

@@ -117,7 +117,7 @@ export function serverControlsView(input: {
     .sort((a, b) => accountKindOrder(a.account) - accountKindOrder(b.account) || a.index - b.index)
   const models: ModelOption[] = ordered.flatMap(({ list, account }) => {
     const group =
-      account && !(account.kind === 'chatgpt' && account.label === providerLabelOf(account))
+      account && account.label !== providerLabelOf(account)
         ? `${accountKindLabel(account)} · ${account.label}`
         : (account?.label ?? list.account)
     const provider = account ? providerOfAccount(account) : undefined

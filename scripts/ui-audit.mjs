@@ -575,6 +575,16 @@ export const STATES = [
     reveal: ".composer-model",
   },
   {
+    id: "composer-model-engine-subscriptions",
+    scenario: "usage-ring",
+    enter: ["composer-model-server", "Gemini 4 Neon (High)"],
+  },
+  {
+    id: "composer-model-grok-build",
+    scenario: "usage-ring",
+    enter: ["composer-model-server", "Grok 4.7"],
+  },
+  {
     id: "composer-model-overridden",
     scenario: "default",
     enter: ["composer-model", "overridden"],
@@ -2567,6 +2577,41 @@ export async function enterState(action, arg, mac) {
       }
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "composer-model-server") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Operations"),
+        ),
+      "Operations server bot",
+    );
+    bot.click();
+    await wait(() => {
+      const item = [...document.querySelectorAll("[role='menuitemradio']")].find((el) =>
+        (el.textContent || "").includes(arg),
+      );
+      if (item) {
+        item.scrollIntoView({ block: "center" });
+        return item;
+      }
+      const trigger = [
+        ...document.querySelectorAll("button[aria-label^='Model and effort:']"),
+      ].find((button) => button.offsetParent);
+      if (trigger && trigger.getAttribute("data-state") !== "open" && !trigger.disabled) {
+        trigger.focus();
+        trigger.dispatchEvent(
+          new PointerEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            pointerType: "mouse",
+          }),
+        );
+      }
+      return null;
+    }, arg);
     return true;
   }
   if (action === "composer-model") {

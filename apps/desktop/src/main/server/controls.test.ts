@@ -193,6 +193,35 @@ describe('Maru Server chat controls', () => {
     expect(view.models.find((option) => option.ref === 'plan/gpt-5')?.account).toBe('Personal')
   })
 
+  it.each([
+    ['antigravity', 'Antigravity', 'gemini-4-neon-high', 'Gemini 4 Neon (High)'],
+    ['grok', 'Grok Build', 'grok-4.7', 'Grok 4.7'],
+  ] as const)(
+    'names the %s subscription group once when its label is the engine name',
+    async (engine, label, model, short) => {
+      const h = await setup()
+      h.server.setAccount({
+        kind: 'subscription',
+        id: `engine:${engine}`,
+        label,
+        engine,
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+      })
+      h.server.setModelList({
+        state: 'fresh',
+        account: `engine:${engine}`,
+        models: [{ ...SONNET, id: model, label: short, efforts: [] }],
+        builtIn: false,
+        fetchedAt: null,
+      })
+      const view = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+      const option = view.models.find((item) => item.ref === `engine:${engine}/${model}`)
+      expect([option?.group, option?.short, option?.unavailable]).toEqual([label, short, null])
+    },
+  )
+
   it('says why the list is empty when every list failed, and Retry asks for a refresh', async () => {
     const h = await setup()
     h.server.setModelList({

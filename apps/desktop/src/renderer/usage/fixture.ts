@@ -40,16 +40,6 @@ export function previewUsage(now: number): UsageListView {
       },
       {
         ...agent,
-        agent: 'cursor',
-        plan: 'Unified Ultra',
-        unknown: null,
-        limits: [
-          { name: 'Cursor Models', usedPercent: 28, resetsAt: week, window: null },
-          { name: 'Cursor', usedPercent: 12, resetsAt: week, window: 10_080 },
-        ],
-      },
-      {
-        ...agent,
         agent: 'grok',
         plan: null,
         unknown: null,
@@ -76,8 +66,8 @@ export function unknownPreview(now: number): UsageListView {
   return {
     ...base,
     agents: base.agents.map((agent) =>
-      agent.agent === 'cursor'
-        ? { ...agent, limits: [], unknown: 'Cursor CLI reports no usage' }
+      agent.agent === 'grok'
+        ? { ...agent, limits: [], unknown: 'Grok Build reports no usage' }
         : agent,
     ),
   }

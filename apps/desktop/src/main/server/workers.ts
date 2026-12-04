@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { engineName } from '@chaeyn/maru-protocol'
 import type {
   Account,
   Device,
@@ -92,7 +93,7 @@ const CAPABILITIES: Partial<Record<Worker['capabilities'][number], WorkerCapabil
 const WORKER_ENGINES = [
   { id: 'claude', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
-  { id: 'cursor', label: 'Cursor CLI' },
+  { id: 'grok', label: 'Grok Build' },
 ] as const
 
 const ENDED = new Set<Worker['status']>(['done', 'failed', 'cancelled', 'stale'])
@@ -143,7 +144,7 @@ export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Devic
     updatedAt: worker.updatedAt,
     ...(line ? { progress: line } : {}),
     instruction: worker.prompt,
-    ...(worker.engine ? { engine: worker.engine } : {}),
+    ...(worker.engine ? { engine: engineName(worker.engine) } : {}),
     ...(worker.links ? { links: worker.links } : {}),
     ...(terminal && worker.tmux ? { attach: { kind: 'tmux' as const, target: worker.tmux } } : {}),
     ...(terminal ? { serverTerminal: true } : {}),

@@ -20,6 +20,7 @@ export type {
   AgentAccount,
   AgentToolCall,
   AgentToolResult,
+  ChatEngineName,
   ContentBlock,
   Failure,
   FailureAction,

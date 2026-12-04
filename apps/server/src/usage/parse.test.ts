@@ -6,8 +6,6 @@ import {
   parseClaudeControl,
   parseClaudeUsage,
   parseCodexRateLimits,
-  parseCursorPeriod,
-  parseCursorPlan,
   parseGrokBilling,
   parseGrokUsage,
 } from "./parse.js";
@@ -178,27 +176,6 @@ describe("parseClaudeControl", () => {
   });
 });
 
-describe("parseCursorPeriod", () => {
-  it("reads each percent and the billing cycle", () => {
-    const start = Date.parse("2026-11-24T00:00:00.000Z");
-    const end = Date.parse("2026-12-01T00:00:00.000Z");
-    const result = {
-      billingCycleStart: String(start),
-      billingCycleEnd: String(end),
-      planUsage: { totalPercentUsed: 34.9, autoPercentUsed: 10, apiPercentUsed: 2 },
-    };
-    expect(parseCursorPeriod(result)).toEqual([
-      { name: "Overall", usedPercent: 34.9, resetsAt: "2026-12-01T00:00:00.000Z", window: 10_080 },
-      { name: "Cursor Models", usedPercent: 10, resetsAt: "2026-12-01T00:00:00.000Z", window: 10_080 },
-      { name: "Other Models", usedPercent: 2, resetsAt: "2026-12-01T00:00:00.000Z", window: 10_080 },
-    ]);
-  });
-
-  it("returns nothing when no percent is present", () => {
-    expect(parseCursorPeriod({ planUsage: {} })).toEqual([]);
-  });
-});
-
 describe("parseGrokBilling", () => {
   it("reads the credit percent and the weekly period", () => {
     const result = {
@@ -225,16 +202,6 @@ describe("parseGrokBilling", () => {
 
   it("does not invent a percent without a period", () => {
     expect(parseGrokBilling({ config: {} }).unknown).toBe("No usage reported");
-  });
-});
-
-describe("parseCursorPlan", () => {
-  it("reads the plan tier", () => {
-    expect(parseCursorPlan(JSON.stringify({ cliVersion: "1", subscriptionTier: "Ultra" }))).toBe("Ultra");
-  });
-
-  it("returns null for output that is not JSON", () => {
-    expect(parseCursorPlan("Not signed in")).toBeNull();
   });
 });
 

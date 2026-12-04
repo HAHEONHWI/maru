@@ -11,7 +11,6 @@ export const SUBSCRIPTION_ENGINE_IDS = [
   'auggie',
   'grok',
   'antigravity',
-  'cursor',
 ] as const
 
 export type SubscriptionEngine = (typeof SUBSCRIPTION_ENGINE_IDS)[number]
@@ -31,7 +30,6 @@ export const ENGINE_CLI_INSTALL: Readonly<Record<SubscriptionEngine, string | nu
   auggie: 'npm install -g @augmentcode/auggie',
   grok: null,
   antigravity: null,
-  cursor: 'curl https://cursor.com/install -fsS | bash',
 }
 
 export function engineCliName(engine: SubscriptionEngine): string {
@@ -52,8 +50,7 @@ export function engineCliState(
 
 export type DeviceSignInEngine = Exclude<SubscriptionEngine, 'claude'>
 
-export type EngineSignInVariant =
-  'code-paste' | 'device-code' | 'device-link' | 'api-key-only' | 'on-device'
+export type EngineSignInVariant = 'code-paste' | 'device-code' | 'api-key-only' | 'on-device'
 
 export type EngineIconName = 'providerClaude' | 'providerChatgpt' | 'providerApiKey'
 
@@ -284,32 +281,6 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     onDeviceCommand: 'agy acp --login',
     reportsStatus: true,
     order: 7,
-  },
-  cursor: {
-    id: 'cursor',
-    label: 'Cursor CLI',
-    signedInLabel: 'Cursor CLI',
-    subtitle: 'Cursor CLI (cursor-agent)',
-    addLabel: 'Cursor CLI',
-    addPlaceholder: 'Cursor CLI',
-    get addNote() {
-      return t('models.engine.cursor.addNote')
-    },
-    icon: null,
-    storage: 'agent',
-    signIn: 'device-link',
-    codePaste: null,
-    apiKey: {
-      get placeholder() {
-        return t('models.engine.pasteApiKey')
-      },
-      get hint() {
-        return t('models.engine.cursor.keyHint')
-      },
-    },
-    onDeviceCommand: 'cursor-agent login',
-    reportsStatus: true,
-    order: 8,
   },
 }
 

@@ -4,6 +4,7 @@ import { Cancelled, type Failure, type FailureAction, type FailureClass } from "
 import { AgentError } from "./error.js";
 import { RpcError, field } from "./jsonrpc.js";
 import { claudeLimitFromRateLimit, claudeLimitMessage, isClaudeLimitText, type ClaudeLimit } from "./usage.js";
+import { acpEngineEntry } from "../../engines/acp-engines.js";
 
 const ACTION: Record<Failure, FailureAction> = {
   rate_limit: "retry",
@@ -17,6 +18,10 @@ const ACTION: Record<Failure, FailureAction> = {
   invalid_request: "stop",
   cancelled: "stop",
 };
+
+export const AUTH_REQUIRED = -32000;
+
+const PLAN_LIMIT = /usage limit|quota exceeded|out of credits|exhausted your quota/i;
 
 const STOPS = ["end", "tool_use", "max_tokens", "refusal", "context_window", "content_filter", "error"] as const;
 type Stop = (typeof STOPS)[number];
@@ -35,14 +40,13 @@ export function classifyAgent(error: unknown): FailureClass {
   if (stop === "context_window") {
     return failure("context_too_long", textOf(error) || "the context is too long", null);
   }
-  const code = codeOf(error);
   const message = textOf(error);
-  if (code === -32000 || /authentication required|sign in|not authenticated/i.test(message)) {
+  if (isAgentAuthError(error)) {
     return {
       failure: "auth",
       action: "skip",
       retryAfterSeconds: null,
-      message: shown(message) || "sign in to Claude Code",
+      message: shown(message) || `sign in to ${acpEngineEntry(engineOf(error))?.label ?? "Claude Code"}`,
       skip: "until-fixed",
     };
   }
@@ -53,16 +57,22 @@ export function classifyAgent(error: unknown): FailureClass {
   const rateLimit = field(dataOf(error), "rateLimit");
   const rejected = claudeLimitFromRateLimit(rateLimit, now);
   if (rejected !== null) return claudeLimitFailure(rejected, now);
-  if (isClaudeLimitText(message) || /usage limit|quota exceeded|out of credits/i.test(message)) {
+  if (isClaudeLimitText(message) || PLAN_LIMIT.test(message)) {
+    if (engineOf(error) !== "claude") return { failure: "quota", action: "skip", retryAfterSeconds: null, message: shown(message), skip: "ten-minutes" };
     return claudeLimitFailure({ resetsAt: rateLimitReset(rateLimit, now) }, now);
   }
   if (/rate limit/i.test(message)) return failure("rate_limit", message, null);
   if (/overloaded|unavailable/i.test(message)) return failure("overload", message, null);
   if (/model not found|unknown model/i.test(message)) return failure("model_not_found", message, null);
+  const code = codeOf(error);
   if (code === -32602 || code === -32600 || /invalid params|invalid request/i.test(message)) {
     return failure("invalid_request", message, null);
   }
   return failure("network", message || "the agent request failed", null);
+}
+
+export function isAgentAuthError(error: unknown): boolean {
+  return codeOf(error) === AUTH_REQUIRED || /authentication required|sign in|not authenticated/i.test(textOf(error));
 }
 
 export function claudeLimitFailure(limit: ClaudeLimit, now: Date): FailureClass {
@@ -78,6 +88,10 @@ function rateLimitReset(info: unknown, now: Date): string | null {
 function dataOf(error: unknown): unknown {
   if (error instanceof AgentError || error instanceof RpcError) return error.data;
   return undefined;
+}
+
+function engineOf(error: unknown): string {
+  return error instanceof AgentError ? (error.engine ?? "claude") : "claude";
 }
 
 function codeOf(error: unknown): number | null {

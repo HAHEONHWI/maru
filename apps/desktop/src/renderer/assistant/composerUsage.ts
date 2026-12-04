@@ -4,7 +4,6 @@ const AGENT_OF: Readonly<Record<string, UsageAgentName>> = {
   claude: 'claude',
   chatgpt: 'codex',
   codex: 'codex',
-  cursor: 'cursor',
   grok: 'grok',
   antigravity: 'antigravity',
 }
