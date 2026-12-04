@@ -59,12 +59,30 @@ export interface McpToolList {
 
 export type ListFailureKind = "auth" | "permission" | "error";
 
+export type CallFailureKind = ListFailureKind | "call";
+
+export const CALL_FAILURES_BEFORE_ERROR = 3;
+
+const callFailures = new WeakMap<DatabaseSync, Map<string, number>>();
+
+function countCallFailure(db: DatabaseSync, id: string): number {
+  const counts = callFailures.get(db) ?? new Map<string, number>();
+  callFailures.set(db, counts);
+  const next = (counts.get(id) ?? 0) + 1;
+  counts.set(id, next);
+  return next;
+}
+
+function clearCallFailures(db: DatabaseSync, id: string): void {
+  callFailures.get(db)?.delete(id);
+}
+
 export type CallToolOutcome =
   | { readonly ok: true; readonly result: unknown }
   | {
       readonly ok: false;
       readonly error: string;
-      readonly kind: ListFailureKind;
+      readonly kind: CallFailureKind;
       readonly deferred?: boolean;
       readonly scope?: string;
     };
@@ -541,7 +559,7 @@ export async function callConnection(
   if (!connector.enabled || current.state === "disabled") return refused("disabled");
   if (current.state !== "connected") return refused(current.state);
   const material = await loadMaterial(secrets, connector, current);
-  if (mcp.callTool === undefined) return finishCall(db, id, now, material.secrets, "failed", "the MCP client is not available yet");
+  if (mcp.callTool === undefined) return finishCall(db, id, now, material.secrets, "error", "the MCP client is not available yet");
   try {
     const outcome = await mcp.callTool({
       target: connector.target,
@@ -553,11 +571,15 @@ export async function callConnection(
       arguments: args,
       ...(meta === undefined ? {} : { meta }),
     });
-    if (outcome.ok) return { ok: true, result: outcome.result };
-    return finishCall(db, id, now, material.secrets, signalOf(outcome.kind), outcome.error);
+    if (outcome.ok) {
+      clearCallFailures(db, id);
+      return { ok: true, result: outcome.result };
+    }
+    if (outcome.deferred === true) return finishCall(db, id, now, material.secrets, "error", outcome.error, true);
+    return finishCall(db, id, now, material.secrets, outcome.kind, outcome.error);
   } catch (error) {
     const message = error instanceof Error ? error.message : "the MCP client failed";
-    return finishCall(db, id, now, material.secrets, "failed", message);
+    return finishCall(db, id, now, material.secrets, "error", message);
   }
 }
 
@@ -653,24 +675,31 @@ async function callOAuthConnection(
   if (!isPlainObject(args)) throw new MethodError("invalid_params", "arguments must be an object");
   if (!connector.enabled || current.state === "disabled") return refused("disabled");
   if (current.state !== "connected") return refused(current.state);
-  if (mcp.callTool === undefined) return finishCall(db, current.id, now, [], "failed", "the MCP client is not available yet");
+  if (mcp.callTool === undefined) return finishCall(db, current.id, now, [], "error", "the MCP client is not available yet");
   const callTool = mcp.callTool.bind(mcp);
-  const exchanged = await withOAuth(db, secrets, current.id, now, fetchImpl, (access) =>
-    callTool({
-      target: oauthTarget(connector, current.issuer),
-      auth: "oauth",
-      headers: { Authorization: access.authorization },
-      env: {},
-      session: current.id,
-      name: tool,
-      arguments: args,
-    }),
+  const exchanged = await withOAuth(
+    db,
+    secrets,
+    current.id,
+    now,
+    fetchImpl,
+    (access) =>
+      callTool({
+        target: oauthTarget(connector, current.issuer),
+        auth: "oauth",
+        headers: { Authorization: access.authorization },
+        env: {},
+        session: current.id,
+        name: tool,
+        arguments: args,
+      }),
+    true,
   );
   if (!exchanged.ok) {
-    const stored = readConnection(db, current.id);
-    const state = stored?.state ?? "error";
-    return { ok: false, state, message: connectionStateMessage(state) };
+    const state = readConnection(db, current.id)?.state ?? "error";
+    return { ok: false, state, message: state === "connected" ? exchanged.error : connectionStateMessage(state) };
   }
+  clearCallFailures(db, current.id);
   return { ok: true, result: exchanged.value.result };
 }
 
@@ -721,7 +750,7 @@ async function settleOAuthList(
 async function withOAuth<
   T extends
     | { readonly ok: true }
-    | { readonly ok: false; readonly error?: string; readonly kind?: ListFailureKind; readonly scope?: string },
+    | { readonly ok: false; readonly error?: string; readonly kind?: CallFailureKind; readonly scope?: string },
 >(
   db: DatabaseSync,
   secrets: SecretStore,
@@ -729,22 +758,23 @@ async function withOAuth<
   now: string,
   fetchImpl: FetchLike,
   run: (access: { readonly authorization: string; readonly secrets: readonly string[] }) => Promise<T>,
+  calling = false,
 ): Promise<
   | { readonly ok: true; readonly value: Extract<T, { readonly ok: true }>; readonly secrets: readonly string[] }
   | { readonly ok: false; readonly error: string }
 > {
   const first = await accessFor(db, secrets, id, now, fetchImpl);
-  if (!first.ok) return failAccess(db, id, now, first);
+  if (!first.ok) return failAccess(db, id, now, first, calling);
   const value = await run(first);
   if (isOk(value)) return { ok: true, value, secrets: first.secrets };
   const problem = failureOf(value);
-  if (!problem.auth) return storeOAuthProblem(db, id, now, problem, first.secrets);
+  if (!problem.auth) return storeOAuthProblem(db, id, now, problem, first.secrets, calling);
   const second = await accessFor(db, secrets, id, now, fetchImpl, first.accessToken);
-  if (!second.ok) return failAccess(db, id, now, second);
+  if (!second.ok) return failAccess(db, id, now, second, calling);
   const retried = await run(second);
   if (isOk(retried)) return { ok: true, value: retried, secrets: second.secrets };
   const again = failureOf(retried);
-  return storeOAuthProblem(db, id, now, again.auth ? { ...again, error: OAUTH_REJECTED } : again, second.secrets);
+  return storeOAuthProblem(db, id, now, again.auth ? { ...again, error: OAUTH_REJECTED } : again, second.secrets, calling);
 }
 
 function isOk<T extends { readonly ok: boolean }>(value: T): value is Extract<T, { readonly ok: true }> {
@@ -754,12 +784,13 @@ function isOk<T extends { readonly ok: boolean }>(value: T): value is Extract<T,
 function failureOf(value: {
   readonly ok: boolean;
   readonly error?: string;
-  readonly kind?: ListFailureKind;
+  readonly kind?: CallFailureKind;
   readonly scope?: string;
-}): { readonly auth: boolean; readonly permission: boolean; readonly error: string; readonly scope?: string } {
+}): { readonly auth: boolean; readonly permission: boolean; readonly call: boolean; readonly error: string; readonly scope?: string } {
   return {
     auth: value.kind === "auth",
     permission: value.kind === "permission",
+    call: value.kind === "call",
     error: value.error ?? "the MCP client failed",
     ...(value.scope === undefined ? {} : { scope: value.scope }),
   };
@@ -769,10 +800,15 @@ function storeOAuthProblem(
   db: DatabaseSync,
   id: string,
   now: string,
-  problem: { readonly auth: boolean; readonly permission: boolean; readonly error: string; readonly scope?: string },
+  problem: { readonly auth: boolean; readonly permission: boolean; readonly call?: boolean; readonly error: string; readonly scope?: string },
   hidden: readonly string[],
+  calling = false,
 ): { readonly ok: false; readonly error: string } {
   const message = clip(redact(problem.error, hidden));
+  if (calling && !problem.auth && !problem.permission) {
+    settleCallFailure(db, id, now, problem.call === true ? "call" : "error", message);
+    return { ok: false, error: message };
+  }
   const signal = problem.auth ? "auth" : problem.permission ? "permission" : "failed";
   const scopes = problem.permission ? unionScopes(readConnection(db, id)?.scopes ?? [], problem.scope) : undefined;
   applyConnection(db, id, now, { signal, message, ...(scopes === undefined ? {} : { scopes }) });
@@ -813,6 +849,7 @@ function failAccess(
   id: string,
   now: string,
   access: Extract<OAuthAccess, { readonly ok: false }>,
+  calling = false,
 ): { readonly ok: false; readonly error: string } {
   if (access.reason === "missing") throw new MethodError("unavailable", "this connection has no credential");
   if (access.reason === "needs_auth") {
@@ -823,7 +860,8 @@ function failAccess(
     }
     return { ok: false, error: message };
   }
-  applyConnection(db, id, now, { signal: "failed", message: OAUTH_UNREACHABLE });
+  if (calling) settleCallFailure(db, id, now, "error", OAUTH_UNREACHABLE);
+  else applyConnection(db, id, now, { signal: "failed", message: OAUTH_UNREACHABLE });
   return { ok: false, error: OAUTH_UNREACHABLE };
 }
 
@@ -1115,13 +1153,37 @@ function finishCall(
   id: string,
   now: string,
   secrets: readonly string[],
-  signal: "auth" | "permission" | "failed",
+  kind: CallFailureKind,
   error: string,
+  immediate = false,
 ): CallConnectionResult {
   const message = clip(redact(error, secrets));
-  const stored = applyConnection(db, id, now, { signal, message });
-  const state = stored?.state ?? "error";
-  return { ok: false, state, message: connectionStateMessage(state) };
+  if (kind === "auth" || kind === "permission") {
+    clearCallFailures(db, id);
+    const stored = applyConnection(db, id, now, { signal: kind, message });
+    const state = stored?.state ?? "error";
+    return { ok: false, state, message: connectionStateMessage(state) };
+  }
+  settleCallFailure(db, id, now, kind, message, immediate);
+  const state = readConnection(db, id)?.state ?? "error";
+  return { ok: false, state, message: state === "connected" ? message : connectionStateMessage(state) };
+}
+
+function settleCallFailure(
+  db: DatabaseSync,
+  id: string,
+  now: string,
+  kind: "call" | "error",
+  message: string,
+  immediate = false,
+): void {
+  if (kind === "call") {
+    clearCallFailures(db, id);
+    return;
+  }
+  if (!immediate && countCallFailure(db, id) < CALL_FAILURES_BEFORE_ERROR) return;
+  clearCallFailures(db, id);
+  applyConnection(db, id, now, { signal: "failed", message });
 }
 
 function refused(state: ConnectionState): CallConnectionResult {

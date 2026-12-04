@@ -30,6 +30,7 @@ import {
 } from "../connectors/file-args.js";
 import { streamUpload, uploadTarget, withoutArgument } from "../connectors/upload.js";
 import { redactStoredText } from "./redact.js";
+import { checkArguments } from "./argument-check.js";
 import { IMAGE_LIMIT_BYTES, base64Bytes, imageContent, tooLargeText } from "./image-file.js";
 import { AUTHOR_META } from "../vault/mcp/meta.js";
 
@@ -245,6 +246,7 @@ export type InspectedCall =
       readonly address: string;
       readonly tool: Connection["tools"][number];
       readonly arguments: Record<string, unknown>;
+      readonly unknownArguments: readonly string[];
     };
 
 export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unknown>): InspectedCall {
@@ -266,7 +268,10 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
   }
   const tool = resolved.connection.tools.find((item) => item.name === toolArg);
   if (tool === undefined) return { ok: false, message: "That connection has no tool with this name." };
-  if (!schemaAccepts(tool.inputSchema, withoutFileRefs(toolArgs))) return { ok: false, message: "The arguments do not match the input schema." };
+  const sent = withoutFileRefs(toolArgs);
+  const checked = checkArguments(tool.inputSchema, sent);
+  if (checked.problem !== null) return { ok: false, message: checked.problem };
+  if (!schemaAccepts(tool.inputSchema, sent)) return { ok: false, message: "The arguments do not match the input schema." };
   return {
     ok: true,
     connector: resolved.connector,
@@ -274,6 +279,7 @@ export function inspectConnectorCall(db: DatabaseSync, args: Record<string, unkn
     address: resolved.address,
     tool,
     arguments: toolArgs,
+    unknownArguments: checked.unknown,
   };
 }
 
@@ -315,7 +321,11 @@ async function call(
         outcome.state === "needs_auth" || outcome.state === "needs_permission"
           ? connectIntent(inspected.connector, inspected.connection, outcome.state)
           : undefined;
-      return fail(outcome.message, connect);
+      const flagged =
+        outcome.state === "connected" && inspected.unknownArguments.length > 0
+          ? ` The tool schema does not list: ${inspected.unknownArguments.map((key) => `"${key}"`).join(", ")}.`
+          : "";
+      return fail(`${outcome.message}${flagged}`, connect);
     }
     const { result, images } = splitImages(outcome.result);
     const done = wrapped(

@@ -36,6 +36,7 @@ import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startUsage } from "../usage/list.js";
 import { startDailyJob } from "../daily/daily.js";
 import { startDesktopIdleLoop } from "../desktop/lifecycle.js";
+import { createConnectorRecovery } from "../connectors/recover.js";
 import { remoteDesktop } from "../desktop/remote.js";
 import { spawnRunner, type CommandRunner } from "../desktop/runner.js";
 import { ensureDesktopConnection, seedDesktopPlugin } from "../desktop/seed.js";
@@ -520,6 +521,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       remote: remoteDesktop(db),
     });
     void refreshSshAgents(services);
+    const stopRecovery = createConnectorRecovery({ db, secrets, mcp, now, fetch: services.fetch }).start();
     return {
       paths,
       host,
@@ -543,6 +545,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         stopCapacity();
         stopUsage();
         stopDesktopIdle?.();
+        stopRecovery();
         closeDocumentStore(db);
         move.close();
         services.uploads?.close();
