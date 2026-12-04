@@ -148,6 +148,8 @@ export const followClaude: TranscriptFollower = (state, chunk) => {
 
 const API_ERROR_MARK = '"isApiErrorMessage":true';
 const ASSISTANT_MARK = '"type":"assistant"';
+const USER_MARK = '"type":"user"';
+const ERROR_MAX = 300;
 const OLD_LIMIT = /^Claude AI usage limit reached\|(\d+)/;
 
 export function claudeLimitAfter(chunk: string, before: ClaudeLimit | null, now: Date): ClaudeLimit | null {
@@ -184,4 +186,27 @@ function errorText(message: unknown): string {
   if (!Array.isArray(content)) return "";
   const first = (content as readonly unknown[]).find((block) => isRecord(block) && typeof block["text"] === "string");
   return isRecord(first) && typeof first["text"] === "string" ? first["text"] : "";
+}
+
+export function claudeErrorAfter(chunk: string, before: string | null, now: Date): string | null {
+  let found = before;
+  for (const line of chunk.split("\n")) {
+    if (line.includes(API_ERROR_MARK)) found = errorOfLine(line, now);
+    else if (line.includes(ASSISTANT_MARK) || line.includes(USER_MARK)) found = null;
+  }
+  return found;
+}
+
+function errorOfLine(line: string, now: Date): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed) || parsed["type"] !== "assistant" || parsed["isApiErrorMessage"] !== true) return null;
+  if (limitOfLine(line, now) !== null) return null;
+  const said = errorText(parsed["message"]).trim();
+  const named = typeof parsed["error"] === "string" ? `API Error: ${parsed["error"]}` : "API Error";
+  return clip(said === "" ? named : said, ERROR_MAX);
 }

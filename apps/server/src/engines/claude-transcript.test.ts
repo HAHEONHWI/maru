@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudeLimitAfter, followClaude } from "./claude-transcript.js";
+import { claudeErrorAfter, claudeLimitAfter, followClaude } from "./claude-transcript.js";
 import { EMPTY_TRANSCRIPT, clip, splitLines } from "./transcript.js";
 import type { TranscriptState } from "./transcript.js";
 
@@ -346,5 +346,38 @@ describe("claudeLimitAfter", () => {
     expect(claudeLimitAfter(`${reply}\n`, limit, now)).toBeNull();
     expect(claudeLimitAfter(`${reply}\n${errorLine({}, "You've hit your session limit")}\n`, null, now)).toEqual(limit);
     expect(claudeLimitAfter('{"type":"user","message":{"role":"user","content":"go on"}}\n', limit, now)).toBe(limit);
+  });
+});
+
+describe("claudeErrorAfter", () => {
+  const now = new Date("2026-12-04T11:00:00.000Z");
+  const apiError = (extra: Record<string, unknown> = {}): string =>
+    `${JSON.stringify({
+      type: "assistant",
+      isApiErrorMessage: true,
+      message: { role: "assistant", content: [{ type: "text", text: "API Error: Can't reach the API server (EAI_AGAIN)" }] },
+      ...extra,
+    })}\n`;
+
+  it("reads the error entry Claude Code writes when it gives up", () => {
+    expect(claudeErrorAfter(apiError(), null, now)).toBe("API Error: Can't reach the API server (EAI_AGAIN)");
+  });
+
+  it("clears the error once the session moves on", () => {
+    const user = `${JSON.stringify({ type: "user", message: { role: "user", content: "continue" } })}\n`;
+    const reply = `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } })}\n`;
+    expect(claudeErrorAfter(user, "API Error: x", now)).toBeNull();
+    expect(claudeErrorAfter(reply, "API Error: x", now)).toBeNull();
+    expect(claudeErrorAfter("", "API Error: x", now)).toBe("API Error: x");
+  });
+
+  it("leaves a usage limit to the account switch", () => {
+    const limit = apiError({
+      error: "rate_limit",
+      apiError: "usage_limit_reached",
+      apiErrorParams: { rate_limit_info: { status: "rejected", resetsAt: Date.parse("2026-12-04T15:00:00Z") / 1000 } },
+      message: { role: "assistant", content: [{ type: "text", text: "You've hit your session limit" }] },
+    });
+    expect(claudeErrorAfter(limit, null, now)).toBeNull();
   });
 });
