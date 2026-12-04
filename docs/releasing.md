@@ -175,6 +175,7 @@ in the repository is edited by hand. Do these in order, in one sitting.
    `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER`. A missing secret fails the job; it
    never falls back to an unsigned app. Fix the secrets and re-run `desktop-build`
    on the tag. The job then:
+   - ships `Maru Server.app` inside `Maru.app` (the macOS service helper, spec [0058](specs/0058-mac-server-helper-app.md)) with the node pinned in `apps/desktop/build/server-helper-node.json`, signed in the same step and checked by `scripts/ci-mac-verify-helper.sh`. Bump the pin there to change its node; the checksum comes from `SHASUMS256.txt` on nodejs.org,
    - packs the server source of the tagged commit with `scripts/pack-server-source.sh`
      (`maru-server-0.1.0.tar.gz`),
    - writes `support.json` with `latest`, `minSupported`, `notes`, `commit`,

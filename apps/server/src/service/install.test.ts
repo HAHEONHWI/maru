@@ -265,6 +265,77 @@ describe("maru service install", () => {
     await expect(readFile(join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`), "utf8")).rejects.toThrow();
   });
 
+  it("runs the helper app shipped with Maru.app when its Developer ID signature verifies, and does not sign anything itself", async () => {
+    const { home, dataDir } = tempHome();
+    const shipped = await shippedHelper(home, "signed-v1");
+    const calls: Call[] = [];
+    const installed = await installService({ ...(await mac(home, dataDir, recordingRunner(calls))), shippedHelpers: [shipped] });
+    const app = join(home, "Library", "Application Support", "Maru", "Maru Server.app");
+    expect(await readFile(join(app, "Contents", "MacOS", "Maru Server"), "utf8")).toBe("signed-v1");
+    expect(await readFile(join(app, "Contents", "Info.plist"), "utf8")).toBe("shipped plist");
+    expect(await readFile(join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`), "utf8")).toContain(
+      `<string>${join(app, "Contents", "MacOS", "Maru Server")}</string>`,
+    );
+    const commands = calls.map((call) => call.command);
+    expect(commands).toEqual(["codesign", "launchctl", "launchctl", "launchctl"]);
+    expect(calls[0]?.args).toEqual([
+      "--verify",
+      "--strict",
+      "--deep",
+      expect.stringContaining('--test-requirement=identifier "com.chaeyn.maru.server" and anchor apple generic'),
+      shipped,
+    ]);
+    expect(installed.summary).toContain("Developer ID, from Maru.app");
+    expect(installed.summary).not.toContain("macOS may ask");
+  });
+
+  it("falls back to the ad hoc build when the shipped helper is missing or fails verification", async () => {
+    const { home, dataDir } = tempHome();
+    const missing = join(home, "nowhere", "Maru Server.app");
+    const first: Call[] = [];
+    const none = await installService({ ...(await mac(home, dataDir, recordingRunner(first))), shippedHelpers: [missing] });
+    expect(none.summary).toContain("ad hoc, built on this Mac");
+    expect(first.map((call) => call.command)).toContain("sips");
+
+    const second = tempHome();
+    const unsigned = await shippedHelper(second.home, "unsigned");
+    const calls: Call[] = [];
+    const rejecting: CommandRunner = async (command, args, input) => {
+      const result = await recordingRunner(calls)(command, args, input);
+      return command === "codesign" && args[0] === "--verify" ? failed(3) : result;
+    };
+    const fallback = await installService({ ...(await mac(second.home, second.dataDir, rejecting)), shippedHelpers: [unsigned] });
+    const app = join(second.home, "Library", "Application Support", "Maru", "Maru Server.app");
+    expect(await readFile(join(app, "Contents", "MacOS", "Maru Server"), "utf8")).toBe("#!node\n");
+    expect(fallback.summary).toContain("ad hoc, built on this Mac");
+    expect(calls.filter((call) => call.command === "codesign").map((call) => call.args[0])).toEqual(["--verify", "--force"]);
+  });
+
+  it("prefers the shipped helper over an existing ad hoc build, warns once, and copies again only when the shipped helper changes", async () => {
+    const { home, dataDir } = tempHome();
+    const adHoc = await installService(await mac(home, dataDir, recordingRunner([])));
+    expect(adHoc.summary).toContain("ad hoc");
+    const shipped = await shippedHelper(home, "signed-v1");
+    const opts = { ...(await mac(home, dataDir, recordingRunner([]))), shippedHelpers: [shipped] };
+    const app = join(home, "Library", "Application Support", "Maru", "Maru Server.app");
+    const executable = join(app, "Contents", "MacOS", "Maru Server");
+
+    const switched = await installService(opts);
+    expect(await readFile(executable, "utf8")).toBe("signed-v1");
+    expect(switched.summary).toContain("switched to the Developer ID helper");
+
+    await writeFile(executable, "marker");
+    await writeFile(join(shipped, "Contents", "MacOS", "Maru Server"), "signed-v1");
+    const same = await installService(opts);
+    expect(await readFile(executable, "utf8")).toBe("marker");
+    expect(same.summary).not.toContain("switched");
+
+    await writeFile(join(shipped, "Contents", "MacOS", "Maru Server"), "signed-v2");
+    const updated = await installService(opts);
+    expect(await readFile(executable, "utf8")).toBe("signed-v2");
+    expect(updated.summary).not.toContain("switched");
+  });
+
   it("installs from the CLI through the injected runner", async () => {
     const { home, dataDir } = tempHome();
     const calls: Call[] = [];
@@ -307,6 +378,14 @@ async function mac(
   extra: { readonly path?: string } = {},
 ): Promise<InstallServiceOptions> {
   return { ...options(home, dataDir, run, { platform: "darwin", uid: 501, ...extra }), execPath: await fakeNode(home) };
+}
+
+async function shippedHelper(home: string, executable: string): Promise<string> {
+  const app = join(home, "Applications", "Maru.app", "Contents", "Resources", "Maru Server.app");
+  await mkdir(join(app, "Contents", "MacOS"), { recursive: true });
+  await writeFile(join(app, "Contents", "MacOS", "Maru Server"), executable, { mode: 0o755 });
+  await writeFile(join(app, "Contents", "Info.plist"), "shipped plist");
+  return app;
 }
 
 async function fakeNode(home: string): Promise<string> {

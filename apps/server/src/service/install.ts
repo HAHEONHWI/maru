@@ -23,6 +23,7 @@ export interface InstallServiceOptions {
   readonly uid?: number;
   readonly run?: CommandRunner;
   readonly capturePath?: PathCapture;
+  readonly shippedHelpers?: readonly string[];
 }
 
 export interface InstallResult {
@@ -134,7 +135,12 @@ async function installLaunchd(
   await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
   await chmod(dir, DIRECTORY_MODE);
   const moved = await runsPlainNode(unitPath);
-  const helper = await installHelperApp({ home: options.home, nodePath: options.execPath, run });
+  const helper = await installHelperApp({
+    home: options.home,
+    nodePath: options.execPath,
+    run,
+    ...(options.shippedHelpers === undefined ? {} : { shipped: options.shippedHelpers }),
+  });
   await writeFile(unitPath, launchdPlist(options, path, helper.executable), { mode: 0o644 });
   await chmod(unitPath, 0o644);
 
@@ -153,10 +159,11 @@ async function installLaunchd(
     summary: [
       `user agent: ${unitPath}`,
       `node: ${options.execPath}`,
-      `helper app: ${helper.bundlePath}`,
+      `helper app: ${helper.bundlePath} (${helper.kind === "shipped" ? "Developer ID, from Maru.app" : "ad hoc, built on this Mac: a node upgrade makes macOS ask again"})`,
       `PATH: ${path}`,
       options.join === undefined ? `sealing key: Keychain item ${CREDENTIAL_NAME}` : "sealing key: none, a joined device stores no secrets",
       `enable: launchctl bootstrap ${domain} ${unitPath}`,
+      ...(helper.replacedAdHoc ? ["switched to the Developer ID helper from Maru.app: macOS may ask for each permission once more, then later node upgrades keep the grants"] : []),
       ...(moved ? ["moved from plain node to Maru Server.app: macOS may ask for each permission once more, now under the Maru name"] : []),
     ].join("\n"),
   };

@@ -15,6 +15,9 @@
  * @param {import('@electron/osx-sign/dist/cjs/types').SignOptions} configuration
  * @returns {Promise<void>}
  */
+// oxlint-disable-next-line typescript/no-require-imports
+const { helperOptionsForFile } = require('./server-helper.cjs')
+
 module.exports = async function signMacWithHash(configuration) {
   const { sign } = await import('app-builder-lib/out/codeSign/macCodeSign.js')
 
@@ -34,6 +37,7 @@ module.exports = async function signMacWithHash(configuration) {
     )
   }
 
-  await sign({ ...configuration, identity })
+  const optionsForFile = helperOptionsForFile(configuration.optionsForFile)
+  await sign({ ...configuration, identity, optionsForFile })
   console.log('sign-mac-with-hash: signed')
 }
