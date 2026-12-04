@@ -16,6 +16,7 @@ import {
   addConnection,
   addConnector,
   connectionStateMessage,
+  readConnection,
   removeConnection,
   replaceCachedTools,
   testConnection,
@@ -156,6 +157,14 @@ describe("connector tools", () => {
     const rejected = await run(db, conversationId, "connector_call", { connection: "mail", tool: "search", arguments: { q: 1 } });
     expect(rejected).toMatchObject({ status: "failed", text: "The arguments do not match the input schema." });
     expect(calls).toBe(0);
+
+    const typo = await run(db, conversationId, "connector_call", { connection: "mail", tool: "search", arguments: { qq: "ok" } });
+    expect(typo).toMatchObject({
+      status: "failed",
+      text: 'Unknown argument "qq". Did you mean "q"? Missing required argument "q".',
+    });
+    expect(calls).toBe(0);
+    expect(readConnection(db, "mail-work")?.state).toBe("connected");
 
     const missing = await run(db, conversationId, "connector_call", { connection: "mail", tool: "missing", arguments: {} });
     expect(missing.status).toBe("failed");
