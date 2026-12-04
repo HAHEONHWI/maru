@@ -23,9 +23,9 @@ const ASIDE: WorkerEngine = {
   modes: {},
 };
 
-export async function detectDesktopAgents(run: Runner): Promise<AgentReport[]> {
+export async function detectDesktopAgents(run: Runner, platform: NodeJS.Platform = process.platform): Promise<AgentReport[]> {
   const reports: AgentReport[] = [];
-  for (const engine of [CUA_DRIVER, ASIDE]) {
+  for (const engine of platform === "darwin" ? [CUA_DRIVER, ASIDE] : [ASIDE]) {
     const found = await detectEngine(engine, run);
     if (!found.installed || found.version === null) continue;
     reports.push({ name: engine.name, version: found.version, signedIn: null });
