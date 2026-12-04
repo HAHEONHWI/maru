@@ -43,6 +43,11 @@ export function registerUpdaterIpc({ ipc, updater, getWindow }: UpdaterIpcDeps):
   handle(UPDATER_CHANNELS.check, () => updater.check())
   handle(UPDATER_CHANNELS.restart, () => updater.restartToUpdate())
   handle(UPDATER_CHANNELS.updateServer, () => updater.updateServer())
+  handle(UPDATER_CHANNELS.updateDevices, () => updater.updateDevices())
+  handle(UPDATER_CHANNELS.updateDevice, (_sender, id) => {
+    if (typeof id !== 'string' || id.length === 0) throw new Error('A device id is required.')
+    return updater.updateDevice(id)
+  })
 
   return () => {
     stopPush()

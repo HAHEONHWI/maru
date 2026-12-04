@@ -1535,6 +1535,11 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 54,
+    name: "device_update_target",
+    sql: "ALTER TABLE devices ADD COLUMN update_target TEXT;",
+  },
+  {
+    version: 56,
     name: "quick_conversation",
     sql: QUICK_CONVERSATION_SQL,
     foreignKeys: "off",

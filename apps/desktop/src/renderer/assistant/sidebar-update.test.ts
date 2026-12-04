@@ -6,6 +6,7 @@ import {
   nextSidebarUpdate,
   sidebarUpdate,
   sidebarUpdateLabel,
+  sidebarUpdateLines,
   sidebarUpdateProgress,
   sidebarUpdateTarget,
   type SidebarUpdateRow,
@@ -90,11 +91,41 @@ describe('sidebarUpdate', () => {
     expect(sidebarUpdateTarget(rows)).toBe('server')
   })
 
-  it('lists a joined device that is behind and starts nothing for it', () => {
+  it('lists a joined device that is behind and lets the button update it alone', () => {
     const rows = sidebarUpdate(view({ kind: 'not-available' }, undefined, '0.1.0', [mac('0.0.9')]))
-    expect(summary(rows)).toEqual(['joined:0.0.9>0.1.0:waiting'])
-    expect(rows[0]).toMatchObject({ name: 'Test Mac', offline: false })
-    expect(sidebarUpdateTarget(rows)).toBeNull()
+    expect(summary(rows)).toEqual(['joined:0.0.9>0.1.0:ready'])
+    expect(rows[0]).toMatchObject({ name: 'Test Mac', offline: false, deviceId: 'mac' })
+    expect(sidebarUpdateTarget(rows)).toBe('devices')
+  })
+
+  it('shows each state a joined device can be in, with a retry only for a failure or a busy device', () => {
+    const state = (result: UpdateDevice['result'], online = true) =>
+      sidebarUpdate(
+        view({ kind: 'not-available' }, undefined, '0.1.0', [
+          { ...mac('0.0.9', online), ...(result ? { result } : {}) },
+        ]),
+      )
+    const text = (rows: ReturnType<typeof state>) => sidebarUpdateLines(rows, t)[0]
+    expect(text(state({ state: 'updating' }))?.state).toBe('Updating…')
+    expect(text(state({ state: 'busy', workers: 2 }))).toMatchObject({
+      state: 'Waiting for 2 Workers',
+      retry: 'mac',
+    })
+    expect(text(state({ state: 'busy', workers: 1 }))?.state).toBe('Waiting for 1 Worker')
+    expect(text(state({ state: 'queued' }, false))).toMatchObject({
+      state: 'Offline, updates when it reconnects',
+      retry: null,
+    })
+    expect(text(state({ state: 'old' }))).toMatchObject({
+      state: 'Update Maru on Test Mac',
+      retry: null,
+    })
+    expect(text(state({ state: 'failed', message: 'No network.' }))).toMatchObject({
+      state: 'Failed: No network.',
+      retry: 'mac',
+    })
+    expect(text(state(undefined, false))?.state).toContain('Offline, last seen')
+    expect(text(state(undefined))).toMatchObject({ state: 'Ready to update', retry: null })
   })
 
   it('lists several devices at once, the app first and the server before joined devices', () => {
@@ -104,7 +135,7 @@ describe('sidebarUpdate', () => {
     expect(summary(rows)).toEqual([
       'app:0.1.0>0.2.0:ready',
       'server:0.0.9>0.2.0:ready',
-      'joined:0.1.0>0.2.0:waiting',
+      'joined:0.1.0>0.2.0:ready',
     ])
     expect(sidebarUpdateTarget(rows)).toBe('app')
   })
@@ -173,11 +204,22 @@ describe('sidebarUpdateProgress', () => {
     view({ kind: 'ready', version: '0.2.0' }, undefined, '0.0.9', [mac('0.1.0')]),
   )
 
-  it('marks the rows it starts as updating and leaves joined devices alone', () => {
+  it('marks every row the press starts as updating, joined devices included', () => {
     expect(summary(sidebarUpdateProgress(rows, { busy: true, failure: null }))).toEqual([
       'app:0.1.0>0.2.0:updating',
       'server:0.0.9>0.2.0:updating',
-      'joined:0.1.0>0.2.0:waiting',
+      'joined:0.1.0>0.2.0:updating',
+    ])
+  })
+
+  it('does not hide a device result behind the press', () => {
+    const mixed = sidebarUpdate(
+      view({ kind: 'not-available' }, undefined, '0.1.0', [
+        { ...mac('0.0.9'), result: { state: 'failed', message: 'No network.' } },
+      ]),
+    )
+    expect(summary(sidebarUpdateProgress(mixed, { busy: true, failure: null }))).toEqual([
+      'joined:0.0.9>0.1.0:failed',
     ])
   })
 

@@ -667,6 +667,18 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ version: "0.2.0" }],
     result: [{ from: "0.1.0", to: "0.2.0" }],
   },
+  "devices.update": {
+    params: [{ version: "0.2.0" }, { version: "0.2.0", device: "dev-1" }],
+    result: [
+      { devices: [] },
+      {
+        devices: [
+          { device: "dev-1", name: "test-box", state: "started" },
+          { device: "dev-2", name: "test-mac", state: "busy", workers: 2, message: "busy: 2 Workers are running here." },
+        ],
+      },
+    ],
+  },
   "bot.list": { params: [{}], result: [{ bots: [sampleBot], conversations: [sampleConversation] }] },
   "bot.create": {
     params: [

@@ -13,7 +13,7 @@ Ask a bot a short question with everything it knows (SOUL, profile, facts, skill
 
 ### Conversation kind
 
-`CONVERSATION_KINDS` gains `quick`. A bot has at most one (`conversations_one_quick`, migration 54). It is created on demand by `quick.open` and is never listed: `bot.list` leaves it out, so a client that does not know the kind never sees it.
+`CONVERSATION_KINDS` gains `quick`. A bot has at most one (`conversations_one_quick`, migration 56). It is created on demand by `quick.open` and is never listed: `bot.list` leaves it out, so a client that does not know the kind never sees it.
 
 | Method | Params | Result |
 |---|---|---|

@@ -172,6 +172,7 @@ export const HANDSHAKE_METHODS = [
   "app.version",
   "features.report",
   "server.update",
+  "devices.update",
   "document.sync",
   "document.push",
   "document.open",

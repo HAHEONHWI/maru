@@ -13,6 +13,15 @@ import { LAUNCHD_LABEL, SYSTEMD_UNIT } from "../service/install.js";
 /** How long the restart helper waits for the new server to answer before it puts the old one back. */
 export const UPDATE_HEALTH_WAIT_SECONDS = 90;
 
+const BUSY_PREFIX = "busy: ";
+
+/** The Worker count in a device's busy refusal, or null when the message is another one. */
+export function busyWorkers(message: string): number | null {
+  if (!message.startsWith(BUSY_PREFIX)) return null;
+  const count = Number.parseInt(message.slice(BUSY_PREFIX.length), 10);
+  return Number.isInteger(count) && count > 0 ? count : null;
+}
+
 export type InstallerRun = (
   installer: string,
   env: NodeJS.ProcessEnv,
@@ -79,7 +88,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     if (workers > 0) {
       throw new MethodError(
         "conflict",
-        `busy: ${String(workers)} ${workers === 1 ? "Worker is" : "Workers are"} running here. Update after ${workers === 1 ? "it" : "they"} finish${workers === 1 ? "es" : ""}.`,
+        `${BUSY_PREFIX}${String(workers)} ${workers === 1 ? "Worker is" : "Workers are"} running here. Update after ${workers === 1 ? "it" : "they"} finish${workers === 1 ? "es" : ""}.`,
       );
     }
     if (busy)

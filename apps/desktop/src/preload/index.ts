@@ -513,6 +513,8 @@ const updater: UpdaterApi = {
   check: () => ipcRenderer.invoke(UPDATER_CHANNELS.check),
   restartToUpdate: () => ipcRenderer.invoke(UPDATER_CHANNELS.restart),
   updateServer: () => ipcRenderer.invoke(UPDATER_CHANNELS.updateServer),
+  updateDevices: () => ipcRenderer.invoke(UPDATER_CHANNELS.updateDevices),
+  updateDevice: (id) => ipcRenderer.invoke(UPDATER_CHANNELS.updateDevice, id),
   onChange: (listener) => listen<UpdaterSnapshot>(UPDATER_CHANNELS.changed, listener),
 }
 
