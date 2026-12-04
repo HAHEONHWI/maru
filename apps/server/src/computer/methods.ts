@@ -1,6 +1,8 @@
 import type { Params, Result } from "@chaeyn/maru-protocol";
-import { readDevice } from "../devices/devices.js";
+import { readDepsStatus } from "../deps/background.js";
+import { readDevice, readPrimary } from "../devices/devices.js";
 import { deviceAsks } from "../join/ask.js";
+import { CUA_DRIVER_PIN } from "../desktop/mac-pin.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Services } from "../protocol/dispatch.js";
 import { createMacComputer } from "./device.js";
@@ -15,7 +17,10 @@ export function computerRoute(services: Pick<Services, "db" | "desktopRun" | "pl
   };
 }
 
-export async function computerStatus(services: Services, params: Params<"computer.status">): Promise<Result<"computer.status">> {
+export async function computerStatus(
+  services: Pick<Services, "db" | "desktopRun" | "platform" | "dataDir">,
+  params: Params<"computer.status">,
+): Promise<Result<"computer.status">> {
   requireDevice(services, params.device);
   const status = await computerStatusOf(computerRoute(services), params.device);
   return {
@@ -25,8 +30,16 @@ export async function computerStatus(services: Services, params: Params<"compute
     pinned: status.pinned,
     accessibility: status.accessibility,
     screenRecording: status.screenRecording,
-    reason: status.reason,
+    reason: (await backgroundInstallNote(services, params.device)) ?? status.reason,
   };
+}
+
+async function backgroundInstallNote(services: Pick<Services, "db" | "dataDir">, device: string): Promise<string | null> {
+  const found = readDevice(services.db, device);
+  if (found?.kind !== "primary" || readPrimary(services.db) !== device) return null;
+  const row = (await readDepsStatus(services.dataDir))?.tools.find((tool) => tool.id === "cua-driver");
+  if (row?.state === "installing") return `Installing cua-driver ${CUA_DRIVER_PIN} in the background.`;
+  return row?.state === "failed" ? row.reason : null;
 }
 
 export function computerGrant(services: Services, params: Params<"computer.grant">): Promise<Result<"computer.grant">> {

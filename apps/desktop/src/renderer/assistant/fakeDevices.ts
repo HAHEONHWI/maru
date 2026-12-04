@@ -137,6 +137,7 @@ export function createFakeDevices(mode: FakeDevicesMode): ServerDevicesApi {
       pinned: true,
       accessibility: 'granted',
       screenRecording: granted ? 'granted' : 'denied',
+      reason: null,
     }),
     grant: async () => {
       granted = true

@@ -6,6 +6,7 @@ import {
   missingRequired,
   parseHostOs,
   parsePackageManager,
+  backgroundNotices,
   parseSetupProbe,
   setupProbeScript,
   setupRowsFor,
@@ -65,6 +66,52 @@ tool tmux present
     expect(tmux?.needsHomebrew).toBe(true)
     expect(tmux?.command).toBeNull()
     expect(HOMEBREW_INSTALL_COMMAND).toContain('Homebrew/install')
+  })
+})
+
+describe('background install status', () => {
+  const status = JSON.stringify({
+    updatedAt: '2026-12-04T00:00:00.000Z',
+    enabled: true,
+    tools: [
+      {
+        id: 'tmux',
+        version: null,
+        state: 'installing',
+        reason: null,
+        command: 'brew install tmux',
+      },
+      { id: 'cua-driver', version: '0.60.2', state: 'failed', reason: 'exit 22', command: null },
+      { id: 'other', version: null, state: 'failed', reason: 'x', command: null },
+      { id: 'tmux', version: null, state: 'bogus', reason: null, command: null },
+    ],
+  })
+
+  it('reads the daemon status line and keeps only the notices a person needs', () => {
+    const probe = parseSetupProbe(`os Darwin\npkg brew\ntool tmux missing\ndeps ${status}\n`)
+    expect(probe.background.map((row) => [row.id, row.state])).toEqual([
+      ['tmux', 'installing'],
+      ['cua-driver', 'failed'],
+    ])
+    expect(backgroundNotices(probe).map((row) => row.id)).toEqual(['tmux', 'cua-driver'])
+    expect(
+      backgroundNotices(
+        parseSetupProbe('os Linux\ndeps {"tools":[{"id":"tmux","state":"installed"}]}'),
+      ).length,
+    ).toBe(0)
+  })
+
+  it('ignores a missing, broken, or oversized status', () => {
+    expect(parseSetupProbe('os Linux\npkg apt\ntool tmux present\n').background).toEqual([])
+    expect(parseSetupProbe('os Linux\ndeps {nope').background).toEqual([])
+    const long = JSON.stringify({
+      tools: [{ id: 'tmux', state: 'failed', reason: 'x'.repeat(601) }],
+    })
+    expect(parseSetupProbe(`os Linux\ndeps ${long}`).background[0]?.reason).toBeNull()
+  })
+
+  it('reads the status file the daemon writes, wherever MARU_HOME points', () => {
+    expect(setupProbeScript()).toContain('${MARU_HOME:-$HOME/.maru}/deps/status.json')
   })
 })
 

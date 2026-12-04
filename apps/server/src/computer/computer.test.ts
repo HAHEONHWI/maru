@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { callConnection, readConnection, removeConnection, type McpClient } from "../connectors/connectors.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
+import { CUA_DRIVER_PIN } from "../desktop/mac-pin.js";
 import { parseCuaReply } from "../desktop/mac-reply.js";
 import type { CommandResult } from "../desktop/runner.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
@@ -18,6 +19,7 @@ import { readPlugin } from "../plugins/read.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
 import { computerRequestHandlers, createMacComputer, GRANT_STEP, inUseText, installText } from "./device.js";
+import { computerStatus } from "./methods.js";
 import { computerStatusOf, grantComputer, MAC_CONNECTOR, offlineText, withMacComputer } from "./route.js";
 import { seedMacConnection } from "./seed.js";
 import { MAC_TOOLS, macCallEffect } from "./tools.js";
@@ -347,6 +349,26 @@ describe("Mac computer use: routed to the Mac", () => {
     const outdated = await callConnection(db, secrets, old, "mac-dev-mac", "mac_list_apps", {}, NOW);
     expect(JSON.stringify(outdated)).toContain("This needs a newer Maru on Test Mac. Update Maru there.");
     await expect(computerStatusOf({ db: () => db, asks: () => linkedAsks({}, true), local: null }, "dev-mac")).rejects.toThrow("This needs a newer Maru on Test Mac. Update Maru there.");
+  });
+
+  it("tells the primary Mac's device row that cua-driver is installing, or why it failed, until it is there", async () => {
+    const db = open();
+    registerPrimary(db, NOW);
+    const primary = readPrimary(db) ?? "";
+    db.prepare("INSERT INTO devices (id, name, kind, public_key, paired_at) VALUES (?, ?, 'joined', 'test-key', ?)").run("dev-mac", "Test Mac", NOW);
+    const dataDir = tempDir();
+    const services = { db, dataDir, platform: "darwin" as const, desktopRun: fakeCuaDriver([]) };
+    const write = (row: object) => {
+      mkdirSync(join(dataDir, "deps"), { recursive: true });
+      writeFileSync(join(dataDir, "deps", "status.json"), JSON.stringify({ updatedAt: "now", enabled: true, tools: [row] }));
+    };
+    expect((await computerStatus(services, { device: primary })).reason).toBeNull();
+    write({ id: "cua-driver", version: null, state: "installing", reason: null, command: "x" });
+    expect((await computerStatus(services, { device: primary })).reason).toBe(`Installing cua-driver ${CUA_DRIVER_PIN} in the background.`);
+    write({ id: "cua-driver", version: null, state: "failed", reason: "The installer exited with code 22.", command: "x" });
+    expect((await computerStatus(services, { device: primary })).reason).toBe("The installer exited with code 22.");
+    write({ id: "cua-driver", version: CUA_DRIVER_PIN, state: "installed", reason: null, command: null });
+    expect((await computerStatus(services, { device: primary })).reason).toBeNull();
   });
 
   it("reads the status and opens the grant prompts on the primary Mac itself", async () => {

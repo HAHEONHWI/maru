@@ -20,9 +20,6 @@ SERVER_LAUNCHER_MARK="# maru-server-launcher"
 SERVER_NODE_MAJOR=24
 SERVER_WORKSPACE="@chaeyn/maru-server"
 
-# shellcheck disable=SC2016
-HOMEBREW_INSTALL_COMMAND='/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
-
 usage() {
   cat <<'EOF'
 Usage: install.sh [--dry-run] [--no-deps] [--server [--service]]
@@ -43,7 +40,7 @@ Env (--server only):
 
 Flags:
   --dry-run            print the plan; do not download, install, or change packages
-  --no-deps            skip installing host tools (tmux)
+  --no-deps            turn off the background install of host tools (tmux, cua-driver)
   --server             install Maru Server instead of the desktop app (needs Node 24+ and npm)
   --service            with --server: run "maru service install" after the install
 EOF
@@ -367,6 +364,28 @@ server_cleanup() {
   rm -rf "${SERVER_WORK}"
 }
 
+host_tools_step() {
+  deps_dir="${MARU_HOME:-${HOME}/.maru}/deps"
+  if [ "${NO_DEPS}" -eq 1 ]; then
+    if [ "${DRY_RUN}" -eq 1 ]; then
+      info "dry-run: would turn the background tool install off (--no-deps)"
+      return 0
+    fi
+    if mkdir -p "${deps_dir}" && chmod 700 "${deps_dir}" && printf '{"background":false}\n' >"${deps_dir}/settings.json"; then
+      info "host tools: the background install is off (--no-deps)"
+    else
+      info "could not write ${deps_dir}/settings.json; set MARU_NO_DEPS=1 for the daemon instead"
+    fi
+    return 0
+  fi
+  if [ "${DRY_RUN}" -eq 1 ]; then
+    info "dry-run: Maru installs tmux (and cua-driver on a Mac) in the background when it first starts"
+    return 0
+  fi
+  rm -f "${deps_dir}/settings.json"
+  info "host tools: Maru installs tmux (and cua-driver on a Mac) in the background when it first starts"
+}
+
 install_server() {
   case "${os}" in
     Darwin | Linux) ;;
@@ -434,6 +453,7 @@ install_server() {
     else
       info "dry-run: would print the next step: maru service install"
     fi
+    host_tools_step
     info "done (dry-run)"
     return 0
   fi
@@ -459,6 +479,7 @@ install_server() {
   info "installed Maru Server (${SERVER_LABEL}) in ${SERVER_APP}"
   info "installed ${SERVER_LINK}"
   server_path_notes
+  host_tools_step
   server_service_step
   info "done (server)"
 }
@@ -582,114 +603,6 @@ sha512_base64() {
   openssl dgst -sha512 -binary "$1" | openssl base64 -A
 }
 
-detect_linux_pkg() {
-  if command -v apt-get >/dev/null 2>&1; then
-    printf '%s\n' "apt"
-  elif command -v dnf >/dev/null 2>&1; then
-    printf '%s\n' "dnf"
-  elif command -v yum >/dev/null 2>&1; then
-    printf '%s\n' "dnf"
-  elif command -v pacman >/dev/null 2>&1; then
-    printf '%s\n' "pacman"
-  elif command -v zypper >/dev/null 2>&1; then
-    printf '%s\n' "zypper"
-  else
-    printf '%s\n' "none"
-  fi
-}
-
-confirm_dep_sudo() {
-  cmd="$1"
-  if [ ! -t 0 ]; then
-    info "no TTY for sudo; run: ${cmd}"
-    return 1
-  fi
-  printf 'maru install: install missing host tool with sudo? [y/N]\n  %s\n' "${cmd}" >&2
-  read -r answer || return 1
-  case "${answer}" in
-    y | Y | yes | YES) ;;
-    *)
-      info "skipped (refusing sudo). run: ${cmd}"
-      return 1
-      ;;
-  esac
-  need_cmd sudo
-  return 0
-}
-
-run_dep_cmd() {
-  cmd="$1"
-  if [ "${DRY_RUN}" -eq 1 ]; then
-    info "dry-run: would run: ${cmd}"
-    return 0
-  fi
-  case "${cmd}" in
-    sudo\ *)
-      if ! confirm_dep_sudo "${cmd}"; then
-        return 0
-      fi
-      sh -c "${cmd}" || info "host tool install failed; run: ${cmd}"
-      ;;
-    *)
-      sh -c "${cmd}" || info "host tool install failed; run: ${cmd}"
-      ;;
-  esac
-}
-
-install_host_deps() {
-  if [ "${NO_DEPS}" -eq 1 ]; then
-    info "skipping host tool installs (--no-deps)"
-    return 0
-  fi
-
-  need_tmux=0
-  if ! command -v tmux >/dev/null 2>&1; then
-    need_tmux=1
-  fi
-
-  if [ "${need_tmux}" -eq 0 ]; then
-    info "host tools: required tools already present"
-    return 0
-  fi
-
-  case "${os}" in
-    Darwin)
-      if ! command -v brew >/dev/null 2>&1; then
-        info "Homebrew is not installed. Install it with:"
-        info "  ${HOMEBREW_INSTALL_COMMAND}"
-        info "Then run: brew install tmux"
-        return 0
-      fi
-      if [ "${need_tmux}" -eq 1 ]; then
-        run_dep_cmd "brew install tmux"
-      fi
-      ;;
-    Linux)
-      pkg="$(detect_linux_pkg)"
-      case "${pkg}" in
-        apt)
-          run_dep_cmd "sudo apt-get install -y tmux"
-          ;;
-        dnf)
-          run_dep_cmd "sudo dnf install -y tmux"
-          ;;
-        pacman)
-          run_dep_cmd "sudo pacman -S --noconfirm tmux"
-          ;;
-        zypper)
-          run_dep_cmd "sudo zypper install -y tmux"
-          ;;
-        *)
-          info "tmux is missing; install it with your package manager"
-          ;;
-      esac
-      ;;
-    *)
-      info "host tool installs are not automated on ${os}"
-      ;;
-  esac
-}
-
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/maru-install.XXXXXX")"
 cleanup() {
   rm -rf "${WORK_DIR}"
@@ -706,7 +619,7 @@ if [ "${DRY_RUN}" -eq 1 ]; then
     info "dry-run: could not read ${FEED_URL} (publish may not have run yet)"
   fi
   info "dry-run: would install into ${DEST_DIR}"
-  install_host_deps
+  host_tools_step
   info "done (dry-run)"
   exit 0
 fi
@@ -765,6 +678,6 @@ install_macos_zip() {
 
 install_macos_zip
 
-install_host_deps
+host_tools_step
 
 info "done (channel=${CHANNEL})"

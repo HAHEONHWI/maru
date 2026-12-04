@@ -42,6 +42,8 @@ _Updated 2026-12-01 (issue 1232): Claude Code and Cursor CLI rows removed from S
 
 ### Installer
 
+_Updated 2026-12-04 (issue 1384): `install.sh` no longer installs host tools; see Background install below. The steps in this section describe the installer before that change._
+
 After a successful app install (and in `--dry-run` as a plan only):
 
 1. Skip entirely when `--no-deps`.
@@ -63,9 +65,28 @@ After a successful app install (and in `--dry-run` as a plan only):
 
 The Get started step "Choose where Maru lives" (spec [0038](0038-main-device.md), First run) runs the same installer as the Maru Server row of Setup check, `install.sh --server --service`, on this computer or on an ssh host, from its own dialog. Before it installs, one probe script reads the OS, Node (24 or newer), npm, tmux (3.2 or newer), free space in the home folder (1 GB), whether Maru Server is installed, the port in its `config.json`, and on Linux whether the user lingers. A server that is already installed is not installed again. The pairing code comes from `maru device pair` on that computer, so the person types nothing. Setup check keeps its own Install Maru Server row.
 
+### Background install
+
+_Issue 1384._ `install.sh` installs the app (or the server) and finishes. It never waits on a package manager and never asks for sudo.
+
+When `maru serve` starts in a real process, it installs what is missing, one tool at a time, without blocking the daemon:
+
+| Tool | Platforms | Missing or different | Unattended install |
+|---|---|---|---|
+| tmux | macOS, Linux | `tmux -V` fails | macOS: `brew install tmux` when Homebrew exists. Linux: the package manager of the host as root, or with `sudo -n` when sudo needs no password. |
+| cua-driver | macOS | `cua-driver --version` is not the pin in `apps/server/src/desktop/mac-pin.ts` | The pinned installer, `CUA_DRIVER_RS_VERSION=<pin> /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"` |
+
+- A pin change ships with a release, so the next daemon start sees a different version and reinstalls the pin. A Mac never keeps a cua-driver Maru does not speak.
+- Anything that would prompt (no Homebrew, sudo with a password, no known package manager) is not run. Setup check shows the exact command, as before.
+- Each tool ends as `present`, `installed`, `manual`, or `failed`. The daemon writes the states and, for a failure, a short reason to `<data dir>/deps/status.json` (exit code only, never installer output). Setup check reads that file with its existing probe, on this computer and on each ssh host, and shows "Installing …" and the failure reason with the command. The main device's row in Settings → Devices shows the cua-driver line through `computer.status.reason`. A joined Mac's row does not yet (its status travels as a device request with no reason field).
+- Logs name the tool, the version, and the result (`deps-install`). They never carry installer output or anything from the screen.
+- `install.sh --no-deps` writes `{"background":false}` to `<data dir>/deps/settings.json` before the service starts, which turns the whole background install off. A later plain install removes the file. `MARU_NO_DEPS=1` in the daemon's environment does the same. Only macOS Accessibility and Screen Recording for cua-driver stay a person's step, through Grant (spec [0057](0057-mac-computer-use-connector.md)).
+- cua-driver's own installer script is fetched over HTTPS and is not hash-pinned (iph is). The pinned version is the only thing Maru fixes.
+
 ## Test plan
 
 - Catalog unit tests (levels, platforms, command selection, detection parsing).
-- `install.sh`: `sh -n`, shellcheck, `--dry-run` / `--no-deps` flag parsing; sync test vs catalog.
+- `install.sh`: `sh -n`, shellcheck, `--dry-run` / `--no-deps` flag parsing and the settings file; sync test vs catalog.
+- Background install: install on a Mac (brew, cua-driver), pin change, failure reporting, Linux without passwordless sudo, and the off switch (`apps/server/src/deps/background.test.ts`, `run.test.ts`).
 - Setup check renderer tests (list + link from launch dialogs).
 - `npm run check`.

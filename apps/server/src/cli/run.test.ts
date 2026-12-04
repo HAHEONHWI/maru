@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { unavailableMcpClient } from "../connectors/connectors.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
-import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
+import { freePort, removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { callMethod } from "./client.js";
+import { readDepsStatus } from "../deps/background.js";
 import { COMMANDS, parseArgs, run } from "./run.js";
 
 const CANARY = "synthetic-key-do-not-log-0123456789";
@@ -347,6 +348,43 @@ describe("maru commands", () => {
     });
     expect(join.exitCode).toBe(1);
     expect(join.stderr).toMatch(/primary's URL/);
+  });
+
+  it("installs missing host tools in the background once the daemon is up, only when the process asks for it", async () => {
+    const { home, dataDir } = tempHome();
+    const env = { MARU_HOME: dataDir };
+    const asked: string[] = [];
+    const runCommand = (command: string, args: readonly string[]) => {
+      asked.push([command, ...args].join(" "));
+      return Promise.resolve({ code: command === "sudo" ? 1 : 0, stdout: asked.length === 1 ? "" : "tmux 3.4", stderr: "" });
+    };
+    const stop = new AbortController();
+    const served = run(["serve", "--port", String(await freePort())], {
+      env,
+      home,
+      platform: "linux",
+      signal: stop.signal,
+      stderr: () => undefined,
+      backgroundDeps: { run: runCommand, uid: 1000 },
+    });
+    const until = Date.now() + 10_000;
+    let status = await readDepsStatus(dataDir);
+    while ((status === null || status.tools.length === 0) && Date.now() < until) {
+      await new Promise((done) => setTimeout(done, 20));
+      status = await readDepsStatus(dataDir);
+    }
+    stop.abort();
+    expect((await served).exitCode).toBe(0);
+    expect(status?.tools[0]?.id).toBe("tmux");
+    expect(asked.length).toBeGreaterThan(0);
+
+    const quiet = tempHome();
+    const idle = new AbortController();
+    const plain = run(["serve", "--port", String(await freePort())], { env: { MARU_HOME: quiet.dataDir }, home: quiet.home, platform: "linux", signal: idle.signal, stderr: () => undefined });
+    await new Promise((done) => setTimeout(done, 200));
+    idle.abort();
+    await plain;
+    expect(await readDepsStatus(quiet.dataDir)).toBeNull();
   });
 
   it("signs in with stdin, lists no secret, and refuses a connect card", async () => {
