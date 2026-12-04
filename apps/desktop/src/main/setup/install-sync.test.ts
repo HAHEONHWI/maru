@@ -22,19 +22,35 @@ const { checkInstaller } = createRequire(import.meta.url)('../../../scripts/afte
   checkInstaller: (resources: string, source: string) => string
 }
 
+const backgroundSource = readFileSync(
+  resolve(desktopDir, '../server/src/deps/background.ts'),
+  'utf8',
+)
+
 describe('install.sh sync', () => {
-  it('embeds every package install recipe from the catalog', () => {
+  it('leaves package installs to the daemon, which embeds every package recipe from the catalog', () => {
     for (const tool of REQUIRED_TOOLS) {
-      for (const command of Object.values(tool.install)) {
-        if (!command || command.includes('curl')) continue
-        expect(installSh, `missing ${tool.id} recipe: ${command}`).toContain(command)
+      for (const [manager, command] of Object.entries(tool.install)) {
+        if (!command || command.includes('curl') || manager === 'brew') continue
+        const args = command
+          .replace(/^sudo /, '')
+          .split(' ')
+          .map((part: string) => `"${part}"`)
+          .join(', ')
+        expect(backgroundSource, `missing ${tool.id} recipe: ${command}`).toContain(args)
+        expect(installSh, `install.sh still runs: ${command}`).not.toContain(command)
+      }
+      if (tool.install.brew) {
+        expect(backgroundSource).toContain(`command: "${tool.install.brew}"`)
+        expect(installSh).not.toContain(tool.install.brew)
       }
     }
   })
 
-  it('documents --no-deps and Homebrew bootstrap print', () => {
+  it('documents --no-deps as the switch that turns the background install off', () => {
     expect(installSh).toContain('--no-deps')
-    expect(installSh).toContain('Homebrew/install/HEAD/install.sh')
+    expect(installSh).toContain('/deps"')
+    expect(installSh).not.toContain('Homebrew/install/HEAD/install.sh')
   })
 })
 

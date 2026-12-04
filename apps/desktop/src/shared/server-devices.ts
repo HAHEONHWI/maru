@@ -145,6 +145,7 @@ export type DeviceComputer =
       pinned: boolean
       accessibility: ComputerPermission
       screenRecording: ComputerPermission
+      reason: string | null
     }
   | { ok: false; error: string; missing: boolean }
 

@@ -302,6 +302,7 @@ export function createServerDevicesService(deps: ServerDevicesServiceDeps): Serv
           pinned: status.pinned,
           accessibility: status.accessibility,
           screenRecording: status.screenRecording,
+          reason: status.reason,
         }
       } catch (failed) {
         return {

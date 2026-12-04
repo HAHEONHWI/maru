@@ -187,6 +187,13 @@ function ComputerUse({ api, device }: { api: ServerDevicesApi; device: ServerDev
       live = false
     }
   }, [ready, api, device.id])
+  if (status?.ok && !status.installed && status.reason) {
+    return (
+      <span className="settings-row-description devices-computer" role="status">
+        <span className="devices-computer-text">{status.reason}</span>
+      </span>
+    )
+  }
   if (!status?.ok || !status.installed) return null
   const allowed = computerAllowed(status.accessibility) && computerAllowed(status.screenRecording)
   const grant = async () => {

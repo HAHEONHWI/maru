@@ -120,6 +120,8 @@ case "$(uname -s 2>/dev/null || true)" in
 esac
 echo "pkg $pkg"
 ${bins.join('\n')}
+deps=$(tr -d '\\n' <"\${MARU_HOME:-$HOME/.maru}/deps/status.json" 2>/dev/null || true)
+if [ -n "$deps" ]; then echo "deps $deps"; fi
 exit 0
 `
 }
@@ -128,11 +130,62 @@ function shellToken(value: string): string {
   return /^[A-Za-z0-9._/=:@%+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`
 }
 
+export type BackgroundState = 'present' | 'installing' | 'installed' | 'failed' | 'manual'
+
+export interface BackgroundTool {
+  readonly id: 'tmux' | 'cua-driver'
+  readonly version: string | null
+  readonly state: BackgroundState
+  readonly reason: string | null
+  readonly command: string | null
+}
+
 export interface SetupProbeResult {
   readonly os: HostOs
   readonly packageManager: PackageManager
   readonly tools: Readonly<Record<ToolId, boolean>>
+  readonly background: readonly BackgroundTool[]
   readonly problem: string | null
+}
+
+const BACKGROUND_STATES = new Set(['present', 'installing', 'installed', 'failed', 'manual'])
+const TEXT_MAX = 600
+
+function boundedText(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 && value.length <= TEXT_MAX ? value : null
+}
+
+export function parseBackgroundStatus(json: string): readonly BackgroundTool[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    return []
+  }
+  const list =
+    typeof parsed === 'object' && parsed !== null ? (parsed as { tools?: unknown }).tools : null
+  if (!Array.isArray(list)) return []
+  const rows: BackgroundTool[] = []
+  for (const entry of list as unknown[]) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const row = entry as Record<string, unknown>
+    const id = row['id']
+    const state = row['state']
+    if ((id !== 'tmux' && id !== 'cua-driver') || typeof state !== 'string') continue
+    if (!BACKGROUND_STATES.has(state)) continue
+    rows.push({
+      id,
+      version: boundedText(row['version']),
+      state: state as BackgroundState,
+      reason: boundedText(row['reason']),
+      command: boundedText(row['command']),
+    })
+  }
+  return rows
+}
+
+export function backgroundNotices(probe: SetupProbeResult): readonly BackgroundTool[] {
+  return probe.background.filter((row) => row.state === 'installing' || row.state === 'failed')
 }
 
 const EMPTY_TOOLS: Record<ToolId, boolean> = {
@@ -143,9 +196,14 @@ export function parseSetupProbe(stdout: string, problem: string | null = null): 
   const tools: Record<ToolId, boolean> = { ...EMPTY_TOOLS }
   let os: HostOs = 'unknown'
   let packageManager: PackageManager = 'none'
+  let background: readonly BackgroundTool[] = []
   for (const raw of stdout.split('\n')) {
     const line = raw.trim()
     if (!line) continue
+    if (line.startsWith('deps ')) {
+      background = parseBackgroundStatus(line.slice(5))
+      continue
+    }
     const [tag, a = '', b = ''] = line.split(/\s+/)
     if (tag === 'os') os = parseHostOs(a)
     else if (tag === 'pkg') packageManager = parsePackageManager(a)
@@ -153,7 +211,7 @@ export function parseSetupProbe(stdout: string, problem: string | null = null): 
       if (a === 'tmux') tools[a] = b === 'present'
     }
   }
-  return { os, packageManager, tools, problem }
+  return { os, packageManager, tools, background, problem }
 }
 
 export interface SetupToolRow {

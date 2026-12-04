@@ -26,6 +26,7 @@ const SNAPSHOT: SetupSnapshot = {
         tools: {
           tmux: false,
         },
+        background: [],
         problem: null,
       },
       rows: [
@@ -100,6 +101,47 @@ describe('SetupCheckSettings', () => {
       location: LOCAL_LOCATION,
       command: 'brew install tmux',
     })
+  })
+
+  it('shows background install progress and the failure reason, with the command to run by hand', async () => {
+    const local = SNAPSHOT.locations[0]
+    if (!local) throw new Error('snapshot has no location')
+    renderSetup({
+      ...SNAPSHOT,
+      locations: [
+        {
+          ...local,
+          probe: {
+            ...local.probe,
+            background: [
+              {
+                id: 'tmux',
+                version: null,
+                state: 'installing',
+                reason: null,
+                command: 'brew install tmux',
+              },
+              {
+                id: 'cua-driver',
+                version: '0.60.2',
+                state: 'failed',
+                reason: 'The cua-driver 0.62.1 installer exited with code 22.',
+                command: 'CUA_DRIVER_RS_VERSION=0.62.1 install',
+              },
+              { id: 'tmux', version: '3.4', state: 'present', reason: null, command: null },
+            ],
+          },
+        },
+      ],
+    })
+    expect(await screen.findByText('Installing tmux in the background…')).toBeTruthy()
+    expect(
+      screen.getByText(
+        'The background install of cua-driver failed. The cua-driver 0.62.1 installer exited with code 22.',
+      ),
+    ).toBeTruthy()
+    expect(screen.getByText('CUA_DRIVER_RS_VERSION=0.62.1 install')).toBeTruthy()
+    expect(screen.getAllByRole('status')).toHaveLength(2)
   })
 
   it('installs Maru Server after confirming, shows the installer output, and reports pairing', async () => {
