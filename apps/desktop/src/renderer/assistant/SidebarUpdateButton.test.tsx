@@ -64,6 +64,13 @@ afterEach(() => {
   window.history.replaceState(null, '', '/')
 })
 
+function focusByKeyboard(element: HTMLElement) {
+  fireEvent.keyDown(document, { key: 'Tab' })
+  act(() => {
+    element.focus()
+  })
+}
+
 describe('SidebarUpdateButton', () => {
   it('counts up toward the reported download percentage and restores the update icon at ready', async () => {
     let push: (next: UpdaterSnapshot) => void = () => undefined
@@ -156,7 +163,7 @@ describe('SidebarUpdateButton', () => {
     const button = await screen.findByRole('button', { name: /^Update/ })
     expect(button.className).toContain('sidebar-footer-update')
     expect(button.querySelector('svg')).not.toBeNull()
-    fireEvent.focus(button)
+    focusByKeyboard(button)
     expect((await screen.findByRole('tooltip')).textContent).toContain('0.1.0 → 0.2.0')
     fireEvent.click(button)
     await waitFor(() => expect(restart).toHaveBeenCalledOnce())
@@ -248,7 +255,7 @@ describe('SidebarUpdateButton', () => {
     }
     renderButton()
     const button = await screen.findByRole('button', { name: /^Update/ })
-    fireEvent.focus(button)
+    focusByKeyboard(button)
     const tip = (await screen.findByRole('tooltip')).textContent
     expect(tip).toContain('Main server')
     expect(tip).toContain('0.0.9 → 0.1.0')
@@ -300,7 +307,7 @@ describe('SidebarUpdateButton', () => {
     }
     renderButton()
     const button = await screen.findByRole('button', { name: /^Update/ })
-    fireEvent.focus(button)
+    focusByKeyboard(button)
     expect((await screen.findByRole('tooltip')).textContent).toContain('0.1.0 → 0.2.0')
     fireEvent.click(button)
     await waitFor(() => expect(restart).toHaveBeenCalledOnce())
@@ -315,7 +322,7 @@ describe('SidebarUpdateButton', () => {
     }
     renderButton()
     const button = await screen.findByRole('button', { name: /^Update/ })
-    fireEvent.focus(button)
+    focusByKeyboard(button)
     expect((await screen.findByRole('tooltip')).textContent).toContain('0.1.0 → 0.2.0')
     fireEvent.click(button)
     await waitFor(() => expect(button.querySelector('.spinner')).not.toBeNull())
@@ -345,7 +352,7 @@ describe('SidebarUpdateButton', () => {
     }
     renderButton()
     const button = await screen.findByRole('button', { name: /^Update/ })
-    fireEvent.focus(button)
+    focusByKeyboard(button)
     const tip = (await screen.findByRole('tooltip')).textContent ?? ''
     for (const part of [
       'This app',
@@ -449,7 +456,7 @@ describe('SidebarUpdateButton', () => {
     }
     renderButton()
     const button = await screen.findByRole('button', { name: /^Update/ })
-    fireEvent.focus(button)
+    focusByKeyboard(button)
     const tip = (await screen.findByRole('tooltip')).textContent ?? ''
     expect(tip).toContain('Waiting for 2 Workers')
     expect(tip).toContain('Failed: No network.')

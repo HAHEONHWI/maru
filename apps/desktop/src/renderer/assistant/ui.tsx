@@ -1,8 +1,115 @@
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { Button as GlisseButton } from 'glisse'
-import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from 'react'
+import {
+  useEffect,
+  type ComponentProps,
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+} from 'react'
 import { PortalContainer, usePortalContainer } from './context'
 import { Icon, type IconName } from './icons'
+
+const FOCUS_NAV_KEYS = new Set([
+  'Tab',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'F6',
+])
+
+type FocusTracker = {
+  count: number
+  keyboardNavigating: boolean
+  resetTimer: ReturnType<typeof setTimeout> | null
+  detach(): void
+}
+
+const focusTrackers = new WeakMap<Document, FocusTracker>()
+
+function isFocusNavigationKey(event: KeyboardEvent): boolean {
+  return !event.ctrlKey && !event.metaKey && !event.altKey && FOCUS_NAV_KEYS.has(event.key)
+}
+
+function acquireFocusTracker(doc: Document): () => void {
+  let tracker = focusTrackers.get(doc)
+  if (!tracker) {
+    const win = doc.defaultView
+    const clear = () => {
+      if (!tracker) return
+      tracker.keyboardNavigating = false
+      if (tracker.resetTimer !== null) {
+        clearTimeout(tracker.resetTimer)
+        tracker.resetTimer = null
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!tracker) return
+      if (isFocusNavigationKey(event)) {
+        tracker.keyboardNavigating = true
+        if (tracker.resetTimer !== null) clearTimeout(tracker.resetTimer)
+        tracker.resetTimer = setTimeout(clear, 0)
+      } else {
+        clear()
+      }
+    }
+    const onPointer = () => clear()
+    const onFocusIn = () => clear()
+    doc.addEventListener('keydown', onKeyDown, true)
+    doc.addEventListener('pointerdown', onPointer, true)
+    doc.addEventListener('mousedown', onPointer, true)
+    win?.addEventListener('focusin', onFocusIn, false)
+    tracker = {
+      count: 0,
+      keyboardNavigating: false,
+      resetTimer: null,
+      detach() {
+        clear()
+        doc.removeEventListener('keydown', onKeyDown, true)
+        doc.removeEventListener('pointerdown', onPointer, true)
+        doc.removeEventListener('mousedown', onPointer, true)
+        win?.removeEventListener('focusin', onFocusIn, false)
+      },
+    }
+    focusTrackers.set(doc, tracker)
+  }
+  tracker.count += 1
+  const active = tracker
+  return () => {
+    active.count -= 1
+    if (active.count <= 0) {
+      active.detach()
+      focusTrackers.delete(doc)
+    }
+  }
+}
+
+function matchesFocusVisible(target: Element): boolean {
+  try {
+    return target.matches(':focus-visible')
+  } catch {
+    return true
+  }
+}
+
+function shouldOpenHintOnFocus(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  const tracker = focusTrackers.get(target.ownerDocument)
+  return Boolean(tracker?.keyboardNavigating) && matchesFocusVisible(target)
+}
+
+function useKeyboardFocusTracker(container: HTMLElement | null) {
+  const doc = container?.ownerDocument ?? (typeof document !== 'undefined' ? document : null)
+  useEffect(() => {
+    if (!doc) return
+    return acquireFocusTracker(doc)
+  }, [doc])
+}
 
 export function UiProvider({
   container,
@@ -11,6 +118,7 @@ export function UiProvider({
   container: HTMLElement | null
   children: ReactNode
 }) {
+  useKeyboardFocusTracker(container)
   return (
     <PortalContainer.Provider value={container}>
       <Tooltip.Provider delayDuration={500} skipDelayDuration={300}>
@@ -37,12 +145,20 @@ export function Hint({
 }) {
   const container = usePortalContainer()
   const selectedColor = railExtension?.selectedColor
+  useKeyboardFocusTracker(container)
   return (
     <Tooltip.Root
       delayDuration={railExtension ? 0 : undefined}
       disableHoverableContent={railExtension ? true : undefined}
     >
-      <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      <Tooltip.Trigger
+        asChild
+        onFocus={(event) => {
+          if (!shouldOpenHintOnFocus(event.target)) event.preventDefault()
+        }}
+      >
+        {children}
+      </Tooltip.Trigger>
       <Tooltip.Portal container={container}>
         <Tooltip.Content
           className="tooltip"

@@ -510,11 +510,15 @@ describe('Sidebar roster', () => {
     expect(chief.className).toContain('bot-rail-item')
     expect(chief.getAttribute('aria-label')).toMatch(/Reading notes/)
     vi.useFakeTimers()
-    fireEvent.pointerMove(chief)
-    fireEvent.focus(chief)
-    await vi.advanceTimersByTimeAsync(600)
-    expect(screen.getByRole('tooltip', { name: /Chief · Reading notes/ })).toBeTruthy()
-    vi.useRealTimers()
+    try {
+      fireEvent.pointerMove(chief)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600)
+      })
+      expect(screen.getByRole('tooltip', { name: /Chief · Reading notes/ })).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps visible bot and team buttons when switching the sidebar layout', async () => {
