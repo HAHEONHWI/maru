@@ -1,3 +1,4 @@
+import { displayVersion } from '@chaeyn/maru-protocol'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Switch from '@radix-ui/react-switch'
 import { useCallback, useEffect, useState } from 'react'
@@ -102,8 +103,8 @@ export function UpdateSettings() {
       >
         <span className="settings-value">
           {betaBuild
-            ? t('settings.version.betaLabel', { version: snapshot.currentVersion })
-            : snapshot.currentVersion}
+            ? t('settings.version.betaLabel', { version: displayVersion(snapshot.currentVersion) })
+            : displayVersion(snapshot.currentVersion)}
         </span>
       </Row>
       <Row

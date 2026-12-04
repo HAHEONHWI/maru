@@ -14,6 +14,7 @@ import {
   session,
   shell,
 } from 'electron'
+import { displayVersion } from '@chaeyn/maru-protocol'
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -131,6 +132,10 @@ import { readSupportManifest } from './updater/feed'
 import { maruServerPeer } from './updater/peer'
 
 app.setName(APP_NAME)
+app.setAboutPanelOptions({
+  applicationVersion: displayVersion(app.getVersion()),
+  version: displayVersion(app.getVersion()),
+})
 registerArtifactScheme(protocol)
 const OLD_MAIN_TIMEOUT_MS = 180_000
 const userData = process.env['MARU_USER_DATA_DIR'] || userDataDir(app.getPath('appData'))

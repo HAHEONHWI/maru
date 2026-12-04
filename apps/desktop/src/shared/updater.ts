@@ -1,4 +1,4 @@
-import { compareReleaseVersions } from '@chaeyn/maru-protocol'
+import { compareReleaseVersions, displayVersion } from '@chaeyn/maru-protocol'
 import { t } from './i18n'
 
 export const UPDATER_CHANNELS = {
@@ -170,15 +170,15 @@ export function describeUpdateStatus(status: UpdateStatus): string {
     case 'checking':
       return t('system.updates.status.checking')
     case 'available':
-      return t('system.updates.status.available', { version: status.version })
+      return t('system.updates.status.available', { version: displayVersion(status.version) })
     case 'not-available':
       return t('system.updates.status.upToDate')
     case 'downloading':
       return t('system.updates.status.downloading', { percent: Math.round(status.percent) })
     case 'ready':
-      return t('system.updates.status.ready', { version: status.version })
+      return t('system.updates.status.ready', { version: displayVersion(status.version) })
     case 'updating-server':
-      return t('system.updates.status.updatingServer', { version: status.version })
+      return t('system.updates.status.updatingServer', { version: displayVersion(status.version) })
     case 'error':
       return status.message
   }

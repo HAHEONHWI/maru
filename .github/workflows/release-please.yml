@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version X.Y.Z. Empty: computed from the commits since the last release."
+        description: "Release version YYYYMMDD.N.0. Empty: today in Asia/Seoul, N one past today's last stable release."
         required: false
         default: ""
         type: string
@@ -22,19 +22,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/setup-node@v7
-        if: ${{ github.event_name == 'workflow_dispatch' }}
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Check the requested version
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           path: release-version-check
           sparse-checkout: scripts/release-version.mjs
           sparse-checkout-cone-mode: false
-      - name: Refuse a version that is not newer than the latest stable release
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.version != '' }}
+      - name: Pick the date version, or check the requested one
+        id: version
+        if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED: ${{ inputs.version }}
@@ -45,7 +43,13 @@ jobs:
             --header "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/releases/latest" |
             node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0, "utf8")).tag_name)')"
-          node release-version-check/scripts/release-version.mjs --version "${REQUESTED}" --latest "${latest}"
+          if [ -n "${REQUESTED}" ]; then
+            version="$(node release-version-check/scripts/release-version.mjs --version "${REQUESTED}" --latest "${latest}")"
+          else
+            version="$(node release-version-check/scripts/release-version.mjs --next --latest "${latest}")"
+          fi
+          echo "Release version ${version} (latest ${latest})"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
       - name: Close an open release PR so this run opens it with the chosen version
         if: ${{ github.event_name == 'workflow_dispatch' }}
         env:
@@ -77,8 +81,38 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-          release-as: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+          release-as: ${{ steps.version.outputs.version }}
           skip-github-pull-request: ${{ github.event_name != 'workflow_dispatch' }}
+      - uses: actions/checkout@v4
+        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        with:
+          ref: release-please--branches--main
+          path: release-pr
+      - name: Show the short version in the release PR changelog
+        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          node release-version-check/scripts/release-version.mjs --headings "${VERSION}" < release-pr/CHANGELOG.md > changelog.md
+          if cmp -s changelog.md release-pr/CHANGELOG.md; then exit 0; fi
+          mv changelog.md release-pr/CHANGELOG.md
+          git -C release-pr -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet --all --message "chore: show ${VERSION} as $(node release-version-check/scripts/release-version.mjs --display "${VERSION}")"
+          git -C release-pr push --quiet origin HEAD:release-please--branches--main
+      - name: Title the release with the short version
+        if: ${{ steps.release.outputs.release_created == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          gh release view "${TAG}" --repo "${{ github.repository }}" --json body --jq .body |
+            node release-version-check/scripts/release-version.mjs --headings "${version}" > notes.md
+          gh release edit "${TAG}" --repo "${{ github.repository }}" \
+            --title "$(node release-version-check/scripts/release-version.mjs --display "${version}")" \
+            --notes-file notes.md
       - name: Dispatch desktop-build for the new tag
         if: ${{ steps.release.outputs.release_created == 'true' }}
         env:

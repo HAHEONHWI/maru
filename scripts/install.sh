@@ -81,12 +81,16 @@ info() {
 }
 
 normalize_version_path() {
-  case "$1" in
-    latest) printf '%s\n' "latest" ;;
-    v*) printf '%s\n' "$1" ;;
-    *) printf 'v%s\n' "$1" ;;
+  version="${1#v}"
+  base="${version%%-*}"
+  case "${base}" in
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*.*) ;;
+    [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*) version="${base}.0${version#"${base}"}" ;;
   esac
+  printf 'v%s\n' "${version}"
 }
+
+[ "${MARU_VERSION}" = latest ] || MARU_VERSION="$(normalize_version_path "${MARU_VERSION}")"
 
 if [ "${RUN_SERVICE_INSTALL}" -eq 1 ] && [ "${INSTALL_TARGET}" != "server" ]; then
   die "--service needs --server"
