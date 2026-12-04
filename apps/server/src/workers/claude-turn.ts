@@ -13,6 +13,8 @@ export interface ClaudeWatch {
   readonly screen: ClaudeScreen;
   readonly followUp: boolean;
   readonly resumed: boolean;
+  readonly error: string | null;
+  readonly quiet: boolean;
 }
 
 export interface ClaudeDecision {
@@ -22,6 +24,7 @@ export interface ClaudeDecision {
   readonly signal: TurnSignal | null;
   readonly detail: string | null;
   readonly resumed: boolean;
+  readonly stalled: boolean;
 }
 
 const SPINNERS = new Set(["·", "✢", "✳", "✶", "✻", "✽", "∙", "•", "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]);
@@ -61,6 +64,8 @@ const IDLE_CHARS = new Set([
 ]);
 const HARD_EXIT: ReadonlySet<RunFact> = new Set(["succeeded", "failed", "stopped"]);
 const INTERRUPT = /esc to interrupt/i;
+const API_ERROR_LINE = /^[●⏺⎿\s]*(API Error\b.*)$/;
+const ERROR_MAX = 300;
 
 export function readClaudeScreen(text: string): ClaudeScreen {
   const lines = visible(text).split("\n");
@@ -69,34 +74,46 @@ export function readClaudeScreen(text: string): ClaudeScreen {
   return "unknown";
 }
 
+export function readClaudeError(text: string): string | null {
+  const lines = visible(text).split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const found = API_ERROR_LINE.exec((lines[index] ?? "").trim());
+    if (found === null) continue;
+    if (lines.slice(index + 1).some((line) => isTypedLine(line))) return null;
+    return (found[1] ?? "").slice(0, ERROR_MAX);
+  }
+  return null;
+}
+
 export function claudeWatch(input: ClaudeWatch): ClaudeDecision {
   const resumed = nextResumed(input);
+  const base = { reopen: false, resumed, stalled: false };
   if (HARD_EXIT.has(input.run)) {
-    return { run: input.run, turnEnded: false, reopen: false, signal: "run-fact", detail: input.run, resumed };
+    return { ...base, run: input.run, turnEnded: false, signal: "run-fact", detail: input.run };
   }
   if (input.resultEnded) {
-    return { run: input.run, turnEnded: true, reopen: false, signal: "run-fact", detail: "result", resumed };
+    return { ...base, run: input.run, turnEnded: true, signal: "run-fact", detail: "result" };
   }
-  const alive = input.screen === "unknown" ? input.run : runningIfListedDead(input.run);
   if (input.screen === "working") {
-    return { run: "running", turnEnded: false, reopen: input.status === "done", signal: null, detail: null, resumed };
+    return { ...base, run: "running", turnEnded: false, reopen: input.status === "done", signal: null, detail: null };
   }
   const stale = input.followUp && !input.resumed;
   if (input.transcriptEnded && input.screen === "idle" && !stale) {
-    return { run: "running", turnEnded: true, reopen: false, signal: "transcript", detail: "end_turn", resumed };
+    return { ...base, run: "running", turnEnded: true, signal: "transcript", detail: "end_turn" };
   }
-  const dead = alive === "interrupted" || alive === "gone";
-  return { run: alive, turnEnded: false, reopen: false, signal: dead ? "run-fact" : null, detail: dead ? alive : null, resumed };
+  const dead = input.run === "interrupted" || input.run === "gone";
+  if (dead) return { ...base, run: input.run, turnEnded: false, signal: "run-fact", detail: input.run };
+  if (input.error !== null && !stale) {
+    return { ...base, run: "failed", turnEnded: false, signal: "run-fact", detail: input.error };
+  }
+  const stalled = input.quiet && input.screen !== "unknown";
+  return { ...base, run: input.run, turnEnded: false, signal: null, detail: null, stalled };
 }
 
 function nextResumed(input: ClaudeWatch): boolean {
   if (!input.followUp) return false;
   if (!input.transcriptEnded || input.screen === "working") return true;
   return input.resumed;
-}
-
-function runningIfListedDead(run: RunFact): RunFact {
-  return run === "interrupted" || run === "gone" ? "running" : run;
 }
 
 function isSpinnerLine(line: string): boolean {
@@ -115,6 +132,12 @@ function isIdleLine(line: string): boolean {
     if (!IDLE_CHARS.has(char)) return false;
   }
   return prompts === 1;
+}
+
+function isTypedLine(line: string): boolean {
+  const rest = line.replace(/[│|╭╮╰╯─━\s]/g, "");
+  const first = rest.charAt(0);
+  return PROMPTS.has(first) && rest.length > 1;
 }
 
 function leadingGlyph(line: string): string {

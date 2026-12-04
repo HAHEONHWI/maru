@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claudeWatch, readClaudeScreen, type ClaudeDecision, type ClaudeWatch } from "./claude-turn.js";
+import { claudeWatch, readClaudeError, readClaudeScreen, type ClaudeDecision, type ClaudeWatch } from "./claude-turn.js";
 
 function decide(overrides: Partial<ClaudeWatch>): ClaudeDecision {
   return claudeWatch({
@@ -10,6 +10,8 @@ function decide(overrides: Partial<ClaudeWatch>): ClaudeDecision {
     screen: "unknown",
     followUp: false,
     resumed: false,
+    error: null,
+    quiet: false,
     ...overrides,
   });
 }
@@ -64,6 +66,7 @@ describe("claudeWatch", () => {
       signal: "transcript",
       detail: "end_turn",
       resumed: false,
+      stalled: false,
     });
     expect(decide({ screen: "idle" })).toMatchObject({ turnEnded: false, signal: null });
   });
@@ -119,5 +122,52 @@ describe("claudeWatch", () => {
       signal: "run-fact",
       detail: "succeeded",
     });
+  });
+});
+
+const EAI = "API Error: Can't reach the API server (EAI_AGAIN)";
+
+describe("readClaudeError", () => {
+  it("reads the API Error line Claude Code leaves above an idle prompt", () => {
+    expect(readClaudeError(`⏺ ${EAI}\n\n╭────────────╮\n│ ❯          │\n╰────────────╯\n`)).toBe(EAI);
+    expect(readClaudeError("  ⎿  API Error: 529 Overloaded\n")).toBe("API Error: 529 Overloaded");
+    expect(readClaudeError("API Error: 429 rate limited\nAPI Error: ECONNRESET\n")).toBe("API Error: ECONNRESET");
+  });
+
+  it("ignores the words in prose and an error the person already answered", () => {
+    expect(readClaudeError("The EAI_AGAIN code means a DNS failure\n")).toBeNull();
+    expect(readClaudeError("● I saw an API Error earlier\n")).toBeNull();
+    expect(readClaudeError(`⏺ ${EAI}\n│ ❯ continue │\n✻ Thinking…\n`)).toBeNull();
+  });
+});
+
+describe("claudeWatch on an API error and a quiet pane", () => {
+  it("fails a worker whose turn stopped on an API error at an idle prompt", () => {
+    expect(decide({ screen: "idle", error: EAI })).toMatchObject({ run: "failed", turnEnded: false, signal: "run-fact", detail: EAI });
+    expect(decide({ screen: "unknown", error: EAI })).toMatchObject({ run: "failed", detail: EAI });
+  });
+
+  it("keeps a worker running while Claude Code retries behind a spinner", () => {
+    expect(decide({ screen: "working", error: EAI })).toMatchObject({ run: "running", signal: null });
+  });
+
+  it("lets a finished turn win over an old error in the scrollback", () => {
+    expect(decide({ screen: "idle", transcriptEnded: true, error: EAI })).toMatchObject({ run: "running", turnEnded: true });
+  });
+
+  it("waits for a follow-up to leave its old state before it trusts an error", () => {
+    expect(decide({ screen: "idle", error: EAI, followUp: true, resumed: false })).toMatchObject({ run: "running" });
+  });
+
+  it("never reports a dead engine as running because the screen is readable", () => {
+    expect(decide({ run: "gone", screen: "idle" })).toMatchObject({ run: "gone", signal: "run-fact", detail: "gone" });
+    expect(decide({ run: "interrupted", screen: "idle", error: EAI })).toMatchObject({ run: "interrupted", detail: "interrupted" });
+  });
+
+  it("stalls only a readable pane that stayed quiet", () => {
+    expect(decide({ screen: "idle", quiet: true })).toMatchObject({ run: "running", stalled: true });
+    expect(decide({ screen: "unknown", quiet: true })).toMatchObject({ stalled: false });
+    expect(decide({ screen: "working", quiet: true })).toMatchObject({ stalled: false });
+    expect(decide({ screen: "idle", quiet: false })).toMatchObject({ stalled: false });
   });
 });

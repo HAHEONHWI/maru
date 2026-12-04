@@ -61,16 +61,23 @@ function compareParsed(left: ReleaseVersion, right: ReleaseVersion): -1 | 0 | 1 
   return left.prerelease < right.prerelease ? -1 : 1;
 }
 
+const DATE_VERSION_PATTERN = /^(\d{8}\.(?:0|[1-9]\d*))\.0(-[a-z]+\.\d+)?$/;
+
+export function displayVersion(version: string): string {
+  const match = DATE_VERSION_PATTERN.exec(version);
+  return match ? `${match[1] ?? ""}${match[2] ?? ""}` : version;
+}
+
 export function desktopUpdateText(minDesktop: string, desktop: string): string {
-  return `Update Maru to ${minDesktop} or newer. This app is ${desktop}.`;
+  return `Update Maru to ${displayVersion(minDesktop)} or newer. This app is ${displayVersion(desktop)}.`;
 }
 
 export function serverUpdateText(minServer: string, server: string): string {
-  return `Update Maru Server to ${minServer} or newer. This server is ${server}.`;
+  return `Update Maru Server to ${displayVersion(minServer)} or newer. This server is ${displayVersion(server)}.`;
 }
 
 export function missingServerText(minServer: string): string {
-  return `Update Maru Server to ${minServer} or newer. This server did not report a release version.`;
+  return `Update Maru Server to ${displayVersion(minServer)} or newer. This server did not report a release version.`;
 }
 
 export type PeerCheck = {

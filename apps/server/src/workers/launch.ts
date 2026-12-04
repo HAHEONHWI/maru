@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cpus, homedir, loadavg } from "node:os";
 import { join, posix } from "node:path";
@@ -45,7 +46,8 @@ import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "
 import { applyRunFact, ENDED_CAPABILITIES } from "./apply.js";
 import { continueOnLimit } from "./switch.js";
 import { ACCOUNT_ON_PRIMARY, claudeAccountFor, claudeAccounts, roomiestClaudeAccount, workerAccountEnv } from "./worker-account.js";
-import { claudeWatch, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
+import { quietFor, type Quiet } from "./stall.js";
+import { claudeWatch, readClaudeError, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { syncJoinedStreamPull } from "./stream-pull.js";
 import { startPaneStream } from "./pane-stream.js";
@@ -54,6 +56,8 @@ import {
   followWorkerTranscript,
   forgetTranscript,
   takeTranscriptLimit,
+  transcriptApiError,
+  transcriptOffset,
   transcriptTurnEnded,
   type TranscriptRun,
 } from "./transcript.js";
@@ -118,6 +122,7 @@ interface SeenScreen {
 
 const screens = new WeakMap<DatabaseSync, Map<string, SeenScreen>>();
 const resumes = new WeakMap<DatabaseSync, Map<string, boolean>>();
+const quiets = new WeakMap<DatabaseSync, Map<string, Quiet>>();
 const finishedWatches = new WeakMap<DatabaseSync, Map<string, number>>();
 
 export interface LocalCapacity {
@@ -618,17 +623,22 @@ async function settleClaude(host: WorkerHost, worker: Worker, reading: RunReadin
   }
   const transcriptEnded = transcriptTurnEnded(host.db, worker.id);
   noteHeldResume(host.db, worker.id, held, transcriptEnded);
-  const needsScreen =
-    transcriptEnded || worker.status === "done" || reading.view.run === "interrupted" || reading.view.run === "gone";
-  if (!needsScreen) return settleFact(host, worker, reading.view, followUp, "run-fact", factDetail(reading.view));
+  if (worker.status === "failed" || worker.status === "cancelled") {
+    return settleFact(host, worker, reading.view, followUp, "run-fact", factDetail(reading.view));
+  }
+  const shot = await captureClaudeScreen(host, worker);
+  const error = transcriptApiError(host.db, worker.id) ?? shot.error;
+  const quiet = quietSince(host, worker, JSON.stringify([transcriptOffset(host.db, worker.id), worker.progress, worker.activity, shot.mark]));
   const decision = claudeWatch({
     status: worker.status,
     run: reading.view.run,
     resultEnded: false,
     transcriptEnded,
-    screen: await captureClaudeScreen(host, worker),
+    screen: shot.screen,
     followUp: held,
     resumed: resumes.get(host.db)?.get(worker.id) === true,
+    error,
+    quiet,
   });
   noteResume(host.db, worker.id, decision.resumed);
   if (decision.reopen) {
@@ -636,15 +646,38 @@ async function settleClaude(host: WorkerHost, worker: Worker, reading: RunReadin
     if (settled.updatedAt !== worker.updatedAt) host.hub.flush();
     return settled;
   }
-  return settleFact(host, worker, { run: decision.run, turnEnded: decision.turnEnded }, followUp, decision.signal, decision.detail);
+  const view = {
+    run: decision.run,
+    turnEnded: decision.turnEnded,
+    stalled: decision.stalled,
+    ...(decision.run === "failed" && decision.detail !== null ? { progress: decision.detail.slice(0, PROGRESS_MAX) } : {}),
+  };
+  return settleFact(host, worker, view, followUp, decision.signal, decision.detail);
 }
 
-async function captureClaudeScreen(host: WorkerHost, worker: Worker): Promise<ClaudeScreen> {
+interface ClaudeShot {
+  readonly screen: ClaudeScreen;
+  readonly error: string | null;
+  readonly mark: string;
+}
+
+async function captureClaudeScreen(host: WorkerHost, worker: Worker): Promise<ClaudeShot> {
+  const unread: ClaudeShot = { screen: "unknown", error: null, mark: "" };
   const run = openRun(host, worker);
-  if (run === null) return "unknown";
+  if (run === null) return unread;
   const shown = await run.source.tmux(["capture-pane", "-p", "-J", "-t", windowArg(run.target)]);
-  if (!shown.ok) return "unknown";
-  return readClaudeScreen(shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n"));
+  if (!shown.ok) return unread;
+  const text = shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n");
+  return { screen: readClaudeScreen(text), error: readClaudeError(text), mark: createHash("sha1").update(text).digest("hex") };
+}
+
+function quietSince(host: WorkerHost, worker: Worker, mark: string): boolean {
+  let marks = quiets.get(host.db);
+  if (marks === undefined) {
+    marks = new Map();
+    quiets.set(host.db, marks);
+  }
+  return quietFor(marks, worker.id, mark, host.now().getTime());
 }
 
 function noteHeldResume(db: DatabaseSync, id: string, held: boolean, transcriptEnded: boolean): void {
@@ -726,7 +759,7 @@ export async function stopBotWorkers(host: WorkerHost, caller: Caller, botId: st
   const ids = host.db
     .prepare("SELECT id, status FROM workers WHERE bot_id = ? ORDER BY id")
     .all(botId)
-    .filter((row) => !FINISHED_WORKER_STATUSES.has(text(row, "status")))
+    .filter((row) => !FINISHED_WORKER_STATUSES.has(text(row, "status")) || text(row, "status") === "stale")
     .map((row) => text(row, "id"));
   for (const id of ids) {
     try {

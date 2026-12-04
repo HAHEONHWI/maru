@@ -1,15 +1,16 @@
+import { displayVersion } from "@chaeyn/maru-protocol";
 import { describe, expect, it } from "vitest";
 import { serverVersion } from "../release/version.js";
 import { parseArgs, run } from "./run.js";
 
 describe("maru --version", () => {
-  it("prints the shared release version", async () => {
+  it("prints the shared release version in its short form", async () => {
     expect(parseArgs(["--version"])).toEqual({ command: "version" });
     expect(parseArgs(["-v"])).toEqual({ command: "version" });
     const result = await run(["--version"]);
-    expect(result).toEqual({ exitCode: 0, stdout: `${serverVersion()}\n`, stderr: "" });
+    expect(result).toEqual({ exitCode: 0, stdout: `${displayVersion(serverVersion())}\n`, stderr: "" });
     const short = await run(["-v"]);
-    expect(short.stdout).toBe(`${serverVersion()}\n`);
+    expect(short.stdout).toBe(`${displayVersion(serverVersion())}\n`);
   });
 
   it("rejects an extra argument", () => {

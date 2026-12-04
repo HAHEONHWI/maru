@@ -36,6 +36,21 @@ test('accepts a site that shows the release version, with or without the v', asy
   }
 })
 
+test('a date version is checked against the short form the site shows', async () => {
+  const site = await serve('20261204.0\n')
+  try {
+    assert.equal(await requireSiteVersion('v20261204.0.0', site.url, 'n1'), '20261204.0')
+  } finally {
+    site.close()
+  }
+  const stored = await serve('20261204.0.0\n')
+  try {
+    await assert.rejects(requireSiteVersion('v20261204.0.0', stored.url, 'n2'), /shows 20261204\.0\.0, not 20261204\.0\b/)
+  } finally {
+    stored.close()
+  }
+})
+
 test('refuses a site that still shows the previous version and says what to do', async () => {
   const site = await serve('1.2.2\n')
   try {
@@ -74,8 +89,14 @@ test('the command exits 1 on a mismatch and 0 on a match', async () => {
 
 test('the page names the version in version.txt in every place it shows one', () => {
   const version = web('version.txt').trim()
-  assert.match(version, /^\d+\.\d+\.\d+$/)
   const html = web('index.html')
+  if (/^\d{8}\.\d+$/.test(version)) {
+    assert.ok(html.includes(`releases/tag/v${version}.0"`))
+    assert.ok(html.includes(`<span>${version} release notes</span>`))
+    assert.ok(html.includes(`<span>Maru ${version}</span>`))
+    return
+  }
+  assert.match(version, /^\d+\.\d+\.\d+$/)
   const [major, minor] = version.split('.')
   assert.ok(html.includes(`releases/tag/v${version}"`))
   assert.ok(html.includes(`<span>v${version} release notes</span>`))

@@ -4,6 +4,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   compareReleaseVersions,
+  displayVersion,
   parseReleaseVersion,
 } from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
@@ -57,7 +58,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     if (order < 0)
       throw new MethodError(
         "invalid_params",
-        `Maru Server is ${from} and does not move back to ${version}`,
+        `Maru Server is ${displayVersion(from)} and does not move back to ${displayVersion(version)}`,
       );
     const serverDir = deps.serverDir;
     if (serverDir === null) {
@@ -86,7 +87,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       if (installed.code !== 0) {
         throw new MethodError(
           "unavailable",
-          `The server update failed: ${lastLine(installed.output)}. Maru Server keeps running ${from}.`,
+          `The server update failed: ${lastLine(installed.output)}. Maru Server keeps running ${displayVersion(from)}.`,
         );
       }
       const service = deps.service;

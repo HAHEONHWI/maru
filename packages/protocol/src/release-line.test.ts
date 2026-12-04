@@ -3,6 +3,7 @@ import {
   checkPeers,
   compareReleaseVersions,
   desktopUpdateText,
+  displayVersion,
   MIN_DESKTOP_VERSION,
   MIN_SERVER_VERSION,
   missingServerText,
@@ -36,6 +37,40 @@ describe("compareReleaseVersions", () => {
     expect(compareReleaseVersions("0.1.0-dev.3", "0.1.0-nightly.1")).toBe(-1);
     expect(compareReleaseVersions("0.1.0-nightly.9", "0.1.0")).toBe(-1);
     expect(compareReleaseVersions("nope", "0.1.0")).toBeNull();
+  });
+});
+
+describe("date versions", () => {
+  it("order after the 0.x line, by day, then by the release of that day", () => {
+    const order = [
+      "0.2.5",
+      "20261204.0.0-beta.1",
+      "20261204.0.0-beta.2",
+      "20261204.0.0",
+      "20261204.1.0-beta.1",
+      "20261204.1.0",
+      "20261205.0.0",
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(compareReleaseVersions(order[i - 1] ?? "", order[i] ?? "")).toBe(-1);
+    }
+  });
+
+  it("are shown without the trailing .0", () => {
+    expect(displayVersion("20261204.0.0")).toBe("20261204.0");
+    expect(displayVersion("20261204.11.0")).toBe("20261204.11");
+    expect(displayVersion("20261204.0.0-beta.3")).toBe("20261204.0-beta.3");
+    expect(displayVersion("20261204.0.0-beta.0")).toBe("20261204.0-beta.0");
+    expect(displayVersion("0.2.5")).toBe("0.2.5");
+    expect(displayVersion("0.2.0")).toBe("0.2.0");
+    expect(displayVersion("unknown")).toBe("unknown");
+  });
+
+  it("check peers across the switch from 0.x", () => {
+    const verdict = checkPeers({ desktop: "20261204.0.0", minServer: "20261204.0.0", server: "0.2.5", minDesktop: MIN_DESKTOP_VERSION });
+    expect(verdict).toEqual({ kind: "update", text: serverUpdateText("20261204.0.0", "0.2.5") });
+    expect(serverUpdateText("20261204.0.0", "0.2.5")).toBe("Update Maru Server to 20261204.0 or newer. This server is 0.2.5.");
+    expect(checkPeers({ desktop: "0.2.5", minServer: MIN_SERVER_VERSION, server: "20261204.0.0", minDesktop: MIN_DESKTOP_VERSION })).toEqual({ kind: "ok" });
   });
 });
 

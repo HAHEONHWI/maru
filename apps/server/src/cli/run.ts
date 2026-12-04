@@ -1,3 +1,4 @@
+import { displayVersion } from "@chaeyn/maru-protocol";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { serverVersion } from "../release/version.js";
@@ -294,7 +295,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
   try {
     const parsed = parseArgs(argv);
     if (parsed.command === "help") return { exitCode: 0, stdout: USAGE, stderr: "" };
-    if (parsed.command === "version") return { exitCode: 0, stdout: `${serverVersion()}\n`, stderr: "" };
+    if (parsed.command === "version") return { exitCode: 0, stdout: `${displayVersion(serverVersion())}\n`, stderr: "" };
     if (parsed.command === "doc") return await runDoc(parsed.doc, options.cwd ?? process.cwd());
     const env = options.env ?? process.env;
     const home = options.home ?? homedir();

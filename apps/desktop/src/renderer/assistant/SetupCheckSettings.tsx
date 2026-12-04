@@ -1,3 +1,4 @@
+import { displayVersion } from '@chaeyn/maru-protocol'
 import { locationDisplayLabel } from '../runs/format'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useId, useState } from 'react'
@@ -251,7 +252,7 @@ function ServerRow({
             {installed ? t('system.setup.installed') : t('system.mac.notInstalled')}
           </span>
           {location.server.version ? (
-            <span className="setup-tool-badge">{location.server.version}</span>
+            <span className="setup-tool-badge">{displayVersion(location.server.version)}</span>
           ) : null}
         </div>
         <p className="settings-row-description">{description}</p>

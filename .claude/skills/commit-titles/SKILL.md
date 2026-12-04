@@ -27,8 +27,8 @@ type(scope): summary in the imperative, lower case, no trailing period
 
 | Type | Use for | In the changelog? |
 | --- | --- | --- |
-| `feat` | New user-visible behavior | Yes, **Features** (minor bump) |
-| `fix` | Bug fix | Yes, **Bug Fixes** (patch bump) |
+| `feat` | New user-visible behavior | Yes, **Features** |
+| `fix` | Bug fix | Yes, **Bug Fixes** |
 | `perf` | Faster, same behavior | Yes, **Performance Improvements** |
 | `revert` | Reverting a commit | Yes |
 | `refactor` | Code change with no behavior change | No |
@@ -78,7 +78,7 @@ Korean-only titles.
   repo sets the merge commit title to the **PR title** and appends `(#N)`, and
   the body to the PR body.
 - `release-please` (`.github/workflows/release-please.yml`) runs only when the
-  maintainer starts it (Run workflow, optional `version`). It parses every commit
+  maintainer starts it (Run workflow). It parses every commit
   that landed on `main` since the last release: the merge commit and each commit from the branch.
   So the PR title becomes a changelog line, and so does each `feat`/`fix`
   commit on the branch. Keep branch commits honest: do not label a test-only
@@ -86,8 +86,8 @@ Korean-only titles.
 - Commits that are not Conventional (for example
   `Merge remote-tracking branch 'origin/main' into …`) are ignored. That is
   fine; merging `origin/main` into your branch is the expected workflow.
-- Before 1.0, `feat` bumps the minor version and `fix` the patch version; a
-  breaking change also bumps the minor version (`bump-minor-pre-major`).
+- Commit types do not pick the version. Releases use date versions
+  (`YYYYMMDD.N.0`, [ADR 0028](../../../docs/adr/0028-date-versions.md)).
 - A wrong PR title cannot be fixed after merge without rewriting `main`, so
   check it before you ask for a merge: `gh pr view --json title`.
 

@@ -1,94 +1,27 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compareVersions, nextDayNumber, parseDateVersion, releaseDay } from "./release-version.mjs";
 
+export { compareVersions };
 export const CHANNELS = ["beta"];
 export const RELEASES_URL = "https://releases.maru.chaeyn.com/desktop";
 const FEED_DIRS = { beta: "0/beta", stable: "0/latest" };
 export const MORE_STABLE = { beta: ["stable"] };
 const FEED_FILES = ["latest-mac.yml"];
 
-function parseBase(base) {
-  const parts = String(base ?? "")
-    .split(".")
-    .map((part) => Number.parseInt(part, 10));
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
-    throw new Error(`invalid base version: ${base}`);
-  }
-  return parts;
-}
-
-export function nextMinorBase(packageVersion) {
-  const parts = String(packageVersion ?? "")
-    .split(".")
-    .map((part) => Number.parseInt(part, 10));
-  if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) {
-    throw new Error(`invalid desktop package version: ${packageVersion}`);
-  }
-  const [major, minor] = parts;
-  return `${major}.${minor + 1}.0`;
-}
-
-export function nextPatchBase(base) {
-  const [major, minor, patch] = parseBase(base);
-  return `${major}.${minor}.${patch + 1}`;
-}
-
-function parseVersion(version) {
-  const match = /^(\d+\.\d+\.\d+)(?:-([a-z]+)\.(\d+))?$/.exec(version);
-  if (!match) return null;
-  if (match[2] === undefined)
-    return { base: match[1], channel: "stable", n: 0 };
-  return { base: match[1], channel: match[2], n: Number(match[3]) };
-}
-
-function parseOrThrow(version) {
-  const parsed = parseVersion(version);
-  if (!parsed) throw new Error(`unrecognised published version: ${version}`);
-  return parsed;
-}
-
-function compareBase(a, b) {
-  const pa = parseBase(a);
-  const pb = parseBase(b);
-  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
-  return 0;
-}
-
-/** @param {{ floor: string, promoted: string[] }} input */
-export function channelBase({ floor, promoted }) {
-  let base = floor;
-  for (const version of promoted) {
-    const next = nextPatchBase(parseOrThrow(version).base);
-    if (compareBase(next, base) > 0) base = next;
-  }
-  return base;
-}
-
-/**
- * Before the first stable release of a version line, a channel builds that version itself
- * (0.1.0-beta.N), not the next minor. Builds of an older numbering left in the feed are
- * then ignored instead of refused.
- * @param {{ base: string, channel: string, published: string[], restart?: boolean }} input
- */
-export function nextChannelVersion({
-  base,
-  channel,
-  published,
-  restart = false,
-}) {
-  let n = 0;
+/** @param {{ day: string, channel: string, stable: string[], published: string[] }} input */
+export function nextChannelVersion({ day, channel, stable, published }) {
+  const n = nextDayNumber(day, stable);
+  const base = `${day}.${n}.0`;
+  let k = 0;
   for (const version of published) {
-    const parsed = parseOrThrow(version);
-    const order = compareBase(parsed.base, base);
-    if (order > 0) {
-      if (restart) continue;
+    if (compareVersions(version, base) > 0) {
       throw new Error(`feed already has ${version}, newer than base ${base}`);
     }
-    if (order === 0 && parsed.channel === channel) n = Math.max(n, parsed.n);
+    const parsed = parseDateVersion(version);
+    if (parsed?.day === day && parsed.n === n && parsed.channel === channel) k = Math.max(k, parsed.k);
   }
-  return `${base}-${channel}.${n + 1}`;
+  return `${base}-${channel}.${k + 1}`;
 }
 
 export async function fetchPublishedVersions(channel, fetchImpl = fetch) {
@@ -107,94 +40,47 @@ export async function fetchPublishedVersions(channel, fetchImpl = fetch) {
   return versions;
 }
 
-export async function computeChannelVersion({
-  channel,
-  packageVersion,
-  fetchImpl = fetch,
-}) {
-  const stable = await fetchPublishedVersions("stable", fetchImpl);
-  const restart = stable.length === 0;
-  const floor = restart
-    ? normalBase(packageVersion)
-    : nextMinorBase(packageVersion);
-  const promoted = [];
+export async function computeChannelVersion({ channel, day = releaseDay(), fetchImpl = fetch }) {
+  const stable = [];
   for (const other of MORE_STABLE[channel]) {
-    promoted.push(...(await fetchPublishedVersions(other, fetchImpl)));
+    stable.push(...(await fetchPublishedVersions(other, fetchImpl)));
   }
-  const base = restart ? floor : channelBase({ floor, promoted });
   const published = await fetchPublishedVersions(channel, fetchImpl);
-  return {
-    floor,
-    promoted,
-    base,
-    published,
-    version: nextChannelVersion({ base, channel, published, restart }),
-  };
+  return { day, stable, published, version: nextChannelVersion({ day, channel, stable, published }) };
 }
 
 export async function feedsBehindStable(stable, fetchImpl = fetch) {
-  const target = parseOrThrow(stable);
-  if (target.channel !== "stable")
+  if (String(stable).includes("-")) {
     throw new Error(`not a stable version: ${stable}`);
+  }
   const behind = [];
   for (const channel of CHANNELS) {
-    const published = (await fetchPublishedVersions(channel, fetchImpl)).map(
-      parseOrThrow,
-    );
-    const older = published.every((v) => {
-      const order = compareBase(v.base, target.base);
-      return order < 0 || (order === 0 && v.channel !== "stable");
-    });
-    if (older) behind.push(channel);
+    const published = await fetchPublishedVersions(channel, fetchImpl);
+    if (published.every((v) => compareVersions(v, stable) < 0)) behind.push(channel);
   }
   return behind;
 }
 
-export function compareVersions(a, b) {
-  const pa = parseOrThrow(a);
-  const pb = parseOrThrow(b);
-  const base = compareBase(pa.base, pb.base);
-  if (base !== 0) return base;
-  if (pa.channel === "stable" || pb.channel === "stable") {
-    return Number(pa.channel === "stable") - Number(pb.channel === "stable");
-  }
-  return pa.n - pb.n;
-}
-
 /** @param {{ channel: string, requested: string, published: string[] }} input */
 export function checkRequestedVersion({ channel, requested, published }) {
-  const parsed = parseVersion(String(requested ?? "").trim());
-  if (!parsed || parsed.channel !== channel || parsed.n < 1) {
-    throw new Error(
-      `requested version must look like X.Y.Z-${channel}.N: ${requested}`,
-    );
+  const version = String(requested ?? "").trim();
+  const parsed = parseDateVersion(version);
+  if (!parsed || parsed.channel !== channel) {
+    throw new Error(`requested version must look like YYYYMMDD.N.0-${channel}.K: ${requested}`);
   }
-  const version = String(requested).trim();
   const newest = published.filter((v) => compareVersions(v, version) >= 0);
   if (newest.length > 0) {
-    throw new Error(
-      `requested version ${version} is not newer than published ${newest.join(", ")}`,
-    );
+    throw new Error(`requested version ${version} is not newer than published ${newest.join(", ")}`);
   }
   return version;
 }
 
-export async function requestedChannelVersion({
-  channel,
-  requested,
-  fetchImpl = fetch,
-}) {
+export async function requestedChannelVersion({ channel, requested, fetchImpl = fetch }) {
   const published = [];
   for (const feed of [channel, ...MORE_STABLE[channel]]) {
     published.push(...(await fetchPublishedVersions(feed, fetchImpl)));
   }
   return checkRequestedVersion({ channel, requested, published });
-}
-
-function normalBase(packageVersion) {
-  const base = String(packageVersion ?? "").split("-")[0];
-  parseBase(base);
-  return base;
 }
 
 async function main() {
@@ -206,28 +92,18 @@ async function main() {
   }
   if (!CHANNELS.includes(channel)) {
     throw new Error(
-      "usage: desktop-channel-version.mjs beta [--version X.Y.Z-beta.N] | behind <stable-version>",
+      "usage: desktop-channel-version.mjs beta [--version YYYYMMDD.N.0-beta.K] | behind <stable-version>",
     );
   }
   if (process.argv[3] === "--version") {
-    const version = await requestedChannelVersion({
-      channel,
-      requested: process.argv[4] ?? "",
-    });
+    const version = await requestedChannelVersion({ channel, requested: process.argv[4] ?? "" });
     console.error(`requested ${channel} version ${version}`);
     process.stdout.write(`${version}\n`);
     return;
   }
-  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-  const pkg = JSON.parse(
-    readFileSync(join(root, "apps/desktop/package.json"), "utf8"),
-  );
-  const r = await computeChannelVersion({
-    channel,
-    packageVersion: pkg.version,
-  });
+  const r = await computeChannelVersion({ channel });
   console.error(
-    `package ${pkg.version} -> floor ${r.floor}; ${MORE_STABLE[channel].join("+")} feeds [${r.promoted.join(", ")}] -> base ${r.base}; ${channel} feed [${r.published.join(", ")}]`,
+    `day ${r.day}; ${MORE_STABLE[channel].join("+")} feeds [${r.stable.join(", ")}]; ${channel} feed [${r.published.join(", ")}]`,
   );
   process.stdout.write(`${r.version}\n`);
 }
