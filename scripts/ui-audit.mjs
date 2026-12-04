@@ -750,6 +750,35 @@ export const STATES = [
     enter: ["settings", "Devices"],
   },
   {
+    id: "settings-devices-merged",
+    scenario: "devices-merged",
+    enter: ["settings", "Devices"],
+    reveal: ".devices-row[data-merged='true']",
+  },
+  {
+    id: "settings-devices-app-only",
+    scenario: "devices-app-only",
+    enter: ["settings", "Devices"],
+    reveal: ".devices-row:has(.devices-app-only)",
+  },
+  {
+    id: "settings-devices-cua-warning",
+    scenario: "devices-cua-warning",
+    enter: ["devices", "cua-warning"],
+    reveal: ".devices-row[data-merged='true']",
+  },
+  {
+    id: "settings-devices-unmerged",
+    scenario: "devices-unmerged",
+    enter: ["settings", "Devices"],
+    reveal: ".devices-row[data-kind='joined']",
+  },
+  {
+    id: "settings-devices-revoke-confirm",
+    scenario: "devices-merged",
+    enter: ["devices", "revoke"],
+  },
+  {
     id: "settings-devices-old-main",
     scenario: "devices-moved",
     enter: ["settings", "Devices"],
@@ -1256,6 +1285,22 @@ export const SCENARIOS = {
   "devices-computer-ready": {
     messages: 0,
     query: { fakeServer: "1", fakeDevices: "computer-ready" },
+  },
+  "devices-merged": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "merged" },
+  },
+  "devices-app-only": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "app-only" },
+  },
+  "devices-cua-warning": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "cua-warning" },
+  },
+  "devices-unmerged": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "unmerged" },
   },
   imported: { messages: 0, query: { fakeImported: "1" } },
   "signin-preparing": { messages: 0, query: { fakeSignIn: "preparing" } },
@@ -3595,7 +3640,19 @@ export async function enterState(action, arg, mac) {
           (el.getAttribute("aria-label") ?? el.textContent.trim()) === name &&
           !el.disabled,
       );
-    if (arg === "go-back") {
+    if (arg === "cua-warning") {
+      await wait(
+        () => document.querySelector(".devices-computer[data-tone='warn']"),
+        "cua-driver warning",
+      );
+    } else if (arg === "revoke") {
+      const revoke = await wait(() => button(document, "Revoke mac"), "Revoke mac");
+      revoke.click();
+      await wait(
+        () => document.querySelector("[role='alertdialog'].confirm-dialog"),
+        "the revoke dialog",
+      );
+    } else if (arg === "go-back") {
       const back = await wait(() => button(document, "Go back to Laptop"), "Go back");
       back.click();
       await wait(
