@@ -12,7 +12,13 @@ const GOOD = {
   "apps/desktop/src/vendor/LICENSE.txt": "MIT",
   "packages/protocol/src/methods.ts": `export const METHODS = {\n  hello: {\n    params: x,\n  },\n  "bot.list": {\n  },\n};\n`,
   "packages/protocol/src/device-requests.ts": `export const DEVICE_REQUESTS = {\n  "device.ping": {\n  },\n};\n`,
+  "catalog/catalog.json": catalog("1.0.0"),
+  "catalog/gmail/skills/mail/SKILL.md": "Read mail.",
 };
+
+function catalog(gmail) {
+  return JSON.stringify({ plugins: [{ id: "gmail", version: gmail }, { id: "figma", version: "1.1.0" }] });
+}
 
 function treeOf(files, base = null) {
   const merged = { ...GOOD, ...files };
@@ -101,4 +107,26 @@ test("a PROVENANCE.md path that left the tree fails", () => {
     "docs/PROVENANCE.md": "| `apps/desktop/src/vendor/` | upstream |\n| `apps/desktop/src/gone/` | upstream |\n",
   }));
   assert.deepEqual(problems, ["provenance: docs/PROVENANCE.md lists apps/desktop/src/gone/, which is not in the tree"]);
+});
+
+test("a changed catalog plugin without a version bump fails", () => {
+  const problems = problemsOf(treeOf(
+    { "catalog/gmail/skills/mail/SKILL.md": "Read and send mail." },
+    { files: {}, changed: ["catalog/gmail/skills/mail/SKILL.md"] },
+  ));
+  assert.deepEqual(problems.map((p) => p.split(" ")[1]), ["catalog/gmail/", "apps/server/src/plugins/catalog-versions.json"]);
+});
+
+test("a changed catalog plugin with a new version and record passes", () => {
+  assert.deepEqual(problemsOf(treeOf(
+    { "catalog/catalog.json": catalog("1.0.1") },
+    { files: {}, changed: ["catalog/catalog.json", "catalog/gmail/skills/mail/SKILL.md", "apps/server/src/plugins/catalog-versions.json"] },
+  )), []);
+});
+
+test("a new catalog plugin needs no bump", () => {
+  assert.deepEqual(problemsOf(treeOf(
+    { "catalog/catalog.json": JSON.stringify({ plugins: [{ id: "gmail", version: "1.0.0" }, { id: "notion", version: "1.0.0" }] }) },
+    { files: {}, changed: ["catalog/catalog.json", "catalog/notion/plugin.json"] },
+  )), []);
 });

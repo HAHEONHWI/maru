@@ -843,30 +843,16 @@ People and bots edit the Markdown files directly; the server reads them at the s
 
 ### 3.2 Tables
 
-| Table | Key columns |
-| --- | --- |
-| `bots` | id, name, appearance (JSON: avatar, colour, role title), orchestrator flag, fallback chain (JSON), effort, permission mode, allowlist, device pin, created, archived (a set value retires the id, and `bot.create` refuses it) |
-| `conversations` | id, bot, kind (`main` / `team` / `worker`), title, model override, effort, permission mode, context summary, summarized-through `seq`, read-through `seq`, unread count |
-| `team_members` | conversation, bot, role (`leader` or `member`; one leader, who is the conversation's bot) |
-| `messages` | conversation, per-conversation `seq`, kind, author bot, text, data (JSON), turn, replaced-by, created, `raw` (original imported line, else null) |
-| `reactions` | message, actor (user or bot), emoji, created |
-| `turns` | id, conversation, trigger, status, started, ended, attempts (JSON: account, model, outcome), error, queued flag, queue order, status text, partial message id and text, routine id, prompt |
-| `media` | id (hash), name, type, size, conversation, created |
-| `accounts` | id, provider, kind (ChatGPT token sharing / agent CLI sign-in / API key), label, base URL, status, skip-until, model list state and error, last account error |
-| `models` | account, model id, name, effort levels, context size, fetched at |
-| `settings` | key, value (the account defaults of §2.4) |
-| `devices` | id, name, kind (primary / joined / ssh / client), public key or ssh alias, paired, last seen, revoked, capacity (cores, memory, free memory, load, Workers, measured at) |
-| `agents` | device, engine name, version, signed in (empty when unknown), optional sign-in identity (an email when the CLI reports one; never a token), connected, checked at; one row per device and name |
-| `pins` | scope (workspace / bot), reference, device |
-| `plugins`, `connectors`, `connections` | Spec [0028](0028-connectors.md) §2. They replace the earlier `mcp_servers` |
-| `workers` | id, bot, started-by conversation and turn, kind, engine, prompt, status, title, progress, activity, stop requested, seen, device, folder, placement reason, tmux target, transcript conversation, capabilities, links, started, updated |
-| `wakes` | id, bot, conversation, kind (follow-up / check-in / greeting), due, note, created, state (waiting / fired / cancelled), the turn it started, the turn that created it (spec [0037](0037-bot-speaks-first.md)) |
-| `routines`, `routine_runs` | id, bot, name, prompt, schedule (JSON), enabled, next run; run status (`quiet` and `skipped` included), card message (none for a quiet or skipped run), started, ended |
-| `approvals` | id, bot, conversation, tool, summary, detail, status, expires, decided by, decided at |
-| `events` | server-wide `seq`, type, ref, created (the outbound log that resume reads; trimmed after 30 days) |
-| `audit` | time, actor (device or bot), action, target (metadata only) |
+The tables and their migrations are in `apps/server/src/db/schema.ts`. The decisions behind them:
 
-Phase 0 creates the tables phases 0 and 1 write, plus `messages_fts` and `schema_migrations`. Later §3.2 tables are created by the phase that first writes them (§2.11). Migration 2 adds `accounts.error`, the last `account.test` failure. That text is clipped and is not a secret. The API key is not a column: it is the `secrets.enc` entry whose id is the account id. A ChatGPT subscription account keeps its tokens and issued client id in the same entry. Migration 3 adds `turns.queued`, `turns.status_text`, `turns.partial_message_id`, `turns.partial_text`, `turns.routine_id`, and `turns.prompt`. `queued` is set while a turn is stored and waiting to run. `status_text` is the line a `turn` event shows while the loop retries or switches. The partial columns are the message id and text streamed so far. `message.delta` is not stored, and a client that resumes reads them from the turn row while the turn is running. When the turn ends `stopped` or `interrupted`, including a turn still running at startup, a non-empty `partial_text` is stored as an assistant message and both columns are cleared. Every other end clears the columns and stores no assistant message from them. `routine_id` and `prompt` are set on a routine turn; the loop reads the prompt from the row, not from process memory. Migration 1 is unchanged. Migration 5 adds `entry_skips` (account, model, skip-until, provider error) so a missing model is skipped without blocking that account's other models. Auth sets `accounts.status` to `needs-sign-in` until the account is fixed. A quota skip sets `accounts.skip_until`. Migration 6 rebuilds `accounts` so `kind` includes `chatgpt`, and adds `client_id`, `subject`, and `model_list_builtin`. Rows in `models` and `entry_skips` stay. A database that already recorded version 5 as `chatgpt_account` keeps those account columns. Startup creates `entry_skips` and records version 6 without rebuilding `accounts`. If that rebuild already ran, the nulled columns stay null and the next startup still creates `entry_skips`. A ChatGPT plan limit sets `failure.skip`: ten minutes records that entry in `entry_skips`, until-fixed flags the account `unusable` or `needs-sign-in`, and `none` stores no skip. `compactTurn` in `apps/server/src/loop/compact.ts` returns false and does not summarize; task 1.12 replaces that stub. Migration 13 creates `team_members` and rebuilds `conversations` so `kind` allows `team` and not `group`. SQLite cannot change a CHECK in place. Existing `group` rows become `team`. Migration 14 adds `import_sources` (kind, source id, row id) so an import can find every row it wrote. Task 4.1s takes this number because the plan's migration list does not name it. Migration 16 rebuilds `import_sources` so kind also allows `plugin`, `connector`, and `connection`. Migration 20 adds `turns.queue_order`. It is null until `conversation.queue.move` sets it, and waiting turns run by `COALESCE(queue_order, rowid)`, so a turn stored later still runs last. Migration 27 rebuilds `turns` so `trigger` allows `wake`, creates `wakes`, and adds `bots.check_in_minutes` and `bots.check_in_next_at` (spec [0037](0037-bot-speaks-first.md)).
+- A secret is never a column. An account's API key is the `secrets.enc` entry whose id is the account id, and a ChatGPT subscription account keeps its tokens and issued client id in the same entry. `accounts.error`, the last `account.test` failure, is clipped text and not a secret.
+- A Worker is a `workers` row and the server is its only writer.
+- `message.delta` is not stored. While a turn runs, the text streamed so far sits on the turn row, so a client that resumes reads it there. A turn that ends `stopped` or `interrupted`, including one still running at startup, keeps non-empty partial text as an assistant message. Every other end drops it.
+- A routine turn keeps its prompt on the row, so the loop never reads it from process memory.
+- A missing model skips that account and model (`entry_skips`), not the whole account. A failed sign-in marks the account `needs-sign-in` until it is fixed, and a quota limit sets a skip-until.
+- Waiting turns run in the order they were stored unless `conversation.queue.move` reorders them.
+- An import records every row it wrote (`import_sources`), so it can find them again.
+- `events` is the outbound log that resume reads, trimmed after 30 days. `audit` keeps metadata only.
 
 Backup is `maru backup <file>`: a consistent SQLite copy plus the data directory without `secrets.enc`, `server.sock`, and `logs/`. `maru restore <file>` puts that copy back. It refuses while the server is running, and it refuses a backup whose schema version is newer than this build. It checks integrity before it replaces the data directory. Secrets stay out, so the user adds accounts again.
 

@@ -27,6 +27,19 @@ const LICENSE_FILE = /^(LICENSE|COPYING|OFL)[^/]*$/i;
 const LICENSE_HEADER = /SPDX-License-Identifier|Copyright \(c\)|@license/;
 const SOURCE = /\.(c|m)?(t|j)sx?$|\.css$/;
 
+const CATALOG = "catalog/catalog.json";
+const CATALOG_RECORD = "apps/server/src/plugins/catalog-versions.json";
+
+/** @param {string | undefined} text @returns {Map<string, string>} */
+function catalogVersions(text) {
+  if (text === undefined) return new Map();
+  try {
+    return new Map(JSON.parse(text).plugins.map((plugin) => [plugin.id, plugin.version]));
+  } catch {
+    return new Map();
+  }
+}
+
 const isTest = (file) => /\.test(-util)?\.(t|j)sx?$/.test(file) || /\.test\.mjs$/.test(file);
 
 /** @param {string | undefined} text @param {string} table */
@@ -100,6 +113,26 @@ export const RULES = [
         .filter((name) => !tests.some((text) =>
           (text.includes(`"${name}"`) || text.includes(`'${name}'`)) && OLD_PEER_MARKERS.some((marker) => text.includes(marker))))
         .map((name) => `${name} is new but no changed test checks an old peer without it (expect ${OLD_PEER_MARKERS.join(" or ")})`);
+    },
+  },
+  {
+    id: "catalog-version",
+    rule: `a catalog plugin whose files changed gets a new version in ${CATALOG} and a new record in ${CATALOG_RECORD}`,
+    check(tree) {
+      if (tree.base === null) return [];
+      const { base } = tree;
+      const before = catalogVersions(base.read(CATALOG));
+      const now = catalogVersions(tree.read(CATALOG));
+      const touched = new Set(base.changed
+        .map((file) => /^catalog\/([^/]+)\//.exec(file)?.[1])
+        .filter((id) => id !== undefined && now.has(id) && before.has(id)));
+      const problems = [...touched]
+        .filter((id) => now.get(id) === before.get(id))
+        .map((id) => `catalog/${id}/ changed but its version is still ${now.get(id)}; bump it in ${CATALOG} and catalog/${id}/plugin.json`);
+      if (touched.size > 0 && !base.changed.includes(CATALOG_RECORD)) {
+        problems.push(`${CATALOG_RECORD} is unchanged; rerun catalog-versions.test.ts with MARU_WRITE_CATALOG_VERSIONS=1`);
+      }
+      return problems;
     },
   },
   {
