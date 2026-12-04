@@ -35,5 +35,12 @@ export function maruServerPeer(
     async update(version) {
       await server.call('server.update', { version })
     },
+    async updateDevices(version, device) {
+      const { devices } = await server.call('devices.update', {
+        version,
+        ...(device === undefined ? {} : { device }),
+      })
+      return devices
+    },
   }
 }

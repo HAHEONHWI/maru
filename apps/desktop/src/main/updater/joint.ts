@@ -1,14 +1,36 @@
-import { compareReleaseVersions } from '@chaeyn/maru-protocol'
-import type { UpdateDevice, UpdateRestart } from '../../shared/updater'
+import { compareReleaseVersions, type Result } from '@chaeyn/maru-protocol'
+import type { UpdateDevice, UpdateDeviceResult, UpdateRestart } from '../../shared/updater'
+
+export type DeviceOutcome = Result<'devices.update'>['devices'][number]
 
 export type ServerPeer = {
   version(): Promise<string | null>
   devices(): Promise<readonly UpdateDevice[]>
   update(version: string): Promise<void>
+  updateDevices(version: string, device?: string): Promise<readonly DeviceOutcome[]>
+}
+
+/** What a row shows for one `devices.update` answer. A device that already runs the version has no row. */
+export function deviceResultOf(outcome: DeviceOutcome): UpdateDeviceResult | null {
+  switch (outcome.state) {
+    case 'current':
+      return null
+    case 'started':
+      return { state: 'updating' }
+    case 'busy':
+      return { state: 'busy', workers: outcome.workers ?? 0 }
+    case 'queued':
+      return { state: 'queued' }
+    case 'old':
+      return { state: 'old' }
+    case 'failed':
+      return { state: 'failed', message: outcome.message ?? '' }
+  }
 }
 
 export const SERVER_RETURN_MS = 3 * 60 * 1000
 export const SERVER_POLL_MS = 2000
+export const DEVICES_RETURN_MS = 3 * 60 * 1000
 
 export type JointClock = {
   readonly now: () => number

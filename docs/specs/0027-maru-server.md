@@ -460,7 +460,7 @@ One WebSocket per client, JSON text frames, plus plain HTTP for bytes. Joined de
 | Approvals | `approval.list / resolve` | `approval` |
 | Models | `account.list / add / remove / test`, `account.signIn / signIn.code / signIn.wait / signIn.key / signIn.cancel` (§2.2, §2.9), `model.list / refresh`, `skill.list` | `account`, `account.signIn`, `model` |
 | Connectors | `plugin.*`, `connector.*`, `connection.*` (spec [0028](0028-connectors.md) §9) | `plugin`, `connector`, `connection` |
-| Devices | `device.list / add / rename / revoke / report`, `agent.list / connect / disconnect`, `pin.list / set / clear` | `device`, `agent` |
+| Devices | `device.list / add / rename / revoke / report`, `devices.update`, `agent.list / connect / disconnect`, `pin.list / set / clear` | `device`, `agent` |
 | Terminals | `run.list / start / stop`, `terminal.open` (a run or a Worker, to watch or to control; returns a ticket) | `run` |
 | Defaults | `settings.get / update` (permission mode and effort for bots that set none, default device and folder) | `settings` |
 | Client prefs | `prefs.get`, `prefs.pins.set`, `prefs.teams.set`, `prefs.appearance.set` (the desktop's pinned bots, teams, and per-bot appearance overrides, keyed by any bot id; the server stores what it is given, the client merges; separate from `team.*` and `bot.appearance`) | `prefs` (`change`: `pins`, `groups`, or `appearance`; the `groups` change carries `teams` and the older `groups` field). `prefs.groups.set` and the `groups` field of `prefs.get` stay for older peers; the desktop falls back to them when the server lacks `prefs.teams.set` |

@@ -1,5 +1,7 @@
+import { compareReleaseVersions } from '@chaeyn/maru-protocol'
 import type {
   UpdateDevice,
+  UpdateDeviceResult,
   UpdateChannel,
   UpdateEligibility,
   UpdateGate,
@@ -19,7 +21,15 @@ import {
   versionMismatch,
 } from '../../shared/updater'
 import { decideFeed, type SupportManifest } from './feed'
-import { realClock, updateServerTo, type JointClock, type ServerPeer } from './joint'
+import {
+  DEVICES_RETURN_MS,
+  deviceResultOf,
+  realClock,
+  SERVER_POLL_MS,
+  updateServerTo,
+  type JointClock,
+  type ServerPeer,
+} from './joint'
 import type { UpdaterSettingsStore } from './settings'
 
 export type AutoUpdaterLike = {
@@ -41,6 +51,8 @@ export type UpdaterService = {
   check(): Promise<UpdaterSnapshot>
   restartToUpdate(): Promise<UpdateRestart>
   updateServer(): Promise<UpdateRestart>
+  updateDevices(): Promise<UpdateRestart>
+  updateDevice(id: string): Promise<UpdateRestart>
   refreshServer(): Promise<void>
   start(): () => void
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
@@ -74,6 +86,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   let gate: UpdateGate = UPDATE_GATE_HIDDEN
   let server: string | null = null
   let devices: readonly UpdateDevice[] = []
+  const marks = new Map<string, { readonly from: string; readonly result: UpdateDeviceResult }>()
   const listeners = new Set<(snapshot: UpdaterSnapshot) => void>()
   let updater: AutoUpdaterLike | null = null
   let timer: ReturnType<typeof setInterval> | null = null
@@ -89,7 +102,10 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       allowed,
       gate,
       server,
-      devices,
+      devices: devices.map((device) => {
+        const mark = marks.get(device.id)
+        return mark ? { ...device, result: mark.result } : device
+      }),
     }
   }
 
@@ -184,9 +200,15 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     if (!deps.peer) return false
     const next = await deps.peer.version().catch(() => null)
     const nextDevices = next === null ? [] : await deps.peer.devices().catch(() => devices)
+    let marksChanged = false
+    for (const [id, mark] of marks) {
+      if (nextDevices.find((device) => device.id === id)?.version === mark.from) continue
+      marks.delete(id)
+      marksChanged = true
+    }
     const devicesChanged = JSON.stringify(nextDevices) !== JSON.stringify(devices)
     const serverChanged = next !== server
-    if (!serverChanged && !devicesChanged) return false
+    if (!serverChanged && !devicesChanged && !marksChanged) return false
     server = next
     devices = nextDevices
     notify()
@@ -221,6 +243,81 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     return snapshot()
   }
 
+  function jointTarget(): string {
+    const versions = [deps.currentVersion, ...(server ? [server] : [])]
+    return versions.reduce((best, next) =>
+      (compareReleaseVersions(best, next) ?? 0) < 0 ? next : best,
+    )
+  }
+
+  function isBehind(installed: string, target: string): boolean {
+    const order = compareReleaseVersions(installed, target)
+    return order !== null && order < 0
+  }
+
+  async function watchStarted(ids: readonly string[], target: string): Promise<void> {
+    const clock = deps.clock ?? realClock
+    const deadline = clock.now() + DEVICES_RETURN_MS
+    const waiting = () => ids.filter((id) => marks.get(id)?.result.state === 'updating')
+    while (clock.now() < deadline && waiting().length > 0) {
+      await clock.sleep(SERVER_POLL_MS)
+      await readServer()
+    }
+    for (const id of waiting()) {
+      const mark = marks.get(id)
+      if (mark) {
+        marks.set(id, {
+          from: mark.from,
+          result: { state: 'failed', message: `It did not come back on ${target}.` },
+        })
+      }
+    }
+    notify()
+  }
+
+  async function updateJoined(target: string, only?: string): Promise<UpdateRestart> {
+    const peer = deps.peer
+    if (!peer) return { ok: false, message: 'No Maru Server is paired.' }
+    const asking = devices.filter((device) =>
+      only === undefined ? isBehind(device.version, target) : device.id === only,
+    )
+    for (const device of asking) {
+      marks.set(device.id, { from: device.version, result: { state: 'updating' } })
+    }
+    notify()
+    try {
+      const outcomes = await peer.updateDevices(target, only)
+      for (const device of asking) marks.delete(device.id)
+      const started: string[] = []
+      for (const outcome of outcomes) {
+        const device = devices.find((item) => item.id === outcome.device)
+        const result = deviceResultOf(outcome)
+        if (!device || !result) continue
+        marks.set(device.id, { from: device.version, result })
+        if (result.state === 'updating') started.push(device.id)
+      }
+      notify()
+      if (started.length > 0) void watchStarted(started, target)
+      return { ok: true }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      log('devices.update failed', error)
+      for (const device of asking) {
+        marks.set(device.id, { from: device.version, result: { state: 'failed', message } })
+      }
+      notify()
+      return { ok: false, message }
+    }
+  }
+
+  async function updateDevices(): Promise<UpdateRestart> {
+    return updateJoined(jointTarget())
+  }
+
+  async function updateDevice(id: string): Promise<UpdateRestart> {
+    return updateJoined(jointTarget(), id)
+  }
+
   async function restartToUpdate(): Promise<UpdateRestart> {
     if (status.kind === 'updating-server') {
       return { ok: false, message: 'Maru Server is already updating.' }
@@ -233,6 +330,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     const version = status.version
     if (deps.peer) {
       publish({ kind: 'updating-server', version })
+      await updateJoined(version)
       const outcome = await updateServerTo(deps.peer, version, deps.clock ?? realClock)
       await readServer()
       publish({ kind: 'ready', version })
@@ -305,6 +403,8 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     check,
     restartToUpdate,
     updateServer,
+    updateDevices,
+    updateDevice,
     refreshServer,
     start,
     onChange(listener) {
