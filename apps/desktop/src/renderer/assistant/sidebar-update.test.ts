@@ -120,6 +120,13 @@ describe('sidebarUpdate', () => {
     expect(label).toContain('Offline, last seen')
   })
 
+  it('names a date version in its short form', () => {
+    const rows = sidebarUpdate({ ...view({ kind: 'ready', version: '20261204.0.0' }), currentVersion: '0.2.5' })
+    expect(summary(rows)).toEqual(['app:0.2.5>20261204.0.0:ready'])
+    expect(sidebarUpdateLabel(rows, t)).toContain('0.2.5 → 20261204.0')
+    expect(sidebarUpdateLabel(rows, t)).not.toContain('20261204.0.0')
+  })
+
   it('stays hidden for a forced update', () => {
     expect(
       sidebarUpdate(

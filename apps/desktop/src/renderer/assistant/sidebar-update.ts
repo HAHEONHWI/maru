@@ -1,4 +1,4 @@
-import { compareReleaseVersions } from '@chaeyn/maru-protocol'
+import { compareReleaseVersions, displayVersion } from '@chaeyn/maru-protocol'
 import { versionMismatch, type UpdateDevice, type UpdaterSnapshot } from '../../shared/updater'
 import { formatDateTime, type T } from '../i18n'
 import { isFake } from './demoMode'
@@ -184,8 +184,8 @@ export function sidebarUpdateLines(update: SidebarUpdate, translate: T): Sidebar
     key: row.key,
     name: rowName(row, translate),
     versions: translate('sidebar.update.versions', {
-      installed: row.installed,
-      offered: row.offered,
+      installed: displayVersion(row.installed),
+      offered: displayVersion(row.offered),
     }),
     state: rowState(row, translate),
   }))
