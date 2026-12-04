@@ -89,6 +89,7 @@ jobs:
           echo "== codesign --verify --deep --strict =="
           codesign --verify --deep --strict "$APP"
           echo "codesign: ok ($APP)"
+          sh scripts/ci-mac-verify-helper.sh "$APP"
           echo "== spctl -a -vvv -t install =="
           spctl -a -vvv -t install "$APP"
           echo "== xcrun stapler validate (app) =="

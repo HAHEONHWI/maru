@@ -1,5 +1,7 @@
-import { chmod, copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { chmod, copyFile, cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DaemonError } from "../daemon/errors.js";
 import { DIRECTORY_MODE } from "../daemon/paths.js";
@@ -11,22 +13,28 @@ export const HELPER_NAME = "Maru Server";
 
 const ICON = fileURLToPath(new URL("../../assets/icon.png", import.meta.url));
 
-const USAGE = {
-  NSLocalNetworkUsageDescription: "Maru Server finds and talks to your other devices and local services on your network when a bot asks.",
-  NSAppleEventsUsageDescription: "Maru Server drives Mac apps such as Mail, Calendar, and Notes when a bot asks.",
-  NSDesktopFolderUsageDescription: "Maru Server reads and writes files in your Desktop folder when a bot asks.",
-  NSDocumentsFolderUsageDescription: "Maru Server reads and writes files in your Documents folder when a bot asks.",
-  NSDownloadsFolderUsageDescription: "Maru Server reads and writes files in your Downloads folder when a bot asks.",
-  NSRemovableVolumesUsageDescription: "Maru Server reads and writes files on external drives when a bot asks.",
-} as const;
+const PLIST = fileURLToPath(new URL("../../assets/maru-server-Info.plist", import.meta.url));
+
+const DEVELOPER_ID_REQUIREMENT = [
+  `identifier "${HELPER_BUNDLE_ID}"`,
+  "anchor apple generic",
+  "certificate 1[field.1.2.840.113635.100.6.2.6]",
+  "certificate leaf[field.1.2.840.113635.100.6.1.13]",
+].join(" and ");
 
 export interface HelperApp {
   readonly bundlePath: string;
   readonly executable: string;
+  readonly kind: "shipped" | "ad hoc";
+  readonly replacedAdHoc: boolean;
 }
 
 export function helperAppPath(home: string): string {
   return join(home, "Library", "Application Support", "Maru", `${HELPER_NAME}.app`);
+}
+
+export function shippedHelperCandidates(home: string): readonly string[] {
+  return ["/Applications", join(home, "Applications")].map((dir) => join(dir, "Maru.app", "Contents", "Resources", `${HELPER_NAME}.app`));
 }
 
 export async function installHelperApp(options: {
@@ -34,12 +42,49 @@ export async function installHelperApp(options: {
   readonly nodePath: string;
   readonly run: CommandRunner;
   readonly icon?: string;
+  readonly shipped?: readonly string[];
 }): Promise<HelperApp> {
   const bundlePath = helperAppPath(options.home);
+  const shipped = await findShipped(options.shipped ?? shippedHelperCandidates(options.home), options.run);
+  if (shipped !== undefined) return copyShipped(shipped, bundlePath);
+  return buildAdHoc(bundlePath, options);
+}
+
+async function findShipped(candidates: readonly string[], runner: CommandRunner): Promise<string | undefined> {
+  for (const candidate of candidates) {
+    try {
+      await stat(join(candidate, "Contents", "MacOS", HELPER_NAME));
+    } catch {
+      continue;
+    }
+    const verified = await runner("codesign", ["--verify", "--strict", "--deep", `--test-requirement=${DEVELOPER_ID_REQUIREMENT}`, candidate]);
+    if (verified.status === 0) return candidate;
+  }
+  return undefined;
+}
+
+async function copyShipped(source: string, bundlePath: string): Promise<HelperApp> {
+  const executable = join(bundlePath, "Contents", "MacOS", HELPER_NAME);
+  const stampPath = shippedStampPath(bundlePath);
+  const stamp = `${await fileHash(join(source, "Contents", "MacOS", HELPER_NAME))}\n`;
+  if (await isCurrent(executable, stampPath, stamp)) return { bundlePath, executable, kind: "shipped", replacedAdHoc: false };
+  const replacedAdHoc = await exists(join(bundlePath, "Contents", "Resources", NODE_STAMP));
+  await rm(bundlePath, { recursive: true, force: true });
+  await mkdir(dirname(bundlePath), { recursive: true, mode: DIRECTORY_MODE });
+  await cp(source, bundlePath, { recursive: true, verbatimSymlinks: true });
+  await writeFile(stampPath, stamp);
+  return { bundlePath, executable, kind: "shipped", replacedAdHoc };
+}
+
+async function buildAdHoc(
+  bundlePath: string,
+  options: { readonly nodePath: string; readonly run: CommandRunner; readonly icon?: string },
+): Promise<HelperApp> {
   const executable = join(bundlePath, "Contents", "MacOS", HELPER_NAME);
   const stamp = await nodeStamp(options.nodePath);
-  const stampPath = join(bundlePath, "Contents", "Resources", "node.stamp");
-  if (await isCurrent(executable, stampPath, stamp)) return { bundlePath, executable };
+  const stampPath = join(bundlePath, "Contents", "Resources", NODE_STAMP);
+  if (await isCurrent(executable, stampPath, stamp)) return { bundlePath, executable, kind: "ad hoc", replacedAdHoc: false };
+  await rm(shippedStampPath(bundlePath), { force: true });
 
   await rm(bundlePath, { recursive: true, force: true });
   const macos = join(bundlePath, "Contents", "MacOS");
@@ -48,12 +93,12 @@ export async function installHelperApp(options: {
   await mkdir(resources, { recursive: true, mode: DIRECTORY_MODE });
   await copyFile(options.nodePath, executable);
   await chmod(executable, 0o755);
-  await writeFile(join(bundlePath, "Contents", "Info.plist"), infoPlist());
+  await copyFile(PLIST, join(bundlePath, "Contents", "Info.plist"));
   const icns = await run(options.run, "sips", ["-s", "format", "icns", options.icon ?? ICON, "--out", join(resources, "AppIcon.icns")], false);
   if (!icns) await rm(join(resources, "AppIcon.icns"), { force: true });
   await run(options.run, "codesign", ["--force", "--sign", "-", "--identifier", HELPER_BUNDLE_ID, bundlePath], true);
   await writeFile(stampPath, stamp);
-  return { bundlePath, executable };
+  return { bundlePath, executable, kind: "ad hoc", replacedAdHoc: false };
 }
 
 async function run(runner: CommandRunner, command: string, args: readonly string[], required: boolean): Promise<boolean> {
@@ -80,34 +125,23 @@ async function isCurrent(executable: string, stampPath: string, stamp: string): 
   }
 }
 
-function infoPlist(): string {
-  const usage = Object.entries(USAGE).flatMap(([key, text]) => [`<key>${key}</key>`, `<string>${text}</string>`]);
-  return [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
-    `<plist version="1.0">`,
-    `<dict>`,
-    `<key>CFBundleIdentifier</key>`,
-    `<string>${HELPER_BUNDLE_ID}</string>`,
-    `<key>CFBundleName</key>`,
-    `<string>${HELPER_NAME}</string>`,
-    `<key>CFBundleDisplayName</key>`,
-    `<string>${HELPER_NAME}</string>`,
-    `<key>CFBundleExecutable</key>`,
-    `<string>${HELPER_NAME}</string>`,
-    `<key>CFBundleIconFile</key>`,
-    `<string>AppIcon</string>`,
-    `<key>CFBundlePackageType</key>`,
-    `<string>APPL</string>`,
-    `<key>CFBundleVersion</key>`,
-    `<string>1</string>`,
-    `<key>CFBundleShortVersionString</key>`,
-    `<string>1</string>`,
-    `<key>LSUIElement</key>`,
-    `<true/>`,
-    ...usage,
-    `</dict>`,
-    `</plist>`,
-    "",
-  ].join("\n");
+const NODE_STAMP = "node.stamp";
+
+function shippedStampPath(bundlePath: string): string {
+  return join(dirname(bundlePath), `${HELPER_NAME}.shipped`);
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function fileHash(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest("hex");
 }
