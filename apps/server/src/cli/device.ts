@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Device, Pin } from "@chaeyn/maru-protocol";
+import type { Device, Machine, Pin } from "@chaeyn/maru-protocol";
 import { UsageError } from "../daemon/errors.js";
 import { describeCapacity, readLocalCapacity } from "../devices/capacity-reading.js";
 import { callMethod } from "./client.js";
@@ -13,6 +13,8 @@ export type DeviceArgs =
   | { readonly action: "ls" }
   | { readonly action: "rename"; readonly id: string; readonly name: string }
   | { readonly action: "revoke"; readonly id: string }
+  | { readonly action: "machines" }
+  | { readonly action: "revoke-machine" | "stop-daemon"; readonly id: string }
   | { readonly action: "skip"; readonly exec: string }
   | { readonly action: "report" }
   | { readonly action: "pin-ls" }
@@ -29,6 +31,9 @@ export const DEVICE_USAGE = `  device pair <name> [--joined]        print a one-
   device ls                            list paired devices
   device rename <id> <name>            rename a device
   device revoke <id>                   revoke a device and disconnect it
+  device machines                      list machines: the app and the daemon of one computer on one line
+  device revoke-machine <id>           revoke the app and the daemon of one machine
+  device stop-daemon <id>              stop only the daemon of one machine, the app stays paired
   device skip <exec>                   cancel a command that waits for the person in a terminal
   device report                        on a joined device: send its cores, load and memory now
   device pin ls                        list the standing pins
@@ -52,6 +57,15 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
   if (action === "revoke") {
     const [id, ...extra] = rest;
     if (id === undefined || extra.length > 0) throw new UsageError("usage: maru device revoke <id>");
+    return { action, id };
+  }
+  if (action === "machines") {
+    if (rest.length > 0) throw new UsageError("device machines takes no arguments");
+    return { action };
+  }
+  if (action === "revoke-machine" || action === "stop-daemon") {
+    const [id, ...extra] = rest;
+    if (id === undefined || extra.length > 0) throw new UsageError(`usage: maru device ${action} <id>`);
     return { action, id };
   }
   if (action === "skip") {
@@ -84,7 +98,7 @@ export function parseDeviceArgs(argv: readonly string[]): DeviceArgs {
   }
   if (action === "pin") return parsePinArgs(rest);
   if (action === "exec") return parseDeviceExecArgs(rest);
-  throw new UsageError("usage: maru device pair | add | ls | rename | revoke | skip | report | pin | exec | find | read");
+  throw new UsageError("usage: maru device pair | add | ls | machines | rename | revoke | revoke-machine | stop-daemon | skip | report | pin | exec | find | read");
 }
 
 function parsePinArgs(argv: readonly string[]): DeviceArgs {
@@ -161,6 +175,16 @@ export async function runDevice(args: DeviceArgs, socketPath: string, env?: Node
     case "revoke":
       await callMethod(socketPath, "device.revoke", { id: args.id, key: randomUUID() }, undefined, env);
       return `revoked ${args.id}\n`;
+    case "machines": {
+      const { machines } = await callMethod(socketPath, "machine.list", {}, undefined, env);
+      return formatMachines(machines);
+    }
+    case "revoke-machine":
+      await callMethod(socketPath, "machine.revoke", { id: args.id, key: randomUUID() }, undefined, env);
+      return `revoked ${args.id}\n`;
+    case "stop-daemon":
+      await callMethod(socketPath, "machine.daemon.stop", { id: args.id, key: randomUUID() }, undefined, env);
+      return `stopped the daemon of ${args.id}\n`;
     case "skip":
       await callMethod(socketPath, "device.exec.skip", { exec: args.exec, key: randomUUID() }, undefined, env);
       return `skipped ${args.exec}\n`;
@@ -218,6 +242,16 @@ function formatDevices(devices: readonly Device[]): string {
       const state = `${device.revoked ? "revoked" : `last seen ${device.lastSeenAt ?? "never"}`}${capacityColumns(device)}`;
       if (device.kind === "ssh") return `${device.id}  ssh  ${device.name}  ${device.sshAlias}  ${state}\n`;
       return `${device.id}  ${device.kind}  ${device.name}  ${state}\n`;
+    })
+    .join("");
+}
+
+function formatMachines(machines: readonly Machine[]): string {
+  if (machines.length === 0) return "no machines\n";
+  return machines
+    .map((machine) => {
+      const roles = [machine.app === null ? null : "app", machine.daemon === null ? null : machine.daemon.kind === "ssh" ? "ssh" : "daemon"];
+      return `${machine.id}  ${machine.name}  ${roles.filter((role) => role !== null).join("+")}  ${machine.state ?? "unknown"}${machine.version === undefined ? "" : `  ${machine.version}`}\n`;
     })
     .join("");
 }

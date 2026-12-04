@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { PROTOCOL_VERSION, type EventFrame } from "@chaeyn/maru-protocol";
+import { readMachineId } from "@chaeyn/maru-runner";
 import { closeSignIns } from "../accounts/sign-in.js";
 import { createMcpClient } from "../connectors/client.js";
 import { replaceCachedTools, type McpClient } from "../connectors/connectors.js";
@@ -30,7 +31,8 @@ import { installToolRunner } from "../tools/run.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { startCapacitySweep, type CapacityProbe } from "../devices/capacity.js";
 import { refreshSshAgents } from "../agents/ssh.js";
-import { registerPrimary } from "../devices/devices.js";
+import { readPrimary, registerPrimary } from "../devices/devices.js";
+import { recordPrimaryMachineId } from "../devices/machines.js";
 import { PairingCodes } from "../devices/pairing.js";
 import { startBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { startUsage } from "../usage/list.js";
@@ -126,6 +128,7 @@ export interface ServeOptions {
   readonly retryMs?: number;
   readonly idleMs?: number;
   readonly reportTimer?: ReportTimer;
+  readonly readMachineId?: () => Promise<string | null>;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   readonly home?: string;
   readonly stderr?: (line: string) => void;
@@ -427,6 +430,13 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       logger.write("error", "google plugin split", { message });
     }
     registerPrimary(db, services.now().toISOString());
+    try {
+      const primary = readPrimary(db);
+      const machineId = await (options.readMachineId ?? readMachineId)();
+      if (primary !== null && machineId !== null) recordPrimaryMachineId(db, primary, machineId);
+    } catch (error) {
+      logger.write("error", "machine id", { message: error instanceof Error ? error.message : "the machine id was not recorded" });
+    }
     try {
       await vault.current();
     } catch (error) {

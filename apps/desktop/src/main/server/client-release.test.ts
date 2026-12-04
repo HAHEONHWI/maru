@@ -130,6 +130,47 @@ describe('feature negotiation', () => {
     expect(client.status()).toEqual({ kind: 'connected', features: server.features })
   })
 
+  it('reports the machine id and its version to a server that lists machine.report', async () => {
+    const server = await FakeMaruServer.start()
+    servers.push(server)
+    server.features = ['hello', 'app.version', 'machine.report']
+    await connect(server, { appVersion: '1.4.0', readMachineId: async () => 'a'.repeat(64) })
+    await until(() => server.requests.some((request) => request.method === 'machine.report'))
+    const report = server.requests.find((request) => request.method === 'machine.report')
+    expect(report?.params).toEqual({ machineId: 'a'.repeat(64), version: '1.4.0' })
+  })
+
+  it('sends no machine report to an older server, or when this computer has no machine id', async () => {
+    for (const [features, id] of [
+      [null, 'a'.repeat(64)],
+      [['hello', 'app.version', 'features.report'], 'a'.repeat(64)],
+      [['hello', 'app.version', 'machine.report'], null],
+    ] as const) {
+      const server = await FakeMaruServer.start()
+      servers.push(server)
+      server.features = features === null ? null : [...features]
+      const client = await connect(server, { readMachineId: async () => id })
+      await until(() => client.status().kind === 'connected')
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(server.requests.some((request) => request.method === 'machine.report')).toBe(false)
+    }
+  })
+
+  it('refuses the machine methods against a server that does not list them', async () => {
+    const server = await FakeMaruServer.start()
+    servers.push(server)
+    server.features = ['hello', 'app.version', 'device.list']
+    const client = await connect(server)
+    await until(() => client.status().kind === 'connected')
+    for (const method of ['machine.list', 'machine.revoke', 'machine.daemon.stop'] as const) {
+      const params = method === 'machine.list' ? {} : { id: 'a'.repeat(64), key: 'k-1' }
+      await expect(client.call(method, params)).rejects.toMatchObject({
+        name: 'FeatureMissingError',
+      })
+    }
+    expect(server.requests.some((request) => request.method.startsWith('machine.'))).toBe(false)
+  })
+
   it('reports nothing to a server that does not list features.report', async () => {
     for (const features of [null, ['hello', 'app.version', 'bot.list']]) {
       const server = await FakeMaruServer.start()

@@ -13,6 +13,7 @@ import type {
   Connector,
   Conversation,
   Device,
+  Machine,
   ClientPrefs,
   Hook,
   Message,
@@ -390,6 +391,16 @@ export const samplePrefs: ClientPrefs = {
   teams: [sampleGroup],
   groups: [sampleGroup],
   appearance: [{ bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" }],
+};
+
+export const sampleMachine: Machine = {
+  id: "a".repeat(64),
+  name: "test-box",
+  state: "online",
+  merged: true,
+  app: { id: "dev-1", kind: "client", state: "online", lastSeenAt: at },
+  daemon: { id: "dev-2", kind: "joined", state: "online", lastSeenAt: at, version: "1.4.0" },
+  version: "1.4.0",
 };
 
 export const sampleDevice: Device = {
@@ -1320,6 +1331,10 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "device.rename": { params: [{ id: "dev-1", name: "Home", key: "k-30" }], result: [sampleDevice] },
   "device.revoke": { params: [{ id: "dev-1", key: "k-19" }], result: [{}] },
+  "machine.list": { params: [{}], result: [{ machines: [sampleMachine] }] },
+  "machine.report": { params: [{ machineId: "a".repeat(64) }, { machineId: "b".repeat(64), version: "1.4.0" }], result: [{}] },
+  "machine.revoke": { params: [{ id: "a".repeat(64), key: "k-40" }], result: [{}] },
+  "machine.daemon.stop": { params: [{ id: "a".repeat(64), key: "k-41" }], result: [{}] },
   "device.exec.skip": { params: [{ exec: "exec-1", key: "k-31" }], result: [{}] },
   "device.exec": {
     params: [

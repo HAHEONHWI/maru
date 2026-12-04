@@ -54,6 +54,7 @@ import { editQueued, moveQueued, readQueue, removeQueued } from "../conversation
 import { markRead } from "../conversations/read.js";
 import { displayCode, type PairingCodes } from "../devices/pairing.js";
 import { applyReport, type CapacityProbe } from "../devices/capacity.js";
+import { listMachines, recordMachineId, revokeMachine, stopMachineDaemon } from "../devices/machines.js";
 import { addSshDevice, listDevices, readDevice, recordDeviceVersion, renameDevice, revokeDevice } from "../devices/devices.js";
 import { deviceAsks } from "../join/ask.js";
 import { clearPin, listPins, setPin } from "../devices/pins.js";
@@ -290,6 +291,20 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "device.revoke": ({ db, hub, now }, caller, params) => {
     revokeDevice(db, params.id, actorOf(caller), now().toISOString());
     hub.disconnect(params.id);
+    return {};
+  },
+  "machine.list": ({ db, hub }) => atSeq(db, () => ({ machines: listMachines(db, (device) => hub.connected(device)) })),
+  "machine.report": ({ db, now }, caller, params) => {
+    if (caller.kind !== "device") throw new MethodError("forbidden", "machine.report runs for a connected device");
+    recordMachineId(db, caller.id, params.machineId, params.version, now().toISOString());
+    return {};
+  },
+  "machine.revoke": ({ db, hub, now }, caller, params) => {
+    for (const id of revokeMachine(db, params.id, actorOf(caller), now().toISOString())) hub.disconnect(id);
+    return {};
+  },
+  "machine.daemon.stop": ({ db, hub, now }, caller, params) => {
+    for (const id of stopMachineDaemon(db, params.id, actorOf(caller), now().toISOString())) hub.disconnect(id);
     return {};
   },
   "device.report": ({ db, now }, caller, params) => {
