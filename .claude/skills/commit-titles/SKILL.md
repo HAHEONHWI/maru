@@ -5,8 +5,10 @@ description: Commit message and pull request title convention for the Maru repo 
 
 # Commit and PR titles
 
-There is no CI check for PR titles. You are the check: every commit and every
-PR title in `chaeyn/maru` follows [Conventional Commits](https://www.conventionalcommits.org/).
+Every commit and every PR title in `chaeyn/maru` follows
+[Conventional Commits](https://www.conventionalcommits.org/). The `PR rules`
+workflow checks the PR title's type and scope shape; commit messages and the
+choice of type are up to you.
 
 ## Format
 
@@ -94,5 +96,4 @@ Korean-only titles.
 1. PR title matches the format above and the main change of the PR.
 2. Type matches what a user of the release notes should see (`feat`/`fix`
    only for user-visible changes).
-3. Labels, English body, and verification follow
-   [docs/agent-pr-hygiene.md](../../../docs/agent-pr-hygiene.md).
+3. The body has the exact verification commands and results (see AGENTS.md).

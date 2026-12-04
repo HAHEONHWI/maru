@@ -19,6 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-npm
         with:
@@ -34,7 +35,9 @@ jobs:
           for f in LICENSE README.md AGENTS.md CONTRIBUTING.md SECURITY.md docs/PRODUCT.md docs/PROVENANCE.md THIRD_PARTY_NOTICES.md; do
             test -f "$f" || { echo "missing $f"; exit 1; }
           done
-      - name: Lint, notices and typecheck
+      - name: Lint, notices, repo rules and typecheck
+        env:
+          MARU_TEST_BASE: origin/${{ github.base_ref }}
         run: node scripts/check.mjs static
       - name: Skills and scripts tests
         run: node scripts/ci-test.mjs node

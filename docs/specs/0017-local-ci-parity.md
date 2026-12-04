@@ -7,27 +7,13 @@
 
 Contributors and Cursor Cloud Agents run the same checks GitHub Actions runs, with one command, before opening a PR.
 
-## Scope
+## Decisions
 
-- Root `npm run check`: fail-fast sequence matching CI order available locally (shellcheck → actionlint → markdownlint → `notices:check` → `check:case-collisions` → `lint` → `typecheck` → `test:changed` → `build`).
-- Missing shellcheck / actionlint: skip with a clear message (not a failure). Cursor `scripts/cloud-agent-setup.sh` installs the same pinned versions as `.github/workflows/ci.yml` (shellcheck 0.10.0, actionlint 1.7.7).
-- `markdownlint-cli2` as a root devDependency so markdown lint matches CI without a global install.
-- `npm run test:changed`: `scripts/ci-test.mjs` in `changed` mode against the merge base with `origin/main` by default (`MARU_TEST_CHANGED` or `MARU_TEST_BASE` override). A change under `.github/`, to a `package.json`, or to a Vitest config runs the full suite (`forceRerunTriggers` in the root `vitest.config.ts`). `npm test` stays the full suite.
-- `.nvmrc` = `24`; `packageManager` = `npm@11.19.1` (Node 24.22.x ships this npm; same as Actions `setup-node` with `node-version: "24"`).
-- Docs (`AGENTS.md`, `CONTRIBUTING.md`, `docs/agent-pr-hygiene.md`) tell agents to run and report `npm run check`.
-
-## CI jobs
-
-`scripts/check.mjs` holds the steps as one table, each step in a group: `static` (shellcheck through typecheck, with `build:deps`), `test` (`test:changed`), and `build`. `npm run check` runs every group in order; `node scripts/check.mjs static build` runs only those groups.
-
-`ci.yml` and `pr.yml` run the groups as parallel jobs on `ubuntu-24.04`:
-
-- `static`: `node scripts/check.mjs static`, then the skills and scripts tests (`node scripts/ci-test.mjs node`).
-- `build`: `node scripts/check.mjs build`.
-- `test (i/4)`: `npm run build:deps`, then Vitest with `MARU_TEST_SHARD=i/4` (`--shard`). `ci.yml` runs the full suite, `pr.yml` the changed tests (`node scripts/test-changed.mjs vitest`).
-- `check`: needs the others and fails unless every one succeeded, so the required check name stays `check`.
-
-Each job restores the npm and `node_modules` caches keyed on `package-lock.json` (`.github/actions/setup-npm`).
+- `npm run check` (`scripts/check.mjs`) is the one list of steps. CI runs its groups as parallel jobs, and a final `check` job that needs them all keeps the required check name stable.
+- A missing shellcheck or actionlint is skipped with a message, not a failure. `scripts/cloud-agent-setup.sh` installs the versions CI pins.
+- `npm run check` runs only the tests the change affects, against the merge base with `origin/main`. A change under `.github/`, to a `package.json`, or to a Vitest config runs the full suite. Pushes to `main` run the full suite.
+- A rule an agent could break by accident is a check, not a sentence in AGENTS.md (#1389). Tree rules live in `scripts/repo-rules.mjs`, one table entry per rule, and run in the `static` group. Rules about the pull request itself (title, issue link, labels, English text, image-only branches) live in `scripts/pr-rules.mjs` and run in their own `PR rules` workflow, so a label edit reruns a five-minute job instead of the whole suite.
+- The old-peer rule compares the protocol tables with the merge base, so methods that shipped before the rule are not reported.
 
 ## Non-goals
 
@@ -39,5 +25,4 @@ Each job restores the npm and `node_modules` caches keyed on `package-lock.json`
 
 - `bash scripts/cloud-agent-setup.sh` twice: second run skips npm ci and tool downloads when unchanged.
 - `npm run check` on a clean tree after setup.
-- `npm run test:changed` with default base and with `MARU_TEST_CHANGED` set.
-- `shellcheck scripts/*.sh` and `actionlint` when tools are installed.
+- `node --test scripts/repo-rules.test.mjs scripts/pr-rules.test.mjs`: each rule fails on a synthetic tree or pull request that breaks it and passes on one that follows it.
