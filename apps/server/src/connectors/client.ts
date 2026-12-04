@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { Client, InsufficientScopeError, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError, UrlElicitationRequiredError } from "@modelcontextprotocol/client";
+import { Client, INVALID_PARAMS, InsufficientScopeError, METHOD_NOT_FOUND, ProtocolError, SdkHttpError, StreamableHTTPClientTransport, UnauthorizedError, UrlElicitationRequiredError } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { ConnectorTarget } from "@chaeyn/maru-protocol";
 import type { CallToolOutcome, McpClient, McpToolList } from "./connectors.js";
@@ -37,7 +37,7 @@ interface Attempt {
   readonly onAttempt?: () => void;
 }
 
-type FailureKind = "auth" | "permission" | "error";
+type FailureKind = "auth" | "permission" | "error" | "call";
 
 class DeferredStart extends Error {
   constructor() {
@@ -123,7 +123,7 @@ export function createMcpClient(options?: {
         return listedOk(listed.tools.map((tool) => toToolList(tool)));
       });
     } catch (error) {
-      return failure(error);
+      return listFailure(error);
     }
   }
 
@@ -399,6 +399,11 @@ function failure(error: unknown): {
   };
 }
 
+function listFailure(error: unknown): ReturnType<typeof failure> & { kind: "auth" | "permission" | "error" } {
+  const failed = failure(error);
+  return failed.kind === "call" ? { ...failed, kind: "error" } : { ...failed, kind: failed.kind };
+}
+
 function classify(error: unknown): { kind: FailureKind; message: string; scope?: string } {
   if (error instanceof UnauthorizedError) return { kind: "auth", message: error.message };
   if (error instanceof InsufficientScopeError) {
@@ -413,6 +418,9 @@ function classify(error: unknown): { kind: FailureKind; message: string; scope?:
   }
   if (error instanceof UrlElicitationRequiredError) return { kind: "permission", message: error.message };
   if (error instanceof SdkHttpError && error.status === 401) return { kind: "auth", message: error.message };
+  if (error instanceof ProtocolError && (error.code === INVALID_PARAMS || error.code === METHOD_NOT_FOUND)) {
+    return { kind: "call", message: error.message };
+  }
   if (error instanceof Error) return { kind: "error", message: error.message.length > 0 ? error.message : "the MCP client failed" };
   return { kind: "error", message: "the MCP client failed" };
 }
