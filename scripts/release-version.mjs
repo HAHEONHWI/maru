@@ -1,24 +1,86 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const STABLE = /^(\d+)\.(\d+)\.(\d+)$/;
+export const RELEASE_TIME_ZONE = "Asia/Seoul";
+const DATE_VERSION = /^(\d{8})\.(0|[1-9]\d*)\.0(?:-(beta)\.([1-9]\d*))?$/;
+const ANY_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([a-z]+)\.(0|[1-9]\d*))?$/;
 
-function parts(version) {
-  const match = STABLE.exec(version);
+export function releaseDay(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: RELEASE_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}${part("month")}${part("day")}`;
+}
+
+export function parseDateVersion(version) {
+  const match = DATE_VERSION.exec(String(version ?? ""));
   if (!match) return null;
-  return match.slice(1).map(Number);
+  return {
+    day: match[1],
+    n: Number(match[2]),
+    channel: match[3] ?? "stable",
+    k: match[4] === undefined ? 0 : Number(match[4]),
+  };
+}
+
+export function displayVersion(version) {
+  const text = String(version ?? "");
+  return parseDateVersion(text) ? text.replace(/^(\d{8}\.\d+)\.0/, "$1") : text;
+}
+
+export function displayHeadings(text, version) {
+  const escaped = String(version).replaceAll(".", "\\.");
+  return String(text).replace(new RegExp(`^(##\\s+\\[)${escaped}\\]`, "gm"), `$1${displayVersion(version)}]`);
+}
+
+function parseAny(version) {
+  const match = ANY_VERSION.exec(String(version ?? "").replace(/^v/, ""));
+  if (!match) throw new Error(`not a release version: "${version}"`);
+  return {
+    parts: match.slice(1, 4).map(Number),
+    channel: match[4] ?? "stable",
+    k: match[5] === undefined ? 0 : Number(match[5]),
+  };
+}
+
+export function compareVersions(a, b) {
+  const pa = parseAny(a);
+  const pb = parseAny(b);
+  for (let i = 0; i < 3; i++) if (pa.parts[i] !== pb.parts[i]) return pa.parts[i] - pb.parts[i];
+  if (pa.channel === "stable" || pb.channel === "stable") {
+    return Number(pa.channel === "stable") - Number(pb.channel === "stable");
+  }
+  return pa.k - pb.k;
+}
+
+export function nextDayNumber(day, stable) {
+  let n = 0;
+  for (const version of stable) {
+    const parsed = parseDateVersion(String(version).replace(/^v/, ""));
+    if (parsed && parsed.channel === "stable" && parsed.day === day) n = Math.max(n, parsed.n + 1);
+  }
+  return n;
+}
+
+export function nextStableVersion(day, latestTag) {
+  const next = `${day}.${nextDayNumber(day, [latestTag])}.0`;
+  return assertReleaseVersion(next, latestTag);
 }
 
 export function assertReleaseVersion(requested, latestTag) {
-  const next = parts(requested);
-  if (!next) throw new Error(`version must be X.Y.Z, got "${requested}"`);
-  const latest = parts(String(latestTag).replace(/^v/, ""));
-  if (!latest) throw new Error(`latest stable release is not X.Y.Z: "${latestTag}"`);
-  for (let i = 0; i < 3; i++) {
-    if (next[i] > latest[i]) return requested;
-    if (next[i] < latest[i]) break;
+  const parsed = parseDateVersion(requested);
+  if (!parsed || parsed.channel !== "stable") {
+    throw new Error(`version must be YYYYMMDD.N.0, got "${requested}"`);
   }
-  throw new Error(`version ${requested} is not newer than the latest stable release ${latestTag}`);
+  if (compareVersions(requested, latestTag) <= 0) {
+    throw new Error(`version ${requested} is not newer than the latest stable release ${latestTag}`);
+  }
+  return requested;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -28,7 +90,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     return at === -1 ? undefined : args[at + 1];
   };
   try {
-    console.log(assertReleaseVersion(read("--version") ?? "", read("--latest") ?? ""));
+    if (args.includes("--display")) {
+      console.log(displayVersion(read("--display") ?? ""));
+    } else if (args.includes("--headings")) {
+      process.stdout.write(displayHeadings(readFileSync(0, "utf8"), read("--headings") ?? ""));
+    } else if (args.includes("--next")) {
+      console.log(nextStableVersion(read("--day") ?? releaseDay(), read("--latest") ?? ""));
+    } else {
+      console.log(assertReleaseVersion(read("--version") ?? "", read("--latest") ?? ""));
+    }
   } catch (error) {
     console.error(error.message);
     process.exit(1);
