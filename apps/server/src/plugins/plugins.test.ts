@@ -382,6 +382,7 @@ describe("plugins", () => {
       ["google-calendar", "1.1.1"],
       ["google-drive", "1.2.0"],
       ["icloud", "1.1.0"],
+      ["mac", "1.0.1"],
     ]);
     expect(catalog.every((entry) => entry.version === (bumped.get(entry.id) ?? "1.0.0"))).toBe(true);
     for (const entry of catalog) {
