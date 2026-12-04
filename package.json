@@ -23,6 +23,7 @@
     "build:deps": "npm run build -w @chaeyn/maru-protocol -w @chaeyn/maru-runner -w @chaeyn/maru-sign-in -w @chaeyn/maru-memory-import",
     "check": "node scripts/check.mjs",
     "check:case-collisions": "node scripts/check-case-collisions.mjs",
+    "check:repo-rules": "node scripts/repo-rules.mjs",
     "markdownlint": "markdownlint-cli2 --config .markdownlint.jsonc \"**/*.md\" \"#**/node_modules\" \"#CHANGELOG.md\" \"#.ui-audit\" \"#skills/{obsidian-*,json-canvas,defuddle,knap}/**\"",
     "notices": "node scripts/third-party-notices.mjs",
     "notices:check": "node scripts/third-party-notices.mjs --check",
