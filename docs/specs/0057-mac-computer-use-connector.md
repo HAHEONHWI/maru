@@ -46,11 +46,15 @@ The method `computer.status { device }` answers the same fields except `idleSeco
 | `mac_list_windows { pid }` | `call list_windows` | read |
 | `mac_get_window_state { pid, window_id }` | `call get_window_state`, `include_screenshot` false | read |
 | `mac_screenshot { pid, window_id }` | `call get_window_state`, `include_screenshot` true | read |
-| `mac_click` | `call click` with `element_index` or `element_token` (background), or `x`, `y` on the desktop target (foreground) | write |
-| `mac_type_text { text }` | `call type_text`, into an element or the focused field | write |
-| `mac_hotkey { keys }` | `call press_key` for one key, `call hotkey` for more | write |
+| `mac_click` | `call click` with `element_token` and the last read's `ui_tree_revision` (background), or `x`, `y` on the desktop target (foreground) | write |
+| `mac_type_text { text }` | `call type_text`, into an element by `element_token` and `ui_tree_revision`, or the focused field | write |
+| `mac_hotkey { keys }` | `call press_key` for one key, `call hotkey` for more. A punctuation key goes as its character (`=`, `-`, `,`, `.`, `/`, `;`, `'`, `[`, `]`, `\`, `` ` ``), and its name (`equal`, `minus`, `comma`, `period`, `slash`, and so on) is mapped to that character | write |
 
-Every call repeats `session: "maru"`. JSON goes on stdin; argv is only `call` and the tool name. App names, tokens, and key names are checked against fixed patterns before any process starts. The element field is passed as the bot gives it: cua-driver 0.62.1 documents `element_token`, and the issue describes `element_index`. Which one a live `get_window_state` lists is not verified here.
+Every call repeats `session: "maru"`. JSON goes on stdin; argv is only `call` and the tool name. App names, tokens, and key names are checked against fixed patterns before any process starts.
+
+cua-driver 0.62.1 takes only `element_token` and refuses `element_index` as an unknown argument. A call that passes `element_index` is refused before cua-driver runs with "Use element_token from mac_get_window_state." `get_window_state` returns `tree_markdown` with rows such as `- [14] AXButton (7)`, a `snapshot_id` such as `s000000a1`, and a `ui_tree_revision`. The token of row 14 is `s000000a1:14`, so Maru rewrites each row's `[14]` to `[s000000a1:14]` before the bot sees it. The device keeps the last `ui_tree_revision` of each window and sends it with an element click or type, so cua-driver refuses an action on a window that changed since the read.
+
+A refused call answers with cua-driver's own reason: `refusal`, `error`, or the reply itself, read for `message`, `detail`, `error`, or `reason`, prefixed with `code`, and cut at 600 characters. Plain stdout or stderr is used when the reply is not JSON. "cua-driver failed" is left only when there is no text at all. The replies in `apps/server/src/computer/fixtures/cua-driver-0.62.1/` are built from the 0.62.1 source and the refusal reported in #1383.
 
 ### Approval
 
@@ -67,7 +71,7 @@ Every call repeats `session: "maru"`. JSON goes on stdin; argv is only `call` an
 
 ### Default connection
 
-After `agent.report` from a joined device, or the primary's own detection, includes `cua-driver`, the primary installs the shipped `mac` catalog plugin when it is missing and adds the connection `mac-<device>` labelled from the device name, with `host` set to the device id, then tests it. A settings flag `computer.seeded.<device>` makes this happen once, so a connection the person removed is not added again.
+After `agent.report` from a joined device, or the primary's own detection, includes `cua-driver`, the primary installs the shipped `mac` catalog plugin when it is missing and adds the connection `mac-<device>` labelled from the device name, with `host` set to the device id, then tests it. A settings flag `computer.seeded.<device>` makes this happen once, so a connection the person removed is not added again. Only a Mac reports `cua-driver`: detection skips it on any other platform, so a Linux host with a `cua-driver` binary gets no `mac` connection.
 
 ### In use
 
@@ -99,5 +103,5 @@ The plugin ships the `mac` skill: list apps, open the app, list windows, read th
 
 ## Open questions
 
-- A live run on a Mac with cua-driver 0.62.1 is not measured here: the `element_index` field name, the `HIDIdleTime` reading while cua-driver acts, and `open -a Maru`.
+- A live run on a Mac with cua-driver 0.62.1 is not measured here: click and type by `element_token`, the `HIDIdleTime` reading while cua-driver acts, and `open -a Maru`.
 - The app does not yet show that a bot is using the computer while it acts.

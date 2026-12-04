@@ -1,5 +1,5 @@
 import type { DeviceResult } from "@chaeyn/maru-protocol";
-import { parseCuaReply } from "../desktop/mac-reply.js";
+import { cuaFailure, parseCuaReply } from "../desktop/mac-reply.js";
 import { CUA_DRIVER_INSTALL, CUA_DRIVER_PIN, pinnedRelease } from "../desktop/mac-pin.js";
 import { parseGuide, parsePermissions } from "../desktop/mac-permissions.js";
 import { spawnRunner, type CommandResult, type CommandRunner } from "../desktop/runner.js";
@@ -49,6 +49,7 @@ export function createMacComputer(options: MacComputerOptions = {}): MacComputer
   const platform = options.platform ?? process.platform;
   const now = options.now ?? (() => Date.now());
   let lastAction: number | null = null;
+  const revisions = new Map<string, number>();
 
   const capture = async (command: string, args: readonly string[], stdin?: string): Promise<CommandResult> => {
     try {
@@ -113,13 +114,21 @@ export function createMacComputer(options: MacComputerOptions = {}): MacComputer
         lastAction = now();
         return opened.code === 0 ? { ok: true, text: `${notice}opened ${plan.app}`, image: null } : { ok: false, text: `No app named ${plan.app} opened.`, image: null };
       }
-      const ran = await capture("cua-driver", ["call", plan.tool], JSON.stringify(plan.input));
+      const window = windowKey(plan.input);
+      const revision = window === null ? undefined : revisions.get(window);
+      const input = "element_token" in plan.input && revision !== undefined ? { ...plan.input, ui_tree_revision: revision } : plan.input;
+      const ran = await capture("cua-driver", ["call", plan.tool], JSON.stringify(input));
       if (tool.effect !== "read") lastAction = now();
       if (plan.reply === "json") {
-        if (ran.code !== 0) return { ok: false, text: "cua-driver failed", image: null };
+        const failure = cuaFailure(ran.stdout, ran.code, ran.stderr);
+        if (failure !== null) return { ok: false, text: failure, image: null };
         return { ok: true, text: `${notice}${ran.stdout.trim()}`.slice(0, TEXT_MAX), image: null };
       }
-      const reply = parseCuaReply(plan.reply === "image" ? "screenshot" : "snapshot", ran.stdout, ran.code);
+      const reply = parseCuaReply(plan.reply === "image" ? "screenshot" : "snapshot", ran.stdout, ran.code, ran.stderr);
+      if (plan.reply === "tree" && window !== null && reply.ok) {
+        if (reply.revision === undefined) revisions.delete(window);
+        else revisions.set(window, reply.revision);
+      }
       if (plan.reply === "image") {
         if (!reply.ok || reply.imageBase64 === undefined) return { ok: false, text: reply.text, image: null };
         for (let start = 0; start < reply.imageBase64.length; start += CHUNK) chunk?.(reply.imageBase64.slice(start, start + CHUNK));
@@ -128,6 +137,12 @@ export function createMacComputer(options: MacComputerOptions = {}): MacComputer
       return { ok: reply.ok, text: `${notice}${reply.text}`.slice(0, TEXT_MAX), image: null };
     },
   };
+}
+
+function windowKey(input: Readonly<Record<string, unknown>>): string | null {
+  const pid = input["pid"];
+  const window = input["window_id"];
+  return typeof pid === "number" && typeof window === "number" ? `${String(pid)}:${String(window)}` : null;
 }
 
 function inUseAllowed(args: unknown): boolean {

@@ -159,7 +159,7 @@ On a darwin desktop build, Settings has a Computer use section. It offers two ch
 
 ### Screenshots and private text
 
-A screenshot's base64 is stored with the media store, same as Linux, and the bot sees a scale line plus a media id. The bytes are not the tool text. Image fields (`screenshot_base64`, `image_base64`, `imageBase64`, `png_base64`, `screenshot`, and a long base64 `data`) are lifted onto the media path and stripped from the text. Snapshot text is the tree (`tree_markdown`, then `tree`, then `markdown`, otherwise one line per element of `element_token`, role, and label). That text is returned to the bot and is not written to the daemon log. There is no clipboard tool. Status parsing keeps permission states only.
+A screenshot's base64 is stored with the media store, same as Linux, and the bot sees a scale line plus a media id. The bytes are not the tool text. Image fields (`screenshot_png_b64`, `screenshot_base64`, `image_base64`, `imageBase64`, `png_base64`, `screenshot`, and a long base64 `data`) are lifted onto the media path and stripped from the text. Snapshot text is the tree (`tree_markdown`, then `tree`, then `markdown`, otherwise one line per element of `element_token`, role, and label). When the reply has a `snapshot_id`, each tree row's `[N]` becomes its token `[<snapshot_id>:N]`. That text is returned to the bot and is not written to the daemon log. There is no clipboard tool. Status parsing keeps permission states only.
 
 ### Approval
 
