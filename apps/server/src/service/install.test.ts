@@ -312,7 +312,9 @@ async function mac(
 async function fakeNode(home: string): Promise<string> {
   const path = join(home, "bin", "node");
   await mkdir(join(home, "bin"), { recursive: true });
-  await writeFile(path, "#!node\n", { mode: 0o755 });
+  await writeFile(path, "#!node\n", { mode: 0o755, flag: "wx" }).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  });
   return path;
 }
 
