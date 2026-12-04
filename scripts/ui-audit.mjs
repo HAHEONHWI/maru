@@ -484,6 +484,21 @@ export const STATES = [
     hover: ".message[data-role='assistant'] .message-images .attachment-thumb-button",
   },
   {
+    id: "image-viewer-fit",
+    scenario: "default",
+    enter: ["image-viewer", "fit"],
+  },
+  {
+    id: "image-viewer-zoomed",
+    scenario: "default",
+    enter: ["image-viewer", "zoomed"],
+  },
+  {
+    id: "image-viewer-menu",
+    scenario: "default",
+    enter: ["image-viewer", "menu"],
+  },
+  {
     id: "models-providers",
     scenario: "default",
     enter: ["models-page"],
@@ -1581,6 +1596,59 @@ export async function enterState(action, arg, mac) {
       },
       `bot ${arg} message images`,
     );
+    return true;
+  }
+  if (action === "image-viewer") {
+    chord("4", "Digit4", true);
+    const thumb = await wait(
+      () => {
+        const button = document.querySelector(
+          ".message[data-role='assistant'] .message-images button[aria-label='Open layout-annotated.png']",
+        );
+        const img = button?.querySelector("img");
+        return button && img && img.complete && img.naturalWidth > 0 ? button : null;
+      },
+      "bot 4 assistant image thumbnail",
+    );
+    thumb.click();
+    const img = await wait(
+      () => {
+        const el = document.querySelector(".lightbox img.lightbox-image");
+        return el && el.complete && el.naturalWidth > 0 ? el : null;
+      },
+      "lightbox image",
+    );
+    if (arg === "zoomed") {
+      const rect = img.getBoundingClientRect();
+      img.dispatchEvent(
+        new MouseEvent("dblclick", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      await wait(
+        () => document.querySelector(".lightbox img.lightbox-image[data-zoomed='true']"),
+        "zoomed lightbox image",
+      );
+    } else if (arg === "menu") {
+      const rect = img.getBoundingClientRect();
+      img.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width * 0.4,
+          clientY: rect.top + rect.height * 0.2,
+        }),
+      );
+      await wait(
+        () => document.querySelector(".lightbox-menu[role='menu']"),
+        "lightbox context menu",
+      );
+    } else if (arg !== "fit") {
+      throw new Error(`unknown image-viewer mode ${arg}`);
+    }
     return true;
   }
   if (action === "long-tab") {

@@ -82,6 +82,9 @@ test("every state has a unique id and a known scenario", () => {
     "memory-from-bot-info",
     "composer-images",
     "sent-mention",
+    "image-viewer-fit",
+    "image-viewer-zoomed",
+    "image-viewer-menu",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -258,6 +261,15 @@ test("every state has a unique id and a known scenario", () => {
   const gridImg = STATES.find((state) => state.id === "chat-image-grid");
   assert.equal(gridImg?.scenario, "default");
   assert.deepEqual(gridImg?.enter, ["bot-image", 5]);
+  for (const [id, mode] of [
+    ["image-viewer-fit", "fit"],
+    ["image-viewer-zoomed", "zoomed"],
+    ["image-viewer-menu", "menu"],
+  ]) {
+    const viewer = STATES.find((state) => state.id === id);
+    assert.equal(viewer?.scenario, "default", id);
+    assert.deepEqual(viewer?.enter, ["image-viewer", mode], id);
+  }
   const queueEdit = STATES.find((state) => state.id === "queue-edit");
   assert.equal(queueEdit?.scenario, "queue");
   assert.deepEqual(queueEdit?.enter, ["queue-edit", 2]);
