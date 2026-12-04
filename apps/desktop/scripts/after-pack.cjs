@@ -4,6 +4,10 @@
 const { chmodSync, existsSync, readFileSync, readdirSync, statSync } = require('node:fs')
 // oxlint-disable-next-line typescript/no-require-imports
 const path = require('node:path')
+// oxlint-disable-next-line typescript/no-require-imports
+const { tmpdir } = require('node:os')
+// oxlint-disable-next-line typescript/no-require-imports
+const { buildServerHelper, pinnedNode } = require('./server-helper.cjs')
 
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64']
 
@@ -77,6 +81,13 @@ async function afterPack(context) {
   )
   checkInstaller(resources, path.join(__dirname, '..', '..', '..', 'scripts', 'install.sh'))
   console.log('  • installer  install.sh matches scripts/install.sh')
+  if (platform === 'darwin') {
+    const node = await pinnedNode(arch, path.join(tmpdir(), 'maru-server-helper'))
+    const helper = buildServerHelper({ resources, node })
+    console.log(
+      `  • server helper  ${path.relative(resources, helper)} with node pinned in build/server-helper-node.json`,
+    )
+  }
 }
 
 module.exports = afterPack

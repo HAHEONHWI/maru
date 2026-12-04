@@ -19,6 +19,7 @@ import {
   type ResponseFrame,
   type Result,
 } from '@chaeyn/maru-protocol'
+import { readMachineId } from '@chaeyn/maru-runner'
 import { WebSocket, type RawData } from 'ws'
 import type { MaruServerMoved, MaruServerRefusal, MaruServerStatus } from '../../shared/connection'
 import { backoffDelay } from '../connection/backoff'
@@ -55,6 +56,7 @@ export type MaruServerClientOptions = {
   silenceMs?: number
   appVersion?: string
   minServer?: string
+  readMachineId?: () => Promise<string | null>
 }
 
 export type MaruServerClient = {
@@ -338,6 +340,14 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
       }
       if (serverFeatures?.includes('features.report')) {
         send(socket, 'features.report', { events: EVENT_NAMES }, () => undefined)
+      }
+      if (serverFeatures?.includes('machine.report')) {
+        void (options.readMachineId ?? readMachineId)()
+          .then((machineId) => {
+            if (machineId === null || currentSocket() !== socket) return
+            send(socket, 'machine.report', { machineId, version }, () => undefined)
+          })
+          .catch(() => undefined)
       }
       finishHello(socket)
     })

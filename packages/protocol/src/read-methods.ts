@@ -10,6 +10,7 @@ export const READ_METHODS = [
   "bot.soul.history",
   "profile.read",
   "device.list",
+  "machine.list",
   "pin.list",
   "agent.list",
   "run.list",

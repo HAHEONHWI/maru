@@ -67,6 +67,19 @@ export const system = defineMessages(
     'system.devices.describe.ssh': '{kind} · ssh {alias} from the server host',
     'system.devices.describe.joined': '{kind} · runs Workers for the server',
     'system.devices.describe.client': '{kind} · paired to use Maru',
+    'system.devices.describe.merged': 'App + Workers running',
+    'system.devices.describe.mergedOffline': 'App · Workers offline',
+    'system.devices.describe.mergedPrimary':
+      'App + Workers running · holds bots, conversations, and settings',
+    'system.devices.state.online': 'Online',
+    'system.devices.state.offline': 'Offline',
+    'system.devices.version': 'v{version}',
+    'system.devices.appOnly': 'App only',
+    'system.devices.turnOnWorkers': 'Turn on Workers',
+    'system.devices.runWorkersThisMac': 'Run Workers on this Mac',
+    'system.devices.runWorkersOn': 'Run Workers on {name}',
+    'system.devices.stoppedWorkers': 'Stopped Workers on {name}.',
+    'system.devices.couldntStopWorkers': 'Couldn’t stop Workers on {name}: {error}',
     'system.devices.revokeTitle': 'Revoke {name}?',
     'system.devices.revokeSelf':
       'This app is disconnected from Maru Server at once. Pair it again with a new code to reconnect.',
@@ -74,6 +87,12 @@ export const system = defineMessages(
       'Maru Server stops running Workers and terminals on this host. Add it again to use it.',
     'system.devices.revokeOther':
       'The device is disconnected at once and cannot reconnect. Pair it again with a new code to use it.',
+    'system.devices.revokeMachineSelf':
+      'This disconnects both this app and the daemon on this machine from Maru Server at once. Workers, computer use, and device connections stop here. Pair it again with a new code to reconnect.',
+    'system.devices.revokeMachineBoth':
+      'This disconnects both the app and the daemon on {name} from Maru Server at once. Workers, computer use, and device connections stop there. Pair it again with a new code to reconnect.',
+    'system.devices.revokeMachineDaemon':
+      'The daemon on {name} is disconnected at once. Workers, computer use, and device connections stop there. Pair it again with a new code to use it.',
     'system.devices.revoke': 'Revoke',
     'system.devices.revokeNamed': 'Revoke {name}',
     'system.devices.reachOver': 'This app reaches it over {reach}',
@@ -500,6 +519,18 @@ export const system = defineMessages(
     'system.devices.describe.ssh': '{kind} · 서버 호스트에서 ssh {alias}',
     'system.devices.describe.joined': '{kind} · 서버의 Worker를 실행해요',
     'system.devices.describe.client': '{kind} · Maru를 쓰도록 페어링됨',
+    'system.devices.describe.merged': '앱 + Worker 실행 중',
+    'system.devices.describe.mergedOffline': '앱 · Worker 오프라인',
+    'system.devices.describe.mergedPrimary': '앱 + Worker 실행 중 · 봇, 대화, 설정을 보관해요',
+    'system.devices.state.online': '온라인',
+    'system.devices.state.offline': '오프라인',
+    'system.devices.version': 'v{version}',
+    'system.devices.appOnly': '앱 전용',
+    'system.devices.turnOnWorkers': 'Worker 켜기',
+    'system.devices.runWorkersThisMac': '이 Mac에서 Worker 실행',
+    'system.devices.runWorkersOn': '{name}에서 Worker 실행',
+    'system.devices.stoppedWorkers': '{name}에서 Worker를 멈췄어요.',
+    'system.devices.couldntStopWorkers': '{name}에서 Worker를 멈추지 못했어요: {error}',
     'system.devices.revokeTitle': '{name}의 연결을 해지할까요?',
     'system.devices.revokeSelf':
       '이 앱이 Maru Server에서 바로 연결 해제돼요. 다시 연결하려면 새 코드로 다시 페어링하세요.',
@@ -507,6 +538,12 @@ export const system = defineMessages(
       'Maru Server가 이 호스트에서 Worker와 터미널 실행을 멈춰요. 다시 쓰려면 다시 추가하세요.',
     'system.devices.revokeOther':
       '기기가 바로 연결 해제되고 다시 연결할 수 없어요. 다시 쓰려면 새 코드로 다시 페어링하세요.',
+    'system.devices.revokeMachineSelf':
+      '이 컴퓨터의 앱과 데몬이 Maru Server에서 바로 연결 해제돼요. 여기서 실행되던 Worker, 컴퓨터 사용, 기기 연결도 멈춰요. 다시 연결하려면 새 코드로 다시 페어링하세요.',
+    'system.devices.revokeMachineBoth':
+      '{name}의 앱과 데몬이 Maru Server에서 바로 연결 해제돼요. 그곳에서 실행되던 Worker, 컴퓨터 사용, 기기 연결도 멈춰요. 다시 연결하려면 새 코드로 다시 페어링하세요.',
+    'system.devices.revokeMachineDaemon':
+      '{name}의 데몬이 바로 연결 해제돼요. 그곳의 Worker, 컴퓨터 사용, 기기 연결이 멈춰요. 다시 쓰려면 새 코드로 다시 페어링하세요.',
     'system.devices.revoke': '해지',
     'system.devices.revokeNamed': '{name} 해지',
     'system.devices.reachOver': '이 앱은 {reach} 방식으로 연결해요',

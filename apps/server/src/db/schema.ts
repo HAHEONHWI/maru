@@ -1539,6 +1539,14 @@ export const MIGRATIONS: readonly Migration[] = [
     sql: "ALTER TABLE devices ADD COLUMN update_target TEXT;",
   },
   {
+    version: 55,
+    name: "device_machine_id",
+    sql: `
+ALTER TABLE devices ADD COLUMN machine_id TEXT;
+CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT NULL;
+`,
+  },
+  {
     version: 56,
     name: "quick_conversation",
     sql: QUICK_CONVERSATION_SQL,

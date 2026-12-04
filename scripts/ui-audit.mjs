@@ -489,6 +489,21 @@ export const STATES = [
     hover: ".message[data-role='assistant'] .message-images .attachment-thumb-button",
   },
   {
+    id: "image-viewer-fit",
+    scenario: "default",
+    enter: ["image-viewer", "fit"],
+  },
+  {
+    id: "image-viewer-zoomed",
+    scenario: "default",
+    enter: ["image-viewer", "zoomed"],
+  },
+  {
+    id: "image-viewer-menu",
+    scenario: "default",
+    enter: ["image-viewer", "menu"],
+  },
+  {
     id: "models-providers",
     scenario: "default",
     enter: ["models-page"],
@@ -755,6 +770,35 @@ export const STATES = [
     enter: ["settings", "Devices"],
   },
   {
+    id: "settings-devices-merged",
+    scenario: "devices-merged",
+    enter: ["settings", "Devices"],
+    reveal: ".devices-row[data-merged='true']",
+  },
+  {
+    id: "settings-devices-app-only",
+    scenario: "devices-app-only",
+    enter: ["settings", "Devices"],
+    reveal: ".devices-row:has(.devices-app-only)",
+  },
+  {
+    id: "settings-devices-cua-warning",
+    scenario: "devices-cua-warning",
+    enter: ["devices", "cua-warning"],
+    reveal: ".devices-row[data-merged='true']",
+  },
+  {
+    id: "settings-devices-unmerged",
+    scenario: "devices-unmerged",
+    enter: ["settings", "Devices"],
+    reveal: ".devices-row[data-kind='joined']",
+  },
+  {
+    id: "settings-devices-revoke-confirm",
+    scenario: "devices-merged",
+    enter: ["devices", "revoke"],
+  },
+  {
     id: "settings-devices-old-main",
     scenario: "devices-moved",
     enter: ["settings", "Devices"],
@@ -801,6 +845,7 @@ export const STATES = [
   },
   { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
   { id: "connect-apps", scenario: "server", enter: ["connect-apps"] },
+  { id: "connect-apps-open", scenario: "server", enter: ["connect-apps", "open"] },
   {
     id: "connect-apps-all-apps",
     scenario: "server",
@@ -1267,6 +1312,22 @@ export const SCENARIOS = {
     messages: 0,
     query: { fakeServer: "1", fakeDevices: "computer-ready" },
   },
+  "devices-merged": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "merged" },
+  },
+  "devices-app-only": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "app-only" },
+  },
+  "devices-cua-warning": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "cua-warning" },
+  },
+  "devices-unmerged": {
+    messages: 0,
+    query: { fakeServer: "1", fakeDevices: "unmerged" },
+  },
   imported: { messages: 0, query: { fakeImported: "1" } },
   "signin-preparing": { messages: 0, query: { fakeSignIn: "preparing" } },
   "signin-device-code": { messages: 0, query: { fakeSignIn: "device-code" } },
@@ -1591,6 +1652,59 @@ export async function enterState(action, arg, mac) {
       },
       `bot ${arg} message images`,
     );
+    return true;
+  }
+  if (action === "image-viewer") {
+    chord("4", "Digit4", true);
+    const thumb = await wait(
+      () => {
+        const button = document.querySelector(
+          ".message[data-role='assistant'] .message-images button[aria-label='Open layout-annotated.png']",
+        );
+        const img = button?.querySelector("img");
+        return button && img && img.complete && img.naturalWidth > 0 ? button : null;
+      },
+      "bot 4 assistant image thumbnail",
+    );
+    thumb.click();
+    const img = await wait(
+      () => {
+        const el = document.querySelector(".lightbox img.lightbox-image");
+        return el && el.complete && el.naturalWidth > 0 ? el : null;
+      },
+      "lightbox image",
+    );
+    if (arg === "zoomed") {
+      const rect = img.getBoundingClientRect();
+      img.dispatchEvent(
+        new MouseEvent("dblclick", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width / 2,
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+      await wait(
+        () => document.querySelector(".lightbox img.lightbox-image[data-zoomed='true']"),
+        "zoomed lightbox image",
+      );
+    } else if (arg === "menu") {
+      const rect = img.getBoundingClientRect();
+      img.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          clientX: rect.left + rect.width * 0.4,
+          clientY: rect.top + rect.height * 0.2,
+        }),
+      );
+      await wait(
+        () => document.querySelector(".lightbox-menu[role='menu']"),
+        "lightbox context menu",
+      );
+    } else if (arg !== "fit") {
+      throw new Error(`unknown image-viewer mode ${arg}`);
+    }
     return true;
   }
   if (action === "long-tab") {
@@ -3364,6 +3478,17 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector("input[aria-label='Search apps and skills']"),
       "search apps",
     );
+    if (arg === "open") {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const close = document.querySelector(".connect-apps button[aria-label='Close']");
+      if (document.activeElement !== close) {
+        throw new Error("expected Close button to keep initial focus");
+      }
+      if (document.querySelector(".tooltip, [role='tooltip']")) {
+        throw new Error("unexpected tooltip shown when Connect apps opened");
+      }
+      return true;
+    }
     const chip = { empty: "More", productivity: "Productivity" }[arg];
     if (chip !== undefined) {
       const category = await wait(
@@ -3623,7 +3748,19 @@ export async function enterState(action, arg, mac) {
           (el.getAttribute("aria-label") ?? el.textContent.trim()) === name &&
           !el.disabled,
       );
-    if (arg === "go-back") {
+    if (arg === "cua-warning") {
+      await wait(
+        () => document.querySelector(".devices-computer[data-tone='warn']"),
+        "cua-driver warning",
+      );
+    } else if (arg === "revoke") {
+      const revoke = await wait(() => button(document, "Revoke mac"), "Revoke mac");
+      revoke.click();
+      await wait(
+        () => document.querySelector("[role='alertdialog'].confirm-dialog"),
+        "the revoke dialog",
+      );
+    } else if (arg === "go-back") {
       const back = await wait(() => button(document, "Go back to Laptop"), "Go back");
       back.click();
       await wait(

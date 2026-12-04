@@ -495,7 +495,10 @@ export function SettingsModal({
                     {candidate.id === 'notes' && <NotesSettings />}
                     {candidate.id === 'workspaces' && <WorkspacesSettings />}
                     {candidate.id === 'devices' && (
-                      <DevicesSettings connection={connection?.maruServer ?? null} />
+                      <DevicesSettings
+                        connection={connection?.maruServer ?? null}
+                        onOpenSetup={() => selectSection('setup')}
+                      />
                     )}
                     {candidate.id === 'import' && (
                       <ImportSettings

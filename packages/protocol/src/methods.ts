@@ -40,6 +40,8 @@ import {
   count,
   device,
   deviceReport,
+  machine,
+  machineId,
   effort,
   run,
   emoji,
@@ -806,6 +808,22 @@ export const METHODS = {
   },
   "device.revoke": {
     params: object({ id, key }),
+    result: empty,
+  },
+  "machine.list": {
+    params: empty,
+    result: object({ machines: array(machine) }, watermark),
+  },
+  "machine.report": {
+    params: object({ machineId }, { version: releaseVersion }),
+    result: empty,
+  },
+  "machine.revoke": {
+    params: object({ id: string({ min: 1, max: 80 }), key }),
+    result: empty,
+  },
+  "machine.daemon.stop": {
+    params: object({ id: string({ min: 1, max: 80 }), key }),
     result: empty,
   },
   "device.report": {

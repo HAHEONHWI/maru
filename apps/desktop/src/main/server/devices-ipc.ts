@@ -76,6 +76,22 @@ export function registerServerDevicesIpc({
       return id ? service.revoke(id) : refused('Unknown device.')
     },
   )
+  ipc.handle(
+    SERVER_DEVICES_CHANNELS.revokeMachine,
+    async (event, raw: unknown): Promise<ServerDeviceResult> => {
+      if (!fromWindow(event.sender)) return refused('Unknown sender.')
+      const id = parseDeviceId(raw)
+      return id ? service.revokeMachine(id) : refused('Unknown device.')
+    },
+  )
+  ipc.handle(
+    SERVER_DEVICES_CHANNELS.stopDaemon,
+    async (event, raw: unknown): Promise<ServerDeviceResult> => {
+      if (!fromWindow(event.sender)) return refused('Unknown sender.')
+      const id = parseDeviceId(raw)
+      return id ? service.stopDaemon(id) : refused('Unknown device.')
+    },
+  )
 
   const unknown = { ok: false as const, error: 'Unknown sender.' }
   const invalid = { ok: false as const, error: 'The request is not valid.' }
@@ -127,6 +143,8 @@ export function registerServerDevicesIpc({
       SERVER_DEVICES_CHANNELS.add,
       SERVER_DEVICES_CHANNELS.rename,
       SERVER_DEVICES_CHANNELS.revoke,
+      SERVER_DEVICES_CHANNELS.revokeMachine,
+      SERVER_DEVICES_CHANNELS.stopDaemon,
       SERVER_DEVICES_CHANNELS.check,
       SERVER_DEVICES_CHANNELS.move,
       SERVER_DEVICES_CHANNELS.reconnect,

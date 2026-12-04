@@ -82,6 +82,10 @@ test("every state has a unique id and a known scenario", () => {
     "memory-from-bot-info",
     "composer-images",
     "sent-mention",
+    "image-viewer-fit",
+    "image-viewer-zoomed",
+    "image-viewer-menu",
+    "connect-apps-open",
     "quick-chat-empty",
     "quick-chat-exchange",
     "quick-chat-refused",
@@ -130,6 +134,10 @@ test("every state has a unique id and a known scenario", () => {
         "devices-moved-far",
         "devices-computer",
         "devices-computer-ready",
+        "devices-merged",
+        "devices-app-only",
+        "devices-cua-warning",
+        "devices-unmerged",
         "import-conflict",
         "media-size",
         "media-size-empty",
@@ -268,9 +276,21 @@ test("every state has a unique id and a known scenario", () => {
   const gridImg = STATES.find((state) => state.id === "chat-image-grid");
   assert.equal(gridImg?.scenario, "default");
   assert.deepEqual(gridImg?.enter, ["bot-image", 5]);
+  for (const [id, mode] of [
+    ["image-viewer-fit", "fit"],
+    ["image-viewer-zoomed", "zoomed"],
+    ["image-viewer-menu", "menu"],
+  ]) {
+    const viewer = STATES.find((state) => state.id === id);
+    assert.equal(viewer?.scenario, "default", id);
+    assert.deepEqual(viewer?.enter, ["image-viewer", mode], id);
+  }
   const queueEdit = STATES.find((state) => state.id === "queue-edit");
   assert.equal(queueEdit?.scenario, "queue");
   assert.deepEqual(queueEdit?.enter, ["queue-edit", 2]);
+  const connectAppsOpen = STATES.find((state) => state.id === "connect-apps-open");
+  assert.equal(connectAppsOpen?.scenario, "server");
+  assert.deepEqual(connectAppsOpen?.enter, ["connect-apps", "open"]);
   const queueStrip = STATES.find((state) => state.id === "queue-strip");
   assert.equal(queueStrip?.scenario, "queue");
   assert.deepEqual(queueStrip?.enter, ["queue", 2]);
@@ -391,6 +411,17 @@ test("every state has a unique id and a known scenario", () => {
     assert.equal(state?.scenario, "default", id);
     assert.deepEqual(state?.enter, ["exchange", arg]);
     assert.equal(state?.reveal, reveal, id);
+  }
+  for (const [id, scenario, enter] of [
+    ["settings-devices-merged", "devices-merged", ["settings", "Devices"]],
+    ["settings-devices-app-only", "devices-app-only", ["settings", "Devices"]],
+    ["settings-devices-cua-warning", "devices-cua-warning", ["devices", "cua-warning"]],
+    ["settings-devices-unmerged", "devices-unmerged", ["settings", "Devices"]],
+    ["settings-devices-revoke-confirm", "devices-merged", ["devices", "revoke"]],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, scenario, id);
+    assert.deepEqual(state?.enter, enter, id);
   }
 });
 

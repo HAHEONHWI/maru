@@ -1,12 +1,17 @@
 import * as Dialog from '@radix-ui/react-dialog'
+import * as Switch from '@radix-ui/react-switch'
+import { displayVersion } from '@chaeyn/maru-protocol'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { isoDay, type MaruServerApi, type MaruServerReach } from '../../shared/connection'
 import { isSshHost } from '../../shared/runs'
 import {
   canBecomeMain,
+  canMachineBecomeMain,
   computerAllowed,
   DEVICE_KIND_LABEL,
   DEVICE_NAME_MAX,
+  machineMoveDevice,
+  machineRenameTarget,
   oldMainWay,
   OLD_MAIN_COMMANDS,
   probeFixHint,
@@ -19,15 +24,17 @@ import {
   type ServerDevice,
   type ServerDevicesApi,
   type ServerDeviceResult,
+  type ServerMachine,
 } from '../../shared/server-devices'
 import { reachLabel, useMaruServerView } from './connection'
 import { ChangeReach } from './ConnectionSettings'
 import { useNow, usePortalContainer } from './context'
 import { Icon } from './icons'
 import { MainDeviceMove } from './MainDeviceMove'
+import { requestOpenSettings } from './settingsNav'
 import { Group } from './ui'
 import { serverDevicesApi, useServerDevices } from './useServerDevices'
-import { t, useT, type MessageKey } from '../i18n'
+import { t, useT, type MessageKey, type T } from '../i18n'
 import { useServerFeature } from '../update/useServerFeature'
 
 type Notice = { tone: 'ok' | 'pending' | 'error'; text: string; hint?: string }
@@ -61,18 +68,42 @@ function withCode(text: string, code: string) {
   )
 }
 
-function describe(device: ServerDevice): string {
-  const kind = t(DEVICE_KIND_LABEL[device.kind])
+function describe(device: ServerDevice, translate: T): string {
+  const kind = translate(DEVICE_KIND_LABEL[device.kind])
   switch (device.kind) {
     case 'primary':
-      return t('system.devices.describe.primary')
+      return translate('system.devices.describe.primary')
     case 'ssh':
-      return t('system.devices.describe.ssh', { kind, alias: device.sshAlias ?? '' })
+      return translate('system.devices.describe.ssh', { kind, alias: device.sshAlias ?? '' })
     case 'joined':
-      return t('system.devices.describe.joined', { kind })
+      return translate('system.devices.describe.joined', { kind })
     case 'client':
-      return t('system.devices.describe.client', { kind })
+      return translate('system.devices.describe.client', { kind })
   }
+}
+
+function describeMachine(machine: ServerMachine, translate: T): string {
+  const daemon = machine.daemon
+  if (machine.app && daemon) {
+    if (daemon.kind === 'primary') return translate('system.devices.describe.mergedPrimary')
+    return daemon.state === 'offline'
+      ? translate('system.devices.describe.mergedOffline')
+      : translate('system.devices.describe.merged')
+  }
+  if (daemon) {
+    const kind = translate(DEVICE_KIND_LABEL[daemon.kind])
+    switch (daemon.kind) {
+      case 'primary':
+        return translate('system.devices.describe.primary')
+      case 'ssh':
+        return translate('system.devices.describe.ssh', { kind, alias: daemon.sshAlias ?? '' })
+      case 'joined':
+        return translate('system.devices.describe.joined', { kind })
+      case 'client':
+        return translate('system.devices.describe.client', { kind })
+    }
+  }
+  return translate('system.devices.appOnly')
 }
 
 function failureText(
@@ -83,32 +114,52 @@ function failureText(
   return { tone: 'error', text: t(key, { name, error: result.error }) }
 }
 
+type RevokeTarget =
+  { kind: 'device'; device: ServerDevice } | { kind: 'machine'; machine: ServerMachine }
+
+function revokeDescription(target: RevokeTarget | null, translate: T): string {
+  if (!target) return ''
+  if (target.kind === 'device') {
+    if (target.device.self) return translate('system.devices.revokeSelf')
+    if (target.device.kind === 'ssh') return translate('system.devices.revokeSsh')
+    return translate('system.devices.revokeOther')
+  }
+  const { machine } = target
+  if (machine.app && machine.daemon) {
+    return machine.self
+      ? translate('system.devices.revokeMachineSelf')
+      : translate('system.devices.revokeMachineBoth', { name: machine.name })
+  }
+  if (machine.daemon?.kind === 'ssh') return translate('system.devices.revokeSsh')
+  if (machine.daemon) return translate('system.devices.revokeMachineDaemon', { name: machine.name })
+  return machine.self
+    ? translate('system.devices.revokeSelf')
+    : translate('system.devices.revokeOther')
+}
+
 function RevokeDialog({
-  device,
+  target,
   onCancel,
   onConfirm,
 }: {
-  device: ServerDevice | null
+  target: RevokeTarget | null
   onCancel(): void
-  onConfirm(device: ServerDevice): void
+  onConfirm(target: RevokeTarget): void
 }) {
   const t = useT()
   const container = usePortalContainer()
+  const name = target ? (target.kind === 'machine' ? target.machine.name : target.device.name) : ''
   return (
-    <Dialog.Root open={device !== null} onOpenChange={(open) => !open && onCancel()}>
+    <Dialog.Root open={target !== null} onOpenChange={(open) => !open && onCancel()}>
       <Dialog.Portal container={container}>
         <Dialog.Overlay className="scrim" data-align="center">
           <Dialog.Content className="confirm-dialog" role="alertdialog">
             <Dialog.Title className="confirm-dialog-title">
               <Icon name="alert" size={16} />
-              {t('system.devices.revokeTitle', { name: device?.name ?? '' })}
+              {t('system.devices.revokeTitle', { name })}
             </Dialog.Title>
             <Dialog.Description className="confirm-dialog-description">
-              {device?.self
-                ? t('system.devices.revokeSelf')
-                : device?.kind === 'ssh'
-                  ? t('system.devices.revokeSsh')
-                  : t('system.devices.revokeOther')}
+              {revokeDescription(target, t)}
             </Dialog.Description>
             <div className="confirm-dialog-actions">
               <Dialog.Close asChild>
@@ -120,7 +171,7 @@ function RevokeDialog({
                 type="button"
                 className="text-button"
                 data-variant="danger"
-                onClick={() => device && onConfirm(device)}
+                onClick={() => target && onConfirm(target)}
               >
                 {t('system.devices.revoke')}
               </button>
@@ -167,7 +218,15 @@ const PERMISSION_LABEL: Record<ComputerPermission, MessageKey> = {
   unknown: 'system.devices.computer.unknown',
 }
 
-function ComputerUse({ api, device }: { api: ServerDevicesApi; device: ServerDevice }) {
+function ComputerUse({
+  api,
+  deviceId,
+  deviceName,
+}: {
+  api: ServerDevicesApi
+  deviceId: string
+  deviceName: string
+}) {
   const t = useT()
   const feature = useServerFeature('computer.status')
   const [status, setStatus] = useState<DeviceComputer | null>(null)
@@ -175,18 +234,18 @@ function ComputerUse({ api, device }: { api: ServerDevicesApi; device: ServerDev
   const [note, setNote] = useState<Notice | null>(null)
   const ready = feature.kind === 'ready'
   const load = async () => {
-    setStatus(await api.computer(device.id))
+    setStatus(await api.computer(deviceId))
   }
   useEffect(() => {
     if (!ready) return
     let live = true
-    void api.computer(device.id).then((next) => {
+    void api.computer(deviceId).then((next) => {
       if (live) setStatus(next)
     })
     return () => {
       live = false
     }
-  }, [ready, api, device.id])
+  }, [ready, api, deviceId])
   if (status?.ok && !status.installed && status.reason) {
     return (
       <span className="settings-row-description devices-computer" role="status">
@@ -198,13 +257,13 @@ function ComputerUse({ api, device }: { api: ServerDevicesApi; device: ServerDev
   const allowed = computerAllowed(status.accessibility) && computerAllowed(status.screenRecording)
   const grant = async () => {
     setGranting(true)
-    const result = await api.grant(device.id)
+    const result = await api.grant(deviceId)
     setGranting(false)
     setNote(
       result.ok
         ? {
             tone: 'pending',
-            text: t('system.devices.computer.grantStarted', { name: device.name }),
+            text: t('system.devices.computer.grantStarted', { name: deviceName }),
           }
         : { tone: 'error', text: t('system.devices.computer.grantFailed', { error: result.text }) },
     )
@@ -212,7 +271,16 @@ function ComputerUse({ api, device }: { api: ServerDevicesApi; device: ServerDev
   }
   return (
     <>
-      <span className="settings-row-description devices-computer">
+      <span
+        className="settings-row-description devices-computer"
+        data-tone={status.pinned ? undefined : 'warn'}
+        role={status.pinned ? undefined : 'status'}
+      >
+        {!status.pinned && (
+          <span className="devices-computer-warn-icon" aria-hidden="true">
+            <Icon name="alert" size={14} />
+          </span>
+        )}
         <span className="devices-computer-text">
           {status.pinned
             ? t('system.devices.computer.summary', {
@@ -226,7 +294,7 @@ function ComputerUse({ api, device }: { api: ServerDevicesApi; device: ServerDev
           <button
             type="button"
             className="link-button"
-            aria-label={t('system.devices.computer.grantNamed', { name: device.name })}
+            aria-label={t('system.devices.computer.grantNamed', { name: deviceName })}
             disabled={granting}
             onClick={() => void grant()}
           >
@@ -291,7 +359,7 @@ function DeviceRow({
           <label className="settings-row-label" htmlFor={inputId}>
             {t('system.devices.renameNamed', { name: device.name })}
           </label>
-          <span className="settings-row-description">{describe(device)}</span>
+          <span className="settings-row-description">{describe(device, t)}</span>
         </div>
         <div className="settings-row-control devices-rename">
           <input
@@ -333,10 +401,10 @@ function DeviceRow({
           )}
           {device.self && <span className="devices-badge">{t('system.devices.thisDevice')}</span>}
         </span>
-        <span className="settings-row-description">{describe(device)}</span>
+        <span className="settings-row-description">{describe(device, t)}</span>
         {device.kind === 'primary' && reach && <ReachLine reach={reach} onChange={onChangeReach} />}
         {api && device.online && (device.kind === 'primary' || device.kind === 'joined') && (
-          <ComputerUse api={api} device={device} />
+          <ComputerUse api={api} deviceId={device.id} deviceName={device.name} />
         )}
         {handover && (
           <span className="settings-row-description devices-reach">
@@ -390,6 +458,256 @@ function DeviceRow({
               className="text-button"
               data-variant="danger"
               aria-label={t('system.devices.revokeNamed', { name: device.name })}
+              disabled={disabled}
+              onClick={onRevoke}
+            >
+              {t('system.devices.revoke')}
+            </button>
+          ) : (
+            <span className="text-button devices-action-spacer" aria-hidden="true">
+              {t('system.devices.revoke')}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MachineRow({
+  machine,
+  api,
+  disabled,
+  canStopDaemon,
+  reach,
+  handover,
+  onRename,
+  onRevoke,
+  onStopDaemon,
+  onTurnOnWorkers,
+  onChangeReach,
+  onMakeMain,
+  onOldMain,
+}: {
+  machine: ServerMachine
+  api: ServerDevicesApi | null
+  disabled: boolean
+  canStopDaemon: boolean
+  reach: MaruServerReach | null
+  handover: MainDeviceHandover | null
+  onRename(name: string): Promise<boolean>
+  onRevoke(): void
+  onStopDaemon(): Promise<boolean>
+  onTurnOnWorkers(): void
+  onChangeReach: (() => void) | null
+  onMakeMain(): void
+  onOldMain(action: OldMainAction): void
+}) {
+  const t = useT()
+  const [draft, setDraft] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [stopping, setStopping] = useState(false)
+  const inputId = useId()
+  const workersId = useId()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const editing = draft !== null
+  useEffect(() => {
+    if (editing) inputRef.current?.focus()
+  }, [editing])
+
+  const daemon = machine.daemon
+  const isPrimary = daemon?.kind === 'primary'
+  const appOnly = machine.app !== null && daemon === null
+  const canToggleWorkers = daemon?.kind === 'joined'
+  const canRename = machineRenameTarget(machine) !== null
+  const workersLabel = machine.self
+    ? t('system.devices.runWorkersThisMac')
+    : t('system.devices.runWorkersOn', { name: machine.name })
+  const showComputer =
+    api !== null &&
+    daemon !== null &&
+    (daemon.kind === 'primary' || daemon.kind === 'joined') &&
+    daemon.state === 'online'
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    if (draft === null || draft.trim() === '') return
+    setSaving(true)
+    const ok = await onRename(draft.trim())
+    setSaving(false)
+    if (ok) setDraft(null)
+  }
+
+  const handleStopDaemon = async () => {
+    setStopping(true)
+    const ok = await onStopDaemon()
+    if (!ok) setStopping(false)
+  }
+
+  if (draft !== null) {
+    return (
+      <form className="settings-row devices-row" onSubmit={(event) => void save(event)}>
+        <div className="settings-row-text">
+          <label className="settings-row-label" htmlFor={inputId}>
+            {t('system.devices.renameNamed', { name: machine.name })}
+          </label>
+          <span className="settings-row-description">{describeMachine(machine, t)}</span>
+        </div>
+        <div className="settings-row-control devices-rename">
+          <input
+            id={inputId}
+            className="text-input"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={DEVICE_NAME_MAX}
+            value={draft}
+            ref={inputRef}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <div className="inline-controls">
+            <button type="button" className="text-button" onClick={() => setDraft(null)}>
+              {t('common.cancel')}
+            </button>
+            <button
+              type="submit"
+              className="text-button"
+              data-variant="primary"
+              disabled={disabled || saving || draft.trim() === ''}
+            >
+              {saving ? t('common.saving') : t('common.save')}
+            </button>
+          </div>
+        </div>
+      </form>
+    )
+  }
+
+  return (
+    <div
+      className="settings-row devices-row"
+      data-kind={daemon?.kind ?? machine.app?.kind ?? 'client'}
+      data-merged={machine.merged ? 'true' : undefined}
+    >
+      <div className="settings-row-text">
+        <span className="settings-row-label">
+          {machine.name}
+          {isPrimary && (
+            <span className="devices-badge" data-tone="main">
+              {t('system.devices.mainDevice')}
+            </span>
+          )}
+          {machine.self && <span className="devices-badge">{t('system.devices.thisDevice')}</span>}
+        </span>
+        {(machine.state || machine.version) && (
+          <span className="settings-row-description devices-meta">
+            {machine.state && (
+              <span className="devices-state" data-state={machine.state}>
+                <span className="devices-state-dot" aria-hidden="true" />
+                {machine.state === 'online'
+                  ? t('system.devices.state.online')
+                  : t('system.devices.state.offline')}
+              </span>
+            )}
+            {machine.state && machine.version && (
+              <span className="devices-meta-sep" aria-hidden="true">
+                ·
+              </span>
+            )}
+            {machine.version && (
+              <span className="devices-version">
+                {t('system.devices.version', { version: displayVersion(machine.version) })}
+              </span>
+            )}
+          </span>
+        )}
+        {appOnly ? (
+          <span className="settings-row-description devices-app-only">
+            <span>{t('system.devices.appOnly')}</span>
+            <span className="devices-meta-sep" aria-hidden="true">
+              ·
+            </span>
+            <button type="button" className="link-button" onClick={onTurnOnWorkers}>
+              {t('system.devices.turnOnWorkers')}
+            </button>
+          </span>
+        ) : (
+          <span className="settings-row-description">{describeMachine(machine, t)}</span>
+        )}
+        {isPrimary && reach && <ReachLine reach={reach} onChange={onChangeReach} />}
+        {showComputer && <ComputerUse api={api} deviceId={daemon.id} deviceName={machine.name} />}
+        {handover && (
+          <span className="settings-row-description devices-reach">
+            {t('system.devices.handover', {
+              at: isoDay(handover.at),
+              keepUntil: isoDay(handover.keepUntil),
+            })}
+          </span>
+        )}
+        {canToggleWorkers && (
+          <div className="devices-workers-toggle">
+            <label className="devices-workers-label" htmlFor={workersId}>
+              {workersLabel}
+            </label>
+            <Switch.Root
+              id={workersId}
+              className="switch"
+              checked={!stopping}
+              disabled={disabled || stopping || !canStopDaemon}
+              onCheckedChange={(checked) => {
+                if (!checked) void handleStopDaemon()
+              }}
+              aria-label={workersLabel}
+            >
+              <Switch.Thumb className="switch-thumb" />
+            </Switch.Root>
+          </div>
+        )}
+      </div>
+      <div className="settings-row-control">
+        <div className="inline-controls devices-row-actions">
+          {handover && (
+            <>
+              <button
+                type="button"
+                className="text-button"
+                aria-label={t('system.devices.goBackTo', { name: machine.name })}
+                onClick={() => onOldMain('back')}
+              >
+                {t('system.devices.goBack')}
+              </button>
+              <button
+                type="button"
+                className="text-button"
+                data-variant="danger"
+                aria-label={t('system.devices.deleteCopyOn', { name: machine.name })}
+                onClick={() => onOldMain('forget')}
+              >
+                {t('system.devices.deleteCopy')}
+              </button>
+            </>
+          )}
+          {canMachineBecomeMain(machine) && (
+            <button type="button" className="text-button" disabled={disabled} onClick={onMakeMain}>
+              {t('system.devices.makeMain')}
+            </button>
+          )}
+          {canRename && (
+            <button
+              type="button"
+              className="text-button"
+              aria-label={t('system.devices.renameNamed', { name: machine.name })}
+              disabled={disabled}
+              onClick={() => setDraft(machine.name)}
+            >
+              {t('common.rename')}
+            </button>
+          )}
+          {!isPrimary ? (
+            <button
+              type="button"
+              className="text-button"
+              data-variant="danger"
+              aria-label={t('system.devices.revokeNamed', { name: machine.name })}
               disabled={disabled}
               onClick={onRevoke}
             >
@@ -619,14 +937,18 @@ function OldMainDialog({
 export function DevicesSettings({
   api = serverDevicesApi(),
   connection = null,
+  onOpenSetup = () => requestOpenSettings('setup'),
 }: {
   api?: ServerDevicesApi | null
   connection?: MaruServerApi | null
+  onOpenSetup?: () => void
 }) {
   const t = useT()
   const snapshot = useServerDevices(api)
   const connectionView = useMaruServerView(connection)
-  const [revoking, setRevoking] = useState<ServerDevice | null>(null)
+  const machineListFeature = useServerFeature('machine.list')
+  const stopDaemonFeature = useServerFeature('machine.daemon.stop')
+  const [revoking, setRevoking] = useState<RevokeTarget | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [changing, setChanging] = useState(false)
   const [moving, setMoving] = useState<ServerDevice | null>(null)
@@ -637,26 +959,48 @@ export function DevicesSettings({
 
   const devices =
     snapshot.state === 'ready' || snapshot.state === 'offline' ? snapshot.devices : null
+  const machines =
+    machineListFeature.kind === 'ready' &&
+    (snapshot.state === 'ready' || snapshot.state === 'offline')
+      ? (snapshot.machines ?? null)
+      : null
   const main = snapshot.state === 'ready' || snapshot.state === 'offline' ? snapshot.main : null
   const offline = snapshot.state !== 'ready'
-  const primary = devices?.find((device) => device.kind === 'primary') ?? null
+  const primaryName =
+    machines?.find((machine) => machine.daemon?.kind === 'primary')?.name ??
+    devices?.find((device) => device.kind === 'primary')?.name ??
+    null
   const handover =
     main?.handover && Date.parse(main.handover.keepUntil) > now ? main.handover : null
 
-  const rename = async (device: ServerDevice, name: string) => {
-    const result = await api.rename({ id: device.id, name })
-    setNotice(result.ok ? null : failureText(result, 'system.devices.couldntRename', device.name))
+  const rename = async (id: string, currentName: string, name: string) => {
+    const result = await api.rename({ id, name })
+    setNotice(result.ok ? null : failureText(result, 'system.devices.couldntRename', currentName))
     return result.ok
   }
 
-  const revoke = async (device: ServerDevice) => {
+  const revoke = async (target: RevokeTarget) => {
     setRevoking(null)
-    const result = await api.revoke(device.id)
+    const name = target.kind === 'machine' ? target.machine.name : target.device.name
+    const result =
+      target.kind === 'machine'
+        ? await api.revokeMachine(target.machine.id)
+        : await api.revoke(target.device.id)
     setNotice(
       result.ok
-        ? { tone: 'ok', text: t('system.devices.revoked', { name: device.name }) }
-        : failureText(result, 'system.devices.couldntRevoke', device.name),
+        ? { tone: 'ok', text: t('system.devices.revoked', { name }) }
+        : failureText(result, 'system.devices.couldntRevoke', name),
     )
+  }
+
+  const stopDaemon = async (machine: ServerMachine) => {
+    const result = await api.stopDaemon(machine.id)
+    setNotice(
+      result.ok
+        ? { tone: 'ok', text: t('system.devices.stoppedWorkers', { name: machine.name }) }
+        : failureText(result, 'system.devices.couldntStopWorkers', machine.name),
+    )
+    return result.ok
   }
 
   let body
@@ -664,6 +1008,44 @@ export function DevicesSettings({
     body = <p className="settings-empty">{t('system.devices.loading')}</p>
   else if (snapshot.state === 'failed') body = <p className="settings-empty">{snapshot.error}</p>
   else if (!devices) body = <p className="settings-empty">{t('system.devices.notConnected')}</p>
+  else if (machines)
+    body = machines.map((machine) => {
+      const renameId = machineRenameTarget(machine)
+      const matchedHandover =
+        handover &&
+        (handover.device === machine.daemon?.id ||
+          handover.device === machine.app?.id ||
+          handover.device === machine.id)
+          ? handover
+          : null
+      return (
+        <MachineRow
+          key={machine.id}
+          machine={machine}
+          api={offline ? null : api}
+          disabled={offline}
+          canStopDaemon={stopDaemonFeature.kind === 'ready'}
+          reach={main?.reach ?? null}
+          handover={matchedHandover}
+          onRename={(name) =>
+            renameId ? rename(renameId, machine.name, name) : Promise.resolve(false)
+          }
+          onRevoke={() => setRevoking({ kind: 'machine', machine })}
+          onStopDaemon={() => stopDaemon(machine)}
+          onTurnOnWorkers={onOpenSetup}
+          onChangeReach={connection && main?.reach ? () => setChanging(true) : null}
+          onMakeMain={() => {
+            const target =
+              devices.find((device) => device.id === machine.daemon?.id) ??
+              machineMoveDevice(machine)
+            if (target) setMoving(target)
+          }}
+          onOldMain={(action) =>
+            matchedHandover && setOldMain({ action, handover: matchedHandover })
+          }
+        />
+      )
+    })
   else
     body = devices.map((device) => (
       <DeviceRow
@@ -673,8 +1055,8 @@ export function DevicesSettings({
         disabled={offline}
         reach={main?.reach ?? null}
         handover={handover?.device === device.id ? handover : null}
-        onRename={(name) => rename(device, name)}
-        onRevoke={() => setRevoking(device)}
+        onRename={(name) => rename(device.id, device.name, name)}
+        onRevoke={() => setRevoking({ kind: 'device', device })}
         onChangeReach={connection && main?.reach ? () => setChanging(true) : null}
         onMakeMain={() => setMoving(device)}
         onOldMain={(action) => handover && setOldMain({ action, handover })}
@@ -717,16 +1099,16 @@ export function DevicesSettings({
       {main && (
         <OldMainDialog
           ask={oldMain}
-          current={primary?.name ?? t('system.devices.newMainFallback')}
+          current={primaryName ?? t('system.devices.newMainFallback')}
           view={main}
           api={api}
           onClose={() => setOldMain(null)}
         />
       )}
       <RevokeDialog
-        device={revoking}
+        target={revoking}
         onCancel={() => setRevoking(null)}
-        onConfirm={(device) => void revoke(device)}
+        onConfirm={(target) => void revoke(target)}
       />
     </>
   )
