@@ -840,6 +840,7 @@ export const STATES = [
   },
   { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
   { id: "connect-apps", scenario: "server", enter: ["connect-apps"] },
+  { id: "connect-apps-open", scenario: "server", enter: ["connect-apps", "open"] },
   {
     id: "connect-apps-all-apps",
     scenario: "server",
@@ -3449,6 +3450,17 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector("input[aria-label='Search apps and skills']"),
       "search apps",
     );
+    if (arg === "open") {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const close = document.querySelector(".connect-apps button[aria-label='Close']");
+      if (document.activeElement !== close) {
+        throw new Error("expected Close button to keep initial focus");
+      }
+      if (document.querySelector(".tooltip, [role='tooltip']")) {
+        throw new Error("unexpected tooltip shown when Connect apps opened");
+      }
+      return true;
+    }
     const chip = { empty: "More", productivity: "Productivity" }[arg];
     if (chip !== undefined) {
       const category = await wait(
