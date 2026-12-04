@@ -96,14 +96,20 @@ describe('AttachmentList', () => {
     expect(document.querySelector('.attachment-thumb-meta')).toBeNull()
   })
 
-  it('opens a lightbox with Save as, copy, and close actions', () => {
+  it('opens a photo-only lightbox with close button and actions in the context menu', async () => {
     renderList([png])
     fireEvent.click(screen.getByRole('button', { name: 'Open board.png' }))
     const dialog = screen.getByRole('dialog')
-    expect(within(dialog).getByText('board.png · 2 KB · Board photo')).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: 'Save as…' })).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: 'Copy image' })).toBeTruthy()
-    expect(within(dialog).getByRole('button', { name: 'Zoom image' })).toBeTruthy()
+    const img = within(dialog).getByRole('img', { name: 'Board photo' })
+    expect(dialog.querySelector('.lightbox-toolbar')).toBeNull()
+    expect(dialog.querySelector('.lightbox-caption')).toBeNull()
+    fireEvent.contextMenu(img)
+    const menu = await screen.findByRole('menu')
+    expect(within(menu).getByText('Save image as…')).toBeTruthy()
+    expect(within(menu).getByText('Copy image')).toBeTruthy()
+    expect(within(menu).getByText('Details')).toBeTruthy()
+    expect(within(menu).getByText('board.png')).toBeTruthy()
+    fireEvent.keyDown(menu, { key: 'Escape' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -278,7 +284,7 @@ describe('AttachmentList', () => {
     expect(screen.getByText('1 / 2')).toBeTruthy()
     fireEvent.keyDown(window, { key: 'ArrowRight' })
     expect(screen.getByText('2 / 2')).toBeTruthy()
-    expect(screen.getByText('second.png · 512 B · Second')).toBeTruthy()
+    expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'Second' })).toBeTruthy()
     fireEvent.keyDown(window, { key: 'ArrowLeft' })
     expect(screen.getByText('1 / 2')).toBeTruthy()
   })
@@ -410,7 +416,7 @@ describe('AttachmentList', () => {
     expect(writeText).not.toHaveBeenCalled()
   })
 
-  it('the lightbox Copy button copies the image, not the file name', async () => {
+  it('copies the image, not the file name, from the lightbox context menu', async () => {
     const writeImage = vi.fn(async (_source: unknown) => undefined)
     const writeText = vi.fn(async (_text: string) => undefined)
     Object.defineProperty(window, 'maru', {
@@ -419,18 +425,21 @@ describe('AttachmentList', () => {
     })
     renderList([png])
     fireEvent.click(screen.getByRole('button', { name: 'Open board.png' }))
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Copy image' }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.contextMenu(within(dialog).getByRole('img', { name: 'Board photo' }))
+    const menu = await screen.findByRole('menu')
+    fireEvent.click(within(menu).getByText('Copy image'))
     await vi.waitFor(() => expect(writeImage).toHaveBeenCalledTimes(1))
     expect(writeText).not.toHaveBeenCalledWith('board.png')
-    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
   })
 
-  it('exposes Open and Reveal in the lightbox for local files', () => {
+  it('exposes Open and Show in folder in the lightbox context menu for local files', async () => {
     const open = vi.fn(async () => ({ ok: true as const }))
     const reveal = vi.fn(async () => true)
     Object.defineProperty(window, 'maru', {
       configurable: true,
       value: {
+        platform: 'linux',
         localFiles: {
           open,
           reveal,
@@ -443,9 +452,16 @@ describe('AttachmentList', () => {
     renderList([transcriptLocalImage], 'above-bubble')
     fireEvent.click(screen.getByRole('button', { name: 'Open desk.png' }))
     const dialog = screen.getByRole('dialog')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Open in default app' }))
+    const img = within(dialog).getByRole('img', { name: 'Local desk photo' })
+
+    fireEvent.contextMenu(img)
+    const openMenu = await screen.findByRole('menu')
+    fireEvent.click(within(openMenu).getByText('Open in default app'))
     expect(open).toHaveBeenCalledWith('/tmp/desk.png', 'desk.png')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Reveal file' }))
+
+    fireEvent.contextMenu(img)
+    const revealMenu = await screen.findByRole('menu')
+    fireEvent.click(within(revealMenu).getByText('Show in folder'))
     expect(reveal).toHaveBeenCalledWith('/tmp/desk.png', 'desk.png')
   })
 })
