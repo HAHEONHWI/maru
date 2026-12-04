@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { DIRECTORY_MODE } from "../daemon/paths.js";
 import { redact, runCommand, type CommandRunner } from "../secrets/command.js";
 import { KEY_BYTES } from "../secrets/format.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
+import { DESKTOP_BUNDLE_ID, HELPER_NAME, installHelperApp } from "./helper-app.js";
 import { servicePath, type PathCapture } from "./login-path.js";
 
 export const SYSTEMD_UNIT = "maru.service";
@@ -132,7 +133,9 @@ async function installLaunchd(
   assertUserPath(unitPath, "LaunchAgent");
   await mkdir(dir, { recursive: true, mode: DIRECTORY_MODE });
   await chmod(dir, DIRECTORY_MODE);
-  await writeFile(unitPath, launchdPlist(options, path), { mode: 0o644 });
+  const moved = await runsPlainNode(unitPath);
+  const helper = await installHelperApp({ home: options.home, nodePath: options.execPath, run });
+  await writeFile(unitPath, launchdPlist(options, path, helper.executable), { mode: 0o644 });
   await chmod(unitPath, 0o644);
 
   const domain = `gui/${String(uid)}`;
@@ -150,9 +153,11 @@ async function installLaunchd(
     summary: [
       `user agent: ${unitPath}`,
       `node: ${options.execPath}`,
+      `helper app: ${helper.bundlePath}`,
       `PATH: ${path}`,
       options.join === undefined ? `sealing key: Keychain item ${CREDENTIAL_NAME}` : "sealing key: none, a joined device stores no secrets",
       `enable: launchctl bootstrap ${domain} ${unitPath}`,
+      ...(moved ? ["moved from plain node to Maru Server.app: macOS may ask for each permission once more, now under the Maru name"] : []),
     ].join("\n"),
   };
 }
@@ -209,7 +214,7 @@ function systemdUnit(options: {
   ].join("\n");
 }
 
-function launchdPlist(options: InstallServiceOptions, path: string): string {
+function launchdPlist(options: InstallServiceOptions, path: string, executable: string): string {
   return [
     `<?xml version="1.0" encoding="UTF-8"?>`,
     `<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">`,
@@ -219,10 +224,14 @@ function launchdPlist(options: InstallServiceOptions, path: string): string {
     `<string>${LAUNCHD_LABEL}</string>`,
     `<key>ProgramArguments</key>`,
     `<array>`,
-    `<string>${xml(options.execPath)}</string>`,
+    `<string>${xml(executable)}</string>`,
     `<string>${xml(options.scriptPath)}</string>`,
     `<string>serve</string>`,
     ...(options.join === undefined ? [] : [`<string>--join</string>`, `<string>${xml(options.join)}</string>`]),
+    `</array>`,
+    `<key>AssociatedBundleIdentifiers</key>`,
+    `<array>`,
+    `<string>${DESKTOP_BUNDLE_ID}</string>`,
     `</array>`,
     `<key>EnvironmentVariables</key>`,
     `<dict>`,
@@ -241,6 +250,15 @@ function launchdPlist(options: InstallServiceOptions, path: string): string {
     `</plist>`,
     "",
   ].join("\n");
+}
+
+async function runsPlainNode(unitPath: string): Promise<boolean> {
+  try {
+    const text = await readFile(unitPath, "utf8");
+    return !text.includes(`${HELPER_NAME}.app/`);
+  } catch {
+    return false;
+  }
 }
 
 export function sealingCredentialFile(home: string, env: NodeJS.ProcessEnv): string {

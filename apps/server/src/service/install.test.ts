@@ -195,9 +195,13 @@ describe("maru service install", () => {
     const { home } = tempHome();
     const calls: Call[] = [];
     const marked = join(home, "a&b<c");
-    const installed = await installService(
-      options(home, marked, recordingRunner(calls), { platform: "darwin", uid: 501 }),
-    );
+    const node = await fakeNode(home);
+    const installed = await installService({
+      ...options(home, marked, recordingRunner(calls), { platform: "darwin", uid: 501 }),
+      execPath: node,
+    });
+    const app = join(home, "Library", "Application Support", "Maru", "Maru Server.app");
+    const helper = join(app, "Contents", "MacOS", "Maru Server");
     const plistPath = join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
     expect(installed.unitPath).toBe(plistPath);
     expect(plistPath.includes(`${sep}LaunchAgents${sep}`)).toBe(true);
@@ -208,22 +212,57 @@ describe("maru service install", () => {
     expect(plist).toContain("<key>RunAtLoad</key>\n<true/>");
     expect(plist).toContain("<key>KeepAlive</key>\n<true/>");
     expect(plist).toContain("<string>Background</string>");
-    expect(plist).toContain(`<string>${EXEC}</string>`);
+    expect(plist).toContain(`<string>${helper}</string>`);
+    expect(plist).not.toContain(`<string>${node}</string>`);
+    expect(plist).toContain("<key>AssociatedBundleIdentifiers</key>\n<array>\n<string>com.chaeyn.maru</string>");
     expect(plist).toContain(`<string>${SCRIPT}</string>`);
+    expect(await readFile(helper, "utf8")).toBe("#!node\n");
+    const info = await readFile(join(app, "Contents", "Info.plist"), "utf8");
+    expect(info).toContain("<string>com.chaeyn.maru.server</string>");
+    expect(info).toContain("<key>LSUIElement</key>\n<true/>");
+    for (const key of ["NSLocalNetworkUsageDescription", "NSAppleEventsUsageDescription", "NSDocumentsFolderUsageDescription", "NSDesktopFolderUsageDescription", "NSDownloadsFolderUsageDescription"]) {
+      expect(info).toContain(`<key>${key}</key>`);
+    }
+    expect(installed.summary).not.toContain("macOS may ask");
     const escaped = marked.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
     expect(plist).toContain(`<string>${escaped}</string>`);
     expect(plist).not.toContain("a&b<c");
     expect(plist).not.toContain("LoadCredential");
     expect(plist).not.toContain(CREDENTIAL_NAME);
     expect(calls.map((call) => [call.command, ...call.args])).toEqual([
+      ["sips", "-s", "format", "icns", expect.stringMatching(/assets[\\/]icon\.png$/), "--out", join(app, "Contents", "Resources", "AppIcon.icns")],
+      ["codesign", "--force", "--sign", "-", "--identifier", "com.chaeyn.maru.server", app],
       ["launchctl", "bootout", `gui/501/${LAUNCHD_LABEL}`],
       ["launchctl", "bootstrap", "gui/501", plistPath],
       ["launchctl", "enable", `gui/501/${LAUNCHD_LABEL}`],
     ]);
     expect(calls.some((call) => call.command === "systemd-creds" || call.command === "systemctl")).toBe(false);
     expect(installed.summary).toContain(`sealing key: Keychain item ${CREDENTIAL_NAME}`);
-    expect(installed.summary).toContain(`node: ${EXEC}`);
+    expect(installed.summary).toContain(`node: ${node}`);
+    expect(installed.summary).toContain(`helper app: ${app}`);
     expect(installed.summary).toContain(`enable: launchctl bootstrap gui/501 ${plistPath}`);
+  });
+
+  it("moves a node-based LaunchAgent to the helper app, says macOS may ask again, and keeps the helper when nothing changed", async () => {
+    const { home, dataDir } = tempHome();
+    const plistPath = join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+    await mkdir(join(home, "Library", "LaunchAgents"), { recursive: true });
+    await writeFile(plistPath, `<string>${EXEC}</string>`);
+    const first: Call[] = [];
+    const moved = await installService(await mac(home, dataDir, recordingRunner(first)));
+    expect(moved.summary).toContain("macOS may ask for each permission once more, now under the Maru name");
+    const again: Call[] = [];
+    const same = await installService(await mac(home, dataDir, recordingRunner(again)));
+    expect(same.summary).not.toContain("macOS may ask");
+    expect(again.map((call) => call.command)).toEqual(["launchctl", "launchctl", "launchctl"]);
+  });
+
+  it("refuses to start the LaunchAgent when the helper app cannot be signed", async () => {
+    const { home, dataDir } = tempHome();
+    const runner: CommandRunner = (command) =>
+      Promise.resolve({ status: command === "codesign" ? 1 : 0, stdout: Buffer.alloc(0), stderr: Buffer.from("no identity") });
+    await expect(installService(await mac(home, dataDir, runner))).rejects.toThrow(/codesign failed.*no identity/);
+    await expect(readFile(join(home, "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`), "utf8")).rejects.toThrow();
   });
 
   it("installs from the CLI through the injected runner", async () => {
@@ -260,6 +299,22 @@ describe("maru service install", () => {
     expect(missing).toHaveLength(0);
   });
 });
+
+async function mac(
+  home: string,
+  dataDir: string,
+  run: CommandRunner,
+  extra: { readonly path?: string } = {},
+): Promise<InstallServiceOptions> {
+  return { ...options(home, dataDir, run, { platform: "darwin", uid: 501, ...extra }), execPath: await fakeNode(home) };
+}
+
+async function fakeNode(home: string): Promise<string> {
+  const path = join(home, "bin", "node");
+  await mkdir(join(home, "bin"), { recursive: true });
+  await writeFile(path, "#!node\n", { mode: 0o755 });
+  return path;
+}
 
 function options(
   home: string,
@@ -365,7 +420,7 @@ describe("the PATH in the service file", () => {
 
   it("writes the login-shell PATH into the LaunchAgent as escaped XML", async () => {
     const { home, dataDir } = tempHome();
-    const installed = await installService(options(home, dataDir, recordingRunner([]), { platform: "darwin", uid: 501, path: ODD_PATH }));
+    const installed = await installService(await mac(home, dataDir, recordingRunner([]), { path: ODD_PATH }));
     const plist = await readFile(installed.unitPath, "utf8");
     expect(plist).toContain(
       "<key>PATH</key>\n<string>/home/test-box/My Tools/bin:/opt/a&amp;b/bin:/opt/100%/bin:/usr/bin</string>\n</dict>",
@@ -376,10 +431,10 @@ describe("the PATH in the service file", () => {
   it("gives a joined device the same PATH and refreshes it on reinstall", async () => {
     const { home, dataDir } = tempHome();
     const joined = { join: "https://maru.example.com" };
-    const first = await installService({ ...options(home, dataDir, recordingRunner([]), { platform: "darwin", uid: 501 }), ...joined });
+    const first = await installService({ ...(await mac(home, dataDir, recordingRunner([]))), ...joined });
     expect(await readFile(first.unitPath, "utf8")).toContain(`<key>PATH</key>\n<string>${LOGIN_PATH}</string>`);
     const next = "/opt/new/bin:/usr/bin";
-    const again = await installService({ ...options(home, dataDir, recordingRunner([]), { platform: "darwin", uid: 501, path: next }), ...joined });
+    const again = await installService({ ...(await mac(home, dataDir, recordingRunner([]), { path: next })), ...joined });
     const plist = await readFile(again.unitPath, "utf8");
     expect(plist).toContain(`<string>${next}</string>`);
     expect(plist).not.toContain(LOGIN_PATH);
@@ -429,7 +484,7 @@ describe("maru service install on a joined device", () => {
     const { home, dataDir } = tempHome();
     const calls: Call[] = [];
     const installed = await installService({
-      ...options(home, dataDir, recordingRunner(calls), { platform: "darwin", uid: 501 }),
+      ...(await mac(home, dataDir, recordingRunner(calls))),
       join: "https://maru.example.com",
     });
     const plist = await readFile(installed.unitPath, "utf8");
