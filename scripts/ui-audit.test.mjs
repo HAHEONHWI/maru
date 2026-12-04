@@ -82,6 +82,11 @@ test("every state has a unique id and a known scenario", () => {
     "memory-from-bot-info",
     "composer-images",
     "sent-mention",
+    "quick-chat-empty",
+    "quick-chat-exchange",
+    "quick-chat-refused",
+    "quick-chat-outdated",
+    "quick-chat-korean",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -155,6 +160,11 @@ test("every state has a unique id and a known scenario", () => {
         "memory-empty",
         "memory-many",
         "memory-korean",
+        "quick-empty",
+        "quick-exchange",
+        "quick-refused",
+        "quick-outdated",
+        "quick-korean",
       ].includes(state.scenario),
       state.id,
     );
