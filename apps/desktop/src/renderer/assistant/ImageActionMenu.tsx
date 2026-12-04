@@ -1,12 +1,43 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import type { PreviewImage } from './attachmentModel'
+import { isRemoteMedia } from '../../shared/local-files'
+import { writeClipboardText } from '../clipboard'
 import { useT } from '../i18n'
+import type { PreviewImage } from './attachmentModel'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
 import { openImageTarget, previewOpenTarget, revealLocalImage, saveImageAs } from './imageActions'
+import { showToast } from './toasts'
 import { useImageCopy } from './useImageCopy'
 
 export type MenuAnchor = { x: number; y: number }
+
+export type ImageZoomAction = {
+  readonly label: string
+  readonly icon: 'zoomIn' | 'zoomOut'
+  readonly disabled?: boolean
+  readonly onSelect: () => void
+}
+
+export type ImageDetailEntry = {
+  readonly key: string
+  readonly label: string
+  readonly value: string
+}
+
+async function copyDetailValue(value: string): Promise<boolean> {
+  try {
+    await writeClipboardText(value)
+    return true
+  } catch {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false
+  }
+  try {
+    await navigator.clipboard.writeText(value)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export function ImageActionMenu({
   image,
@@ -14,18 +45,28 @@ export function ImageActionMenu({
   onOpenChange,
   anchor,
   onOpenInPane,
+  revealLabel,
+  localRevealOnly = false,
+  zoomAction,
+  details,
 }: {
   image: PreviewImage
   open: boolean
   onOpenChange(open: boolean): void
   anchor: MenuAnchor | null
   onOpenInPane?: (() => void) | null
+  revealLabel?: string
+  localRevealOnly?: boolean
+  zoomAction?: ImageZoomAction | null
+  details?: readonly ImageDetailEntry[] | null
 }) {
   const t = useT()
   const container = usePortalContainer()
   const openTarget = previewOpenTarget(image)
-  const canReveal = Boolean(image.localPath)
+  const canReveal =
+    Boolean(image.localPath) && (!localRevealOnly || !isRemoteMedia(image.localPath))
   const { copied, copy, reset } = useImageCopy()
+  const hasDetails = Boolean(details && details.length > 0)
 
   return (
     <DropdownMenu.Root
@@ -43,7 +84,13 @@ export function ImageActionMenu({
         />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal container={container}>
-        <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
+        <DropdownMenu.Content
+          className={hasDetails ? 'menu lightbox-menu' : 'menu'}
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+        >
           <DropdownMenu.Item className="menu-item" onSelect={() => copy(image)}>
             <Icon name={copied ? 'check' : 'copy'} />
             <span className="menu-item-title">
@@ -85,8 +132,45 @@ export function ImageActionMenu({
               }}
             >
               <Icon name="folder" />
-              <span className="menu-item-title">{t('composer.image.reveal')}</span>
+              <span className="menu-item-title">{revealLabel ?? t('composer.image.reveal')}</span>
             </DropdownMenu.Item>
+          )}
+          {zoomAction && (
+            <>
+              <DropdownMenu.Separator className="menu-separator" />
+              <DropdownMenu.Item
+                className="menu-item"
+                disabled={zoomAction.disabled}
+                onSelect={zoomAction.onSelect}
+              >
+                <Icon name={zoomAction.icon} />
+                <span className="menu-item-title">{zoomAction.label}</span>
+              </DropdownMenu.Item>
+            </>
+          )}
+          {hasDetails && details && (
+            <>
+              <DropdownMenu.Label className="menu-group-label">
+                {t('composer.image.details')}
+              </DropdownMenu.Label>
+              {details.map((entry) => (
+                <DropdownMenu.Item
+                  key={entry.key}
+                  className="menu-item lightbox-detail-row"
+                  title={t('composer.image.copyDetailHint', { label: entry.label })}
+                  onSelect={() => {
+                    void copyDetailValue(entry.value).then((ok) => {
+                      if (ok) showToast(t('composer.image.copiedDetail', { label: entry.label }))
+                    })
+                  }}
+                >
+                  <span className="lightbox-detail-label">{entry.label}</span>
+                  <span className="lightbox-detail-value" data-untranslated="">
+                    {entry.value}
+                  </span>
+                </DropdownMenu.Item>
+              ))}
+            </>
           )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
