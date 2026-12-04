@@ -19,6 +19,7 @@ import { CONNECTOR_USAGE, parseConnectorArgs, runConnector, type ConnectorArgs }
 import { CONVERSATION_USAGE, parseConversationArgs, runConversation, type ConversationArgs } from "./conversation.js";
 import { parsePluginArgs, PLUGIN_USAGE, runPlugin, type PluginArgs } from "./plugin.js";
 import { fetchStatus, formatStatus } from "./client.js";
+import { startBackgroundDeps, type BackgroundDepsOptions } from "../deps/background.js";
 import { DESKTOP_USAGE, parseDesktopArgs, runDesktop, type DesktopArgs } from "./desktop.js";
 import { COMPUTER_USAGE, parseComputerArgs, runComputer, type ComputerArgs } from "./computer.js";
 import { DOC_USAGE, parseDocArgs, runDoc, type DocArgs } from "./doc.js";
@@ -152,6 +153,7 @@ export interface RunOptions {
   readonly runCommand?: CommandRunner;
   readonly program?: { readonly execPath: string; readonly scriptPath: string };
   readonly exitProcess?: boolean;
+  readonly backgroundDeps?: Omit<BackgroundDepsOptions, "dataDir" | "log">;
   readonly open?: (authorizeUrl: string) => boolean | Promise<boolean>;
   readonly readPaste?: () => string | Promise<string>;
   readonly signInTimeoutMs?: number;
@@ -587,12 +589,40 @@ async function serveCommand(
     ...(options.keychain === undefined ? {} : { keychain: options.keychain }),
     ...(options.exitProcess === true ? { exitProcess: true } : {}),
   });
+  const deps = options.backgroundDeps === undefined ? null : await startDeps(dataDir, options, options.backgroundDeps);
   try {
     await untilAbort(options.signal);
   } finally {
     await running.close();
+    await deps?.();
   }
   return { exitCode: 0, stdout: "", stderr: "" };
+}
+
+async function startDeps(
+  dataDir: string,
+  options: RunOptions,
+  deps: NonNullable<RunOptions["backgroundDeps"]>,
+): Promise<() => Promise<void>> {
+  const { createLogger } = await import("../daemon/log.js");
+  const { writeStderr } = await import("../daemon/listen.js");
+  const logger = await createLogger(dataPaths(dataDir).logFile, options.stderr ?? writeStderr);
+  const stop = new AbortController();
+  const done = startBackgroundDeps({
+    env: options.env ?? process.env,
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
+    ...deps,
+    dataDir,
+    signal: stop.signal,
+    log: (level, event, fields) => {
+      logger.write(level, event, fields);
+    },
+  });
+  return async () => {
+    stop.abort();
+    await done.catch(() => undefined);
+    await logger.close();
+  };
 }
 
 function parseServe(argv: readonly string[]): ServeArgs {

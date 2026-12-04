@@ -239,6 +239,7 @@ describe('SidebarUpdateButton', () => {
         check: async () => current,
         restartToUpdate,
         updateServer,
+        updateDevices: vi.fn(async () => ({ ok: true as const })),
         onChange: (listener: (value: UpdaterSnapshot) => void) => {
           listeners.add(listener)
           return () => listeners.delete(listener)
@@ -270,6 +271,7 @@ describe('SidebarUpdateButton', () => {
         check: async () => behind,
         restartToUpdate: vi.fn(),
         updateServer,
+        updateDevices: vi.fn(async () => ({ ok: true as const })),
         onChange: () => () => undefined,
       },
     }
@@ -353,7 +355,7 @@ describe('SidebarUpdateButton', () => {
       '0.0.9 → 0.2.0',
       '0.1.0 → 0.2.0',
       'Offline, last seen',
-      'Waiting for it to update itself',
+      'Ready to update',
     ]) {
       expect(tip).toContain(part)
       expect(button.getAttribute('aria-label')).toContain(part)
@@ -361,29 +363,100 @@ describe('SidebarUpdateButton', () => {
     expect(document.querySelectorAll('.sidebar-update-hint-row')).toHaveLength(4)
   })
 
-  it('shows a joined device that is behind without starting anything from the button', async () => {
+  it('enables the button for a joined device alone and updates only the devices', async () => {
     const devices = [
       { id: 'd1', name: 'Test Mac', version: '0.0.9', online: true, lastSeenAt: null },
     ]
     const current = snapshot({ kind: 'not-available' }, undefined, '0.1.0', devices)
     const restartToUpdate = vi.fn()
     const updateServer = vi.fn()
+    const updateDevices = vi.fn(async () => ({ ok: true as const }))
     ;(window as { maru?: unknown }).maru = {
       updater: {
         get: async () => current,
         check: async () => current,
         restartToUpdate,
         updateServer,
+        updateDevices,
         onChange: () => () => undefined,
       },
     }
     renderButton()
     const button = await screen.findByRole('button', { name: /^Update/ })
-    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.getAttribute('aria-disabled')).toBeNull()
     fireEvent.click(button)
+    await waitFor(() => expect(updateDevices).toHaveBeenCalledOnce())
     expect(updateServer).not.toHaveBeenCalled()
     expect(restartToUpdate).not.toHaveBeenCalled()
     expect(button.getAttribute('aria-label')).toContain('Test Mac (joined device)')
+  })
+
+  it('starts the devices before the server when the server is behind', async () => {
+    const behind = snapshot({ kind: 'not-available' }, undefined, '0.0.9')
+    const order: string[] = []
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => behind,
+        check: async () => behind,
+        restartToUpdate: vi.fn(),
+        updateDevices: async () => {
+          order.push('devices')
+          return { ok: true as const }
+        },
+        updateServer: async () => {
+          order.push('server')
+          return { ok: true as const }
+        },
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    fireEvent.click(await screen.findByRole('button', { name: /^Update/ }))
+    await waitFor(() => expect(order).toEqual(['devices', 'server']))
+  })
+
+  it('shows a busy and a failed device with a retry that updates that device alone', async () => {
+    const devices = [
+      {
+        id: 'd1',
+        name: 'Test Mac',
+        version: '0.0.9',
+        online: true,
+        lastSeenAt: null,
+        result: { state: 'busy' as const, workers: 2 },
+      },
+      {
+        id: 'd2',
+        name: 'Test Box',
+        version: '0.0.9',
+        online: true,
+        lastSeenAt: null,
+        result: { state: 'failed' as const, message: 'No network.' },
+      },
+    ]
+    const current = snapshot({ kind: 'not-available' }, undefined, '0.1.0', devices)
+    const updateDevice = vi.fn(async () => ({ ok: true as const }))
+    ;(window as { maru?: unknown }).maru = {
+      updater: {
+        get: async () => current,
+        check: async () => current,
+        restartToUpdate: vi.fn(),
+        updateServer: vi.fn(),
+        updateDevices: vi.fn(),
+        updateDevice,
+        onChange: () => () => undefined,
+      },
+    }
+    renderButton()
+    const button = await screen.findByRole('button', { name: /^Update/ })
+    fireEvent.focus(button)
+    const tip = (await screen.findByRole('tooltip')).textContent ?? ''
+    expect(tip).toContain('Waiting for 2 Workers')
+    expect(tip).toContain('Failed: No network.')
+    const retries = await screen.findAllByRole('button', { name: 'Retry' })
+    expect(retries).toHaveLength(2)
+    fireEvent.click(retries[1] as HTMLElement)
+    expect(updateDevice).toHaveBeenCalledWith('d2')
   })
 
   it('shows the reason on the row after a server update fails', async () => {
@@ -394,6 +467,7 @@ describe('SidebarUpdateButton', () => {
         check: async () => behind,
         restartToUpdate: vi.fn(),
         updateServer: async () => ({ ok: false as const, message: 'No network.' }),
+        updateDevices: async () => ({ ok: true as const }),
         onChange: () => () => undefined,
       },
     }

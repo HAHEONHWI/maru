@@ -13,7 +13,7 @@ import type {
 import { usePortalContainer } from './context'
 import { createFakeServerInstall, fakeServerInstallMode } from './fakeServerInstall'
 import { getStartedApi, reopenGetStarted } from './getStartedPrefs'
-import type { ToolId } from '../../shared/required-tools'
+import { backgroundNotices, type ToolId } from '../../shared/required-tools'
 import { t, useT, type MessageKey } from '../i18n'
 import { isFake } from './demoMode'
 
@@ -392,6 +392,23 @@ function LocationCard({
                 homebrewInstallCommand={homebrewInstallCommand}
                 onChanged={onChanged}
               />
+            ))}
+            {backgroundNotices(location.probe).map((row) => (
+              <div className="setup-tool-row" key={`background-${row.id}`}>
+                <div className="setup-tool-text">
+                  <p className="settings-row-description" role="status">
+                    {row.state === 'installing'
+                      ? t('system.setup.background.installing', { tool: row.id })
+                      : t('system.setup.background.failed', {
+                          tool: row.id,
+                          reason: row.reason ?? '',
+                        })}
+                  </p>
+                  {row.state === 'failed' && row.command ? (
+                    <pre className="setup-tool-command">{row.command}</pre>
+                  ) : null}
+                </div>
+              </div>
             ))}
           </div>
         )}

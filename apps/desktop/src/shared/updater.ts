@@ -8,6 +8,8 @@ export const UPDATER_CHANNELS = {
   check: 'updater:check',
   restart: 'updater:restart',
   updateServer: 'updater:update-server',
+  updateDevices: 'updater:update-devices',
+  updateDevice: 'updater:update-device',
   changed: 'updater:changed',
 } as const
 
@@ -52,12 +54,21 @@ export type UpdateGate =
 
 export const UPDATE_GATE_HIDDEN: UpdateGate = { kind: 'hidden' }
 
+export type UpdateDeviceState = 'updating' | 'busy' | 'queued' | 'old' | 'failed'
+
+export type UpdateDeviceResult = {
+  readonly state: UpdateDeviceState
+  readonly workers?: number
+  readonly message?: string
+}
+
 export type UpdateDevice = {
   readonly id: string
   readonly name: string
   readonly version: string
   readonly online: boolean
   readonly lastSeenAt: string | null
+  readonly result?: UpdateDeviceResult
 }
 
 export type UpdaterSnapshot = {
@@ -79,6 +90,8 @@ export interface UpdaterApi {
   check(): Promise<UpdaterSnapshot>
   restartToUpdate(): Promise<UpdateRestart>
   updateServer(): Promise<UpdateRestart>
+  updateDevices(): Promise<UpdateRestart>
+  updateDevice(id: string): Promise<UpdateRestart>
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
 }
 

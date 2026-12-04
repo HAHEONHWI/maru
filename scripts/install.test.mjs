@@ -253,6 +253,43 @@ test('desktop install unpacks the zip the stable feed points at', { skip }, (t) 
   assert.deepEqual(readdirSync(box.apps), ['Maru.app'])
 })
 
+test('desktop install leaves host tools to the daemon and never runs a package manager', { skip }, (t) => {
+  const box = macBox(t)
+  const calls = join(box.root, 'calls')
+  for (const name of ['brew', 'sudo', 'apt-get']) writeExecutable(join(box.stubs, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\nexit 0\n`)
+  const res = install(box, [], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })
+  assert.equal(res.status, 0, res.stderr)
+  assert.match(res.stdout, /host tools: Maru installs tmux \(and cua-driver on a Mac\) in the background/)
+  assert.equal(existsSync(calls), false)
+  assert.equal(existsSync(join(box.home, '.maru', 'deps', 'settings.json')), false)
+})
+
+test('--no-deps turns the background install off for the daemon, and a later plain install turns it back on', { skip }, (t) => {
+  const box = macBox(t)
+  const settings = join(box.home, '.maru', 'deps', 'settings.json')
+  const off = install(box, ['--no-deps'], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })
+  assert.equal(off.status, 0, off.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), { background: false })
+  assert.equal(statSync(join(box.home, '.maru', 'deps')).mode & 0o077, 0)
+  const on = install(box, [], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })
+  assert.equal(on.status, 0, on.stderr)
+  assert.equal(existsSync(settings), false)
+  const custom = install(box, ['--no-deps'], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps, MARU_HOME: join(box.root, 'data') })
+  assert.equal(custom.status, 0, custom.stderr)
+  assert.equal(existsSync(join(box.root, 'data', 'deps', 'settings.json')), true)
+})
+
+test('server install with --no-deps writes the setting before the service starts, and a dry run writes nothing', { skip }, (t) => {
+  const box = sandbox(t)
+  const dry = install(box, ['--server', '--no-deps', '--dry-run'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(dry.status, 0, dry.stderr)
+  assert.match(dry.stdout, /dry-run: would turn the background tool install off/)
+  assert.equal(existsSync(join(box.home, '.maru')), false)
+  const res = install(box, ['--server', '--no-deps'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(res.status, 0, res.stderr)
+  assert.deepEqual(JSON.parse(readFileSync(join(box.home, '.maru', 'deps', 'settings.json'), 'utf8')), { background: false })
+})
+
 test('desktop install refuses a zip that does not match the feed sha512', { skip }, (t) => {
   const box = macBox(t, { sha512: createHash('sha512').update('other').digest('base64') })
   const res = install(box, ['--no-deps'], { MARU_RELEASES_BASE: box.base, MARU_INSTALL_DIR: box.apps })

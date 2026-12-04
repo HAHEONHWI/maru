@@ -142,7 +142,19 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
       const api = window.maru?.updater
       if (fake || !api || !target) return
       try {
+        if (target === 'devices') {
+          const outcome = await api.updateDevices()
+          setBusy(false)
+          if (!outcome.ok) {
+            setWarning(false)
+            setProblem(outcome.message)
+            setFailure(outcome.message)
+            setDialog(true)
+          }
+          return
+        }
         if (target === 'server') {
+          await api.updateDevices()
           const outcome = await api.updateServer()
           setBusy(false)
           if (!outcome.ok) {
@@ -203,6 +215,17 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
             <span className="sidebar-update-hint-name">{line.name}</span>
             <span className="sidebar-update-hint-versions">{line.versions}</span>
             <span className="sidebar-update-hint-state">{line.state}</span>
+            {line.retry !== null && (
+              <button
+                type="button"
+                className="sidebar-update-hint-retry"
+                onClick={() => {
+                  if (line.retry !== null) void window.maru?.updater?.updateDevice(line.retry)
+                }}
+              >
+                {translate('sidebar.update.retry')}
+              </button>
+            )}
           </li>
         ))}
       </ul>

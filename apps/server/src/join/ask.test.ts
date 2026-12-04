@@ -7,7 +7,8 @@ import type { Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.js";
 import { deviceAsks, type DeviceAsks } from "./ask.js";
-import { startJoinedDaemon, type JoinedDaemon } from "./daemon.js";
+import { startJoinedDaemon, type JoinedDaemon, type JoinOptions } from "./daemon.js";
+import type { SelfUpdate } from "../release/update.js";
 import type { DeviceRequestHandler, DeviceRequestHandlers } from "./requests.js";
 
 const quiet = () => undefined;
@@ -51,10 +52,14 @@ async function pairingCode(primary: Primary, kind: "joined" | "client"): Promise
   return issued.code;
 }
 
-async function startJoined(primary: Primary, deviceRequests: DeviceRequestHandlers = {}): Promise<JoinedDaemon & { device: string }> {
+async function startJoined(
+  primary: Primary,
+  deviceRequests: DeviceRequestHandlers = {},
+  extra: Partial<JoinOptions> = {},
+): Promise<JoinedDaemon & { device: string }> {
   const { home, dataDir } = tempHome();
   const code = await pairingCode(primary, "joined");
-  const daemon = await startJoinedDaemon({ dataDir, home, port: 0, join: primary.url, code, retryMs: 20, stderr: quiet, deviceRequests });
+  const daemon = await startJoinedDaemon({ dataDir, home, port: 0, join: primary.url, code, retryMs: 20, stderr: quiet, deviceRequests, ...extra });
   running.push(daemon);
   const device = daemon.status().join?.device;
   if (device === undefined) throw new Error("no device id");
@@ -283,5 +288,60 @@ describe("asking a joined device", () => {
       code: "unavailable",
       message: "This needs a newer Maru on test-box. Update Maru there.",
     });
+  });
+
+  it("runs device.update on the device with the version the primary sends and returns its answer", async () => {
+    const primary = await startPrimary();
+    const asked: string[] = [];
+    const selfUpdate: SelfUpdate = (version) => {
+      asked.push(version);
+      return Promise.resolve({ from: "0.2.3-beta.2", to: version });
+    };
+    const joined = await startJoined(primary, {}, { selfUpdate });
+    expect(await primary.asks.ask(joined.device, "device.update", { version: "0.2.5-beta.1" })).toEqual({
+      from: "0.2.3-beta.2",
+      to: "0.2.5-beta.1",
+    });
+    expect(asked).toEqual(["0.2.5-beta.1"]);
+  });
+
+  it("passes the device's refusal through: busy with Workers, and no install", async () => {
+    const primary = await startPrimary();
+    const answers = [
+      new MethodError("conflict", "busy: 2 Workers are running here. Update after they finish."),
+      new MethodError("unavailable", "This server was not installed with install.sh, so it cannot update itself. Update it by hand."),
+    ];
+    const selfUpdate: SelfUpdate = () => Promise.reject(answers.shift() ?? new Error("no answer left"));
+    const joined = await startJoined(primary, {}, { selfUpdate });
+    expect(await refusal(primary.asks.ask(joined.device, "device.update", { version: "0.2.5" }))).toEqual({
+      code: "conflict",
+      message: "busy: 2 Workers are running here. Update after they finish.",
+    });
+    expect((await refusal(primary.asks.ask(joined.device, "device.update", { version: "0.2.5" }))).code).toBe("unavailable");
+  });
+
+  it("lists device.update and never sends it to a device that does not list it", async () => {
+    const primary = await startPrimary();
+    const heard: string[][] = [];
+    const advertise = primary.asks.advertise.bind(primary.asks);
+    primary.asks.advertise = (device, names) => {
+      heard.push([...names]);
+      advertise(device, names);
+    };
+    let updates = 0;
+    const selfUpdate: SelfUpdate = () => {
+      updates += 1;
+      return Promise.resolve({ from: "0.2.3", to: "0.2.5" });
+    };
+    const joined = await startJoined(primary, {}, { selfUpdate });
+    await until(() => heard.length === 1, "the device to report what it answers");
+    expect(heard[0]).toContain("device.update");
+
+    primary.asks.advertise(joined.device, ["device.ping"]);
+    expect(await refusal(primary.asks.ask(joined.device, "device.update", { version: "0.2.5" }))).toEqual({
+      code: "unavailable",
+      message: "This needs a newer Maru on test-box. Update Maru there.",
+    });
+    expect(updates).toBe(0);
   });
 });

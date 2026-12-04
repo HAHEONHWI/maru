@@ -5,7 +5,7 @@ import {
   type UpdateDevice,
   type UpdateEligibility,
 } from '../../shared/updater'
-import type { JointClock, ServerPeer } from './joint'
+import type { DeviceOutcome, JointClock, ServerPeer } from './joint'
 import { createUpdaterService, type AutoUpdaterLike } from './service'
 import type { UpdaterSettingsStore } from './settings'
 
@@ -235,19 +235,41 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+const joinedMac = (version: string): UpdateDevice => ({
+  id: 'd1',
+  name: 'Test Mac',
+  version,
+  online: true,
+  lastSeenAt: '2026-01-01T10:00:00.000Z',
+})
+
 function fakePeer(
   version: string | null,
   fail?: string,
   devices: readonly UpdateDevice[] = [],
-): ServerPeer & { calls: string[] } {
+  answerDevices: (
+    version: string,
+    device?: string,
+  ) => Promise<readonly DeviceOutcome[]> = async () => [],
+): ServerPeer & { calls: string[]; deviceCalls: string[]; order: string[] } {
   let current = version
   const calls: string[] = []
+  const deviceCalls: string[] = []
+  const order: string[] = []
   return {
     calls,
+    deviceCalls,
+    order,
     version: async () => current,
     devices: async () => devices,
+    updateDevices: async (target, device) => {
+      deviceCalls.push(device === undefined ? target : `${target}:${device}`)
+      order.push('devices')
+      return answerDevices(target, device)
+    },
     update: async (target) => {
       calls.push(target)
+      order.push('server')
       if (fail) throw new Error(fail)
       current = target
     },
@@ -360,6 +382,7 @@ describe('joint update', () => {
       version: async () => '0.3.0',
       devices: async () => [],
       update: async () => undefined,
+      updateDevices: async () => [],
     }
     const { auto, service } = readyService(peer)
     await service.check()
@@ -385,6 +408,153 @@ describe('joint update', () => {
     const { service } = readyService(peer)
     await service.check()
     expect(service.snapshot().devices).toEqual([device])
+  })
+
+  it('sends the joined devices first, then updates the server, then restarts the app', async () => {
+    const device = joinedMac('0.3.0')
+    const peer = fakePeer('0.3.0', undefined, [device], async () => [
+      { device: 'd1', name: 'Test Mac', state: 'started' },
+    ])
+    const { auto, service } = readyService(peer)
+    await service.check()
+
+    await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
+
+    expect(peer.order).toEqual(['devices', 'server'])
+    expect(peer.deviceCalls).toEqual(['0.4.0'])
+    expect(auto.quitAndInstall).toHaveBeenCalledWith(false, true)
+  })
+
+  it('still updates the server and the app when one device fails, is busy, is offline, or is too old', async () => {
+    const devices = ['a', 'b', 'c', 'd'].map((id) => ({
+      ...joinedMac('0.3.0'),
+      id,
+      name: `Test ${id}`,
+    }))
+    const peer = fakePeer('0.3.0', undefined, devices, async () => [
+      {
+        device: 'a',
+        name: 'Test a',
+        state: 'failed',
+        message: 'The server update failed: no network.',
+      },
+      {
+        device: 'b',
+        name: 'Test b',
+        state: 'busy',
+        workers: 2,
+        message: 'busy: 2 Workers are running here.',
+      },
+      { device: 'c', name: 'Test c', state: 'queued' },
+      {
+        device: 'd',
+        name: 'Test d',
+        state: 'old',
+        message: 'This needs a newer Maru on Test d. Update Maru there.',
+      },
+    ])
+    const { auto, service } = readyService(peer)
+    await service.check()
+
+    await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
+
+    expect(peer.calls).toEqual(['0.4.0'])
+    expect(auto.quitAndInstall).toHaveBeenCalled()
+    const results = Object.fromEntries(
+      service.snapshot().devices.map((item) => [item.id, item.result]),
+    )
+    expect(results).toEqual({
+      a: { state: 'failed', message: 'The server update failed: no network.' },
+      b: { state: 'busy', workers: 2 },
+      c: { state: 'queued' },
+      d: { state: 'old' },
+    })
+  })
+
+  it('does not stop the server or the app when the server cannot update devices at all', async () => {
+    const peer = fakePeer('0.3.0', undefined, [joinedMac('0.3.0')], async () => {
+      throw new Error('This needs a newer Maru Server. Update Maru Server.')
+    })
+    const { auto, service } = readyService(peer)
+    await service.check()
+    await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
+    expect(peer.calls).toEqual(['0.4.0'])
+    expect(auto.quitAndInstall).toHaveBeenCalled()
+  })
+
+  it('updates joined devices alone when the app and the server are current', async () => {
+    const peer = fakePeer('0.3.0', undefined, [joinedMac('0.2.0')], async () => [
+      { device: 'd1', name: 'Test Mac', state: 'started' },
+    ])
+    const { service } = readyService(peer)
+    await service.check()
+    await expect(service.updateDevices()).resolves.toEqual({ ok: true })
+    expect(peer.deviceCalls).toEqual(['0.3.0'])
+    expect(peer.calls).toEqual([])
+    expect(service.snapshot().devices[0]?.result).toEqual({ state: 'updating' })
+  })
+
+  it('retries one device alone and shows its failure reason', async () => {
+    const peer = fakePeer(
+      '0.3.0',
+      undefined,
+      [joinedMac('0.2.0'), { ...joinedMac('0.2.0'), id: 'd2' }],
+      async () => [{ device: 'd1', name: 'Test Mac', state: 'failed', message: 'no network' }],
+    )
+    const { service } = readyService(peer)
+    await service.check()
+    await service.updateDevice('d1')
+    expect(peer.deviceCalls).toEqual(['0.3.0:d1'])
+    const [first, second] = service.snapshot().devices
+    expect(first?.result).toEqual({ state: 'failed', message: 'no network' })
+    expect(second?.result).toBeUndefined()
+  })
+
+  it('clears the row once the device reports the new version', async () => {
+    let reported = '0.2.0'
+    const peer = fakePeer('0.3.0', undefined, [], async () => [
+      { device: 'd1', name: 'Test Mac', state: 'started' },
+    ])
+    peer.devices = async () => [joinedMac(reported)]
+    const sleeps: number[] = []
+    const clock: JointClock = {
+      now: (() => {
+        let at = 0
+        return () => (at += 1000)
+      })(),
+      sleep: async (ms) => {
+        sleeps.push(ms)
+        if (sleeps.length === 2) reported = '0.3.0'
+      },
+    }
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.3.0',
+      settings: memorySettings(),
+      createAutoUpdater: () => fakeUpdater(),
+      peer,
+      clock,
+    })
+    await service.refreshServer()
+    await service.updateDevices()
+    await vi.waitFor(() => expect(sleeps.length).toBe(2))
+    await vi.waitFor(() => expect(service.snapshot().devices[0]?.result).toBeUndefined())
+    expect(service.snapshot().devices[0]?.version).toBe('0.3.0')
+  })
+
+  it('shows a device that never comes back as failed', async () => {
+    const peer = fakePeer('0.3.0', undefined, [joinedMac('0.2.0')], async () => [
+      { device: 'd1', name: 'Test Mac', state: 'started' },
+    ])
+    const { service } = readyService(peer)
+    await service.check()
+    await service.updateDevices()
+    await vi.waitFor(() =>
+      expect(service.snapshot().devices[0]?.result).toEqual({
+        state: 'failed',
+        message: 'It did not come back on 0.3.0.',
+      }),
+    )
   })
 
   it('restarts the app alone when no server answers or it is already current', async () => {

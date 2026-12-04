@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { EVENT_NAMES, MIN_DESKTOP_VERSION, type MethodName, type Params, type RequestFrame, type ResponseFrame, type Result } from "@chaeyn/maru-protocol";
+import { resumeQueuedUpdate, updateJoinedDevices } from "../devices/update.js";
 import { serverVersion } from "../release/version.js";
 import type { SelfUpdate } from "../release/update.js";
 import { addAccount, listAccounts, removeAccount, renameAccount, testAccount, type AccountLog } from "../accounts/accounts.js";
@@ -367,6 +368,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
         throw new MethodError("forbidden", "version comes from a joined device");
       }
       recordDeviceVersion(db, caller.id, params.version);
+      resumeQueuedUpdate(db, caller.id);
     }
     if (params.events !== undefined && caller.connection !== undefined) {
       caller.connection.events = new Set(params.events);
@@ -617,6 +619,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     refuseUnlessPerson(db, caller);
     if (selfUpdate === undefined) throw new MethodError("unavailable", "this server cannot update itself");
     return selfUpdate(params.version);
+  },
+  "devices.update": ({ db }, caller, params) => {
+    refuseUnlessPerson(db, caller);
+    return updateJoinedDevices(db, params);
   },
   "desktop.list": (services) => listDesktopSessions(services),
   "desktop.start": (services, _caller, params) => startDesktopSession(services, params),

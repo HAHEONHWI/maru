@@ -129,6 +129,8 @@ import { DEVICE_WORK_METHODS } from "./device-work.js";
 import { execParams, execResult } from "./exec.js";
 import { array, boolean, integer, jsonValue, nullable, object, oneOf, string, tagged, type Infer, type Schema } from "./schema.js";
 
+export const DEVICE_UPDATE_STATES = ["started", "current", "busy", "queued", "old", "failed"] as const;
+
 const empty = object({});
 const watermark = { eventSeq: seq };
 const documentRevision = object({
@@ -245,6 +247,17 @@ export const METHODS = {
   "server.update": {
     params: object({ version: releaseVersion }),
     result: object({ from: releaseVersion, to: releaseVersion }),
+  },
+  "devices.update": {
+    params: object({ version: releaseVersion }, { device: id }),
+    result: object({
+      devices: array(
+        object(
+          { device: id, name: string({ min: 1, max: 200 }), state: oneOf(DEVICE_UPDATE_STATES) },
+          { workers: integer({ min: 1 }), message: string({ max: 2000 }) },
+        ),
+      ),
+    }),
   },
 
   "bot.list": {

@@ -15,7 +15,7 @@ This spec covers the server and the protocol. The Settings → Devices rows are 
 
 ### Machine id
 
-- `devices.machine_id TEXT` (migration 54), nullable, indexed. It is not unique: the app, the daemon, and an older app record of the same computer share it.
+- `devices.machine_id TEXT` (migration 55), nullable, indexed. It is not unique: the app, the daemon, and an older app record of the same computer share it.
 - The id is `sha256("maru-machine-id:" + raw)` in lowercase hex, 64 characters. `raw` is `IOPlatformUUID` on macOS, `MachineGuid` on Windows, and `/etc/machine-id` (or the dbus copy) on Linux. The raw value never leaves the computer. `readMachineId()` in `packages/runner` returns it, or null when the platform gives nothing.
 - A joined daemon sends `machine.report { machineId, version }` after every `hello`, next to `features.report`. The desktop app sends the same call after `app.version`, only to a server that lists `machine.report`. The primary writes its own id on its own row at start.
 - `machine.report` is a separate method so a daemon that reports to an older primary never loses `deviceRequests` to a rejected `features.report`. An older primary answers `unknown_method` and the daemon ignores it. A client record and a joined record can report; `ssh` and revoked records cannot.

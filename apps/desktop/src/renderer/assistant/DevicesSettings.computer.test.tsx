@@ -50,6 +50,7 @@ const NEEDS_GRANT: DeviceComputer = {
   pinned: true,
   accessibility: 'granted',
   screenRecording: 'denied',
+  reason: null,
 }
 
 const NO_DRIVER: DeviceComputer = { ...NEEDS_GRANT, installed: false, version: null }
@@ -141,6 +142,25 @@ describe('computer use on a device row', () => {
     const calls = computer.mock.calls.length
     fireEvent.click(within(row).getByRole('button', { name: 'Check again' }))
     await waitFor(() => expect(computer.mock.calls.length).toBe(calls + 1))
+  })
+
+  it('shows that cua-driver is installing in the background, and why it failed, on a Mac that has none yet', async () => {
+    connectedTo(['device.list', 'computer.status', 'computer.grant'])
+    const installing: DeviceComputer = {
+      ...NO_DRIVER,
+      reason: 'Installing cua-driver 0.62.1 in the background.',
+    }
+    const failed: DeviceComputer = {
+      ...NO_DRIVER,
+      reason: 'The cua-driver 0.62.1 installer exited with code 22.',
+    }
+    const { api } = devicesApi({ home: [installing], mac: [failed] })
+    const view = open(api)
+    expect(await view.findByText('Installing cua-driver 0.62.1 in the background.')).toBeTruthy()
+    expect(
+      await view.findByText('The cua-driver 0.62.1 installer exited with code 22.'),
+    ).toBeTruthy()
+    expect(view.queryByRole('button', { name: /Grant/ })).toBeNull()
   })
 
   it('asks an older Maru Server nothing and shows no computer row or raw error', async () => {
