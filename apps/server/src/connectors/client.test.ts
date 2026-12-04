@@ -455,6 +455,9 @@ describe("calls and refresh", () => {
     gate.current = "open";
     await testConnection(db, secrets, client, "call-1", T0);
     gate.current = "forbidden";
+    const brief = await callConnection(db, secrets, client, "call-1", "echo", {}, T0);
+    expect(brief).toMatchObject({ ok: false, state: "connected" });
+    await callConnection(db, secrets, client, "call-1", "echo", {}, T0);
     const broken = await callConnection(db, secrets, client, "call-1", "echo", {}, T0);
     expect(broken).toEqual({ ok: false, state: "error", message: sentence("error") });
     const errorHits = fixture.requests;
