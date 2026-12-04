@@ -6,7 +6,7 @@
 
 ## Goal
 
-Desktop and server ship as one version, `MAJOR.MINOR.PATCH`, from one tag. On the 0.x line a bug fix bumps PATCH and a feature or a data-format change bumps MINOR. `1.0.0` is a separate decision. The public line restarts at `0.1.0` on a new feed path. An install that is below the feed's floor must update before the app can be used. A desktop and a server that disagree on the minimum version say which side to update.
+Desktop and server ship as one version from one tag. Since issue #1397 it is a date version, `YYYYMMDD.N.0`, shown as `YYYYMMDD.N` ([ADR 0028](../adr/0028-date-versions.md)); the 0.x line ended at `0.2.5`. The 0.x public line started at `0.1.0` on a new feed path. An install that is below the feed's floor must update before the app can be used. A desktop and a server that disagree on the minimum version say which side to update.
 
 ## Scope
 
@@ -26,9 +26,9 @@ Desktop and server ship as one version, `MAJOR.MINOR.PATCH`, from one tag. On th
 
 `maru --version` and `maru -v` print the server's release version and exit 0. That is the stamp in `apps/server/release-version`, which `install.sh --server` and the Beta build write. Without the stamp it is the `apps/server/package.json` version as `X.Y.Z-beta.0` (spec 0007), and `MIN_SERVER_VERSION` is `0.1.0-beta.0` so such a server still connects. `GET /healthz` on the primary and on a joined daemon adds `version` next to `ok` and `protocol`. `maru doctor` accepts that field and still accepts a body that omits it.
 
-release-please runs only when the maintainer starts it: Actions, release-please, Run workflow, with an optional `version` input (`X.Y.Z`) that is passed as `release-as`. An empty input lets release-please compute the version from the commits. A value that is not `X.Y.Z` or not newer than the latest stable release fails the run (`scripts/release-version.mjs`). The run closes an open release PR and opens a new one, so no release PR exists between releases. A push to `main` starts the workflow only when it changes `.release-please-manifest.json`, which is the merge of the release PR; that run tags the release and dispatches `desktop-build`. A `publish` input that releases without a PR is not offered, because the version files and `CHANGELOG.md` are written by the release PR.
+release-please runs only when the maintainer starts it: Actions, release-please, Run workflow, with an optional `version` input (`YYYYMMDD.N.0`). An empty input takes today's date in Asia/Seoul and `N` one past today's last stable release (`scripts/release-version.mjs --next`). The version is passed as `release-as`; release-please no longer computes it from the commits. A value that is not a date version or not newer than the latest stable release fails the run. The run rewrites the new `CHANGELOG.md` heading on the release PR to the short form, and after the merge it titles the GitHub release with the short form. The run closes an open release PR and opens a new one, so no release PR exists between releases. A push to `main` starts the workflow only when it changes `.release-please-manifest.json`, which is the merge of the release PR; that run tags the release and dispatches `desktop-build`. A `publish` input that releases without a PR is not offered, because the version files and `CHANGELOG.md` are written by the release PR.
 
-release-please `extra-files` include `apps/server/package.json` `$.version`, the matching `package-lock.json` entry, and the server's `@chaeyn/maru-memory-import` dependency so the shared packages stay on one number. The floor file `release-floor.json` is not rewritten by the workflow. A release body line `minSupported: X.Y.Z` overrides it for that publish only.
+release-please `extra-files` include `apps/server/package.json` `$.version`, the matching `package-lock.json` entry, and the server's `@chaeyn/maru-memory-import` dependency so the shared packages stay on one number. The floor file `release-floor.json` is not rewritten by the workflow. A release body line `minSupported: YYYYMMDD.N.0` overrides it for that publish only.
 
 ## Peer check
 
@@ -63,7 +63,7 @@ When both sides are too old, the desktop sentence comes first. The status is the
 
 `release-floor.json` is `0.1.0-beta.1`, so a `0.1.0-beta.N` app is at or above the floor of `0.1.0` and sees it as an optional update, not a forced one.
 
-A stable publish also copies its build, `support.json`, and updater files into the Beta feed when it is empty or holds an older version (`scripts/desktop-channel-version.mjs behind <version>`, checked before any upload). A Beta app, and a server on `MARU_CHANNEL=beta`, then sees the stable release as its update. A Beta feed already on the next minor keeps its own build. The next Beta build numbers from the next minor (`0.2.0-beta.1`) because the stable feed is no longer empty.
+A stable publish also copies its build, `support.json`, and updater files into the Beta feed when it is empty or holds an older version (`scripts/desktop-channel-version.mjs behind <version>`, checked before any upload). A Beta app, and a server on `MARU_CHANNEL=beta`, then sees the stable release as its update. A Beta feed already past that release keeps its own build. The next Beta of the same day takes the next `N` (`20261204.1.0-beta.1` after `20261204.0.0`).
 
 | Running version | Gate |
 |---|---|

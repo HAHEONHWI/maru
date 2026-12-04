@@ -65,34 +65,34 @@ This section and the two below describe what the maintainer does to ship a build
 The release-day order for v0.1.0, and the checklist for every release after it, is [docs/releasing.md](docs/releasing.md).
 
 Releases are cut on demand, usually when a milestone is done or a fix needs to ship.
-To start one, run the `release-please` workflow from the Actions tab (Run workflow, enter
-the version or leave it empty) or `gh workflow run release-please.yml [-f version=X.Y.Z]`. It opens or refreshes the release PR from the
+To start one, run the `release-please` workflow from the Actions tab (Run workflow, leave
+the version empty) or `gh workflow run release-please.yml`. It opens or refreshes the release PR from the
 Conventional Commits on `main`; ordinary merges to `main` do not open release PRs.
-Versions stay on the `0.x` line while pre-1.0: `feat` bumps minor, `fix` bumps patch.
-Merging the release PR tags `vX.Y.Z` and updates `CHANGELOG.md`.
+Versions are date versions ([ADR 0028](docs/adr/0028-date-versions.md)): `YYYYMMDD.N.0`,
+shown as `YYYYMMDD.N`, with the date in Asia/Seoul and `N` counting that day's releases from 0.
+Merging the release PR tags `vYYYYMMDD.N.0` and updates `CHANGELOG.md`.
 The same PR also bumps workspace `package.json` / `package-lock.json` versions
 (`apps/desktop`, `packages/memory-import`, `apps/server`, and the server's
 `@chaeyn/maru-memory-import` dependency) via
 `extra-files` in `release-please-config.json`, so electron-builder asset names
 match the tag.
-Ship `1.0.0` only by explicit decision (run the workflow with version `1.0.0`).
 
 ### Desktop update channels
 
 Maru follows the common Electron-style channel split. release-please only
-produces Stable `X.Y.Z` tags. Opt-in feeds use SemVer prerelease labels:
+produces Stable `YYYYMMDD.N.0` tags. Opt-in feeds use SemVer prerelease labels:
 
 | Channel | Version | Feed | Workflow |
 |---|---|---|---|
-| Stable | `X.Y.Z` | `desktop/0/latest` | `desktop-build` on a release tag |
-| Beta | `<base>-beta.N` (base: next minor, or next patch once Stable shipped it) | `desktop/0/beta` | `desktop-beta-build` (manual dispatch) |
+| Stable | `YYYYMMDD.N.0` | `desktop/0/latest` | `desktop-build` on a release tag |
+| Beta | `YYYYMMDD.N.0-beta.K` (`N`: one past that day's last Stable) | `desktop/0/beta` | `desktop-beta-build` (manual dispatch) |
 
-At the same base version, SemVer orders `X.Y.Z-beta.N` < `X.Y.Z`. The in-app
+At the same base version, SemVer orders `YYYYMMDD.N.0-beta.K` < `YYYYMMDD.N.0`. The in-app
 updater keeps `allowDowngrade=false`, so Beta never installs an older Stable.
 Settings → Updates offers Stable / Beta. `install.sh` accepts
 `MARU_CHANNEL=stable|beta`. Each publish writes `support.json` next to `latest-mac.yml`.
 `minSupported` comes from `release-floor.json` unless that release's body has a
-line `minSupported: X.Y.Z`, which applies to that publish only.
+line `minSupported: YYYYMMDD.N.0`, which applies to that publish only.
 Details: [docs/specs/0014-desktop-auto-update.md](docs/specs/0014-desktop-auto-update.md)
 and [docs/specs/0045-shared-release.md](docs/specs/0045-shared-release.md).
 

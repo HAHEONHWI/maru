@@ -1,8 +1,30 @@
 # Releasing
 
-The public line is `0.1.0`. Desktop and server share one version. The stable feed is
+Desktop and server share one version, a date version
+([ADR 0028](adr/0028-date-versions.md)). The stable feed is
 `https://releases.maru.chaeyn.com/desktop/0/latest/`. This page is the order the
 maintainer follows. It does not create a tag or a release, or upload artifacts by itself.
+
+## Version numbers
+
+| | Stored (package.json, tag, feeds) | Shown (app, site, release title, CHANGELOG) |
+|---|---|---|
+| Stable | `20261204.0.0`, tag `v20261204.0.0` | `20261204.0` |
+| Beta | `20261204.1.0-beta.2` | `20261204.1-beta.2` |
+
+- `YYYYMMDD` is the release date in Asia/Seoul. `N` counts the stable releases of
+  that day from 0: the second stable release of a day is `N + 1`.
+- A Beta takes the `N` after the newest stable release of its day, and `K` counts
+  its builds from 1. A Beta after `20261204.0.0` is `20261204.1.0-beta.1`.
+- `scripts/release-version.mjs` computes the stable number and shows the short form
+  (`--display`). `displayVersion` in `@chaeyn/maru-protocol` does the same in the
+  app and the server.
+- The first date release is `20261204.0`, or the date it ships with `N` = 0.
+
+The switch from `0.2.5` is one way. `20261204.0.0` is newer than every `0.x`
+version, so installed `0.2.5` apps and servers update to it on their own. A `0.x`
+version can never be published again: electron-updater does not install a lower
+version, and both version scripts refuse anything but a date version.
 
 `v0.1.0` is the first GitHub release. There are no older releases or tags.
 `.release-please-manifest.json` is already `0.1.0`. `bootstrap-sha` in
@@ -61,7 +83,7 @@ to R2.
    checks need the signed build: an unsigned app does not update itself, and
    Keychain asks again after each rebuild. A `ditto` install from a local file
    carries no quarantine flag, so Gatekeeper does not ask for notarization.
-   `--version X.Y.Z-local.N` builds an older version for the run only (the
+   `--version 20261203.0.0-local.1` builds an older version for the run only (the
    `package.json` change is put back), so the installed app sees the published
    Beta or stable as an update and you can watch it update.
 
@@ -85,13 +107,14 @@ The landing page is `apps/web`, served at `https://maru.chaeyn.com`. It must sho
 the version being released before that stable is published, never after. Do this
 before the first step of "Promote a Beta to v0.1.0" or "Every later release".
 
-1. Set the version in `apps/web/version.txt` and in `apps/web/index.html`: the
-   release notes link and label in the hero, the roadmap heading, and the footer.
-   Search the page for the previous version to find every place. A script test
+1. Set the short version (`20261204.0`) in `apps/web/version.txt` and in
+   `apps/web/index.html`: the release notes link (`releases/tag/v20261204.0.0`) and
+   label (`20261204.0 release notes`) in the hero, the roadmap, and the footer
+   (`Maru 20261204.0`). Search the page for the previous version to find every place. A script test
    fails when `index.html` and `version.txt` disagree. The version text is not
    generated at build time: the site is deployed before the release-please pull
    request bumps the app version, so no build input names the new version yet.
-2. Write the "what's new" copy from the `## [X.Y.Z]` section of `CHANGELOG.md`.
+2. Write the "what's new" copy from the `## [YYYYMMDD.N]` section of `CHANGELOG.md`.
    Check that the install command, the license text (Apache-2.0), and the
    download links still match the release, and that nothing names a removed
    channel or Discord.
@@ -103,13 +126,14 @@ before the first step of "Promote a Beta to v0.1.0" or "Every later release".
    never deletes; the bucket also holds the release feeds.
 
    The Worker caches HTML for five minutes and other assets for an hour.
-4. Open `https://maru.chaeyn.com` and check that it shows `X.Y.Z`, the new notes,
+4. Open `https://maru.chaeyn.com` and check that it shows `YYYYMMDD.N`, the new notes,
    and working links. Do not publish the stable until it does.
 
    `desktop-build` enforces this on a stable tag. Its first step after the tag
-   check runs `node scripts/check-site-version.mjs vX.Y.Z`, which reads
+   check runs `node scripts/check-site-version.mjs vYYYYMMDD.N.0`, which reads
    `https://maru.chaeyn.com/version.txt` and stops the job, before anything is
-   built or uploaded, when the live site shows another version. Deploy the site,
+   built or uploaded, when the live site does not show the short form
+   `YYYYMMDD.N`. Deploy the site,
    then re-run `desktop-build` on the tag. The GitHub release is already public at
    that point; the update feeds are not written until the gate passes.
 
@@ -211,23 +235,26 @@ was not built fails the job.
 First update the site (previous section). The stable is not published until the live
 page shows this version.
 
-Release notes: put a short `## What's new in X.Y.Z` list at the top of the GitHub
-release body, above the `## [X.Y.Z]` changelog that release-please writes. The update
+Release notes: put a short `## What's new in YYYYMMDD.N` list at the top of the GitHub
+release body, above the `## [YYYYMMDD.N]` changelog that release-please writes. The update
 feeds (`support.json` `notes`) take only that list, or the whole body when there is
 none. `desktop-build` reads the body when it runs. Editing the release later runs
-`Feed notes`, which rewrites `notes` in `desktop/vX.Y.Z/` and in each channel feed
+`Feed notes`, which rewrites `notes` in `desktop/vYYYYMMDD.N.0/` and in each channel feed
 that serves that version.
 
 1. Open the release pull request. In GitHub go to Actions, then release-please, then Run
-   workflow, and enter the version (`X.Y.Z`) or leave it empty. Empty means
-   release-please computes it from the commits since the last release. A value is passed as
+   workflow, and leave the version empty. Empty means today's date in Asia/Seoul with `N`
+   one past today's last stable release (`node scripts/release-version.mjs --next
+   --latest <tag>` prints it). A value (`YYYYMMDD.N.0`) overrides it. Either is passed as
    `release-as`, so no `Release-As` commit is needed. The run refuses a value that is not
-   `X.Y.Z` or is not newer than the latest stable release. It closes any release pull
-   request that is still open and opens a fresh one with the chosen version and the
-   `CHANGELOG.md` entry. From a terminal:
-   `gh workflow run release-please.yml -f version=0.2.2`. Merges to `main` do not open or
-   refresh a release pull request.
-2. Merge the release-please pull request. That tags `vX.Y.Z`, updates `CHANGELOG.md`,
+   a date version or is not newer than the latest stable release. It closes any release
+   pull request that is still open, opens a fresh one with the chosen version and the
+   `CHANGELOG.md` entry, and rewrites that entry's heading to the short form. From a
+   terminal: `gh workflow run release-please.yml`. Merges to `main` do not open or
+   refresh a release pull request. Run it on the day the release ships: the date is the
+   day the pull request was opened.
+2. Merge the release-please pull request. That tags `vYYYYMMDD.N.0`, titles the GitHub
+   release `YYYYMMDD.N`, updates `CHANGELOG.md`,
    and keeps the desktop, server, and memory-import versions on the same number.
    The merge changes `.release-please-manifest.json`, and that file is the only path
    that starts the workflow on a push, so the tag and the `desktop-build` dispatch still follow the merge.
@@ -235,15 +262,16 @@ that serves that version.
    secret fails the job.
 4. Set `minSupported` when an older install must update before it can be used.
    Change `release-floor.json` on `main` before the build, or put one line
-   `minSupported: X.Y.Z` in that release's body. The body line applies to that
+   `minSupported: YYYYMMDD.N.0` in that release's body. The body line applies to that
    publish only.
-5. Smoke test the same checks as v0.1.0, with the version you just built. To see
+5. Smoke test the same checks as v0.1.0, with the version you just built. `maru --version`
+   and the app's About panel show the short form, `YYYYMMDD.N`. To see
    the forced screen, package a build with `npm run dist:mac -w @chaeyn/maru-desktop`
    and `-c.publish.url` pointed at a scratch feed you control, never `desktop/0/*`,
    and raise `minSupported` there above the installed version.
 6. Publish is the R2 upload from the green `desktop-build` job. Confirm
    `desktop/0/latest/support.json` and the zip that `latest-mac.yml` names in
-   `desktop/vX.Y.Z/`.
+   `desktop/vYYYYMMDD.N.0/`.
 7. Check `install.sh` and `llms.txt` (next section).
 
 Installed apps and servers read the feed every 30 minutes. The update button in the
@@ -256,7 +284,7 @@ updated by hand, and the app shows a banner until both sides match.
 
 Beta stays manual: `desktop-beta-build`. It does not write the stable feed, and it
 skips the build when no desktop or server source changed since the last Beta (see
-"How to check a change"). By default it numbers the build from the feeds (`scripts/desktop-channel-version.mjs beta`). Its `version` input sets the number instead, for example `0.2.1-beta.1` for a patch line; the job refuses a value that is not `X.Y.Z-beta.N` or is not newer than every version in the Beta and stable feeds. `desktop-beta-build` also packs the server source of
+"How to check a change"). By default it numbers the build from today's date and the feeds (`scripts/desktop-channel-version.mjs beta`, see "Version numbers"). Its `version` input sets the number instead, for example `20261204.1.0-beta.1`; the job refuses a value that is not `YYYYMMDD.N.0-beta.K` or is not newer than every version in the Beta and stable feeds. `desktop-beta-build` also packs the server source of
 the built commit (`scripts/pack-server-source.sh`) and publishes it before the Beta
 `support.json` that names it with its SHA-256. After a Beta publish, confirm that
 `desktop/0/beta/support.json` has `serverArchive` and that the archive downloads. A dispatch without Apple secrets still packages an
@@ -308,9 +336,9 @@ To check them after a release (the Worker caches for up to five minutes):
 ```sh
 curl -fsSL https://maru.chaeyn.com/install.sh | head
 curl -fsSL https://maru.chaeyn.com/install.sh | shasum -a 256
-git show vX.Y.Z:scripts/install.sh | shasum -a 256
+git show vYYYYMMDD.N.0:scripts/install.sh | shasum -a 256
 curl -fsSL https://maru.chaeyn.com/llms.txt | shasum -a 256
-git show vX.Y.Z:llms.txt | shasum -a 256
+git show vYYYYMMDD.N.0:llms.txt | shasum -a 256
 ```
 
 Each pair of sums must match. On Linux, `sha256sum` does the same as `shasum -a 256`.

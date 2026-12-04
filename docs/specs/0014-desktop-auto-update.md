@@ -75,44 +75,32 @@ next save writes `beta`. `allowDowngrade` stays false, so an install that runs a
 Nightly build waits on Beta until a Beta or Stable build is newer. The old
 objects stay on R2 until someone deletes them by hand.
 
-#### Prerelease base
+#### Prerelease version
 
-`scripts/desktop-channel-version.mjs` picks `<base>` before the build:
+Versions are date versions ([ADR 0028](../adr/0028-date-versions.md)).
+`scripts/desktop-channel-version.mjs` picks the Beta version before the build:
 
-1. Start from the next minor of `apps/desktop/package.json` (`0.1.0` → `0.2.0`).
-2. Read the Stable feed `desktop/0/latest/`. For every base published there,
-   take its next patch (Stable `0.1.0` → `0.1.1`).
-3. `<base>` is the highest of these.
+1. The day is today's date in Asia/Seoul, `YYYYMMDD`.
+2. Read the Stable feed `desktop/0/latest/`. `N` is one past the newest stable
+   release of that day, or `0` when none shipped that day.
+3. Read the Beta feed. `K` is one past the newest Beta of `YYYYMMDD.N.0`, or `1`.
 
-So Beta continues as `0.2.0-beta.2` until Stable `0.2.0` ships, then moves to
-`0.2.1-beta.1`. When release-please bumps the package to `0.2.0`, the floor
-becomes `0.3.0` and Beta follows it. Because each step only raises the base, a
-Beta is always newer than every Stable already shipped.
+The result is `YYYYMMDD.N.0-beta.K`. A Beta after a stable release of the same
+day takes the next `N`, so a Beta is always newer than every Stable already
+shipped, and the Stable release of that `N` is newer than its Betas.
 
 A Beta dispatch can set the version with the `version` input
-(`desktop-channel-version.mjs beta --version X.Y.Z-beta.N`), for example a
-`0.2.1-beta.1` patch line after release-please moved the package to `0.2.0`.
-The script refuses a value that is not a Beta version or is not newer than
-every version in the Beta and Stable feeds, so installed apps still update.
-
-#### Prerelease build number
-
-`<n>` counts builds of one base version on one channel. The script reads the
-channel feed's `latest-mac.yml`:
-
-- A published version with the same base and channel gives `n + 1`, so `n`
-  never goes down within a base and installed apps keep updating.
-- A different base, or a clean HTTP 404, gives `1`. The first
-  `0.2.1` Beta is `0.2.1-beta.1`.
-- Any other response on any feed it reads, the channel's own or a more stable
-  one (network error, 5xx, a feed without `version:`, or a channel feed base
-  newer than the one being built) fails the job instead of guessing.
+(`desktop-channel-version.mjs beta --version YYYYMMDD.N.0-beta.K`). The script
+refuses a value that is not a dated Beta version or is not newer than every
+version in the Beta and Stable feeds, so installed apps still update. Any other
+response on a feed it reads (network error, 5xx, a feed without `version:`, or a
+Beta feed newer than the version being built) fails the job instead of guessing.
 
 The workflow `run_number` only appears in the job log.
 
 #### SemVer prerelease ordering
 
-At the same `X.Y.Z` base, SemVer orders `X.Y.Z-beta.N` < `X.Y.Z`, so a Stable
+At the same `YYYYMMDD.N.0` base, SemVer orders `YYYYMMDD.N.0-beta.K` < `YYYYMMDD.N.0`, so a Stable
 release at that base is newer than every Beta. `allowDowngrade` stays false on
 both channels, so Beta → Stable never installs an older tagged build.
 
