@@ -29,6 +29,8 @@ export type SelfUpdateDeps = {
   readonly launch: (service: ServiceKind, script: string) => void;
   /** Runs `launch` after the answer is sent. */
   readonly later?: (fn: () => void) => void;
+  /** Workers this device still runs. A restart would end them, so a positive count refuses the update with `conflict`. */
+  readonly workers?: () => number;
 };
 
 export type ServiceKind = "systemd" | "launchd";
@@ -70,6 +72,13 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       throw new MethodError(
         "unavailable",
         "This server does not run as a user service, so it cannot restart itself. Run maru service install, or update it by hand.",
+      );
+    }
+    const workers = deps.workers?.() ?? 0;
+    if (workers > 0) {
+      throw new MethodError(
+        "conflict",
+        `busy: ${String(workers)} ${workers === 1 ? "Worker is" : "Workers are"} running here. Update after ${workers === 1 ? "it" : "they"} finish${workers === 1 ? "es" : ""}.`,
       );
     }
     if (busy)
@@ -210,6 +219,7 @@ export function systemSelfUpdate(options: {
   port: () => number;
   env: NodeJS.ProcessEnv;
   platform: NodeJS.Platform;
+  workers?: () => number;
 }): SelfUpdate {
   const here = resolve(dirname(fileURLToPath(import.meta.url)));
   return createSelfUpdate({
@@ -217,6 +227,7 @@ export function systemSelfUpdate(options: {
     serverDir: installedServerDir(here),
     service: runningService(options.platform, options.env),
     port: options.port,
+    ...(options.workers === undefined ? {} : { workers: options.workers }),
     runInstaller: (installer, env) =>
       runInstaller(installer, { ...options.env, ...env }),
     launch: (service, script) => {

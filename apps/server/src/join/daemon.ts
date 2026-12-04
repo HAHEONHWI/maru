@@ -77,6 +77,7 @@ import { reportOwnAgents } from "./agents.js";
 import { importFilesHandler } from "../import/agents/remote.js";
 import { usageRequestHandlers } from "../usage/device.js";
 import { createJoinWriter, type JoinWriter } from "./join-write.js";
+import { systemSelfUpdate, type SelfUpdate } from "../release/update.js";
 import { serverVersion } from "../release/version.js";
 
 export const SEQ_WRITE_MS = 1_000;
@@ -98,6 +99,7 @@ export interface JoinOptions {
   readonly watchTimer?: WorkerWatchTimer;
   readonly onJoinEvent?: (frame: EventFrame) => void;
   readonly deviceRequests?: DeviceRequestHandlers;
+  readonly selfUpdate?: SelfUpdate;
   readonly loadPty?: () => Promise<SpawnPty>;
   readonly exitProcess?: boolean;
   readonly desktopRun?: CommandRunner;
@@ -135,9 +137,21 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     logger.write("error", "join-save", { message });
   });
   let cache: SettingsCache | null = null;
+  let port = listenPort;
+  const selfUpdate =
+    options.selfUpdate ??
+    systemSelfUpdate({
+      current: serverVersion,
+      port: () => port,
+      env: process.env,
+      platform: options.platform ?? process.platform,
+      workers: () => countDeviceWorkers(db),
+    });
   let movedAway: MovedTo | null = null;
   const requests = createDeviceRequests({
     "device.ping": pingHandler(record.device),
+    "device.update": async (params) =>
+      selfUpdate(params.version),
     "import.files": importFilesHandler(runEnvOf(options.runEnv ?? process.env)),
     ...workerRequestHandlers({ db, dataDir: paths.root, runEnv: runEnvOf(options.runEnv ?? process.env) }),
     ...acpRequestHandlers({ db, runEnv: runEnvOf(options.runEnv ?? process.env) }),
@@ -256,7 +270,6 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     schemaVersion: SCHEMA_VERSION,
     startedAt: new Date().toISOString(),
   };
-  let port = listenPort;
   const status = (): DaemonStatus => ({
     ...base,
     port,

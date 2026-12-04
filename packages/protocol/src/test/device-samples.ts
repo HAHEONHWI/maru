@@ -14,6 +14,11 @@ export const DEVICE_REQUEST_SAMPLES: DeviceRequestSamples = {
     part: [{ index: 0 }],
     result: [{ device: "dev-1", time: "2026-01-02T03:04:05.000Z" }],
   },
+  "device.update": {
+    params: [{ version: "0.2.5" }, { version: "0.2.5-beta.1" }],
+    part: [{}],
+    result: [{ from: "0.2.3-beta.2", to: "0.2.5-beta.1" }],
+  },
   "import.files": {
     params: [
       { source: "codex", from: "/work/test-box/.codex" },
