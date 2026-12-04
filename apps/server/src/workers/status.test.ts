@@ -111,3 +111,23 @@ describe("nextWorkerStatus", () => {
     expect(nextWorkerStatus(input)).toBe(expected);
   });
 });
+
+describe("nextWorkerStatus on a stall", () => {
+  it("marks a running worker stale once it stalls", () => {
+    expect(nextWorkerStatus(makeFacts({ status: "running", run: "running", stalled: true }))).toBe("stale");
+  });
+
+  it("puts a stale worker back to running when it moves again", () => {
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "running", stalled: false }))).toBe("running");
+  });
+
+  it("keeps a stale worker stale while it stays quiet and ends it when the turn ends", () => {
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "running", stalled: true }))).toBeNull();
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "running", stalled: false, turnEnded: true }))).toBe("done");
+  });
+
+  it("fails a stale worker whose run failed", () => {
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "failed", stalled: true }))).toBe("failed");
+  });
+});
+

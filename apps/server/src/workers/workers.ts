@@ -55,6 +55,7 @@ export interface WorkerPatch {
   readonly tmux?: string | null;
   readonly capabilities?: Worker["capabilities"];
   readonly stopRequested?: false;
+  readonly stalled?: true;
 }
 
 interface Begun {
@@ -294,7 +295,7 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
   const worker = readRequired(db, params.id);
   writeStartedStep(db, worker, owner.turnId, now);
   appendEvent(db, { type: "worker", ref: worker.id, createdAt: now });
-  if (noticeKind(worker.status) !== null) appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
+  if (worker.status !== "stale" && noticeKind(worker.status) !== null) appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
   return { worker, start: ENDED.has(worker.status) ? { conversationId: worker.conversation, prompt: endedLine(worker) } : null };
 }
 
@@ -347,8 +348,11 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
   const worker = readRequired(db, current.id);
   let start: Begun["start"] = null;
   if (status !== current.status && !quiet) {
-    if (noticeKind(status) !== null) appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
-    if (ENDED.has(status) && !ENDED.has(current.status)) start = { conversationId: worker.conversation, prompt: endedLine(worker) };
+    const stalled = status === "stale" && patch.stalled === true;
+    if (stalled || (status !== "stale" && noticeKind(status) !== null)) {
+      appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
+    }
+    if ((stalled || ENDED.has(status)) && !ENDED.has(current.status)) start = { conversationId: worker.conversation, prompt: endedLine(worker) };
   }
   return { worker, start };
 }
@@ -483,14 +487,16 @@ function boolBit(value: boolean): number {
 }
 
 function noticeKind(status: string): "worker" | "failed" | "input" | null {
-  if (status === "done" || status === "cancelled") return "worker";
+  if (status === "done" || status === "cancelled" || status === "stale") return "worker";
   if (status === "failed") return "failed";
   if (status === "needs-input") return "input";
   return null;
 }
 
 function endedLine(worker: Worker): string {
-  return `Worker ${worker.id} ${worker.status}. ${worker.title}`;
+  if (worker.status === "stale") return `Worker ${worker.id} has made no progress for a while and may be stuck. ${worker.title}`;
+  const error = worker.status === "failed" && worker.progress !== null ? ` ${worker.progress}` : "";
+  return `Worker ${worker.id} ${worker.status}. ${worker.title}${error}`;
 }
 
 function messageSeq(db: DatabaseSync, conversationId: string): number {
