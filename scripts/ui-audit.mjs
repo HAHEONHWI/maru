@@ -125,6 +125,11 @@ export const STATES = [
   { id: "chat-handoff-auto", scenario: "handoff-auto", enter: null, reveal: ".system-line-handoff" },
   { id: "chat-handoff-counting", scenario: "handoff-counting", enter: null, reveal: ".handoff-route" },
   { id: "chat-handoff-keep", scenario: "handoff-keep", enter: null, reveal: ".handoff-route" },
+  { id: "quick-chat-empty", scenario: "quick-empty", enter: ["quick-chat"] },
+  { id: "quick-chat-exchange", scenario: "quick-exchange", enter: ["quick-chat"] },
+  { id: "quick-chat-refused", scenario: "quick-refused", enter: ["quick-chat"] },
+  { id: "quick-chat-outdated", scenario: "quick-outdated", enter: ["quick-chat"] },
+  { id: "quick-chat-korean", scenario: "quick-korean", enter: ["quick-chat"] },
   {
     id: "bot-info-rail-long-routines",
     scenario: "long-routines",
@@ -1236,6 +1241,11 @@ export const SCENARIOS = {
   "handoff-auto": { messages: 0, query: { fakeHandoff: "auto" } },
   "handoff-counting": { messages: 0, query: { fakeHandoff: "counting" } },
   "handoff-keep": { messages: 0, query: { fakeHandoff: "keep" } },
+  "quick-empty": { messages: 0, query: { fakeQuick: "empty" } },
+  "quick-exchange": { messages: 0, query: { fakeQuick: "exchange" } },
+  "quick-refused": { messages: 0, query: { fakeQuick: "refused" } },
+  "quick-outdated": { messages: 0, query: { fakeQuick: "outdated" } },
+  "quick-korean": { messages: 0, query: { fakeQuick: "korean" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "update-downloading": { messages: 0, query: { fakeUpdate: "downloading" } },
   "update-server-behind": {
@@ -2979,6 +2989,24 @@ export async function enterState(action, arg, mac) {
       send.click();
       await wait(() => document.querySelector(".toast[data-tone='error']"), "live failure toast");
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "quick-chat") {
+    const toggle = await wait(
+      () => document.querySelector('.titlebar [aria-controls="quick-chat-pane"]'),
+      "quick chat toggle",
+    );
+    if (toggle.getAttribute("aria-pressed") !== "true") {
+      toggle.click();
+    }
+    await wait(
+      () =>
+        document.querySelector(
+          "#quick-chat-pane .quick-chat-empty, #quick-chat-pane .quick-chat-message, #quick-chat-pane .update-needed",
+        ),
+      "quick chat pane content",
+    );
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

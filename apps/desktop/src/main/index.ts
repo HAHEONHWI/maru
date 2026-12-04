@@ -80,6 +80,8 @@ import { createSoulService } from './server/soul'
 import { registerSoulIpc } from './server/soul-ipc'
 import { createHandoffService } from './server/handoff'
 import { registerHandoffIpc } from './server/handoff-ipc'
+import { createQuickService } from './server/quick'
+import { registerQuickIpc } from './server/quick-ipc'
 import { registerSecretsIpc } from './server/secrets-ipc'
 import { createServerDevicesService } from './server/devices'
 import { registerLinuxDesktopIpc } from './server/linux-desktop-ipc'
@@ -606,6 +608,12 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     service: createHandoffService(maruServerAccountSource(maruServer)),
   })
+  const quickService = createQuickService(maruServerAccountSource(maruServer))
+  const stopQuickIpc = registerQuickIpc({
+    ipc: ipcMain,
+    service: quickService,
+    getWindow: () => mainWindow,
+  })
   const stopSecretsIpc = registerSecretsIpc({
     ipc: ipcMain,
     source: maruServerAccountSource(maruServer),
@@ -613,6 +621,8 @@ async function runApp(): Promise<void> {
   })
   app.on('will-quit', () => {
     stopSecretsIpc()
+    stopQuickIpc()
+    quickService.stopService()
     stopVaultIpc()
     stopSoulIpc()
     stopHandoffIpc()

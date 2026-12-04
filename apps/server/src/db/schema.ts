@@ -2,7 +2,7 @@ const SHIPPED_MESSAGE_KINDS = ["user", "assistant", "step", "event", "card", "pr
 export const MESSAGE_KINDS = [...SHIPPED_MESSAGE_KINDS, "connect"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
-export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker"] as const;
+export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker", "quick"] as const;
 export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
 
 export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as const;
@@ -1188,6 +1188,78 @@ UPDATE OR IGNORE settings SET key = 'engine.grok.' || substr(key, 15) WHERE key 
 DELETE FROM settings WHERE key LIKE 'engine.cursor.%';
 `;
 
+const QUICK_CONVERSATION_SQL = `
+CREATE TABLE conversations_quick (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL CHECK (kind IN ('main', 'briefing', 'team', 'worker', 'quick')),
+  title TEXT,
+  model_override TEXT,
+  effort TEXT,
+  permission_mode TEXT CHECK (
+    permission_mode IS NULL OR permission_mode IN ('read-only', 'guarded', 'workspace', 'full')
+  ),
+  context_summary TEXT,
+  summarized_through_seq INTEGER CHECK (
+    summarized_through_seq IS NULL OR summarized_through_seq > 0
+  ),
+  read_through_seq INTEGER NOT NULL DEFAULT 0 CHECK (read_through_seq >= 0),
+  unread_count INTEGER NOT NULL DEFAULT 0 CHECK (unread_count >= 0),
+  created_at TEXT NOT NULL
+);
+
+INSERT INTO conversations_quick (
+  id, bot_id, kind, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+)
+SELECT
+  id, bot_id, kind, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+FROM conversations;
+
+DROP TABLE conversations;
+ALTER TABLE conversations_quick RENAME TO conversations;
+
+CREATE UNIQUE INDEX conversations_one_main
+  ON conversations (bot_id)
+  WHERE kind = 'main';
+
+CREATE UNIQUE INDEX conversations_one_briefing
+  ON conversations (bot_id)
+  WHERE kind = 'briefing';
+
+CREATE UNIQUE INDEX conversations_one_quick
+  ON conversations (bot_id)
+  WHERE kind = 'quick';
+
+DROP TRIGGER messages_fts_insert;
+DROP TRIGGER messages_fts_delete;
+DROP TRIGGER messages_fts_update;
+
+CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages
+WHEN (SELECT kind FROM conversations WHERE id = new.conversation_id) IS NOT 'quick'
+BEGIN
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages
+WHEN (SELECT kind FROM conversations WHERE id = old.conversation_id) IS NOT 'quick'
+BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages
+WHEN (SELECT kind FROM conversations WHERE id = new.conversation_id) IS NOT 'quick'
+BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1473,6 +1545,12 @@ export const MIGRATIONS: readonly Migration[] = [
 ALTER TABLE devices ADD COLUMN machine_id TEXT;
 CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT NULL;
 `,
+  },
+  {
+    version: 56,
+    name: "quick_conversation",
+    sql: QUICK_CONVERSATION_SQL,
+    foreignKeys: "off",
   },
 ];
 

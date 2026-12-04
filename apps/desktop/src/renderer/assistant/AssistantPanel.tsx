@@ -10,6 +10,7 @@ import type { SubscriptionsApi } from '../../shared/subscriptions'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
 import { BotInfo, BotInfoRail } from './BotInfo'
 import { CommandPalette } from './CommandPalette'
+import { QuickChatPane } from './QuickChatPane'
 import { matchGlobalAppShortcut } from '../appShortcuts'
 import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
 import {
@@ -85,7 +86,13 @@ function Panel() {
     () => window.matchMedia?.('(min-width: 900px)').matches ?? false,
   )
   const [botRailPreference, setBotRailPreference] = useState<boolean | null>(null)
-  const railOpen = (botRailPreference ?? wideWindow) && railAgent !== null
+  const [quickChatBotId, setQuickChatBotId] = useState<string | null>(null)
+  const quickChatAgent =
+    quickChatBotId !== null
+      ? (selectAgents(state).find((agent) => agent.id === quickChatBotId) ?? null)
+      : null
+  const quickChatOpen = quickChatAgent !== null
+  const railOpen = (botRailPreference ?? wideWindow) && railAgent !== null && !quickChatOpen
 
   useEffect(() => {
     const query = window.matchMedia?.('(min-width: 900px)')
@@ -154,6 +161,14 @@ function Panel() {
     const togglePalette = () => {
       setOverlay((current) => (current.kind === 'palette' ? { kind: 'none' } : { kind: 'palette' }))
     }
+    const toggleQuickChatShortcut = () => {
+      setQuickChatBotId((current) => {
+        if (current !== null) return null
+        const latest = store.getState()
+        const active = selectCurrentAgent(latest) ?? selectAgents(latest)[0] ?? null
+        return active ? active.id : null
+      })
+    }
 
     const openSettingsShortcut = () => setOverlay({ kind: 'settings', section: 'general' })
 
@@ -167,6 +182,9 @@ function Panel() {
           return
         case 'palette':
           togglePalette()
+          return
+        case 'quick-chat':
+          toggleQuickChatShortcut()
           return
         case 'new-document':
           setOverlay({ kind: 'none' })
@@ -230,6 +248,16 @@ function Panel() {
   }, [])
 
   const openBotInfo = (agentId: string) => setOverlay({ kind: 'bot-info', agentId })
+  const openQuickChat = (agentId: string) => setQuickChatBotId(agentId)
+  const toggleCurrentQuickChat = railAgent
+    ? () => setQuickChatBotId((current) => (current === railAgent.id ? null : railAgent.id))
+    : undefined
+  const toggleBotRail = railAgent
+    ? () => {
+        setQuickChatBotId(null)
+        setBotRailPreference(!railOpen)
+      }
+    : undefined
   const botInfoAgent =
     overlay.kind === 'bot-info'
       ? selectAgents(state).find((agent) => agent.id === overlay.agentId)
@@ -251,6 +279,7 @@ function Panel() {
         data-material={appearance.material}
         data-sidebar={sidebarCollapsed ? 'collapsed' : 'expanded'}
         data-rail={railOpen ? 'open' : 'closed'}
+        data-quick-chat={quickChatOpen ? 'open' : 'closed'}
         data-has-view={state.view ? 'true' : 'false'}
         data-resizing={resizing ? 'true' : undefined}
         style={panelStyle}
@@ -261,7 +290,9 @@ function Panel() {
           onSearch={() => setOverlay({ kind: 'palette' })}
           onNewBot={openNewBot}
           botRailOpen={railOpen}
-          onToggleBotRail={railAgent ? () => setBotRailPreference(!railOpen) : undefined}
+          onToggleBotRail={toggleBotRail}
+          quickChatOpen={quickChatOpen}
+          onToggleQuickChat={toggleCurrentQuickChat}
         />
         <ToastHost />
         <ToastHost placement="titlebar" />
@@ -271,6 +302,7 @@ function Panel() {
             collapsed={sidebarCollapsed}
             onOpenSettings={openSettings}
             onOpenBotInfo={openBotInfo}
+            onOpenQuickChat={openQuickChat}
             onNewBot={openNewBot}
             width={sidebar.width}
             widthMin={sidebar.min}
@@ -291,6 +323,15 @@ function Panel() {
               agent={railAgent}
               onClose={() => setBotRailPreference(false)}
               onOpenMemory={() => openSettings('memory', railAgent.id)}
+            />
+          )}
+          {quickChatAgent && (
+            <QuickChatPane
+              key={quickChatAgent.id}
+              agent={quickChatAgent}
+              narrow={!wideWindow}
+              onClose={() => setQuickChatBotId(null)}
+              onContinued={(botId) => store.dispatch({ type: 'select-agent', agentId: botId })}
             />
           )}
         </div>

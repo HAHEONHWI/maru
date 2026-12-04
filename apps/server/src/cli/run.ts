@@ -26,6 +26,7 @@ import { DOC_USAGE, parseDocArgs, runDoc, type DocArgs } from "./doc.js";
 import { DEVICE_USAGE, parseDeviceArgs, runDevice, type DeviceArgs } from "./device.js";
 import { runDeviceExec } from "./device-exec.js";
 import { AGENT_USAGE, parseAgentArgs, type AgentArgs } from "./agent-args.js";
+import { parseQuickArgs, QUICK_USAGE, runQuick, type QuickArgs } from "./quick.js";
 import { parseTeamArgs, runTeam, TEAM_USAGE, type TeamArgs } from "./team.js";
 import { MODEL_USAGE, parseModelArgs, runModel, type ModelArgs } from "./model.js";
 import { PROFILE_USAGE, parseProfileArgs, runProfile, type ProfileArgs } from "./profile.js";
@@ -63,6 +64,7 @@ export const COMMANDS = {
   device: "client",
   agent: "client",
   team: "client",
+  quick: "client",
   account: "client",
   adapter: "client",
   connector: "client",
@@ -125,7 +127,7 @@ ${USAGE_COMMAND_USAGE}${MEDIA_COMMAND_USAGE}  unlock                            
   import synthetic --label <label> [--kind notion|obsidian]
   import obsidian --label <label> --from <vault folder> [--dry-run]
   import notion --label <label> [--inventory <export.zip>] [--dry-run] [--forget]
-${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${SOUL_USAGE}${HANDOFF_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${COMPUTER_USAGE}${PROFILE_USAGE}${VAULT_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${SECRET_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
+${ACCOUNT_USAGE}${ADAPTER_USAGE}${CONNECTOR_USAGE}${PLUGIN_USAGE}${MODEL_USAGE}${DEVICE_USAGE}${AGENT_USAGE}${RUN_USAGE}${TERMINAL_USAGE}${TEAM_USAGE}${QUICK_USAGE}${SEND_USAGE}${ASK_USAGE}${REACT_USAGE}${ROUTINE_USAGE}${HOOK_USAGE}${LATER_USAGE}${SOUL_USAGE}${HANDOFF_USAGE}${WORKER_USAGE}${SETTINGS_USAGE}${PREFS_USAGE}${BOT_USAGE}${DESKTOP_USAGE}${COMPUTER_USAGE}${PROFILE_USAGE}${VAULT_USAGE}${MCP_USAGE}${COLLECTION_USAGE}${SKILL_USAGE}${APPROVAL_USAGE}${SECRET_USAGE}${CONVERSATION_USAGE}${ARTIFACT_USAGE}${PRIMARY_USAGE}${DOC_USAGE}
 The data directory is ~/.maru, or MARU_HOME when that is set.
 The OpenClaw state directory is OPENCLAW_STATE_DIR, or ~/.openclaw. --from overrides both.
 Claude Code reads CLAUDE_CONFIG_DIR or ~/.claude, and Codex reads CODEX_HOME or ~/.codex. --from overrides both. Grok Bot asks for --from unless exactly one app-data folder qualifies.
@@ -178,6 +180,7 @@ type Parsed =
   | { readonly command: "device"; readonly device: DeviceArgs }
   | { readonly command: "agent"; readonly agent: AgentArgs }
   | { readonly command: "team"; readonly team: TeamArgs }
+  | { readonly command: "quick"; readonly quick: QuickArgs }
   | { readonly command: "account"; readonly account: AccountArgs }
   | { readonly command: "adapter"; readonly adapter: AdapterArgs }
   | { readonly command: "connector"; readonly connector: ConnectorArgs }
@@ -232,6 +235,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "device") return { command, device: parseDeviceArgs(argv.slice(1)) };
   if (command === "agent") return { command, agent: parseAgentArgs(argv.slice(1)) };
   if (command === "team") return { command, team: parseTeamArgs(argv.slice(1)) };
+  if (command === "quick") return { command, quick: parseQuickArgs(argv.slice(1)) };
   if (command === "account") return { command, account: parseAccountArgs(argv.slice(1)) };
   if (command === "adapter") return { command, adapter: parseAdapterArgs(argv.slice(1)) };
   if (command === "connector") return { command, connector: parseConnectorArgs(argv.slice(1)) };
@@ -312,6 +316,9 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     if (parsed.command === "agent") {
       const { runAgent } = await import("./agent.js");
       return { exitCode: 0, stdout: await runAgent(parsed.agent, dataPaths(dataDir).socketPath, env), stderr: "" };
+    }
+    if (parsed.command === "quick") {
+      return { exitCode: 0, stdout: await runQuick(parsed.quick, dataPaths(dataDir).socketPath, env), stderr: "" };
     }
     if (parsed.command === "team") {
       return { exitCode: 0, stdout: await runTeam(parsed.team, dataPaths(dataDir).socketPath, env), stderr: "" };

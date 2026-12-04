@@ -183,6 +183,7 @@ function insertEvidence(
     readonly now: string;
   },
 ): void {
+  if (db.prepare("SELECT 1 FROM conversations WHERE id = ? AND kind = 'quick'").get(row.conversationId) !== undefined) return;
   db.prepare(
     `INSERT INTO skill_evidence (id, turn_id, conversation_id, bot_id, message_id, kind, skill, tool, detail, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

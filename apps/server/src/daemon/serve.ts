@@ -51,6 +51,7 @@ import { engineGuardActive } from "../engines/resolve.js";
 import { startManifestRefresh } from "../models/manifest.js";
 import { noteSecretsUnlocked, startModelMaintenance } from "../models/refresh.js";
 import { noteSchedule, startScheduler } from "../routines/scheduler.js";
+import { startQuickSweep } from "../quick/store.js";
 import { skillLoopJob } from "../skills/loop.js";
 import { routeExpiryJob } from "../conversations/route.js";
 import { readSettings } from "../settings/settings.js";
@@ -488,6 +489,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     resumeAfterRestart(services, readSettings(db).resume !== false);
     void syncAdapters(services).catch(() => undefined);
     const maintenance = startModelMaintenance(services);
+    const quickSweep = startQuickSweep(db, services.now);
     const manifestRefresh = engineGuardActive()
       ? { stop() {} }
       : startManifestRefresh({
@@ -547,6 +549,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
         manifestRefresh.stop();
         releaseCheck.stop();
         maintenance.stop();
+        quickSweep.stop();
         reflector.stop();
         stopScheduler();
         stopHooks();

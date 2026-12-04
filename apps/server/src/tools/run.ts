@@ -38,6 +38,7 @@ import { connectorToolName, inspectConnectorCall, runConnectorTool, type Inspect
 import { readSkill } from "../skills/skills.js";
 import { IMAGE_LIMIT_BYTES, imageContent, imageMediaType, imagePayload, sizeText, tooLargeText } from "./image-file.js";
 import { searchHistory } from "./history.js";
+import { historyConversation, isQuickConversation, QUICK_REFUSAL, quickToolRefused } from "../quick/context.js";
 import { redactStoredText } from "./redact.js";
 
 const TEXT_LIMIT = 40_000;
@@ -207,6 +208,9 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
   const args = parseArguments(call.arguments);
   if (args === null) return storedOutcomeOf(outcome("failed", "The arguments are not valid.", "The arguments are not valid."));
   const connector = connectorToolName(call.name);
+  if (isQuickConversation(env.db, call.conversationId) && quickToolRefused(connector ?? call.name, args)) {
+    return storedOutcomeOf(quickRefusal());
+  }
   if (connector === "connector_search") {
     return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null, draft: null };
   }
@@ -257,6 +261,7 @@ async function classifyConnectorCall(env: ToolEnvironment, call: StoredToolCall,
             ? macCallEffect(inspected.tool.name, inspected.arguments)
             : driveCallEffect(inspected.tool.name, inspected.arguments);
   const effect = outbound ?? storedEffect;
+  if (effect !== "read" && isQuickConversation(env.db, call.conversationId)) return storedOutcomeOf(quickRefusal());
   const mode = readResolvedMode(env.db, call.conversationId);
   const reviewed = reviewRequired(effect, inspected.tool.name) ? await connectorReview(env, call, inspected) : null;
   const decision = decide(
@@ -723,7 +728,7 @@ async function perform(
       return runShell(action.command, folder, signal, env, turnId);
     case "history":
       if (isAborted(signal)) return stopped();
-      return searchHistory(env.db, conversationId, action.query, action.limit);
+      return searchHistory(env.db, historyConversation(env.db, conversationId), action.query, action.limit);
     default:
       return unreachable(action);
   }
@@ -1041,6 +1046,10 @@ function textLines(content: string): string[] {
   if (content.length === 0) return [];
   const normalized = content.endsWith("\n") ? content.slice(0, -1) : content;
   return normalized.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+}
+
+function quickRefusal(): ToolOutcome {
+  return outcome("denied", "Not allowed in Quick chat", QUICK_REFUSAL);
 }
 
 function outcome(status: ToolOutcome["status"], summary: string, text: string, connect?: ConnectIntent): ToolOutcome {

@@ -49,7 +49,7 @@ export function listBots(db: DatabaseSync): { bots: Bot[]; conversations: Conver
   const rows = db
     .prepare(
       `SELECT ${CONVERSATION_COLUMNS} FROM conversations
-       WHERE bot_id IN (SELECT id FROM bots WHERE archived_at IS NULL)
+       WHERE bot_id IN (SELECT id FROM bots WHERE archived_at IS NULL) AND kind != 'quick'
        ORDER BY created_at, id`,
     )
     .all();
@@ -353,7 +353,7 @@ function teamMembers(db: DatabaseSync, conversationId?: string): Map<string, Tea
 
 function toConversation(row: Row, members: readonly TeamMember[] | undefined): Conversation {
   const kind = text(row, "kind");
-  if (kind !== "main" && kind !== "briefing" && kind !== "team" && kind !== "worker") {
+  if (kind !== "main" && kind !== "briefing" && kind !== "team" && kind !== "worker" && kind !== "quick") {
     throw new Error(`unknown conversation kind ${kind}`);
   }
   const model = jsonOrNull(row, "model_override");

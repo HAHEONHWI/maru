@@ -1033,6 +1033,15 @@ export const METHOD_SAMPLES: MethodSamples = {
     ],
     result: [sampleConversation],
   },
+  "quick.open": {
+    params: [{ bot: "bot-1" }],
+    result: [{ conversation: { ...sampleConversation, kind: "quick" }, expiresAt: "2026-01-02T00:00:00.000Z" }],
+  },
+  "quick.clear": { params: [{ bot: "bot-1" }], result: [{}] },
+  "quick.continue": {
+    params: [{ conversation: "conv-quick", message: "msg-1", id: "msg-2" }],
+    result: [{ message: "msg-2", turn: "turn-2" }],
+  },
   "conversation.markRead": { params: [{ conversation: "conv-main", seq: 12 }], result: [{ readSeq: 12, unread: 0 }] },
   "team.create": {
     params: [{ id: "conv-team", title: "Launch", coordinator: "lead", members: ["lead", "scout"] }],

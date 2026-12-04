@@ -66,6 +66,7 @@ export function readCompaction(
 }
 
 export async function compactTurn(request: CompactRequest): Promise<boolean> {
+  if (isQuick(request.db, request.conversationId)) return false;
   const stored = readCompaction(request.db, request.conversationId);
   const visible = listStoredMessages(request.db, request.conversationId);
   const throughSeq = stored.throughSeq;
@@ -279,6 +280,11 @@ function failedStop(stop: Stop): boolean {
       return unreachable;
     }
   }
+}
+
+function isQuick(db: DatabaseSync, conversationId: string): boolean {
+  const row = db.prepare("SELECT kind FROM conversations WHERE id = ?").get(conversationId);
+  return row !== undefined && row.kind === "quick";
 }
 
 function integerOrNull(row: Row, key: string): number | null {

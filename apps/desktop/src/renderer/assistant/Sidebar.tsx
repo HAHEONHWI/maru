@@ -75,6 +75,7 @@ type Props = {
   collapsed: boolean
   onOpenSettings(section: SettingsSection): void
   onOpenBotInfo?(agentId: string): void
+  onOpenQuickChat?(agentId: string): void
   onNewBot?(): void
   width: number
   widthMin: number
@@ -336,6 +337,7 @@ function BotMenu({
   hidden,
   serverConnected,
   onSelect,
+  onQuickChat,
   onEdit,
   onInfo,
   onDelete,
@@ -351,6 +353,7 @@ function BotMenu({
   hidden: boolean
   serverConnected: boolean
   onSelect(): void
+  onQuickChat?(): void
   onEdit(): void
   onInfo(): void
   onDelete(): void
@@ -399,6 +402,11 @@ function BotMenu({
             <DropdownMenu.Item className="menu-item" onSelect={onSelect}>
               {t('common.open')}
             </DropdownMenu.Item>
+            {onQuickChat && (
+              <DropdownMenu.Item className="menu-item" onSelect={onQuickChat}>
+                {t('chat.quick.title')}
+              </DropdownMenu.Item>
+            )}
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => {
@@ -476,6 +484,7 @@ function PinnedRow({
   subtitle,
   reorder,
   onSelect,
+  onQuickChat,
   onEdit,
   onInfo,
   onDelete,
@@ -487,6 +496,7 @@ function PinnedRow({
   subtitle: string | null
   reorder: BotReorderProps
   onSelect(): void
+  onQuickChat?(): void
   onEdit(): void
   onInfo(): void
   onDelete(): void
@@ -517,6 +527,7 @@ function PinnedRow({
       onMoveUp={reorder.onMoveUp}
       onMoveDown={reorder.onMoveDown}
       onSelect={onSelect}
+      onQuickChat={onQuickChat}
       onEdit={onEdit}
       onInfo={onInfo}
       onDelete={onDelete}
@@ -574,6 +585,7 @@ function UnpinnedRow({
   subtitle,
   reorder,
   onSelect,
+  onQuickChat,
   onEdit,
   onInfo,
   onDelete,
@@ -587,6 +599,7 @@ function UnpinnedRow({
   subtitle: string | null
   reorder?: BotReorderProps
   onSelect(): void
+  onQuickChat?(): void
   onEdit(): void
   onInfo(): void
   onDelete(): void
@@ -616,6 +629,7 @@ function UnpinnedRow({
       onMoveUp={reorder?.onMoveUp}
       onMoveDown={reorder?.onMoveDown}
       onSelect={onSelect}
+      onQuickChat={onQuickChat}
       onEdit={onEdit}
       onInfo={onInfo}
       onDelete={onDelete}
@@ -667,6 +681,7 @@ function HiddenRow({
   serverConnected,
   subtitle,
   onSelect,
+  onQuickChat,
   onEdit,
   onInfo,
   onDelete,
@@ -678,6 +693,7 @@ function HiddenRow({
   serverConnected: boolean
   subtitle: string | null
   onSelect(): void
+  onQuickChat?(): void
   onEdit(): void
   onInfo(): void
   onDelete(): void
@@ -697,6 +713,7 @@ function HiddenRow({
       hidden
       serverConnected={serverConnected}
       onSelect={onSelect}
+      onQuickChat={onQuickChat}
       onEdit={onEdit}
       onInfo={onInfo}
       onDelete={onDelete}
@@ -807,6 +824,7 @@ export function Sidebar({
   collapsed,
   onOpenSettings,
   onOpenBotInfo,
+  onOpenQuickChat,
   onNewBot,
   width,
   widthMin,
@@ -1123,6 +1141,7 @@ export function Sidebar({
             subtitle={jobSubtitles.get(agent.id) ?? null}
             reorder={reorderPropsFor('unpinned', agent.id, index, unpinned.length)}
             onSelect={() => selectAgent(agent.id)}
+            onQuickChat={onOpenQuickChat ? () => onOpenQuickChat(agent.id) : undefined}
             onEdit={() => setEditing(agent)}
             onInfo={() => onOpenBotInfo?.(agent.id)}
             onDelete={() => setDeleting(agent)}
@@ -1189,6 +1208,7 @@ export function Sidebar({
                 serverConnected={serverConnected}
                 subtitle={jobSubtitles.get(agent.id) ?? null}
                 onSelect={() => selectAgent(agent.id)}
+                onQuickChat={onOpenQuickChat ? () => onOpenQuickChat(agent.id) : undefined}
                 onEdit={() => setEditing(agent)}
                 onInfo={() => onOpenBotInfo?.(agent.id)}
                 onDelete={() => setDeleting(agent)}
@@ -1216,6 +1236,7 @@ export function Sidebar({
               serverConnected={serverConnected}
               subtitle={jobSubtitles.get(agent.id) ?? null}
               onSelect={() => selectAgent(agent.id)}
+              onQuickChat={onOpenQuickChat ? () => onOpenQuickChat(agent.id) : undefined}
               onEdit={() => setEditing(agent)}
               onInfo={() => onOpenBotInfo?.(agent.id)}
               onDelete={() => setDeleting(agent)}
@@ -1312,6 +1333,7 @@ export function Sidebar({
                 subtitle={jobSubtitles.get(agent.id) ?? null}
                 reorder={reorderPropsFor('pinned', agent.id, index, pinned.length)}
                 onSelect={() => selectAgent(agent.id)}
+                onQuickChat={onOpenQuickChat ? () => onOpenQuickChat(agent.id) : undefined}
                 onEdit={() => setEditing(agent)}
                 onInfo={() => onOpenBotInfo?.(agent.id)}
                 onDelete={() => setDeleting(agent)}
