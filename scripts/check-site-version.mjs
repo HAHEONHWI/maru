@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url'
+import { displayVersion } from './release-version.mjs'
 
 const SITE = 'https://maru.chaeyn.com'
 const VERSION = /^\d+\.\d+\.\d+$/
@@ -11,8 +12,9 @@ export async function liveSiteVersion(site = SITE, nonce = String(Date.now()), f
 }
 
 export async function requireSiteVersion(version, site = SITE, nonce = String(Date.now()), fetchImpl = fetch) {
-  const want = String(version).replace(/^v/, '')
-  if (!VERSION.test(want)) throw new Error(`not a stable version: ${version}`)
+  const stored = String(version).replace(/^v/, '')
+  if (!VERSION.test(stored)) throw new Error(`not a stable version: ${version}`)
+  const want = displayVersion(stored)
   const live = await liveSiteVersion(site, nonce, fetchImpl)
   if (live !== want) {
     throw new Error(

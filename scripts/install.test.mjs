@@ -364,6 +364,19 @@ test('server install on the stable line builds the source on the releases host, 
   assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
 })
 
+test('server install takes a date version in its short or stored form', { skip }, (t) => {
+  const box = sandbox(t)
+  const { env } = publishStable(box, { version: '20261204.0.0' })
+  for (const version of ['20261204.0', 'v20261204.0', '20261204.0.0', 'v20261204.0.0']) {
+    const res = install(box, ['--server'], { ...env, MARU_CHANNEL: 'stable', MARU_VERSION: version })
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v20261204.0.0\n')
+  }
+  const older = install(box, ['--server'], { ...env, MARU_VERSION: '20261203.0' })
+  assert.notEqual(older.status, 0)
+  assert.match(older.stderr, /MARU_VERSION=v20261203\.0\.0 is not the newest stable release \(20261204\.0\.0\)/)
+})
+
 test('server dry-run on the stable line names the archive from the feed', { skip }, (t) => {
   const box = sandbox(t)
   const { env } = publishStable(box, { version: '0.1.0' })
