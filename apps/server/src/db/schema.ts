@@ -1466,6 +1466,14 @@ export const MIGRATIONS: readonly Migration[] = [
     name: "device_update_target",
     sql: "ALTER TABLE devices ADD COLUMN update_target TEXT;",
   },
+  {
+    version: 55,
+    name: "device_machine_id",
+    sql: `
+ALTER TABLE devices ADD COLUMN machine_id TEXT;
+CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT NULL;
+`,
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

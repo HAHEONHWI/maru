@@ -34,6 +34,8 @@ import {
   type DraftPreview,
   type Attachment,
   type Bot,
+  type Machine,
+  type MachinePart,
   type BotAppearance,
   type BotFile,
   type BotTeam,
@@ -335,6 +337,7 @@ export class FakeMaruServer {
   readonly #conversations = new Map<string, Conversation>()
   readonly #accounts = new Map<string, Account>()
   readonly #devices = new Map<string, Device>()
+  readonly #machineIds = new Map<string, string>()
   #agents: Agent[] = []
   readonly #log: EventFrame[] = []
   readonly #live = new Set<Live>()
@@ -945,6 +948,64 @@ export class FakeMaruServer {
 
   devices(): Device[] {
     return [...this.#devices.values()]
+  }
+
+  setMachineId(device: string, machineId: string): void {
+    this.#machineIds.set(device, machineId)
+    const row = this.#devices.get(device)
+    if (row) this.#store({ event: 'device', seq: 0, data: row })
+  }
+
+  #machineMembers(key: string): Device[] {
+    return [...this.#devices.values()].filter(
+      (device) => device.id === key || this.#machineIds.get(device.id) === key,
+    )
+  }
+
+  #machines(): Machine[] {
+    const groups = new Map<string, Device[]>()
+    for (const device of this.#devices.values()) {
+      if (device.revoked) continue
+      const key = this.#machineIds.get(device.id) ?? device.id
+      groups.set(key, [...(groups.get(key) ?? []), device])
+    }
+    const connected = (id: string) => [...this.#live].some((live) => live.device === id)
+    const part = (device: Device): MachinePart => {
+      const state =
+        device.kind === 'primary'
+          ? 'online'
+          : device.kind === 'client'
+            ? (device.state ?? (connected(device.id) ? 'online' : 'offline'))
+            : device.state
+      return {
+        id: device.id,
+        kind: device.kind,
+        lastSeenAt: device.lastSeenAt,
+        ...(state === undefined ? {} : { state }),
+        ...(device.version === undefined ? {} : { version: device.version }),
+        ...(device.kind === 'ssh' ? { sshAlias: device.sshAlias } : {}),
+      }
+    }
+    return [...groups].map(([key, members]) => {
+      const app = members.find((device) => device.kind === 'client') ?? null
+      const daemon = members.find((device) => device.kind !== 'client') ?? null
+      const appPart = app === null ? null : part(app)
+      const daemonPart = daemon === null ? null : part(daemon)
+      const named = daemon ?? app
+      if (named === null) throw new Error('machine without a device')
+      const states = [daemonPart?.state, appPart?.state].filter((s) => s !== undefined)
+      const state = states.includes('online') ? 'online' : states.length > 0 ? 'offline' : undefined
+      const version = daemonPart?.version ?? appPart?.version
+      return {
+        id: key,
+        name: named.name,
+        merged: this.#machineIds.has(named.id) && app !== null && daemon !== null,
+        app: appPart,
+        daemon: daemonPart,
+        ...(state === undefined ? {} : { state }),
+        ...(version === undefined ? {} : { version }),
+      }
+    })
   }
 
   agents(): Agent[] {
@@ -2932,6 +2993,37 @@ export class FakeMaruServer {
         if (!existing.revoked) {
           this.setDevice({ ...existing, revoked: true })
           this.revoke(existing.id)
+        }
+        return { ok: true, result: {} }
+      }
+      case 'machine.list':
+        return { ok: true, result: { machines: this.#machines() } }
+      case 'machine.report': {
+        const caller = [...this.#live].find((live) => live.socket === this.#caller)
+        if (caller) {
+          this.#machineIds.set(caller.device, request.params.machineId)
+          const row = this.#devices.get(caller.device)
+          if (row) {
+            this.setDevice({
+              ...row,
+              ...(request.params.version === undefined ? {} : { version: request.params.version }),
+            })
+          }
+        }
+        return { ok: true, result: {} }
+      }
+      case 'machine.revoke':
+      case 'machine.daemon.stop': {
+        const members = this.#machineMembers(request.params.id)
+        if (members.length === 0) return fail('not_found', `no machine ${request.params.id}`)
+        if (members.some((device) => device.kind === 'primary')) {
+          return fail('forbidden', 'the primary device cannot be revoked')
+        }
+        const only = request.method === 'machine.daemon.stop' ? 'joined' : null
+        for (const device of members) {
+          if (device.revoked || (only !== null && device.kind !== only)) continue
+          this.setDevice({ ...device, revoked: true })
+          this.revoke(device.id)
         }
         return { ok: true, result: {} }
       }

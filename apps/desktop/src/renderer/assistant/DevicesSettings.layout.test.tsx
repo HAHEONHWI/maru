@@ -45,6 +45,8 @@ function api(): ServerDevicesApi {
     add: vi.fn(),
     rename: vi.fn(),
     revoke: vi.fn(),
+    revokeMachine: vi.fn(),
+    stopDaemon: vi.fn(),
     check: vi.fn(),
     move: vi.fn(),
     reconnect: vi.fn(),

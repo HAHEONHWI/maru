@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { homedir, hostname } from "node:os";
 import { PROTOCOL_VERSION, type EventFrame, type MovedTo, type Reach } from "@chaeyn/maru-protocol";
-import { startSshForward, type SpawnPty, type SshForward } from "@chaeyn/maru-runner";
+import { readMachineId, startSshForward, type SpawnPty, type SshForward } from "@chaeyn/maru-runner";
 import { migrate, openDatabase } from "../db/database.js";
 import { SCHEMA_VERSION } from "../db/schema.js";
 import { loadConfig } from "../daemon/config.js";
@@ -93,6 +93,7 @@ export interface JoinOptions {
   readonly stderr?: (line: string) => void;
   readonly fetch?: typeof fetch;
   readonly retryMs?: number;
+  readonly readMachineId?: () => Promise<string | null>;
   readonly idleMs?: number;
   readonly reportTimer?: ReportTimer;
   readonly readCapacity?: (workers: number) => CapacityReading;
@@ -237,6 +238,9 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     onConnected: (resumed) => {
       cache?.onConnected(resumed);
       void link.call("features.report", { deviceRequests: requests.names(), version: serverVersion() }).catch(() => undefined);
+      void (options.readMachineId ?? readMachineId)()
+        .then((machineId) => (machineId === null ? undefined : link.call("machine.report", { machineId, version: serverVersion() })))
+        .catch(() => undefined);
       void reportOwnAgents(link, runEnvOf(options.runEnv ?? process.env)).catch(() => undefined);
       reporter.report();
     },

@@ -7852,8 +7852,77 @@ p.subscription-add-note {
   min-width: 0;
 }
 
+.devices-computer[data-tone='warn'] {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  color: var(--text-warn-primary);
+}
+
+.devices-computer-warn-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-top: var(--space-0);
+}
+
 .devices-computer-text {
   min-width: 0;
+}
+
+.devices-computer[data-tone='warn'] > .devices-computer-text {
+  flex: 1 1 0;
+}
+
+.devices-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.devices-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.devices-state-dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--text-tertiary);
+}
+
+.devices-state[data-state='online'] .devices-state-dot {
+  background: var(--bg-success-primary);
+}
+
+.devices-meta-sep {
+  color: var(--text-tertiary);
+}
+
+.devices-version {
+  font-variant-numeric: tabular-nums;
+}
+
+.devices-app-only {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1-5);
+}
+
+.devices-workers-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1-5);
+}
+
+.devices-workers-label {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  cursor: pointer;
 }
 
 .devices-row .settings-row-text > .status-line {

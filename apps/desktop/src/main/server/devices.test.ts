@@ -217,4 +217,85 @@ describe('server devices service', () => {
     client.connection.remove()
     expect(client.devices.snapshot()).toEqual({ state: 'off' })
   })
+
+  it('groups machines from machine.list, revokes a machine, and stops only the daemon', async () => {
+    const server = await startServer()
+    const machineId = 'a'.repeat(64)
+    server.setDevice({
+      id: 'mac-daemon',
+      kind: 'joined',
+      name: 'mac',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+      state: 'online',
+      version: '20261204.1.0',
+    })
+    server.setMachineId('mac-daemon', machineId)
+    const client = openClient()
+    await pair(server, client)
+    const self = client.connection.paired()?.device ?? ''
+    server.setDevice({
+      id: self,
+      kind: 'client',
+      name: 'Maru (desktop)',
+      pairedAt: null,
+      lastSeenAt: null,
+      revoked: false,
+      version: '20261204.1.0',
+    })
+    server.setMachineId(self, machineId)
+
+    await vi.waitFor(() => {
+      const snap = client.devices.snapshot()
+      expect(snap.state).toBe('ready')
+      if (snap.state !== 'ready') return
+      expect(snap.machines?.find((m) => m.id === machineId)?.merged).toBe(true)
+    })
+
+    const snap = client.devices.snapshot()
+    if (snap.state !== 'ready') throw new Error('expected ready')
+    const mac = snap.machines?.find((m) => m.id === machineId)
+    expect(mac).toMatchObject({
+      id: machineId,
+      name: 'mac',
+      merged: true,
+      self: true,
+      state: 'online',
+      version: '20261204.1.0',
+    })
+
+    expect(await client.devices.stopDaemon(machineId)).toEqual({ ok: true })
+    expect(server.devices().find((d) => d.id === 'mac-daemon')?.revoked).toBe(true)
+    expect(server.devices().find((d) => d.id === self)?.revoked).toBe(false)
+    await vi.waitFor(() => {
+      const next = client.devices.snapshot()
+      expect(next.state).toBe('ready')
+      if (next.state !== 'ready') return
+      const updated = next.machines?.find((m) => m.id === machineId)
+      expect(updated?.daemon).toBeNull()
+      expect(updated?.app?.id).toBe(self)
+    })
+
+    server.addSshDevice('Build box', 'build-box', 'ssh-1')
+    await vi.waitFor(() => {
+      const next = client.devices.snapshot()
+      expect(next.state === 'ready' && next.machines?.some((m) => m.id === 'ssh-1')).toBe(true)
+    })
+    expect(await client.devices.revokeMachine('ssh-1')).toEqual({ ok: true })
+    expect(server.devices().find((d) => d.id === 'ssh-1')?.revoked).toBe(true)
+  })
+
+  it('sets machines to null when an older server does not list machine.list', async () => {
+    const server = await startServer()
+    server.features = ['device.list', 'device.rename', 'device.revoke', 'primary.status']
+    const client = openClient()
+    await pair(server, client)
+
+    const snap = client.devices.snapshot()
+    expect(snap.state).toBe('ready')
+    if (snap.state !== 'ready') throw new Error('expected ready')
+    expect(snap.machines).toBeNull()
+    expect(snap.devices).toHaveLength(1)
+  })
 })

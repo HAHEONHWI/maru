@@ -96,7 +96,7 @@ async function startProxy(target: number): Promise<Proxy> {
   return proxy;
 }
 
-async function startPrimary(pingIntervalMs?: number): Promise<RunningDaemon> {
+async function startPrimary(pingIntervalMs?: number, machineId?: string): Promise<RunningDaemon> {
   const { home, dataDir } = tempHome();
   const daemon = await startDaemon({
     dataDir,
@@ -105,6 +105,7 @@ async function startPrimary(pingIntervalMs?: number): Promise<RunningDaemon> {
     platform: "linux",
     env: {},
     stderr: quiet,
+    readMachineId: () => Promise.resolve(machineId ?? null),
     ...(pingIntervalMs === undefined ? {} : { pingIntervalMs }),
   });
   running.push(daemon);
@@ -121,7 +122,7 @@ async function startJoined(
   dataDir: string,
   home: string,
   primary: string,
-  extra: { readonly code?: string; readonly events?: EventFrame[]; readonly reportTimer?: ReportTimer; readonly idleMs?: number } = {},
+  extra: { readonly code?: string; readonly events?: EventFrame[]; readonly reportTimer?: ReportTimer; readonly idleMs?: number; readonly machineId?: string } = {},
 ): Promise<Joined> {
   const daemon = await startDaemon({
     dataDir,
@@ -130,6 +131,7 @@ async function startJoined(
     join: primary,
     retryMs: 20,
     stderr: quiet,
+    readMachineId: () => Promise.resolve(extra.machineId ?? null),
     ...(extra.code === undefined ? {} : { code: extra.code }),
     ...(extra.reportTimer === undefined ? {} : { reportTimer: extra.reportTimer }),
     ...(extra.idleMs === undefined ? {} : { idleMs: extra.idleMs }),
@@ -245,6 +247,44 @@ describe("maru serve --join", () => {
     await until(() => linkState(again) === "revoked", "refused at hello");
     const log = await readFile(join(dataDir, "logs", "daemon.log"), "utf8");
     expect(log).toContain('"event":"join-stopped"');
+  });
+
+  it("reports the machine id, lists the daemon as a machine, and cuts it when the machine is revoked", async () => {
+    const machineId = "c".repeat(64);
+    const primary = await startPrimary(undefined, "d".repeat(64));
+    const url = `http://127.0.0.1:${String(primary.port)}`;
+    const { home, dataDir } = tempHome();
+    const joined = await startJoined(dataDir, home, url, { code: await joinCode(primary), machineId });
+    await until(() => linkState(joined) === "connected", "connected");
+    const device = joined.status().join?.device ?? "";
+
+    const find = async () => (await callMethod(primary.socketPath, "machine.list", {})).machines.find((entry) => entry.id === machineId);
+    await until(async () => (await find()) !== undefined, "machine listed");
+    expect(await find()).toMatchObject({ merged: false, app: null, daemon: { id: device, kind: "joined" } });
+    const primaryMachine = (await callMethod(primary.socketPath, "machine.list", {})).machines.find((entry) => entry.id === "d".repeat(64));
+    expect(primaryMachine).toMatchObject({ daemon: { kind: "primary" }, state: "online" });
+
+    await callMethod(primary.socketPath, "machine.revoke", { id: machineId, key: randomUUID() });
+    await until(() => linkState(joined) === "revoked", "revoked with its machine");
+    expect(await find()).toBeUndefined();
+  });
+
+  it("cuts the daemon when only the daemon is stopped", async () => {
+    const machineId = "e".repeat(64);
+    const primary = await startPrimary();
+    const url = `http://127.0.0.1:${String(primary.port)}`;
+    const { home, dataDir } = tempHome();
+    const joined = await startJoined(dataDir, home, url, { code: await joinCode(primary), machineId });
+    await until(() => linkState(joined) === "connected", "connected");
+    await until(
+      async () => (await callMethod(primary.socketPath, "machine.list", {})).machines.some((entry) => entry.id === machineId),
+      "machine listed",
+    );
+
+    await callMethod(primary.socketPath, "machine.daemon.stop", { id: machineId, key: randomUUID() });
+    await until(() => linkState(joined) === "revoked", "daemon cut");
+    const { devices } = await callMethod(primary.socketPath, "device.list", {});
+    expect(devices.find((entry) => entry.kind === "joined")?.revoked).toBe(true);
   });
 
   it("refuses to store a secret", async () => {

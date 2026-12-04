@@ -125,6 +125,10 @@ test("every state has a unique id and a known scenario", () => {
         "devices-moved-far",
         "devices-computer",
         "devices-computer-ready",
+        "devices-merged",
+        "devices-app-only",
+        "devices-cua-warning",
+        "devices-unmerged",
         "import-conflict",
         "media-size",
         "media-size-empty",
@@ -381,6 +385,17 @@ test("every state has a unique id and a known scenario", () => {
     assert.equal(state?.scenario, "default", id);
     assert.deepEqual(state?.enter, ["exchange", arg]);
     assert.equal(state?.reveal, reveal, id);
+  }
+  for (const [id, scenario, enter] of [
+    ["settings-devices-merged", "devices-merged", ["settings", "Devices"]],
+    ["settings-devices-app-only", "devices-app-only", ["settings", "Devices"]],
+    ["settings-devices-cua-warning", "devices-cua-warning", ["devices", "cua-warning"]],
+    ["settings-devices-unmerged", "devices-unmerged", ["settings", "Devices"]],
+    ["settings-devices-revoke-confirm", "devices-merged", ["devices", "revoke"]],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, scenario, id);
+    assert.deepEqual(state?.enter, enter, id);
   }
 });
 

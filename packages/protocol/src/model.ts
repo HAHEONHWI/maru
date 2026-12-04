@@ -714,6 +714,26 @@ export const device = tagged("kind", {
 export type Device = Infer<typeof device>;
 export type DeviceState = (typeof DEVICE_STATES)[number];
 
+export const machineId = string({ min: 64, max: 64, pattern: /^[0-9a-f]{64}$/, message: "must be a machine id" });
+
+export const machinePart = object(
+  { id, kind: oneOf(DEVICE_KINDS), lastSeenAt: nullable(timestamp) },
+  { ...deviceOptional, state: oneOf(DEVICE_STATES), sshAlias: sshHost },
+);
+export type MachinePart = Infer<typeof machinePart>;
+
+export const machine = object(
+  {
+    id: string({ min: 1, max: 80 }),
+    name: label,
+    merged: boolean,
+    app: nullable(machinePart),
+    daemon: nullable(machinePart),
+  },
+  { ...deviceOptional, state: oneOf(DEVICE_STATES) },
+);
+export type Machine = Infer<typeof machine>;
+
 export const pin = object({
   scope: oneOf(["workspace", "bot"]),
   target: string({ min: 1, max: 4096 }),

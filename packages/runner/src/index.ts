@@ -4,6 +4,7 @@ export * from "./candidates.js";
 export * from "./discovery.js";
 export * from "./forward.js";
 export * from "./login-env.js";
+export * from "./machine-id.js";
 export * from "./model.js";
 export * from "./notify-complete.js";
 export * from "./plain-terminals.js";

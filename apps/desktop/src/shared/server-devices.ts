@@ -18,8 +18,55 @@ export type ServerDevice = {
   self: boolean
 }
 
+export type ServerMachineState = 'online' | 'offline'
+
+export type ServerMachinePart = {
+  id: string
+  kind: ServerDeviceKind
+  lastSeenAt: string | null
+  state: ServerMachineState | null
+  version: string | null
+  sshAlias: string | null
+}
+
+export type ServerMachine = {
+  id: string
+  name: string
+  merged: boolean
+  state: ServerMachineState | null
+  version: string | null
+  self: boolean
+  app: ServerMachinePart | null
+  daemon: ServerMachinePart | null
+}
+
 export function canBecomeMain(device: ServerDevice): boolean {
   return device.kind === 'ssh' || (device.kind === 'joined' && device.online)
+}
+
+export function canMachineBecomeMain(machine: ServerMachine): boolean {
+  const daemon = machine.daemon
+  if (!daemon) return false
+  return daemon.kind === 'ssh' || (daemon.kind === 'joined' && daemon.state === 'online')
+}
+
+export function machineRenameTarget(machine: ServerMachine): string | null {
+  return machine.daemon?.id ?? machine.app?.id ?? null
+}
+
+export function machineMoveDevice(machine: ServerMachine): ServerDevice | null {
+  const daemon = machine.daemon
+  if (!daemon) return null
+  return {
+    id: daemon.id,
+    kind: daemon.kind,
+    name: machine.name,
+    sshAlias: daemon.sshAlias,
+    pairedAt: null,
+    lastSeenAt: daemon.lastSeenAt,
+    online: daemon.state === 'online',
+    self: machine.self,
+  }
 }
 
 export type MainDeviceHandover = { device: string; name: string; at: string; keepUntil: string }
@@ -34,8 +81,18 @@ export type MainDeviceView = {
 export type ServerDevicesSnapshot =
   | { state: 'off' }
   | { state: 'loading' }
-  | { state: 'offline'; devices: readonly ServerDevice[] | null; main: MainDeviceView }
-  | { state: 'ready'; devices: readonly ServerDevice[]; main: MainDeviceView }
+  | {
+      state: 'offline'
+      devices: readonly ServerDevice[] | null
+      machines?: readonly ServerMachine[] | null
+      main: MainDeviceView
+    }
+  | {
+      state: 'ready'
+      devices: readonly ServerDevice[]
+      machines?: readonly ServerMachine[] | null
+      main: MainDeviceView
+    }
   | { state: 'failed'; error: string }
 
 export type MainDeviceCheck = Result<'primary.check'>
@@ -124,6 +181,8 @@ export const SERVER_DEVICES_CHANNELS = {
   add: 'server-devices:add',
   rename: 'server-devices:rename',
   revoke: 'server-devices:revoke',
+  revokeMachine: 'server-devices:revoke-machine',
+  stopDaemon: 'server-devices:stop-daemon',
   check: 'server-devices:check',
   move: 'server-devices:move',
   reconnect: 'server-devices:reconnect',
@@ -160,6 +219,8 @@ export type ServerDevicesApi = {
   add(input: ServerDeviceAdd): Promise<ServerDeviceResult>
   rename(input: ServerDeviceRename): Promise<ServerDeviceResult>
   revoke(id: string): Promise<ServerDeviceResult>
+  revokeMachine(id: string): Promise<ServerDeviceResult>
+  stopDaemon(id: string): Promise<ServerDeviceResult>
   check(input: MainDeviceCheckInput): Promise<MainDeviceOutcome<{ check: MainDeviceCheck }>>
   move(input: MainDeviceMoveInput): Promise<MainDeviceOutcome<{ move: Move }>>
   reconnect(input: { move: string; reach: MaruServerReach }): Promise<MainDeviceOutcome>
