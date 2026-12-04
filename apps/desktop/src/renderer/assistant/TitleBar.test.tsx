@@ -164,6 +164,34 @@ describe('TitleBar sidebar toggle', () => {
     expect(screen.getByRole('button', { name: 'Bot' }).getAttribute('aria-pressed')).toBe('true')
   })
 
+  it('renders the Quick chat button for a bot and toggles it', () => {
+    currentView = { kind: 'agent', agentId: 'chief' }
+    currentAgent = { id: 'chief', name: 'Chief' }
+    const onToggleQuickChat = vi.fn()
+    const view = (open: boolean) => (
+      <UiProvider container={document.body}>
+        <TitleBar
+          collapsed={false}
+          onToggleCollapsed={() => {}}
+          onSearch={() => {}}
+          quickChatOpen={open}
+          onToggleQuickChat={onToggleQuickChat}
+        />
+      </UiProvider>
+    )
+    const { rerender } = render(view(false))
+    const button = screen.getByRole('button', { name: 'Quick chat (⌘⇧K)' })
+    expect(button.getAttribute('aria-controls')).toBe('quick-chat-pane')
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(button)
+    expect(onToggleQuickChat).toHaveBeenCalledTimes(1)
+
+    rerender(view(true))
+    expect(
+      screen.getByRole('button', { name: 'Quick chat (⌘⇧K)' }).getAttribute('aria-pressed'),
+    ).toBe('true')
+  })
+
   it('shows Team Chat separately from the team name and coordinator character', () => {
     seedBotTeams([
       {

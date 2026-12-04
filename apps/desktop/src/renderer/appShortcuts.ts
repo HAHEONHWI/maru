@@ -13,10 +13,15 @@ function hasAppModifier(event: KeyFields, platform: string): boolean {
 
 export type GlobalAppShortcut =
   | { readonly type: 'palette' }
+  | { readonly type: 'quick-chat' }
   | { readonly type: 'settings' }
   | { readonly type: 'new-document' }
   | { readonly type: 'search-documents' }
   | { readonly type: 'bot'; readonly slot: number }
+
+export function quickChatShortcutLabel(platform: string): string {
+  return isMac(platform) ? '⌘⇧K' : 'Ctrl+Shift+K'
+}
 
 export function documentShortcutLabel(
   kind: 'new-document' | 'search-documents',
@@ -45,6 +50,7 @@ export function matchGlobalAppShortcut(
   }
 
   if (event.shiftKey) {
+    if (event.code === 'KeyK' || event.key.toLowerCase() === 'k') return { type: 'quick-chat' }
     if (event.code === 'KeyN' || event.key.toLowerCase() === 'n') return { type: 'new-document' }
     if (isMac(platform) && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')) {
       return { type: 'search-documents' }

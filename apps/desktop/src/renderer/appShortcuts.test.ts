@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { matchGlobalAppShortcut, terminalDefersToApp } from './appShortcuts'
+import { matchGlobalAppShortcut, quickChatShortcutLabel, terminalDefersToApp } from './appShortcuts'
 
 const key = (
   overrides: Partial<{
@@ -49,6 +49,20 @@ describe('matchGlobalAppShortcut', () => {
         'darwin',
       ),
     ).toEqual({ type: 'search-documents' })
+    expect(
+      matchGlobalAppShortcut(
+        key({ key: 'k', code: 'KeyK', metaKey: true, shiftKey: true }),
+        'darwin',
+      ),
+    ).toEqual({ type: 'quick-chat' })
+    expect(
+      matchGlobalAppShortcut(
+        key({ key: 'k', code: 'KeyK', ctrlKey: true, shiftKey: true }),
+        'linux',
+      ),
+    ).toEqual({ type: 'quick-chat' })
+    expect(quickChatShortcutLabel('darwin')).toBe('⌘⇧K')
+    expect(quickChatShortcutLabel('linux')).toBe('Ctrl+Shift+K')
     expect(
       matchGlobalAppShortcut(
         key({ key: 'p', code: 'KeyP', metaKey: true, shiftKey: true }),

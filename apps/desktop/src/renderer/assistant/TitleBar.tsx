@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { Agent } from '../../shared/assistant'
-import { documentShortcutLabel } from '../appShortcuts'
+import { documentShortcutLabel, quickChatShortcutLabel } from '../appShortcuts'
 import { searchDocuments } from '../artifacts/commands'
 import { useResolvedAppearance } from './botAppearance'
 import { AgentAvatar, Avatar } from './Avatar'
@@ -100,6 +100,8 @@ type Props = {
   onNewBot?(): void
   botRailOpen?: boolean
   onToggleBotRail?(): void
+  quickChatOpen?: boolean
+  onToggleQuickChat?(): void
 }
 
 export function TitleBar({
@@ -109,6 +111,8 @@ export function TitleBar({
   onNewBot,
   botRailOpen = false,
   onToggleBotRail,
+  quickChatOpen = false,
+  onToggleQuickChat,
 }: Props) {
   const t = useT()
   const { platform } = useAssistant()
@@ -154,6 +158,9 @@ export function TitleBar({
   const searchLabel = t('sidebar.titlebar.search', { shortcut: shortcutLabel(platform, 'K') })
   const documentsShortcut = documentShortcutLabel('search-documents', platform)
   const documentsLabel = `${t('sidebar.palette.searchDocuments')} (${documentsShortcut})`
+  const quickChatLabel = t('chat.quick.buttonLabel', {
+    shortcut: quickChatShortcutLabel(platform),
+  })
   const appearance = useAppearance()
   const resolvedTheme = resolveTheme(appearance.theme)
 
@@ -203,6 +210,17 @@ export function TitleBar({
         </div>
         <div className="titlebar-section titlebar-end">
           {agent && state.view?.kind === 'agent' && <BotComputerStatus agent={agent} />}
+          {agent && state.view?.kind === 'agent' && onToggleQuickChat && (
+            <IconButton
+              className="icon-button titlebar-quick-chat"
+              label={quickChatLabel}
+              icon="bolt"
+              iconSize={14}
+              aria-controls="quick-chat-pane"
+              aria-pressed={quickChatOpen}
+              onClick={onToggleQuickChat}
+            />
+          )}
           <ConversationMenu />
           <IconButton
             label={documentsLabel}

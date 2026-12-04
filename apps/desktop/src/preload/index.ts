@@ -95,6 +95,7 @@ import {
 import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
 import { SOUL_CHANNELS, type SoulApi } from '../shared/soul'
 import { HANDOFF_CHANNELS, type HandoffApi } from '../shared/handoff'
+import { QUICK_CHANNELS, type QuickApi, type QuickEvent } from '../shared/quick'
 import {
   IMPORT_CHANNELS,
   type ImportApi,
@@ -618,6 +619,21 @@ const media: MediaApi = {
   size: () => ipcRenderer.invoke(MEDIA_SIZE_CHANNEL) as Promise<MediaSizeResult>,
 }
 
+const quick: QuickApi = {
+  open: (bot) => ipcRenderer.invoke(QUICK_CHANNELS.open, bot),
+  send: (conversation, text) => ipcRenderer.invoke(QUICK_CHANNELS.send, conversation, text),
+  stop: (conversation) => ipcRenderer.invoke(QUICK_CHANNELS.stop, conversation),
+  retry: (conversation, turn) => ipcRenderer.invoke(QUICK_CHANNELS.retry, conversation, turn),
+  clear: (bot) => ipcRenderer.invoke(QUICK_CHANNELS.clear, bot),
+  continueInMain: (conversation, message, id) =>
+    ipcRenderer.invoke(QUICK_CHANNELS.continueInMain, conversation, message, id),
+  subscribe: (listener) => {
+    const forward = (_event: IpcRendererEvent, payload: QuickEvent) => listener(payload)
+    ipcRenderer.on(QUICK_CHANNELS.event, forward)
+    return () => ipcRenderer.removeListener(QUICK_CHANNELS.event, forward)
+  },
+}
+
 const bridge: MaruBridge = {
   platform: process.platform,
   localAccountName:
@@ -642,6 +658,7 @@ const bridge: MaruBridge = {
   vault,
   soul,
   handoff,
+  quick,
   serverDevices,
   linuxDesktop,
   macComputer,
