@@ -44,6 +44,10 @@ publish:
 dmg:
   writeUpdateInfo: false
 
+win:
+  target:
+    - nsis
+
 mac:
   category: public.app-category.productivity
   target:
