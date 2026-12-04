@@ -26,8 +26,6 @@ In production the desktop app and the paired Maru Server stay on the same releas
 | Desktop | On start when `autoCheck` is on, every 30 minutes (`UPDATER_CHECK_INTERVAL_MS`), and on `powerMonitor` `resume` | The channel feed and `support.json`, as in spec 0014 and spec 0045. Each check also reads the paired server's version with `app.version`. |
 | Server | On start and every 30 minutes (`RELEASE_CHECK_INTERVAL_MS`) | `support.json` of `desktop/0/latest`, or `desktop/0/beta` when `MARU_CHANNEL=beta`. A newer `latest` writes one `release available` log line. A failed read keeps the last answer. |
 
-The server check does not run under the test engine guard (`MARU_ENGINE_GUARD=1`), so server tests never reach the network.
-
 ## `server.update`
 
 | | Shape |

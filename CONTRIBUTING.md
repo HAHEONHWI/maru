@@ -33,7 +33,7 @@ npm run dev -w @chaeyn/maru-desktop    # the desktop app with hot reload
 3. **Spec first.** A non-trivial feature starts with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
 4. **Branch** as `type/short-description`, for example `feat/assistant-panel`.
 5. **Commit** with [Conventional Commits](https://www.conventionalcommits.org/): `feat(desktop): …`, `fix(server): …`, `docs: …`. Types and scopes: [commit-titles skill](.claude/skills/commit-titles/SKILL.md).
-6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title follows Conventional Commits too; it becomes the merge commit and a changelog line. Every pull request, forks included, gets the `PR checks` workflow: `npm run check` on a GitHub-hosted runner. The full test suite runs on pushes to `main`, and the desktop builds run only when the maintainer dispatches them or publishes a release, so they never run code from a fork pull request. AI agents also follow [AGENTS.md](AGENTS.md) and [docs/agent-pr-hygiene.md](docs/agent-pr-hygiene.md).
+6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title becomes the merge commit and a changelog line. `PR checks` runs `npm run check`, and `PR rules` checks the title, the issue link, the labels, and English text. Desktop builds run only when the maintainer dispatches them or publishes a release, so they never run code from a fork pull request. AI agents also follow [AGENTS.md](AGENTS.md).
 7. **Merging.** `main` is protected and the maintainer merges. Pull requests land as merge commits.
 
 ## Privacy: never commit personal data
@@ -46,7 +46,7 @@ Maru is a public repository. Do not commit:
 - Chat or assistant exports, memory/profile files, migrated notes.
 - Screenshots of real apps or accounts, including reference screenshots.
 
-Keep private material in a private directory outside the repo and never reference its real path. Use synthetic fixtures in tests and describe references in words. See [AGENTS.md](AGENTS.md#privacy-rule-read-first).
+Keep private material in a private directory outside the repo and never reference its real path. Use synthetic fixtures in tests and describe references in words. See [AGENTS.md](AGENTS.md#privacy).
 
 ## Labels
 
