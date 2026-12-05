@@ -24,7 +24,7 @@ export interface MacComputerOptions {
 
 export const IN_USE_SECONDS = 30;
 export const NOT_A_MAC = "Computer use runs on a Mac with cua-driver.";
-export const GRANT_STEP = "Open Maru Settings > Devices and press Grant for this Mac, then allow CuaDriver in System Settings > Privacy & Security.";
+export const GRANT_STEP = "Open Maru Settings > Devices and press Grant for this Mac, then allow Maru Server (or CuaDriver, for a cua-driver installed on its own) in System Settings > Privacy & Security.";
 const TEXT_MAX = 100_000;
 const CHUNK = 699_052;
 const OWN_INPUT_MS = 2_000;
@@ -39,8 +39,8 @@ export function inUseText(seconds: number): string {
 
 export function statusReason(status: Pick<ComputerStatus, "pinned" | "accessibility" | "screenRecording">): string | null {
   if (!status.pinned) return installText();
-  if (status.accessibility !== "granted" && status.accessibility !== "not_required") return `Accessibility is not allowed for CuaDriver. ${GRANT_STEP}`;
-  if (status.screenRecording !== "granted" && status.screenRecording !== "not_required") return `Screen Recording is not allowed for CuaDriver. ${GRANT_STEP}`;
+  if (status.accessibility !== "granted" && status.accessibility !== "not_required") return `Accessibility is not allowed for cua-driver. ${GRANT_STEP}`;
+  if (status.screenRecording !== "granted" && status.screenRecording !== "not_required") return `Screen Recording is not allowed for cua-driver. ${GRANT_STEP}`;
   return null;
 }
 

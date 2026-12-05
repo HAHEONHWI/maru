@@ -82,6 +82,41 @@ describe("background host tools", () => {
     expect(status.tools.map((tool) => tool.state)).toEqual(["present", "present"]);
   });
 
+  it("uses the cua-driver bundled with Maru and never runs the installer", async () => {
+    const { dataDir } = tempHome();
+    const { run, calls } = world({ "tmux -V": { code: 0, stdout: "tmux 3.4" }, "cua-driver --version": { code: 0, stdout: `cua-driver ${CUA_DRIVER_PIN}\n` } });
+    const served = serve();
+    const cuaSource = () => Promise.resolve({ kind: "bundled" as const, path: "/Applications/Maru.app/Contents/Resources/cua-driver/cua-driver" });
+    const status = await startBackgroundDeps({ dataDir, platform: "darwin", run, env: {}, cuaSource, ...served, installer });
+    expect(status.tools[1]).toEqual({ id: "cua-driver", version: CUA_DRIVER_PIN, state: "present", reason: null, command: null, bundled: true });
+    expect(served.urls).toEqual([]);
+    expect(calls.filter((call) => call.includes(INSTALL_RUN))).toEqual([]);
+  });
+
+  it("reports a bundled cua-driver of another release instead of installing over it", async () => {
+    const { dataDir } = tempHome();
+    const { run, calls } = world({ "tmux -V": { code: 0, stdout: "tmux 3.4" }, "cua-driver --version": { code: 0, stdout: "cua-driver 0.60.0\n" } });
+    const cuaSource = () => Promise.resolve({ kind: "bundled" as const, path: "/Applications/Maru.app/Contents/Resources/cua-driver/cua-driver" });
+    const status = await startBackgroundDeps({ dataDir, platform: "darwin", run, env: {}, cuaSource, ...serve(), installer });
+    expect(status.tools[1]).toMatchObject({ id: "cua-driver", version: "0.60.0", state: "failed", bundled: true });
+    expect(calls.filter((call) => call.includes(INSTALL_RUN))).toEqual([]);
+  });
+
+  it("falls back to the hash-checked install on a Mac without the app", async () => {
+    const { dataDir } = tempHome();
+    const { run, calls } = world({
+      "tmux -V": { code: 0, stdout: "tmux 3.4" },
+      "cua-driver --version": (count) => (count === 1 ? { code: 127 } : { code: 0, stdout: CUA_DRIVER_PIN }),
+      [INSTALL_RUN]: { code: 0 },
+    });
+    const served = serve();
+    const cuaSource = () => Promise.resolve({ kind: "installed" as const });
+    const status = await startBackgroundDeps({ dataDir, platform: "darwin", run, env: {}, cuaSource, ...served, installer });
+    expect(status.tools[1]).toEqual({ id: "cua-driver", version: CUA_DRIVER_PIN, state: "installed", reason: null, command: null });
+    expect(served.urls).toHaveLength(3);
+    expect(calls.filter((call) => call.includes(INSTALL_RUN))).toHaveLength(1);
+  });
+
   it("reports why an install failed without echoing installer output", async () => {
     const { dataDir } = tempHome();
     logs.length = 0;

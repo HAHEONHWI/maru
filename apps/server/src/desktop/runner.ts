@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { cuaDriverRoute, cuaRunner } from "./cua-bundled.js";
 
 export type CommandResult = {
   readonly code: number;
@@ -12,7 +13,7 @@ export type CommandRunner = (
   stdin?: string,
 ) => Promise<CommandResult>;
 
-export function spawnRunner(command: string, args: readonly string[], stdin?: string): Promise<CommandResult> {
+function spawnCommand(command: string, args: readonly string[], stdin?: string): Promise<CommandResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...args], { shell: false, stdio: ["pipe", "pipe", "pipe"] });
     let stdout = "";
@@ -34,3 +35,5 @@ export function spawnRunner(command: string, args: readonly string[], stdin?: st
     child.stdin.end(stdin ?? "");
   });
 }
+
+export const spawnRunner: CommandRunner = cuaRunner(spawnCommand, cuaDriverRoute);

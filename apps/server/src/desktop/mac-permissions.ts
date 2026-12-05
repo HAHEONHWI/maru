@@ -10,7 +10,7 @@ const STATES = new Set<PermissionState>(["granted", "denied", "not_required", "u
 const GUIDE = new Set(["started", "already_running", "not_needed"]);
 
 export const PERMISSION_FIX =
-  "Run cua-driver permissions grant, then allow CuaDriver in System Settings > Privacy & Security.";
+  "Run cua-driver permissions grant, then allow Maru Server (or CuaDriver, for a cua-driver installed on its own) in System Settings > Privacy & Security.";
 
 export function parsePermissions(stdout: string): MacPermissions {
   const permissions = permissionsOf(stdout);

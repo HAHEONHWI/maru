@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CUA_DRIVER_INSTALL, CUA_DRIVER_INSTALLER, CUA_DRIVER_PIN, pinnedRelease, type InstallerFile } from "../desktop/mac-pin.js";
+import { cuaDriverRoute, cuaRunner, type CuaDriverSource } from "../desktop/cua-bundled.js";
 import type { CommandResult, CommandRunner } from "../desktop/runner.js";
 
 export type DepId = "tmux" | "cua-driver";
@@ -16,6 +17,7 @@ export interface DepRow {
   readonly state: DepState;
   readonly reason: string | null;
   readonly command: string | null;
+  readonly bundled?: true;
 }
 
 export interface DepsStatus {
@@ -29,6 +31,7 @@ export interface BackgroundDepsOptions {
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
   readonly run?: CommandRunner;
+  readonly cuaSource?: () => Promise<CuaDriverSource>;
   readonly download?: (url: string) => Promise<Uint8Array>;
   readonly installer?: { readonly baseUrl: string; readonly files: readonly InstallerFile[] };
   readonly uid?: number | null;
@@ -93,7 +96,7 @@ class Installer {
   constructor(options: BackgroundDepsOptions) {
     this.options = options;
     this.platform = options.platform ?? process.platform;
-    this.run_ = options.run ?? timedRunner;
+    this.run_ = options.run ?? cuaRunner(timedRunner, cuaDriverRoute);
   }
 
   async run(): Promise<DepsStatus> {
@@ -154,6 +157,13 @@ class Installer {
 
   private async cua(): Promise<void> {
     const before = await this.cuaVersion();
+    if ((await (this.options.cuaSource ?? cuaDriverRoute.source)()).kind === "bundled") {
+      if (before.pinned) {
+        return this.settle({ id: "cua-driver", version: before.release, state: "present", reason: null, command: null, bundled: true }, "bundled", CUA_DRIVER_PIN);
+      }
+      const reason = `The cua-driver bundled with Maru reports ${before.release ?? "no version"}, not ${CUA_DRIVER_PIN}. Reinstall Maru.`;
+      return this.settle({ id: "cua-driver", version: before.release, state: "failed", reason, command: null, bundled: true }, "failed", CUA_DRIVER_PIN);
+    }
     if (before.pinned) return this.settle({ id: "cua-driver", version: before.release, state: "present", reason: null, command: null }, "present", CUA_DRIVER_PIN);
     await this.set({ id: "cua-driver", version: before.release, state: "installing", reason: null, command: CUA_DRIVER_INSTALL });
     const failed = (reason: string, version: string | null) =>

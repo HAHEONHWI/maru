@@ -110,7 +110,7 @@ export const system = defineMessages(
     'system.devices.computer.granting': 'Opening…',
     'system.devices.computer.checkAgain': 'Check again',
     'system.devices.computer.grantStarted':
-      'CuaDriver asked for access on {name}. Allow it under Accessibility and Screen Recording in System Settings > Privacy & Security, then check again.',
+      'The permission prompts opened on {name}. Allow Maru Server (or CuaDriver, when cua-driver was installed on its own) under Accessibility and Screen Recording in System Settings > Privacy & Security, then check again.',
     'system.devices.computer.grantFailed': 'The permission prompts did not open: {error}',
     'system.devices.renameNamed': 'Rename {name}',
     'system.devices.mainDevice': 'Main device',
@@ -561,7 +561,7 @@ export const system = defineMessages(
     'system.devices.computer.granting': '여는 중…',
     'system.devices.computer.checkAgain': '다시 확인',
     'system.devices.computer.grantStarted':
-      '{name}에서 CuaDriver가 권한을 요청했어요. 시스템 설정 > 개인정보 보호 및 보안의 손쉬운 사용과 화면 기록에서 허용한 뒤 다시 확인하세요.',
+      '{name}에서 권한 요청 창이 열렸어요. 시스템 설정 > 개인정보 보호 및 보안의 손쉬운 사용과 화면 기록에서 Maru Server(cua-driver를 따로 설치했다면 CuaDriver)를 허용한 뒤 다시 확인하세요.',
     'system.devices.computer.grantFailed': '권한 요청 창이 열리지 않았어요: {error}',
     'system.devices.renameNamed': '{name} 이름 바꾸기',
     'system.devices.mainDevice': '주 기기',

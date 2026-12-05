@@ -130,7 +130,7 @@ describe('computer use on a device row', () => {
     expect(within(mac).queryByRole('button', { name: /Grant/ })).toBeNull()
   })
 
-  it('tells the person to allow CuaDriver and check again while a permission is still off', async () => {
+  it('tells the person to allow Maru Server and check again while a permission is still off', async () => {
     connectedTo(['device.list', 'computer.status', 'computer.grant'])
     const { api, computer } = devicesApi({ mac: [NEEDS_GRANT] })
     const view = open(api)
@@ -139,7 +139,7 @@ describe('computer use on a device row', () => {
     if (!(row instanceof HTMLElement)) throw new Error('no row')
     fireEvent.click(within(row).getByRole('button', { name: 'Grant computer use on Test Mac' }))
     await within(row).findByText(
-      'CuaDriver asked for access on Test Mac. Allow it under Accessibility and Screen Recording in System Settings > Privacy & Security, then check again.',
+      'The permission prompts opened on Test Mac. Allow Maru Server (or CuaDriver, when cua-driver was installed on its own) under Accessibility and Screen Recording in System Settings > Privacy & Security, then check again.',
     )
     const calls = computer.mock.calls.length
     fireEvent.click(within(row).getByRole('button', { name: 'Check again' }))

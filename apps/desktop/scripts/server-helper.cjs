@@ -25,18 +25,30 @@ function nodeArchive(arch) {
   return { file: `node-v${PIN.version}-darwin-${arch}.tar.gz`, expected }
 }
 
-async function pinnedNode(arch, cacheDir, fetchBytes = defaultFetch) {
-  const { file, expected } = nodeArchive(arch)
+async function pinnedDownload({ url, file, expected, cacheDir, fetchBytes = defaultFetch, label }) {
   const archive = path.join(cacheDir, file)
   if (!fs.existsSync(archive) || sha256(fs.readFileSync(archive)) !== expected) {
     fs.mkdirSync(cacheDir, { recursive: true })
-    const bytes = await fetchBytes(`https://nodejs.org/dist/v${PIN.version}/${file}`)
+    const bytes = await fetchBytes(url)
     const actual = sha256(bytes)
     if (actual !== expected) {
-      throw new Error(`server-helper: ${file} has sha256 ${actual}, pinned ${expected}`)
+      throw new Error(`${label}: ${file} has sha256 ${actual}, pinned ${expected}`)
     }
     fs.writeFileSync(archive, bytes)
   }
+  return archive
+}
+
+async function pinnedNode(arch, cacheDir, fetchBytes = defaultFetch) {
+  const { file, expected } = nodeArchive(arch)
+  const archive = await pinnedDownload({
+    url: `https://nodejs.org/dist/v${PIN.version}/${file}`,
+    file,
+    expected,
+    cacheDir,
+    fetchBytes,
+    label: 'server-helper',
+  })
   const out = fs.mkdtempSync(path.join(cacheDir, 'extract-'))
   execFileSync('tar', [
     '-xzf',
@@ -90,4 +102,11 @@ function helperOptionsForFile(previous) {
   }
 }
 
-module.exports = { buildServerHelper, pinnedNode, helperOptionsForFile, nodeArchive, ENTITLEMENTS }
+module.exports = {
+  buildServerHelper,
+  pinnedNode,
+  pinnedDownload,
+  helperOptionsForFile,
+  nodeArchive,
+  ENTITLEMENTS,
+}

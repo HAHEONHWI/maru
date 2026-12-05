@@ -27,6 +27,15 @@ describe("desktop CLI detection", () => {
     expect(await detectAgents(run, "darwin")).toEqual([{ name: "cua-driver", version: "cua-driver 0.62.1", signedIn: null }]);
   });
 
+  it("reads the version of the cua-driver bundled with Maru before one on the path", async () => {
+    const bundled = "/Applications/Maru.app/Contents/Resources/cua-driver/cua-driver";
+    const run: Runner = (engine) => Promise.resolve(engine.bin === bundled ? { code: 0, stdout: "cua-driver 0.62.1\n" } : { code: 1, stdout: "" });
+    expect(await detectDesktopAgents(run, "darwin", () => Promise.resolve({ kind: "bundled", path: bundled }))).toEqual([
+      { name: "cua-driver", version: "cua-driver 0.62.1", signedIn: null },
+    ]);
+    expect(await detectDesktopAgents(run, "darwin", () => Promise.resolve({ kind: "installed" }))).toEqual([]);
+  });
+
   it("does not report cua-driver on a device that is not a Mac", async () => {
     const run: Runner = (engine) => {
       if (engine.bin === "cua-driver") return Promise.resolve({ code: 0, stdout: "cua-driver 0.62.1\n" });

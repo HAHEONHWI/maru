@@ -176,6 +176,7 @@ in the repository is edited by hand. Do these in order, in one sitting.
    never falls back to an unsigned app. Fix the secrets and re-run `desktop-build`
    on the tag. The job then:
    - ships `Maru Server.app` inside `Maru.app` (the macOS service helper, spec [0058](specs/0058-mac-server-helper-app.md)) with the node pinned in `apps/desktop/build/server-helper-node.json`, signed in the same step and checked by `scripts/ci-mac-verify-helper.sh`. Bump the pin there to change its node; the checksum comes from `SHASUMS256.txt` on nodejs.org,
+   - ships the pinned cua-driver in `Maru.app/Contents/Resources/cua-driver/` (ADR [0029](adr/0029-bundle-cua-driver.md)), downloaded from the `trycua/cua` release and checked against `apps/desktop/build/cua-driver.json`, signed in the same step and checked by the same script. A bump changes `version` and the one `sha256` entry (keyed by the new archive name, from the release's `checksums.txt`) together with `CUA_DRIVER_PIN` and the installer hashes in `apps/server/src/desktop/mac-pin.ts`; `mac-pin.test.ts` fails otherwise. Run the cua-driver contract tests (`apps/server/src/desktop`, `apps/server/src/computer`) on the bump,
    - packs the server source of the tagged commit with `scripts/pack-server-source.sh`
      (`maru-server-0.1.0.tar.gz`),
    - writes `support.json` with `latest`, `minSupported`, `notes`, `commit`,
