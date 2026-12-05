@@ -1,10 +1,10 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Agent } from '../../shared/assistant'
+import type { Agent, Run } from '../../shared/assistant'
 import type { MaruServerApi, MaruServerView } from '../../shared/connection'
 import { setCurrentLanguage } from '../../shared/i18n'
-import type { QuickApi } from '../../shared/quick'
+import type { QuickApi, QuickEvent } from '../../shared/quick'
 import { QuickChatPane } from './QuickChatPane'
 import { createFakeQuickApi, setQuickApi } from './quickClient'
 import { UiProvider } from './ui'
@@ -189,5 +189,118 @@ describe('QuickChatPane', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops a running quick chat turn on first Esc in its composer, keeps draft, avoids double-stop, and closes on next Esc', async () => {
+    const listeners = new Set<(event: QuickEvent) => void>()
+    const runningRun: Run = {
+      runId: 'qrun-1',
+      sessionKey: 'quick:chief',
+      agentId: 'chief',
+      state: 'running',
+      startedAt: 1000,
+      endedAt: null,
+      draft: 'Checking notes…',
+      progress: null,
+      steps: [],
+      error: null,
+    }
+    const base = createFakeQuickApi('exchange')
+    const stopSpy = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const sendSpy = vi.fn(base.send)
+    setQuickApi({
+      ...base,
+      open: async () => ({
+        ok: true,
+        value: {
+          bot: 'chief',
+          conversation: 'quick:chief',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          messages: [],
+          run: runningRun,
+        },
+      }),
+      send: sendSpy,
+      stop: stopSpy,
+      subscribe(listener) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    })
+    const onClose = vi.fn()
+    renderPane({ onClose })
+
+    const stopButton = await screen.findByRole<HTMLButtonElement>('button', { name: 'Stop (Esc)' })
+    expect(stopButton.disabled).toBe(false)
+
+    const input = screen.getByPlaceholderText<HTMLTextAreaElement>('Ask Chief of Staff…')
+    input.focus()
+    fireEvent.change(input, { target: { value: 'Keep this draft' } })
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await waitFor(() => expect(stopSpy).toHaveBeenCalledTimes(1))
+    expect(stopSpy).toHaveBeenCalledWith('quick:chief')
+    expect(onClose).not.toHaveBeenCalled()
+    expect(sendSpy).not.toHaveBeenCalled()
+    expect(input.value).toBe('Keep this draft')
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Stopping…' }).disabled).toBe(true)
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(stopSpy).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+
+    for (const listener of listeners) {
+      listener({
+        type: 'run',
+        conversation: 'quick:chief',
+        run: { ...runningRun, state: 'aborted', endedAt: 2000 },
+      })
+    }
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stopping…' })).toBeNull())
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores Esc during Korean IME composition and localizes the quick chat stop label', async () => {
+    setCurrentLanguage('ko')
+    const base = createFakeQuickApi('korean')
+    const stopSpy = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    setQuickApi({
+      ...base,
+      open: async () => ({
+        ok: true,
+        value: {
+          bot: 'chief',
+          conversation: 'quick:chief',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          messages: [],
+          run: {
+            runId: 'qrun-ko',
+            sessionKey: 'quick:chief',
+            agentId: 'chief',
+            state: 'running',
+            startedAt: 1000,
+            endedAt: null,
+            draft: '',
+            progress: null,
+            steps: [],
+            error: null,
+          },
+        },
+      }),
+      stop: stopSpy,
+    })
+    const onClose = vi.fn()
+    renderPane({ onClose })
+
+    expect(await screen.findByRole('button', { name: '중지 (Esc)' })).toBeTruthy()
+    const input = screen.getByPlaceholderText<HTMLTextAreaElement>('Chief of Staff에게 물어보기…')
+    input.focus()
+
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true })
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 })
+    expect(stopSpy).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

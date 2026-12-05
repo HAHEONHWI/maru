@@ -8,6 +8,7 @@ import {
   type RefObject,
 } from 'react'
 import { useT } from '../i18n'
+import { isImeComposing } from './escapeStop'
 import { Icon } from './icons'
 import type { QueueAction, QueuedMessage } from '../../shared/assistant'
 import { IconButton } from './ui'
@@ -147,7 +148,7 @@ function QueueRow({
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => finishEditing(true)}
         onKeyDown={(event) => {
-          if (!editing || event.nativeEvent.isComposing) return
+          if (!editing || isImeComposing(event.nativeEvent)) return
           if (event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault()
             finishEditing(true)

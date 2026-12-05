@@ -131,6 +131,13 @@ export const STATES = [
   { id: "quick-chat-outdated", scenario: "quick-outdated", enter: ["quick-chat"] },
   { id: "quick-chat-korean", scenario: "quick-korean", enter: ["quick-chat"] },
   {
+    id: "quick-chat-stop-tooltip",
+    scenario: "quick-running",
+    enter: ["quick-chat"],
+    hover: "#quick-chat-pane .quick-chat-send[data-stop='true']",
+    tooltip: true,
+  },
+  {
     id: "bot-info-rail-long-routines",
     scenario: "long-routines",
     enter: ["bot-info-rail"],
@@ -1155,6 +1162,13 @@ export const STATES = [
     reveal: ".work[data-run='running']",
   },
   {
+    id: "composer-stop-tooltip",
+    scenario: "work-steps",
+    enter: ["work-steps", "search"],
+    hover: ".composer .send-button[data-variant='stop']",
+    tooltip: true,
+  },
+  {
     id: "work-step-hover",
     scenario: "work-steps",
     enter: ["work-steps", "search-open"],
@@ -1246,6 +1260,7 @@ export const SCENARIOS = {
   "quick-refused": { messages: 0, query: { fakeQuick: "refused" } },
   "quick-outdated": { messages: 0, query: { fakeQuick: "outdated" } },
   "quick-korean": { messages: 0, query: { fakeQuick: "korean" } },
+  "quick-running": { messages: 0, query: { fakeQuick: "running" } },
   "update-ready": { messages: 0, query: { fakeUpdate: "ready" } },
   "update-downloading": { messages: 0, query: { fakeUpdate: "downloading" } },
   "update-server-behind": {

@@ -26,6 +26,7 @@ import { AttachmentList } from './Attachments'
 import { composerActivity } from './composerActivity'
 import { composerDrafts } from './composerDrafts'
 import { applyComposerTextEdit, continueComposerList } from './composerListContinue'
+import { hasBlockingOverlay, isImeComposing, isPlainEscape } from './escapeStop'
 import {
   filterMentionMembers,
   findMentionTrigger,
@@ -46,6 +47,7 @@ import { IconButton } from './ui'
 
 export type ComposerHandle = {
   addFiles(files: File[]): void
+  cancelIntent(): void
   focus(): void
   setText(text: string): void
 }
@@ -65,6 +67,7 @@ type Props = {
   compact?: boolean
   running: boolean
   stopping?: boolean
+  stopOnEscape?: boolean
   runningSendLabel?: string
   disabled: boolean
   leading?: ReactNode
@@ -86,6 +89,7 @@ export function Composer({
   compact = false,
   running,
   stopping = false,
+  stopOnEscape = !compact,
   runningSendLabel,
   disabled,
   leading,
@@ -285,16 +289,6 @@ export function Composer({
     [uploads],
   )
 
-  useImperativeHandle(ref, () => ({
-    addFiles,
-    focus: () => input.current?.focus(),
-    setText: (next: string) => {
-      const current = input.current?.value ?? text
-      setText(current.trim() ? `${current}\n\n${next}` : next)
-      setFill((count) => count + 1)
-    },
-  }))
-
   const resize = () => {
     const element = input.current
     if (!element) return
@@ -302,6 +296,26 @@ export function Composer({
     element.style.height = `${element.scrollHeight}px`
     syncHighlight()
   }
+
+  const cancelIntent = () => {
+    if (intent?.kind === 'edit') {
+      setLocalText(storedDraft())
+      window.requestAnimationFrame(resize)
+    }
+    onCancelIntent?.()
+    input.current?.focus()
+  }
+
+  useImperativeHandle(ref, () => ({
+    addFiles,
+    cancelIntent,
+    focus: () => input.current?.focus(),
+    setText: (next: string) => {
+      const current = input.current?.value ?? text
+      setText(current.trim() ? `${current}\n\n${next}` : next)
+      setFill((count) => count + 1)
+    },
+  }))
 
   useEffect(() => {
     resize()
@@ -359,15 +373,6 @@ export function Composer({
     window.requestAnimationFrame(resize)
   }
 
-  const cancelIntent = () => {
-    if (intent?.kind === 'edit') {
-      setLocalText(storedDraft())
-      window.requestAnimationFrame(resize)
-    }
-    onCancelIntent?.()
-    input.current?.focus()
-  }
-
   const onMentionKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (!hasMentionPicker || event.ctrlKey || event.metaKey || event.altKey) return false
     const element = event.currentTarget
@@ -395,7 +400,25 @@ export function Composer({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.nativeEvent.isComposing) return
+    if (isImeComposing(event.nativeEvent)) return
+    if (isPlainEscape(event)) {
+      if (hasBlockingOverlay(event.currentTarget.ownerDocument)) return
+      if (mentionOpen) {
+        event.preventDefault()
+        if (mentionTrigger) setDismissedAt(mentionTrigger.start)
+        return
+      }
+      if (intent) {
+        event.preventDefault()
+        cancelIntent()
+        return
+      }
+      if (stopOnEscape && running) {
+        event.preventDefault()
+        if (!stopping && !event.repeat) onAbort()
+      }
+      return
+    }
     if (onMentionKey(event)) return
     if (mentionOpen && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (event.key === 'ArrowDown') {
@@ -415,16 +438,6 @@ export function Composer({
         if (activeMentionMember) pickMention(activeMentionMember)
         return
       }
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (mentionTrigger) setDismissedAt(mentionTrigger.start)
-        return
-      }
-    }
-    if (event.key === 'Escape' && intent) {
-      event.preventDefault()
-      cancelIntent()
-      return
     }
     if (event.key === 'ArrowUp' && !intent && text === '' && pending.length === 0 && onEditLast) {
       event.preventDefault()
@@ -629,9 +642,16 @@ export function Composer({
               className="send-button"
               data-variant="stop"
               data-state={stopping ? 'stopping' : undefined}
-              label={stopping ? t('composer.stopping') : t('composer.stop')}
+              label={
+                stopping
+                  ? t('composer.stopping')
+                  : stopOnEscape
+                    ? t('composer.stopShortcut')
+                    : t('composer.stop')
+              }
               icon="stop"
               iconSize={compact ? 14 : 18}
+              hintSide="top"
               disabled={stopping}
               onClick={onAbort}
             />

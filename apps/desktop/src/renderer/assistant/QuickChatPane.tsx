@@ -7,6 +7,7 @@ import { UpdateNeeded } from '../update/UpdateNeeded'
 import { useServerFeature } from '../update/useServerFeature'
 import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './botAppearance'
+import { hasOpenDialogOrMenu, isImeComposing, isPlainEscape } from './escapeStop'
 import { Icon } from './icons'
 import { Markdown } from './Markdown'
 import { getQuickApi } from './quickClient'
@@ -148,6 +149,7 @@ export function QuickChatPane({
   const [round, setRound] = useState(0)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [stoppingRunId, setStoppingRunId] = useState<string | null>(null)
   const [clearing, setClearing] = useState(false)
   const [continuingId, setContinuingId] = useState<string | null>(null)
   const [continuedIds, setContinuedIds] = useState<Readonly<Record<string, true>>>({})
@@ -181,18 +183,6 @@ export function QuickChatPane({
       }
     }
   }, [narrow])
-
-  useEffect(() => {
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      const target = event.target instanceof Element ? event.target : null
-      if (target?.closest('[role="menu"], [role="dialog"], [role="alertdialog"]')) return
-      event.preventDefault()
-      onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
 
   const quickApi = feature.kind === 'ready' ? getQuickApi() : null
 
@@ -267,7 +257,10 @@ export function QuickChatPane({
   }, [agent.id, conversationId, expiresAt])
 
   const messageCount = loaded.state === 'ready' ? loaded.messages.length : 0
-  const running = loaded.state === 'ready' && loaded.run?.state === 'running'
+  const activeRunId =
+    loaded.state === 'ready' && loaded.run?.state === 'running' ? loaded.run.runId : null
+  const running = activeRunId !== null
+  const stopping = activeRunId !== null && stoppingRunId === activeRunId
   const draftLength = loaded.state === 'ready' ? (loaded.run?.draft.length ?? 0) : 0
 
   useEffect(() => {
@@ -323,12 +316,35 @@ export function QuickChatPane({
     }
   }
 
-  const handleStop = async () => {
-    if (loaded.state !== 'ready' || !loaded.conversation) return
+  const handleStop = useCallback(async () => {
+    if (loaded.state !== 'ready' || !loaded.conversation || !activeRunId || stopping) return
     const api = getQuickApi()
     if (!api) return
-    await api.stop(loaded.conversation)
-  }
+    const runId = activeRunId
+    setStoppingRunId(runId)
+    const result = await api.stop(loaded.conversation).catch(() => ({ ok: false as const }))
+    if (!result.ok) {
+      setStoppingRunId((current) => (current === runId ? null : current))
+    }
+  }, [activeRunId, loaded, stopping])
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!isPlainEscape(event) || event.defaultPrevented) return
+      if (isImeComposing(event)) return
+      if (hasOpenDialogOrMenu(document)) return
+      if (running && document.activeElement === inputRef.current) {
+        event.preventDefault()
+        if (!stopping && !event.repeat) void handleStop()
+        return
+      }
+      if (event.repeat) return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleStop, onClose, running, stopping])
 
   const handleRetry = async (turnId: string) => {
     if (loaded.state !== 'ready' || !loaded.conversation) return
@@ -393,7 +409,16 @@ export function QuickChatPane({
   }
 
   const onInputKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (isImeComposing(event.nativeEvent)) return
+    if (isPlainEscape(event)) {
+      if (hasOpenDialogOrMenu(event.currentTarget.ownerDocument)) return
+      if (running) {
+        event.preventDefault()
+        if (!stopping && !event.repeat) void handleStop()
+      }
+      return
+    }
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
       void handleSend()
     }
@@ -612,15 +637,17 @@ export function QuickChatPane({
               onKeyDown={onInputKeyDown}
             />
             {running ? (
-              <button
-                type="button"
+              <IconButton
                 className="quick-chat-send"
                 data-stop="true"
-                aria-label={t('chat.quick.stop')}
+                data-state={stopping ? 'stopping' : undefined}
+                label={stopping ? t('composer.stopping') : t('chat.quick.stop')}
+                icon="stop"
+                iconSize={14}
+                hintSide="top"
+                disabled={stopping}
                 onClick={() => void handleStop()}
-              >
-                <Icon name="stop" size={14} />
-              </button>
+              />
             ) : (
               <button
                 type="submit"

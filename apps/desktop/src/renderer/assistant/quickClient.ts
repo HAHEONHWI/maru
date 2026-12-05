@@ -1,9 +1,9 @@
 import { featureMissingText, QUICK_LIFETIME_MS } from '@chaeyn/maru-protocol'
-import type { Message } from '../../shared/assistant'
+import type { Message, Run } from '../../shared/assistant'
 import type { QuickApi, QuickEvent, QuickSession } from '../../shared/quick'
 import { isFake } from './demoMode'
 
-export type FakeQuickVariant = 'empty' | 'exchange' | 'refused' | 'outdated' | 'korean'
+export type FakeQuickVariant = 'empty' | 'exchange' | 'refused' | 'outdated' | 'korean' | 'running'
 
 const BASE_AT = Date.parse('2026-01-02T09:00:00.000Z')
 
@@ -13,7 +13,8 @@ export function fakeQuickVariantOf(value: string | null): FakeQuickVariant {
     value === 'exchange' ||
     value === 'refused' ||
     value === 'outdated' ||
-    value === 'korean'
+    value === 'korean' ||
+    value === 'running'
   ) {
     return value
   }
@@ -147,14 +148,56 @@ function seedMessages(variant: FakeQuickVariant): Message[] {
       },
     ]
   }
+  if (variant === 'running') {
+    return [
+      {
+        id: 'quick-q-1',
+        seq: 1,
+        timestamp: BASE_AT,
+        role: 'user',
+        text: 'What is our deploy checklist for Friday?',
+        attachments: [],
+        error: false,
+        tool: null,
+        serverTurnId: 'quick-turn-1',
+      },
+    ]
+  }
   return []
+}
+
+function seedRun(variant: FakeQuickVariant, bot: string, conversation: string): Run | null {
+  if (variant !== 'running') return null
+  return {
+    runId: 'quick-run-1',
+    sessionKey: conversation,
+    agentId: bot,
+    state: 'running',
+    startedAt: BASE_AT + 500,
+    endedAt: null,
+    draft: 'Checking `facts.md` for Friday deploy steps…',
+    progress: null,
+    steps: [
+      {
+        id: 'quick-step-1',
+        tool: 'read',
+        title: 'Read facts.md',
+        input: '{"path":"facts.md"}',
+        output: null,
+        status: 'running',
+        startedAt: BASE_AT + 600,
+        endedAt: null,
+      },
+    ],
+    error: null,
+  }
 }
 
 export function createFakeQuickApi(variant: FakeQuickVariant = 'empty'): QuickApi {
   const listeners = new Set<(event: QuickEvent) => void>()
   const sessions = new Map<
     string,
-    { conversation: string; expiresAt: string; messages: Message[] }
+    { conversation: string; expiresAt: string; messages: Message[]; run: Run | null }
   >()
   let seq = 10
 
@@ -165,10 +208,12 @@ export function createFakeQuickApi(variant: FakeQuickVariant = 'empty'): QuickAp
   const ensureSession = (bot: string) => {
     const existing = sessions.get(bot)
     if (existing) return existing
+    const conversation = `fake-quick-${bot}-${String(seq++)}`
     const created = {
-      conversation: `fake-quick-${bot}-${String(seq++)}`,
+      conversation,
       expiresAt: new Date(Date.now() + QUICK_LIFETIME_MS).toISOString(),
       messages: seedMessages(variant),
+      run: seedRun(variant, bot, conversation),
     }
     sessions.set(bot, created)
     return created
@@ -186,7 +231,7 @@ export function createFakeQuickApi(variant: FakeQuickVariant = 'empty'): QuickAp
         conversation: session.conversation,
         expiresAt: session.expiresAt,
         messages: [...session.messages],
-        run: null,
+        run: session.run,
       }
       return { ok: true, value }
     },
@@ -224,7 +269,13 @@ export function createFakeQuickApi(variant: FakeQuickVariant = 'empty'): QuickAp
       emit({ type: 'message', conversation, message: reply })
       return { ok: true, value: { message: userId, turn } }
     },
-    async stop() {
+    async stop(conversation) {
+      const entry = [...sessions.values()].find((item) => item.conversation === conversation)
+      if (entry?.run) {
+        const stopped: Run = { ...entry.run, state: 'aborted', endedAt: Date.now() }
+        entry.run = null
+        emit({ type: 'run', conversation, run: stopped })
+      }
       return { ok: true, value: undefined }
     },
     async retry(_conversation, turn) {
