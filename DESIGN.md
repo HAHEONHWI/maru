@@ -95,7 +95,7 @@ The chat input leaves placeholder text unselectable when empty and keeps typed t
 
 On macOS, native fullscreen clears the title-bar inset while the system window controls are hidden.
 
-Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px.
+Spacing stays on a 4px grid. `--space-quarter` is 1px and `--space-0-75` is 3px. Every in-thread card (choice, draft, secret, connect, run, handoff, and briefing) shares one vertical margin token (`--thread-card-gap`, pointing at `--space-5`) applied by a single `.thread` rule so cards sit evenly between neighbouring messages; adjacent cards keep one `--thread-card-gap` between them without doubling, and a message right after a card drops its extra top margin.
 
 The collapsed sidebar draws on the workspace surface and blends to the expanded sidebar surface with the width transition. On macOS the collapsed title bar limits window dragging to a blank strip clear of the leading controls. The workspace frame uses a low-contrast half-pixel stroke. In the collapsed layout the frame starts below the title bar. The expanded frame meets the top edge with rounded corners. Footer action glyphs use 16px and the account control stays at the bottom.
 
@@ -593,6 +593,7 @@ Group titles use the colour solid, icons use it at `--group-icon-mix` (70%), and
 | `--space-5` | `20px` |
 | `--space-6` | `24px` |
 | `--space-8` | `32px` |
+| `--thread-card-gap` | `var(--space-5)` |
 | `--radius-none` | `0px` |
 | `--radius-xs` | `2px` |
 | `--radius-sm` | `4px` |
