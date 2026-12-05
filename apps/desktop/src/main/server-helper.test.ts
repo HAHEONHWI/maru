@@ -14,11 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const { buildServerHelper, pinnedNode, helperOptionsForFile, nodeArchive, ENTITLEMENTS } =
   createRequire(import.meta.url)('../../scripts/server-helper.cjs') as {
-    buildServerHelper: (options: {
-      resources: string
-      node: string
-      run: (command: string, args: string[]) => void
-    }) => string
+    buildServerHelper: (options: { resources: string; node: string }) => string
     pinnedNode: (
       arch: string,
       cacheDir: string,
@@ -68,12 +64,12 @@ describe('server helper in the desktop bundle', () => {
     writeFileSync(node, 'pinned-node')
     const resources = join(dir, 'Maru.app', 'Contents', 'Resources')
     mkdirSync(resources, { recursive: true })
-    const calls: string[][] = []
-    const bundle = buildServerHelper({
-      resources,
-      node,
-      run: (command, args) => void calls.push([command, ...args]),
-    })
+    writeFileSync(
+      join(resources, '..', 'Info.plist'),
+      '<key>CFBundleIconFile</key>\n<string>Maru.icns</string>',
+    )
+    writeFileSync(join(resources, 'Maru.icns'), 'app-icon')
+    const bundle = buildServerHelper({ resources, node })
     const executable = join(bundle, 'Contents', 'MacOS', 'Maru Server')
     expect(bundle).toBe(join(resources, 'Maru Server.app'))
     expect(readFileSync(executable, 'utf8')).toBe('pinned-node')
@@ -83,17 +79,9 @@ describe('server helper in the desktop bundle', () => {
     expect(plist).toBe(
       readFileSync(join(__dirname, '../../../server/assets/maru-server-Info.plist'), 'utf8'),
     )
-    expect(calls).toEqual([
-      [
-        'sips',
-        '-s',
-        'format',
-        'icns',
-        expect.stringMatching(/server[\\/]assets[\\/]icon\.png$/),
-        '--out',
-        join(bundle, 'Contents', 'Resources', 'AppIcon.icns'),
-      ],
-    ])
+    expect(readFileSync(join(bundle, 'Contents', 'Resources', 'AppIcon.icns'), 'utf8')).toBe(
+      'app-icon',
+    )
   })
 
   it('gives only files inside Maru Server.app the node entitlements', () => {
