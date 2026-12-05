@@ -104,7 +104,7 @@ afterEach(() => {
 
 describe('Workspace narrow fit', () => {
   it('fills the focused pane when the workspace is narrower than the split needs', () => {
-    hydrateWorkspace(createDefaultWorkspaceLayout(twoPaneRow()), null)
+    hydrateWorkspace(createDefaultWorkspaceLayout(twoPaneRow()), null, { collapseSidePanes: false })
     renderWorkspace()
     measure(256, 348)
 
@@ -116,7 +116,7 @@ describe('Workspace narrow fit', () => {
   })
 
   it('keeps the plain split at a laptop width', () => {
-    hydrateWorkspace(createDefaultWorkspaceLayout(twoPaneRow()), null)
+    hydrateWorkspace(createDefaultWorkspaceLayout(twoPaneRow()), null, { collapseSidePanes: false })
     renderWorkspace()
     measure(1280, 800)
 
@@ -161,7 +161,7 @@ describe('Workspace narrow fit', () => {
   })
 
   it('follows focus so keys and the palette still reach a hidden pane', () => {
-    hydrateWorkspace(createDefaultWorkspaceLayout(twoPaneRow()), null)
+    hydrateWorkspace(createDefaultWorkspaceLayout(twoPaneRow()), null, { collapseSidePanes: false })
     renderWorkspace()
     measure(256, 348)
 

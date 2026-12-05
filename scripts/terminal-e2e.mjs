@@ -238,11 +238,12 @@ async function waitForSlowListing(world, count, timeoutMs) {
 
 async function press(cdp, key, mac, shift = false) {
   const modifiers = (mac ? 4 : 2) | (shift ? 8 : 0);
+  const digit = /^[0-9]$/.test(key);
   for (const type of ["keyDown", "keyUp"])
     await cdp.send("Input.dispatchKeyEvent", {
       type,
       key: shift ? key.toUpperCase() : key,
-      code: `Key${key.toUpperCase()}`,
+      code: digit ? `Digit${key}` : `Key${key.toUpperCase()}`,
       windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0),
       modifiers,
     });
@@ -403,9 +404,20 @@ async function run(options) {
     app = await launch(world, options.app);
     let stalled = 0;
     await step(
-      "after a relaunch the pane says the terminal ended",
+      "after a relaunch the pane starts collapsed and shows the ended terminal when opened",
       async () => {
         await waitForListings(world, before + 1, 30_000);
+        const deadline = Date.now() + 10_000;
+        let collapsed = false;
+        while (Date.now() < deadline) {
+          collapsed = await app.cdp.evaluate(() =>
+            Boolean(document.querySelector(".workspace[data-side-collapsed='true']")),
+          );
+          if (collapsed) break;
+          await sleep(100);
+        }
+        if (!collapsed) throw new Error("expected restored tab pane to start collapsed");
+        await press(app.cdp, "1", mac);
         await waitFor(
           app.cdp,
           "the ended pane",

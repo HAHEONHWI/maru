@@ -91,6 +91,8 @@ test("every state has a unique id and a known scenario", () => {
     "quick-chat-refused",
     "quick-chat-outdated",
     "quick-chat-korean",
+    "launch-saved-tabs",
+    "launch-saved-tabs-open",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -98,6 +100,7 @@ test("every state has a unique id and a known scenario", () => {
     assert.ok(
       [
         "default",
+        "saved-tabs",
         "queue",
         "long",
         "older",

@@ -404,7 +404,7 @@ describe('workspace tabs: persistence', () => {
     expect(tabs().activeId).toBe('term-1')
   })
 
-  it('drops a restored picker tab and keeps the rest of the group', () => {
+  it('drops a restored picker tab, keeps the rest of the group, and starts collapsed on launch', () => {
     const chat = createPane('chat', null, 'chat-1')
     const term = createPane('terminal', termA, 'term-1')
     const picker = createPane('new', null, 'new-1')
@@ -416,6 +416,78 @@ describe('workspace tabs: persistence', () => {
     )
     hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId: 'new-1' }, null)
     expect(tabKinds()).toEqual([`terminal:${termA}`])
-    expect(getWorkspaceState().focusedPaneId).toBe('term-1')
+    expect(tabs().activeId).toBe('term-1')
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(true)
+    expect(getWorkspaceState().focusedPaneId).toBe('chat-1')
+  })
+
+  it('starts collapsed with restored tabs and reveals them on tab shortcuts or opening content', async () => {
+    const chat = createPane('chat', 'agent:chief:main', 'chat-1')
+    const doc = createPane('artifact', 'doc:plan', 'doc-1')
+    const web = createPane('browser', 'https://example.com/', 'web-1')
+    const tree: LayoutNode = splitPane(
+      chat,
+      'chat-1',
+      'row',
+      createTabGroup([doc, web], 'web-1', 'tabs-1'),
+    )
+    const { api, patches } = memoryApi({
+      ...createDefaultWorkspaceLayout(tree),
+      focusedPaneId: 'web-1',
+      maximizedPaneId: 'web-1',
+    })
+    await startWorkspacePersistence(api)
+
+    const initial = getWorkspaceState()
+    expect(initial.sidePaneCollapsed).toBe(true)
+    expect(initial.focusedPaneId).toBe('chat-1')
+    expect(initial.maximizedPaneId).toBeNull()
+    expect(tabs().tabs.map((tab) => tab.id)).toEqual(['doc-1', 'web-1'])
+    expect(tabs().activeId).toBe('web-1')
+
+    await flushWorkspaceLayout()
+    const persistedWhileCollapsed = nth(patches, -1)
+    expect(listTabGroups(persistedWhileCollapsed.tree)[0]?.tabs.map((tab) => tab.id)).toEqual([
+      'doc-1',
+      'web-1',
+    ])
+
+    expect(selectTab(1)).toBe('doc-1')
+    const expanded = getWorkspaceState()
+    expect(expanded.sidePaneCollapsed).toBe(false)
+    expect(expanded.focusedPaneId).toBe('doc-1')
+    expect(tabs().tabs.map((tab) => tab.id)).toEqual(['doc-1', 'web-1'])
+  })
+
+  it('keeps restored tabs when expanding via openUrlInPane, openNewTab, or cycleTab', () => {
+    const chat = createPane('chat', 'agent:chief:main', 'chat-1')
+    const doc = createPane('artifact', 'doc:plan', 'doc-1')
+    const tree: LayoutNode = splitPane(
+      chat,
+      'chat-1',
+      'row',
+      createTabGroup([doc], 'doc-1', 'tabs-1'),
+    )
+
+    hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId: 'doc-1' }, null)
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(true)
+    openUrlInPane('https://example.com/guide')
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(false)
+    expect(tabs().tabs.map((tab) => `${tab.kind}:${tab.ref}`)).toEqual([
+      'artifact:doc:plan',
+      'browser:https://example.com/guide',
+    ])
+
+    hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId: 'doc-1' }, null)
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(true)
+    expect(cycleTab(1)).toBe('doc-1')
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(false)
+    expect(getWorkspaceState().focusedPaneId).toBe('doc-1')
+
+    hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId: 'doc-1' }, null)
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(true)
+    openNewTab()
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(false)
+    expect(tabs().tabs[0]?.id).toBe('doc-1')
   })
 })
