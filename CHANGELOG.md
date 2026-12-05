@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The public line starts at 0.1.0. History from the previous line is not in this file.
 The steps that publish this version are in [docs/releasing.md](docs/releasing.md).
 
-## [20261206.0.0](https://github.com/chaeyn/maru/compare/v0.2.5...v20261206.0.0) (2026-12-05)
+## [20261206.0](https://github.com/chaeyn/maru/compare/v0.2.5...v20261206.0.0) (2026-12-05)
 
 
 ### Features
