@@ -11,6 +11,9 @@ import type { WorkerEngine } from "./worker.js";
 const SUMMARY_MAX = 200;
 const CANCEL_GRACE_MS = 200;
 const QUIET_MS = 50;
+export const HOLD_IDLE_MS = 2 * 60_000;
+const FILE_TITLE = /^File\b/;
+const READ_ONLY_KINDS: ReadonlySet<string> = new Set(["read", "search"]);
 export const ACP_SIGN_IN_HOST = "accounts.google.com";
 const DEFAULT_MODES = { guarded: [] } as const;
 const RUNNING_TITLE = /^Run(?:ning)? (\S+?)\??$/;
@@ -33,6 +36,7 @@ export type AcpEngineConfig = {
   readonly replyEndsWithUsage?: boolean;
   readonly usageOmitsCachedReads?: boolean;
   readonly runningToolTitles?: boolean;
+  readonly holdIdleMs?: number;
 };
 
 const SIGN_IN_NEEDED = "AcpSignInNeeded";
@@ -97,9 +101,11 @@ type AcpState = {
   usageClosed: boolean;
   holding: boolean;
   readonly background: Set<string>;
+  readonly readOnly: Set<string>;
   usage: AcpUsage | null;
   attemptSettle: (() => void) | null;
   quiet: ReturnType<typeof setTimeout> | null;
+  idle: ReturnType<typeof setTimeout> | null;
   readonly listeners: Set<AcpRowsListener>;
 };
 
@@ -135,9 +141,11 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     usageClosed: true,
     holding: false,
     background: new Set(),
+    readOnly: new Set(),
     usage: null,
     attemptSettle: null,
     quiet: null,
+    idle: null,
     listeners: new Set(),
   };
   let rejectStartup: ((error: Error) => void) | null = null;
@@ -327,6 +335,7 @@ async function sendPrompt(state: AcpState, peer: Peer, prompt: string): Promise<
   if (stopped(state)) throw new Error("the acp worker has stopped");
   if (state.dead) throw new Error("the acp agent exited");
   noteUsage(state, field(result, "usage"));
+  if (state.config.deferWhileBackground === true) closeSteps(state, (id) => state.readOnly.has(id));
   const open = openStepIds(state.rows);
   for (const id of open) state.background.add(id);
   if (!turnMayWait(state.config) && open.length === 0) return finishTurn(state, result);
@@ -386,6 +395,7 @@ function addStep(state: AcpState, update: unknown): boolean {
   const tool = acpToolTitle(title, state.config.runningToolTitles === true);
   const summary = clip(JSON.stringify(field(update, "rawInput") ?? {}), SUMMARY_MAX);
   state.openAssistant = -1;
+  if (isReadOnlyStep(update, title)) state.readOnly.add(id);
   state.rows = [...state.rows, { kind: "step", id, tool, summary, state: "running" }];
   return true;
 }
@@ -401,6 +411,18 @@ function settleStep(state: AcpState, update: unknown): boolean {
   if (target === undefined || target.kind !== "step") return false;
   state.rows = state.rows.map((row, at): TranscriptRow => (at === index ? { ...target, state: next } : row));
   return true;
+}
+
+function isReadOnlyStep(update: unknown, title: string): boolean {
+  const kind = text(field(update, "kind"));
+  return (kind !== undefined && READ_ONLY_KINDS.has(kind)) || FILE_TITLE.test(title);
+}
+
+function closeSteps(state: AcpState, pick: (id: string) => boolean): void {
+  const open = (row: TranscriptRow): boolean => row.kind === "step" && row.state === "running" && pick(row.id);
+  if (!state.rows.some(open)) return;
+  state.rows = state.rows.map((row): TranscriptRow => (row.kind === "step" && open(row) ? { ...row, state: "done" } : row));
+  publish(state);
 }
 
 function stepState(status: string): "running" | "done" | "error" | null {
@@ -490,8 +512,11 @@ function drainStderr(stderr: Readable | null, state: AcpState, onSignIn: () => v
 function beginTurn(state: AcpState): void {
   if (state.quiet !== null) clearTimeout(state.quiet);
   state.quiet = null;
+  if (state.idle !== null) clearTimeout(state.idle);
+  state.idle = null;
   state.attemptSettle = null;
   state.background.clear();
+  state.readOnly.clear();
   state.usage = null;
   state.holding = false;
   state.usageClosed = state.config.replyEndsWithUsage !== true;
@@ -499,6 +524,7 @@ function beginTurn(state: AcpState): void {
 }
 
 function finishTurn(state: AcpState, result: unknown): AcpTurn {
+  closeSteps(state, () => true);
   recordUsage(state);
   state.openAssistant = -1;
   publish(state);
@@ -546,14 +572,14 @@ function turnHeld(state: AcpState): boolean {
 function armBackground(state: AcpState): void {
   if (state.config.deferWhileBackground !== true) return;
   for (const row of state.rows) {
-    if (row.kind === "step" && row.state === "running") state.background.add(row.id);
+    if (row.kind === "step" && row.state === "running" && !state.readOnly.has(row.id)) state.background.add(row.id);
   }
 }
 
 function rememberBackground(state: AcpState, update: unknown): void {
   if (state.config.deferWhileBackground !== true) return;
   const id = text(field(update, "toolCallId"));
-  if (id !== undefined) state.background.add(id);
+  if (id !== undefined && !state.readOnly.has(id)) state.background.add(id);
 }
 
 function backgroundRunning(state: AcpState): boolean {
@@ -572,6 +598,8 @@ function waitForSettle(state: AcpState): Promise<void> {
       settled = true;
       if (state.quiet !== null) clearTimeout(state.quiet);
       state.quiet = null;
+      if (state.idle !== null) clearTimeout(state.idle);
+      state.idle = null;
       state.attemptSettle = null;
       if (error === undefined) resolve();
       else reject(error);
@@ -589,8 +617,17 @@ function waitForSettle(state: AcpState): Promise<void> {
       if (turnHeld(state)) {
         if (state.quiet !== null) clearTimeout(state.quiet);
         state.quiet = null;
+        if (state.idle !== null) clearTimeout(state.idle);
+        const idle = setTimeout(() => {
+          state.idle = null;
+          finish();
+        }, state.config.holdIdleMs ?? HOLD_IDLE_MS);
+        idle.unref();
+        state.idle = idle;
         return;
       }
+      if (state.idle !== null) clearTimeout(state.idle);
+      state.idle = null;
       if (state.config.continueAfterSettle !== true || fromTimer) {
         finish();
         return;

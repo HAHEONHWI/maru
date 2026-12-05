@@ -39,7 +39,7 @@ import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
 import { assertLendable, lentNamesOf, readLent } from "../envsettings/env-settings.js";
-import { NO_MODEL_ON_JOINED, closeAcpWorkers, isAcpSession, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
+import { NO_MODEL_ON_JOINED, closeAcpWorkers, isAcpSession, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker, watchAcpProgress } from "./acp-workers.js";
 import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerAcpOnJoined, steerOnJoined, stopAcpOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
@@ -931,6 +931,7 @@ async function watchAll(host: WorkerHost): Promise<void> {
     return;
   }
   await pullJoinedWorkerEvents(host);
+  watchAcpProgress(host);
 }
 
 function dueWorkerIds(host: WorkerHost): string[] {
