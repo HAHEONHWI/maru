@@ -57,7 +57,7 @@ async function findShipped(candidates: readonly string[], runner: CommandRunner)
     } catch {
       continue;
     }
-    const verified = await runner("codesign", ["--verify", "--strict", "--deep", `--test-requirement=${DEVELOPER_ID_REQUIREMENT}`, candidate]);
+    const verified = await runner("codesign", ["--verify", "--strict", "--deep", `--test-requirement==${DEVELOPER_ID_REQUIREMENT}`, candidate]);
     if (verified.status === 0) return candidate;
   }
   return undefined;

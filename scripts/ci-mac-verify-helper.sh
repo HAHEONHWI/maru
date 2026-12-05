@@ -14,7 +14,7 @@ team() {
 echo "== helper: codesign --verify --deep --strict =="
 codesign --verify --deep --strict "${HELPER}"
 echo "== helper: Developer ID requirement =="
-codesign --verify --strict "--test-requirement=${REQUIREMENT}" "${HELPER}"
+codesign --verify --strict "--test-requirement==${REQUIREMENT}" "${HELPER}"
 app_team="$(team "${APP}")"
 helper_team="$(team "${HELPER}")"
 if [ -z "${helper_team}" ] || [ "${app_team}" != "${helper_team}" ]; then
