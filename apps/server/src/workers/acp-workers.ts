@@ -21,8 +21,9 @@ import { requireWorkerDevice, startAcpOnJoined, type WorkerDevice } from "./join
 import { redactStoredText } from "../tools/redact.js";
 import type { WorkerHost, WorkerPlace } from "./launch.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
+import { quietFor, type Quiet } from "./stall.js";
 import { cancelWorkerStream, streamWorkerAssistant } from "./stream.js";
-import { storeTranscriptRows } from "./transcript.js";
+import { storeTranscriptRows, transcriptOffset } from "./transcript.js";
 import { FINISHED_WORKER_STATUSES, ownedWorker, readWorker, remember, requireCapability, settleWorker, stopWorker, type WorkerPatch } from "./workers.js";
 
 export const ACP_LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun"];
@@ -46,6 +47,7 @@ interface LiveAcp {
 
 const lives = new WeakMap<DatabaseSync, Map<string, LiveAcp>>();
 const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+const quiets = new WeakMap<DatabaseSync, Map<string, Quiet>>();
 
 export function isAcpWorker(worker: Pick<Worker, "engine">): boolean {
   return acpEngineEntry(worker.engine) !== null;
@@ -156,6 +158,38 @@ export function settleLostAcpWorkers(host: WorkerHost): void {
   } catch {
     return;
   }
+}
+
+export function watchAcpProgress(host: WorkerHost): void {
+  try {
+    const marks = quietMarks(host.db);
+    const now = host.now().getTime();
+    const names = ACP_ENGINE_NAMES.map(() => "?").join(", ");
+    const ids = host.db
+      .prepare(`SELECT id FROM workers WHERE engine IN (${names}) AND status IN ('running', 'stale') ORDER BY started_at, id`)
+      .all(...ACP_ENGINE_NAMES)
+      .map((row) => text(row, "id"));
+    for (const id of marks.keys()) if (!ids.includes(id)) marks.delete(id);
+    for (const id of ids) noteProgress(host, marks, id, now);
+  } catch {
+    return;
+  }
+}
+
+function noteProgress(host: WorkerHost, marks: Map<string, Quiet>, id: string, now: number): void {
+  const worker = readWorker(host.db, id);
+  if (worker === null || worker.stopRequested) return;
+  const stalled = quietFor(marks, id, JSON.stringify([transcriptOffset(host.db, id), worker.progress, worker.activity]), now);
+  const status = nextWorkerStatus({ status: worker.status, stopRequested: false, run: "running", turnEnded: false, followUp: false, stalled });
+  if (status === null) return;
+  settleWorker(host, id, { status, ...(status === "stale" ? { stalled: true as const } : {}) });
+  host.hub.flush();
+}
+
+function quietMarks(db: DatabaseSync): Map<string, Quiet> {
+  const known = quiets.get(db) ?? new Map<string, Quiet>();
+  quiets.set(db, known);
+  return known;
 }
 
 export async function closeAcpWorkers(db: DatabaseSync): Promise<void> {

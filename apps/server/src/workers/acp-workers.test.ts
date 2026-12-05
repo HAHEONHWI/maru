@@ -5,6 +5,9 @@ import type { Message, Worker } from "@chaeyn/maru-protocol";
 import { agentProblem } from "../agents/agents.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
+import { watchAcpProgress } from "./acp-workers.js";
+import { STALL_MS } from "./stall.js";
+import { readWorker, settleWorker } from "./workers.js";
 import { bootCopilotWorld, closeCopilotWorlds, restartCopilotWorld, until, type CopilotWorld } from "./copilot-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun"];
@@ -92,6 +95,29 @@ describe("GitHub Copilot Workers over ACP", () => {
     const again = await settled(world, "wrk-acp", (worker) => worker.status === "done", "the rerun to end");
     expect(again.capabilities).toEqual(LIVE);
   }, 60_000);
+
+  it("marks an ACP Worker stale after ten quiet minutes, and running again when it moves", async () => {
+    const world = await bootCopilotWorld();
+    await start(world, "wrk-quiet", "SLOW");
+    await until(() => mark(world, "prompts"), (value) => value === "1", "the prompt to reach the agent");
+    await until(() => transcript(world, "wrk-quiet"), (messages) => messages.some((message) => message.kind === "user"), "the prompt row");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const status = (): string | undefined => readWorker(world.services.db, "wrk-quiet")?.status;
+    let at = Date.now();
+    const host = { ...world.services, now: () => new Date(at) };
+    watchAcpProgress(host);
+    expect(status()).toBe("running");
+    at += STALL_MS / 2;
+    watchAcpProgress(host);
+    expect(status()).toBe("running");
+    at += STALL_MS;
+    watchAcpProgress(host);
+    expect(status()).toBe("stale");
+    at += 1000;
+    settleWorker(host, "wrk-quiet", { progress: "reading the notes" });
+    watchAcpProgress(host);
+    expect(status()).toBe("running");
+  }, 30_000);
 
   it("fails a Worker whose agent process dies", async () => {
     const world = await bootCopilotWorld();
