@@ -15,7 +15,9 @@ import {
   type ProviderCallOptions,
   type Stop,
 } from "../types.js";
+import { messagesProvider } from "../messages.js";
 import { classifyAgent } from "./classify.js";
+import { isSdkAccount, streamSdk } from "./sdk.js";
 import { CHAT_ENGINES } from "./engines.js";
 import { AgentError, STEP_LIMIT_FAILURE, fromEngine } from "./error.js";
 import { LIVE_IDLE_MS, MAX_LIVE, listAgentModels, readAgentSignIn, runAgentSession, type AgentCommand, type AgentSession } from "./pool.js";
@@ -40,6 +42,8 @@ type AgentRuntime = {
   readonly maxLive: number;
 };
 
+const ANTHROPIC_API_URL = "https://api.anthropic.com/v1";
+
 export const MAX_LIVE_ENV = "MARU_CLAUDE_MAX_PROCESSES";
 
 export function maxLiveFrom(env: NodeJS.ProcessEnv): number {
@@ -61,6 +65,10 @@ export function createAgentProvider(options: AgentProviderOptions = {}): Provide
     classify: classifyAgent,
     models(account: ProviderAccount): Promise<ModelCatalog> {
       const agent = requireAgent(account);
+      if (isSdkAccount(agent)) {
+        const http = { id: agent.id, provider: "anthropic", wire: "messages", baseUrl: agent.sdk.baseUrl ?? ANTHROPIC_API_URL, apiKey: agent.sdk.apiKey } as const;
+        return messagesProvider.models(http);
+      }
       return agentCommand(resolveRuntime(options), agent)
         .then((command) => listAgentModels(command))
         .then(
@@ -71,7 +79,9 @@ export function createAgentProvider(options: AgentProviderOptions = {}): Provide
         );
     },
     stream(request: ModelRequest, account: ProviderAccount, callOptions?: ProviderCallOptions): AsyncIterable<ModelEvent> {
-      return streamAgent(request, requireAgent(account), callOptions, resolveRuntime(options));
+      const agent = requireAgent(account);
+      if (isSdkAccount(agent)) return streamSdk(request, agent, callOptions);
+      return streamAgent(request, agent, callOptions, resolveRuntime(options));
     },
   };
 }

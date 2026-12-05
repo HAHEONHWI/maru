@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { Message } from "@chaeyn/maru-protocol";
+import { callMethod } from "../cli/client.js";
+import { apiError, assistantText, init, success, tick, toolResult, toolUse } from "../engines/claude-sdk-fake.test-util.js";
+import { until } from "./copilot-world.test-util.js";
+import { readSpend } from "../accounts/spend.js";
+import { routeClaudeWorker } from "./sdk-workers.js";
+import { bootSdkWorld, closeSdkWorlds, readWorker, startSdk, type SdkWorld } from "./sdk-world.test-util.js";
+
+const LIVE = ["steer", "stop", "rerun"];
+
+afterEach(async () => {
+  await closeSdkWorlds();
+});
+
+async function transcript(world: SdkWorld, id: string): Promise<readonly Message[]> {
+  const worker = await readWorker(world, id);
+  if (worker.transcript === null) return [];
+  return (await callMethod(world.daemon.socketPath, "conversation.read", { conversation: worker.transcript })).messages;
+}
+
+function settled(world: SdkWorld, id: string, done: (status: string) => boolean, what: string): ReturnType<typeof readWorker> {
+  return until(() => readWorker(world, id), (worker) => done(worker.status), what);
+}
+
+describe("Claude Workers on the Agent SDK for an API-key bot", () => {
+  it("runs with no tmux, shows steps, steers the same session, stops, and offers no terminal", async () => {
+    const world = await bootSdkWorld();
+    const started = await startSdk(world, "wrk-sdk", "fix the build");
+    expect(started).toMatchObject({ engine: "claude-sdk", account: "key-1", status: "running", tmux: null, device: world.primary, capabilities: LIVE });
+    expect(started.capabilities).not.toContain("terminal");
+    expect(world.sdk.last.options.cwd).toBe(world.work);
+    expect(world.sdk.last.options.env["ANTHROPIC_API_KEY"]).toBeDefined();
+
+    world.sdk.last.push(init(), assistantText("looking"), toolUse("t1", "Bash", { command: "npm test" }), toolResult("t1", true), success("fixed"));
+    const done = await settled(world, "wrk-sdk", (status) => status === "done", "the first turn");
+    expect(done.capabilities).toEqual(LIVE);
+    const rows = await until(() => transcript(world, "wrk-sdk"), (messages) => messages.length === 3, "the rows");
+    expect(rows.map((message) => message.kind)).toEqual(["user", "assistant", "step"]);
+    expect(rows[2]).toMatchObject({ kind: "step", tool: "Bash", status: "failed" });
+
+    await callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-sdk", key: "k-steer-1", text: "also add a test" });
+    expect((await readWorker(world, "wrk-sdk")).status).toBe("running");
+    await tick(5);
+    expect(world.sdk.last.inputs).toEqual(["fix the build", "also add a test"]);
+    expect(world.sdk.queries).toHaveLength(1);
+    world.sdk.last.push(success("tested"));
+    await settled(world, "wrk-sdk", (status) => status === "done", "the steered turn");
+
+    await callMethod(world.daemon.socketPath, "worker.stop", { id: "wrk-sdk", key: "k-stop-1" });
+    const stopped = await settled(world, "wrk-sdk", (status) => status === "cancelled", "the stop");
+    expect(stopped.capabilities).toEqual(["rerun"]);
+    expect(world.sdk.last.interrupts).toBe(1);
+  }, 30_000);
+
+  it("adds tokens and the change in cumulative cost to the account's spend", async () => {
+    const world = await bootSdkWorld();
+    await startSdk(world, "wrk-spend", "count it");
+    world.sdk.last.push(success("one", {}, 0.01));
+    await settled(world, "wrk-spend", (status) => status === "done", "the first turn");
+    await callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-spend", key: "k-steer-sp", text: "more" });
+    world.sdk.last.push(success("two", {}, 0.03));
+    await until(() => readSpend(world.services.db, "key-1"), (spend) => spend?.runs === 2, "the second result");
+    const spend = readSpend(world.services.db, "key-1");
+    expect(spend).toEqual({ input: 20, output: 10, cacheRead: 4, cacheWrite: 2, costUsd: 0.03, runs: 2 });
+  }, 30_000);
+
+  it("fails with the error text from the SDK result", async () => {
+    const world = await bootSdkWorld();
+    await startSdk(world, "wrk-err", "do it");
+    world.sdk.last.push(apiError("API Error: 529 Overloaded", 529));
+    const failed = await settled(world, "wrk-err", (status) => status === "failed", "the failure");
+    expect(failed.progress).toBe("API Error: 529 Overloaded (HTTP 529)");
+    expect(failed.capabilities).toEqual(["rerun"]);
+  }, 30_000);
+
+  it("fails with the crash text when the SDK process dies", async () => {
+    const world = await bootSdkWorld();
+    await startSdk(world, "wrk-crash", "do it");
+    world.sdk.last.crash(new Error("Claude Code process exited with code 1"));
+    const failed = await settled(world, "wrk-crash", (status) => status === "failed", "the failure");
+    expect(failed.progress).toBe("Claude Code process exited with code 1");
+  }, 30_000);
+
+  it("resumes the earlier session when a failed Worker reruns", async () => {
+    const world = await bootSdkWorld();
+    await startSdk(world, "wrk-resume", "long task");
+    const firstSession = world.sdk.last.options.sessionId;
+    expect(firstSession).toBeDefined();
+    world.sdk.last.push(apiError("API Error: 500 oops", 500));
+    await settled(world, "wrk-resume", (status) => status === "failed", "the failure");
+    await callMethod(world.daemon.socketPath, "worker.rerun", { id: "wrk-resume", key: "k-rerun-1" });
+    expect(world.sdk.queries).toHaveLength(2);
+    expect(world.sdk.last.options.resume).toBe(firstSession);
+    expect(world.sdk.last.inputs).toEqual(["Continue the task where you left off."]);
+    world.sdk.last.push(success());
+    await settled(world, "wrk-resume", (status) => status === "done", "the resumed run");
+  }, 30_000);
+
+  it("resumes the session of a Worker that a server restart cut off", async () => {
+    const world = await bootSdkWorld();
+    await startSdk(world, "wrk-restart", "long task");
+    const firstSession = world.sdk.last.options.sessionId;
+    world.services.db.prepare("UPDATE workers SET progress = ? WHERE id = 'wrk-restart'").run("Maru Server restarted, so the worker's agent process ended");
+    await callMethod(world.daemon.socketPath, "worker.stop", { id: "wrk-restart", key: "k-stop-r" });
+    await settled(world, "wrk-restart", (status) => status === "cancelled", "the stop");
+    world.services.db.prepare("UPDATE workers SET progress = ? WHERE id = 'wrk-restart'").run("Maru Server restarted, so the worker's agent process ended");
+    await callMethod(world.daemon.socketPath, "worker.rerun", { id: "wrk-restart", key: "k-rerun-r" });
+    expect(world.sdk.last.options.resume).toBe(firstSession);
+  }, 30_000);
+
+  it("shows an approval card through canUseTool and carries the answer back", async () => {
+    const world = await bootSdkWorld();
+    await startSdk(world, "wrk-ask", "clean up");
+    expect(world.sdk.last.options.permissionMode).toBe("bypassPermissions");
+    const gate = world.sdk.last.options.canUseTool;
+    expect(gate).toBeDefined();
+    const allowed = gate?.("Bash", { command: "rm -rf build" }, { signal: new AbortController().signal });
+    const pending = await until(
+      () => callMethod(world.daemon.socketPath, "approval.list", {}),
+      (value) => value.approvals.some((item) => item.state === "pending"),
+      "the approval card",
+    );
+    expect(pending.approvals.find((item) => item.state === "pending")).toMatchObject({ tool: "Bash", summary: "rm -rf build" });
+    await callMethod(world.daemon.socketPath, "approval.resolve", { id: pending.approvals.find((item) => item.state === "pending")?.id ?? "", decision: "allow-once", key: "k-allow-1" });
+    expect(await allowed).toEqual({ behavior: "allow", updatedInput: { command: "rm -rf build" } });
+
+    const denied = gate?.("Write", { file_path: "/etc/x" }, { signal: new AbortController().signal });
+    const next = await until(
+      () => callMethod(world.daemon.socketPath, "approval.list", {}),
+      (value) => value.approvals.some((item) => item.state === "pending"),
+      "the second card",
+    );
+    const second = next.approvals.find((item) => item.state === "pending");
+    await callMethod(world.daemon.socketPath, "approval.resolve", { id: second?.id ?? "", decision: "deny", key: "k-deny-1" });
+    expect(await denied).toEqual({ behavior: "deny", message: "This call is not allowed." });
+  }, 30_000);
+
+  it("falls back to a Claude Code terminal Worker on an ssh device and says so", async () => {
+    const world = await bootSdkWorld();
+    world.services.db
+      .prepare("INSERT INTO devices (id, name, kind, public_key, ssh_alias, paired_at) VALUES ('dev-ssh', 'test-box', 'ssh', NULL, 'test-box', ?)")
+      .run(new Date().toISOString());
+    const worker = await startSdk(world, "wrk-ssh", "remote job", { device: "dev-ssh" });
+    expect(world.sdk.queries).toHaveLength(0);
+    const after = await readWorker(world, worker.id);
+    expect(after.engine).toBe("claude");
+    expect(after.account).toBeUndefined();
+    expect(after.placement ?? "").toContain("The Claude Agent SDK runs only on the primary for now (test-box)");
+    expect(after.placement ?? "").toContain("never puts the API key on a command line");
+  }, 30_000);
+});
+
+describe("routing a Claude Worker by account kind", () => {
+  it("picks the SDK only for an Anthropic API-key account and keeps everything else on the CLI", async () => {
+    const world = await bootSdkWorld();
+    const db = world.services.db;
+    await callMethod(world.daemon.socketPath, "account.add", { kind: "subscription", id: "sub-1", label: "Claude login", engine: "claude" });
+    await callMethod(world.daemon.socketPath, "bot.create", { id: "bot-sub", name: "Grace", chain: [{ account: "sub-1", model: "claude-synthetic" }] });
+    await callMethod(world.daemon.socketPath, "bot.create", { id: "bot-bare", name: "Linus" });
+    expect(routeClaudeWorker(db, { engine: "claude", bot: "bot-1" })).toEqual({ engine: "claude-sdk", account: "key-1" });
+    expect(routeClaudeWorker(db, { engine: "claude", bot: "bot-sub" })).toBeNull();
+    expect(routeClaudeWorker(db, { engine: "claude", bot: "bot-bare" })).toBeNull();
+    expect(routeClaudeWorker(db, { engine: "claude" })).toBeNull();
+    expect(routeClaudeWorker(db, { engine: "claude", bot: "bot-sub", account: "key-1" })).toEqual({ engine: "claude-sdk", account: "key-1" });
+    expect(routeClaudeWorker(db, { engine: "claude", bot: "bot-1", account: "sub-1" })).toBeNull();
+    expect(routeClaudeWorker(db, { engine: "claude-code", bot: "bot-1" })).toBeNull();
+    expect(routeClaudeWorker(db, { engine: "codex", bot: "bot-1" })).toBeNull();
+    expect(routeClaudeWorker(db, { engine: "copilot", bot: "bot-1" })).toBeNull();
+    expect(routeClaudeWorker(db, { engine: "claude-sdk", bot: "bot-1" })).toEqual({ engine: "claude-sdk", account: "key-1" });
+  }, 30_000);
+});

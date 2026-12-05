@@ -2,6 +2,7 @@ import { safeMessage } from "../classify.js";
 import { resetFromEpochSeconds } from "../usage.js";
 import { Cancelled, type Failure, type FailureAction, type FailureClass } from "../types.js";
 import { AgentError } from "./error.js";
+import { apiStatusOf } from "./api-status.js";
 import { RpcError, field } from "./jsonrpc.js";
 import { claudeLimitFromRateLimit, claudeLimitMessage, isClaudeLimitText, type ClaudeLimit } from "./usage.js";
 import { acpEngineEntry } from "../../engines/acp-engines.js";
@@ -41,6 +42,8 @@ export function classifyAgent(error: unknown): FailureClass {
     return failure("context_too_long", textOf(error) || "the context is too long", null);
   }
   const message = textOf(error);
+  const byStatus = apiStatusFailure(error, message);
+  if (byStatus !== null) return byStatus;
   if (isAgentAuthError(error)) {
     return {
       failure: "auth",
@@ -69,6 +72,20 @@ export function classifyAgent(error: unknown): FailureClass {
     return failure("invalid_request", message, null);
   }
   return failure("network", message || "the agent request failed", null);
+}
+
+function apiStatusFailure(error: unknown, message: string): FailureClass | null {
+  const status = apiStatusOf(error);
+  if (status === null) return null;
+  if (status === 401 || status === 403) {
+    return { failure: "auth", action: "skip", retryAfterSeconds: null, message: shown(message) || "the API key was rejected", skip: "until-fixed" };
+  }
+  if (status === 429) return failure("rate_limit", message, null);
+  if (status === 529 || status === 503 || status === 502 || status === 500) return failure("overload", message, null);
+  if (status === 404) return failure("model_not_found", message, null);
+  if (status === 413 || /prompt is too long|context/i.test(message)) return failure("context_too_long", message, null);
+  if (status === 400 || status === 422) return failure("invalid_request", message, null);
+  return null;
 }
 
 export function isAgentAuthError(error: unknown): boolean {

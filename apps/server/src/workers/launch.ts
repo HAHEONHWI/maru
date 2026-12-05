@@ -39,6 +39,8 @@ import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
 import { assertLendable, lentNamesOf, readLent } from "../envsettings/env-settings.js";
+import { launchSdkWorker, routeClaudeWorker, sdkApiKeyAccount } from "./sdk-workers.js";
+import { isSdkWorkerEngine } from "../engines/claude-route.js";
 import { NO_MODEL_ON_JOINED, closeAcpWorkers, isAcpSession, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
 import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerAcpOnJoined, steerOnJoined, stopAcpOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
@@ -177,7 +179,7 @@ export interface OpenRun {
 }
 
 export function hasLauncher(engine: string | null | undefined): boolean {
-  if (acpEngineName(engine) !== null) return true;
+  if (acpEngineName(engine) !== null || isSdkWorkerEngine(engine)) return true;
   return engine !== null && engine !== undefined && Object.hasOwn(WORKER_RUN_ENGINES, engine);
 }
 
@@ -188,7 +190,8 @@ export function runEngineOf(engine: string | null): LaunchEngine {
   return found;
 }
 
-export async function startWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.start">): Promise<Worker> {
+export async function startWorkerNow(host: WorkerHost, caller: Caller, asked: Params<"worker.start">): Promise<Worker> {
+  const params = routedStart(host, caller, asked);
   const launching = launchesOnStart(params);
   const fresh = readWorker(host.db, params.id) === null;
   if (launching && fresh && params.device !== undefined && readDevice(host.db, params.device) === null) {
@@ -223,6 +226,13 @@ export async function startWorkerNow(host: WorkerHost, caller: Caller, params: P
   }
 }
 
+function routedStart(host: WorkerHost, caller: Caller, params: Params<"worker.start">): Params<"worker.start"> {
+  if (!LAUNCH_KINDS.has(params.kind) || params.status !== undefined || params.adapter !== undefined) return params;
+  const route = routeClaudeWorker(host.db, { engine: params.engine, account: params.account, bot: caller.kind === "bot" ? caller.botId : params.bot });
+  if (route === null) return params;
+  return { ...params, engine: route.engine, account: route.account };
+}
+
 async function placeStart(
   host: WorkerHost,
   caller: Caller,
@@ -247,13 +257,17 @@ function engineOf(engine: string | null | undefined): WorkerEngine | null {
 
 function assertTakesEnv(db: DatabaseSync, caller: Caller, params: Params<"worker.start">): void {
   const launching = launchesOnStart(params);
-  if (!launching || isAcpWorker({ engine: params.engine ?? null })) {
+  if (!launching || isAcpWorker({ engine: params.engine ?? null }) || isSdkWorkerEngine(params.engine)) {
     throw new MethodError("invalid_params", "--env goes only to a terminal or local-agent Worker that Maru launches");
   }
   assertLendable(db, params.env ?? [], caller.kind === "bot" ? { botId: caller.botId } : null);
 }
 
 function assertTakesAccount(db: DatabaseSync, params: Params<"worker.start">, launching: boolean): void {
+  if (launching && isSdkWorkerEngine(params.engine)) {
+    sdkApiKeyAccount(db, params.account ?? "");
+    return;
+  }
   if (!launching || isAcpWorker({ engine: params.engine ?? null })) {
     throw new MethodError("invalid_params", "an account goes only to a Claude Code Worker that Maru launches");
   }
@@ -275,6 +289,7 @@ function primaryDeviceId(db: DatabaseSync): string | null {
 }
 
 function assertTakesModel(engine: string | undefined): void {
+  if (isSdkWorkerEngine(engine)) return;
   const known = engineOf(engine);
   if (known === null) throw new MethodError("invalid_params", "a model needs an engine");
   if (known.modelFlag === undefined && acpEngineEntry(engine)?.sessionModel !== true) {
@@ -399,6 +414,7 @@ export function launchesOnStart(
 export async function launchWorker(host: WorkerHost, id: string, place: WorkerPlace, resume?: string): Promise<Worker> {
   const worker = readWorker(host.db, id);
   if (worker === null) throw new MethodError("not_found", `no worker ${id}`);
+  if (isSdkWorkerEngine(worker.engine)) return launchSdkWorker(host, worker, place, launchWorker);
   if (isAcpWorker(worker)) return launchAcpWorker(host, worker, place);
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
@@ -709,7 +725,7 @@ export async function steerWorkerNow(host: WorkerHost, caller: Caller, params: P
     await steerJoinedAcp(host, params, worker);
     return;
   }
-  if (isAcpWorker(worker) && worker.device !== null && worker.tmux === null) {
+  if ((isAcpWorker(worker) || isSdkWorkerEngine(worker.engine)) && worker.device !== null && worker.tmux === null) {
     steerAcpWorker(host, caller, params);
     return;
   }
@@ -741,7 +757,7 @@ export async function steerRun(source: RunsSource, target: TmuxTarget, id: RunId
 export function stopWorkerNow(host: WorkerHost, caller: Caller, params: Params<"worker.stop">): void | Promise<void> {
   const owned = ownedWorker(host.db, caller, params.id);
   if (isAcpWorker(owned) && isAcpSession(owned.tmux)) return stopJoinedAcp(host, caller, params, owned);
-  if (isAcpWorker(owned) && owned.device !== null && owned.tmux === null) {
+  if ((isAcpWorker(owned) || isSdkWorkerEngine(owned.engine)) && owned.device !== null && owned.tmux === null) {
     stopAcpWorker(host, caller, params);
     return;
   }

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Attempt, ChainEntry, Params, Result } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor, renewRejectedChatGpt } from "../accounts/accounts.js";
+import { recordSpend } from "../accounts/spend.js";
 import { recordAccountUsage } from "../accounts/usage.js";
 import { denyAllPending } from "../approvals/store.js";
 import { beginTurnToken, endTurnToken } from "../approvals/token.js";
@@ -855,7 +856,7 @@ function planFailure(failure: FailureClass, planToken: string | undefined): Purs
 }
 
 function defaultLoader(host: LoopHost): ProviderSource {
-  return (db, secrets, accountId) => providerAccountFor(db, secrets, accountId, { fetch: host.fetch, now: host.now() });
+  return (db, secrets, accountId) => providerAccountFor(db, secrets, accountId, { fetch: host.fetch, now: host.now(), turn: true });
 }
 
 async function collect(
@@ -921,6 +922,9 @@ async function collect(
         : { cwd: agent.cwd, runTool: agent.runTool, conversation: { id: active.conversationId, bot: active.botId } }),
       onUsage: (windows) => {
         if (recordAccountUsage(host.db, account.id, windows, host.now().toISOString())) host.hub.flush();
+      },
+      onSpend: (usage) => {
+        recordSpend(host.db, account.id, usage);
       },
     })[Symbol.asyncIterator]();
     for (;;) {

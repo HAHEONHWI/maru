@@ -16,6 +16,7 @@ import { commitModelList } from "../models/store.js";
 import { syncTaskModels } from "../models/tasks.js";
 import { MethodError } from "../protocol/errors.js";
 import type { SecretStore } from "../secrets/store.js";
+import { claudeMainRoute } from "../engines/claude-route.js";
 import { CHAT_ENGINES, agentProvider, chatEngineName, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
 import { AgentError } from "../providers/agent/error.js";
 import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, logOutClaudeFolder, startClaudeLogin } from "./claude-login.js";
@@ -80,7 +81,7 @@ export async function providerAccountFor(
   db: DatabaseSync,
   secrets: SecretStore,
   id: string,
-  options?: { readonly fetch?: FetchLike; readonly now?: Date },
+  options?: { readonly fetch?: FetchLike; readonly now?: Date; readonly turn?: boolean },
 ): Promise<{ readonly provider: Provider; readonly account: ProviderAccount }> {
   const row = readRow(db, id);
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
@@ -101,6 +102,12 @@ export async function providerAccountFor(
   if (apiKey === null) throw new MethodError("unavailable", "this account has no API key");
   const baseUrl = row.baseUrl ?? defaultBaseUrl(providerName);
   if (baseUrl === undefined) throw new MethodError("unavailable", "an openai-compatible account needs a base URL");
+  if (options?.turn === true && claudeMainRoute({ kind: row.kind, provider: providerName }) === "sdk") {
+    return {
+      provider: agentProvider,
+      account: { id, provider: "claude", wire: "agent", sdk: { apiKey, ...(row.baseUrl === null ? {} : { baseUrl: row.baseUrl }) } },
+    };
+  }
   return {
     provider: providerFor(wire),
     account: {

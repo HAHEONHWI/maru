@@ -10,6 +10,7 @@ import { agentsReady } from "../agents/detect.js";
 import { text } from "../db/rows.js";
 import { acpEngine, isAcpSignInNeeded, startAcpWorker, type AcpTurn, type AcpWorker } from "../engines/acp.js";
 import { decideAcpEnd, openStepIds, type AcpEndSignal } from "../engines/acp-end.js";
+import { CLAUDE_SDK_ENGINE } from "../engines/claude-route.js";
 import { ACP_ENGINE_NAMES, acpEngineEntry, type AcpEngineEntry } from "../engines/acp-engines.js";
 import { RECONNECTING_PREFIX, acpRelayWindow, openSshAcpTransport } from "../engines/acp-transport.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
@@ -34,7 +35,7 @@ export const ACP_RESTART_PROGRESS = "Maru Server restarted, so the worker's agen
 
 interface LiveAcp {
   readonly agent: AcpWorker;
-  readonly entry: AcpEngineEntry;
+  readonly label: string;
   readonly run: string;
   ids: readonly string[];
   stored: readonly TranscriptRow[];
@@ -62,7 +63,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   if (entry === null) throw new MethodError("invalid_params", `the engine ${worker.engine ?? ""} is not an ACP engine`);
   const device = requireWorkerDevice(host.db, place.device);
   await agentsReady(host);
-  await endLive(host.db, worker.id);
+  await endLiveAgent(host.db, worker.id);
   const base: WorkerPatch = {
     device: device.id,
     folder: place.folder,
@@ -94,7 +95,11 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   } catch (error) {
     return settleFailed(host, worker.id, base, startProblem(entry, device.name, error));
   }
-  const live: LiveAcp = { agent, entry, run: `acp-${randomUUID()}`, ids: [], stored: [], turns: 0, stopping: false, closing: false, failure: null };
+  return adoptLiveAgent(host, worker, base, agent, entry.label, `acp-${randomUUID()}`);
+}
+
+export function adoptLiveAgent(host: WorkerHost, worker: Worker, base: WorkerPatch, agent: AcpWorker, label: string, run: string): Worker {
+  const live: LiveAcp = { agent, label, run, ids: [], stored: [], turns: 0, stopping: false, closing: false, failure: null };
   liveMap(host.db).set(worker.id, live);
   const ran = agent.model ?? worker.model;
   const settled = settleWorker(host, worker.id, {
@@ -161,7 +166,7 @@ export function settleLostAcpWorkers(host: WorkerHost): void {
 export async function closeAcpWorkers(db: DatabaseSync): Promise<void> {
   const live = lives.get(db);
   if (live === undefined) return;
-  await Promise.all([...live.keys()].map((id) => endLive(db, id)));
+  await Promise.all([...live.keys()].map((id) => endLiveAgent(db, id)));
 }
 
 async function launchJoinedAcp(
@@ -205,7 +210,8 @@ async function launchJoinedAcp(
 }
 
 function acpWorkerIds(db: DatabaseSync): string[] {
-  const names = ACP_ENGINE_NAMES.map(() => "?").join(", ");
+  const engines = [...ACP_ENGINE_NAMES, CLAUDE_SDK_ENGINE];
+  const names = engines.map(() => "?").join(", ");
   const rows = db
     .prepare(
       `SELECT id FROM workers
@@ -213,11 +219,11 @@ function acpWorkerIds(db: DatabaseSync): string[] {
          AND EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'stop')
        ORDER BY started_at, id`,
     )
-    .all(...ACP_ENGINE_NAMES);
+    .all(...engines);
   return rows.map((row) => text(row, "id"));
 }
 
-async function endLive(db: DatabaseSync, id: string): Promise<void> {
+export async function endLiveAgent(db: DatabaseSync, id: string): Promise<void> {
   const live = liveMap(db).get(id);
   if (live === undefined) return;
   liveMap(db).delete(id);
@@ -286,7 +292,7 @@ function onExit(host: WorkerHost, id: string, live: LiveAcp, code: number | null
       link: live.agent.linkFailure(),
       endSignal: live.agent.endSignal(),
       stopping: false,
-      exitText: exitText(live.entry, code),
+      exitText: exitText(live.label, code),
     });
     settleExit(host, worker, decision.run, decision.progress, decision.signal, decision.detail);
   } catch {
@@ -453,8 +459,8 @@ function remoteStart(message: string): boolean {
   );
 }
 
-function exitText(entry: AcpEngineEntry, code: number | null): string {
-  return code === null ? `${entry.label} ended on a signal` : `${entry.label} exited with code ${String(code)}`;
+function exitText(label: string, code: number | null): string {
+  return code === null ? `${label} ended on a signal` : `${label} exited with code ${String(code)}`;
 }
 
 function problemOf(error: unknown): string {
