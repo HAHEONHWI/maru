@@ -1,4 +1,4 @@
-import type { WorkerView } from '@chaeyn/maru-jobs'
+import type { WorkerView } from '../../shared/jobs'
 import { describe, expect, it } from 'vitest'
 import type { Message } from '../../shared/assistant'
 import type { LocatedRun, RunsListing } from '../../shared/runs'
@@ -141,6 +141,12 @@ describe('Worker row text', () => {
       ),
     ).toBe('Cursor Cloud')
     expect(workerEngineLabel(worker('a', { kind: 'ci' }))).toBe('CI')
+  })
+
+  it("shows the model a Worker's record names, unless the transcript names one", () => {
+    const agy = worker('a', { engine: 'antigravity', model: 'gemini-4-neon-high' })
+    expect(workerEngineLabel(agy)).toBe('Antigravity · gemini-4-neon-high')
+    expect(workerEngineLabel(agy, 'Gemini 4 Neon')).toBe('Antigravity · Gemini 4 Neon')
   })
 })
 

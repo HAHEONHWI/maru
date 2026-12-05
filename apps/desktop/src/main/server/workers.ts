@@ -154,6 +154,7 @@ export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Devic
     ...(awaitsCodexSignIn(worker, device) ? { codexSignIn: true } : {}),
     ...(worker.transcript ? { transcriptConversation: worker.transcript } : {}),
     ...(worker.account ? { account: worker.account } : {}),
+    ...(worker.model ? { model: worker.model } : {}),
     agentId: worker.bot,
     source: 'record',
     stale: worker.status === 'stale',

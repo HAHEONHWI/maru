@@ -52,6 +52,7 @@ export interface WorkerPatch {
   readonly device?: string;
   readonly folder?: string;
   readonly placement?: string;
+  readonly model?: string;
   readonly tmux?: string | null;
   readonly capabilities?: Worker["capabilities"];
   readonly stopRequested?: false;
@@ -308,6 +309,7 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
   const device = patch.device ?? current.device;
   const folder = patch.folder ?? current.folder;
   const placement = patch.placement ?? current.placement;
+  const model = patch.model ?? current.model ?? null;
   const tmux = patch.tmux === undefined ? current.tmux : patch.tmux;
   const capabilities = patch.capabilities ?? current.capabilities;
   const stopRequested = patch.stopRequested ?? current.stopRequested;
@@ -321,13 +323,14 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
     device === current.device &&
     folder === current.folder &&
     placement === current.placement &&
+    model === (current.model ?? null) &&
     tmux === current.tmux &&
     stopRequested === current.stopRequested &&
     JSON.stringify(capabilities) === JSON.stringify(current.capabilities);
   if (same) return { worker: current, start: null };
   db.prepare(
     `UPDATE workers SET status = ?, title = ?, progress = ?, activity = ?, links = ?, device_id = ?, folder = ?,
-       placement_reason = ?, tmux_target = ?, capabilities = ?, stop_requested = ?, seen = ?, updated_at = ? WHERE id = ?`,
+       placement_reason = ?, model = ?, tmux_target = ?, capabilities = ?, stop_requested = ?, seen = ?, updated_at = ? WHERE id = ?`,
   ).run(
     status,
     title,
@@ -337,6 +340,7 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
     device,
     folder,
     placement,
+    model,
     tmux,
     JSON.stringify(capabilities),
     boolBit(stopRequested),

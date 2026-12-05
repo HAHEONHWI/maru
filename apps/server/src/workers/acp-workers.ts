@@ -51,6 +51,8 @@ export function isAcpWorker(worker: Pick<Worker, "engine">): boolean {
   return acpEngineEntry(worker.engine) !== null;
 }
 
+export const NO_MODEL_ON_JOINED = "A model can be chosen only for a Worker on the primary or an ssh device.";
+
 export function isAcpSession(tmux: string | null): boolean {
   return tmux !== null && tmux.startsWith("acp-");
 }
@@ -86,6 +88,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
       mode: modeOf(host.db, worker.bot),
       env,
       ...(authMethod === undefined ? {} : { authMethod }),
+      ...(worker.model === undefined ? {} : { model: worker.model }),
       ...(transport === undefined ? {} : { transport }),
     });
   } catch (error) {
@@ -93,7 +96,14 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   }
   const live: LiveAcp = { agent, entry, run: `acp-${randomUUID()}`, ids: [], stored: [], turns: 0, stopping: false, closing: false, failure: null };
   liveMap(host.db).set(worker.id, live);
-  const settled = settleWorker(host, worker.id, { ...base, status: "running", progress: null, capabilities: ACP_LIVE_CAPABILITIES });
+  const ran = agent.model ?? worker.model;
+  const settled = settleWorker(host, worker.id, {
+    ...base,
+    ...(ran === undefined ? {} : { model: ran }),
+    status: "running",
+    progress: null,
+    capabilities: ACP_LIVE_CAPABILITIES,
+  });
   host.hub.flush();
   agent.onRows((rows) => {
     storeLive(host, worker.id, live, rows, false);
@@ -162,7 +172,7 @@ async function launchJoinedAcp(
   entry: AcpEngineEntry,
   base: WorkerPatch,
 ): Promise<Worker> {
-  const problem = agentProblem(host.db, device, worker.engine);
+  const problem = worker.model === undefined ? agentProblem(host.db, device, worker.engine) : NO_MODEL_ON_JOINED;
   if (problem !== null) return settleFailed(host, worker.id, base, problem);
   const env = await workerEnv(host, entry);
   const authMethod = engineAuthMethod(host.db, entry, device.id);

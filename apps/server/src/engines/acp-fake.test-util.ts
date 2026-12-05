@@ -71,7 +71,13 @@ async function handle(method, params, id) {
     sessions.set(sessionId, { prompts: 0 });
     mark("cwd", params.cwd);
     if (process.env.ACP_FAKE_ENV !== undefined) mark("env", process.env[process.env.ACP_FAKE_ENV] ?? "");
-    return { sessionId };
+    if (process.env.ACP_FAKE_MODELS === undefined) return { sessionId };
+    const availableModels = ["fake-fast-low", "fake-deep-high"].map((modelId) => ({ modelId, name: modelId }));
+    return { sessionId, models: { availableModels, currentModelId: "fake-fast-low" } };
+  }
+  if (method === "session/set_model") {
+    mark("model", String(params.modelId ?? ""));
+    return {};
   }
   if (method === "session/prompt") return prompt(params, id);
   throw new Error("the fake agent has no " + method);
