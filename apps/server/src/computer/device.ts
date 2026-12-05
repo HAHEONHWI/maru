@@ -1,10 +1,11 @@
 import type { DeviceResult } from "@chaeyn/maru-protocol";
-import { cuaFailure, parseCuaReply } from "../desktop/mac-reply.js";
+import { cuaFailure, parseCuaReply, refusalCode, type MacReply } from "../desktop/mac-reply.js";
 import { CUA_DRIVER_INSTALL, CUA_DRIVER_PIN, pinnedRelease } from "../desktop/mac-pin.js";
 import { parseGuide, parsePermissions } from "../desktop/mac-permissions.js";
 import { spawnRunner, type CommandResult, type CommandRunner } from "../desktop/runner.js";
 import type { DeviceRequestHandlers } from "../join/requests.js";
 import { macTool, planMacCall } from "./tools.js";
+import { parseWindowRows, sameElementToken, type WindowRow } from "./window-rows.js";
 
 export type ComputerStatus = DeviceResult<"computer.status">;
 export type ComputerGrant = DeviceResult<"computer.grant">;
@@ -28,6 +29,10 @@ export const GRANT_STEP = "Open Maru Settings > Devices and press Grant for this
 const TEXT_MAX = 100_000;
 const CHUNK = 699_052;
 const OWN_INPUT_MS = 2_000;
+const WINDOWS_KEPT = 32;
+const READS_PER_WINDOW = 4;
+
+type WindowReads = { readonly revision: number | undefined; readonly trees: readonly (readonly WindowRow[])[] };
 
 export function installText(): string {
   return `cua-driver ${CUA_DRIVER_PIN} is not installed on this Mac. Install it with ${CUA_DRIVER_INSTALL}.`;
@@ -49,7 +54,32 @@ export function createMacComputer(options: MacComputerOptions = {}): MacComputer
   const platform = options.platform ?? process.platform;
   const now = options.now ?? (() => Date.now());
   let lastAction: number | null = null;
-  const revisions = new Map<string, number>();
+  const reads = new Map<string, WindowReads>();
+
+  const remember = (window: string, reply: MacReply): void => {
+    const trees = [parseWindowRows(reply.text), ...(reads.get(window)?.trees ?? [])].slice(0, READS_PER_WINDOW);
+    reads.delete(window);
+    reads.set(window, { revision: reply.revision, trees });
+    const oldest = reads.keys().next().value;
+    if (reads.size > WINDOWS_KEPT && oldest !== undefined) reads.delete(oldest);
+  };
+
+  const withRevision = (input: Readonly<Record<string, unknown>>, window: string | null): Readonly<Record<string, unknown>> => {
+    const revision = window === null ? undefined : reads.get(window)?.revision;
+    return "element_token" in input && revision !== undefined ? { ...input, ui_tree_revision: revision } : input;
+  };
+
+  const sameElementAfterReread = async (input: Readonly<Record<string, unknown>>, window: string): Promise<Readonly<Record<string, unknown>> | null> => {
+    const token = input["element_token"];
+    const read = planMacCall("mac_get_window_state", { pid: input["pid"], window_id: input["window_id"] });
+    if (typeof token !== "string" || read.kind !== "cua") return null;
+    const ran = await capture("cua-driver", ["call", read.tool], JSON.stringify(read.input));
+    const reply = parseCuaReply("snapshot", ran.stdout, ran.code, ran.stderr);
+    if (!reply.ok) return null;
+    const fresh = sameElementToken(reads.get(window)?.trees ?? [], token, parseWindowRows(reply.text));
+    remember(window, reply);
+    return fresh === null ? null : { ...input, element_token: fresh };
+  };
 
   const capture = async (command: string, args: readonly string[], stdin?: string): Promise<CommandResult> => {
     try {
@@ -115,20 +145,19 @@ export function createMacComputer(options: MacComputerOptions = {}): MacComputer
         return opened.code === 0 ? { ok: true, text: `${notice}opened ${plan.app}`, image: null } : { ok: false, text: `No app named ${plan.app} opened.`, image: null };
       }
       const window = windowKey(plan.input);
-      const revision = window === null ? undefined : revisions.get(window);
-      const input = "element_token" in plan.input && revision !== undefined ? { ...plan.input, ui_tree_revision: revision } : plan.input;
-      const ran = await capture("cua-driver", ["call", plan.tool], JSON.stringify(input));
+      let ran = await capture("cua-driver", ["call", plan.tool], JSON.stringify(withRevision(plan.input, window)));
       if (tool.effect !== "read") lastAction = now();
+      if (window !== null && "element_token" in plan.input && refusalCode(ran.stdout) === "stale_element_token") {
+        const again = await sameElementAfterReread(plan.input, window);
+        if (again !== null) ran = await capture("cua-driver", ["call", plan.tool], JSON.stringify(withRevision(again, window)));
+      }
       if (plan.reply === "json") {
         const failure = cuaFailure(ran.stdout, ran.code, ran.stderr);
         if (failure !== null) return { ok: false, text: failure, image: null };
         return { ok: true, text: `${notice}${ran.stdout.trim()}`.slice(0, TEXT_MAX), image: null };
       }
       const reply = parseCuaReply(plan.reply === "image" ? "screenshot" : "snapshot", ran.stdout, ran.code, ran.stderr);
-      if (plan.reply === "tree" && window !== null && reply.ok) {
-        if (reply.revision === undefined) revisions.delete(window);
-        else revisions.set(window, reply.revision);
-      }
+      if (plan.reply === "tree" && window !== null && reply.ok) remember(window, reply);
       if (plan.reply === "image") {
         if (!reply.ok || reply.imageBase64 === undefined) return { ok: false, text: reply.text, image: null };
         for (let start = 0; start < reply.imageBase64.length; start += CHUNK) chunk?.(reply.imageBase64.slice(start, start + CHUNK));
