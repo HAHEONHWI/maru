@@ -1,13 +1,14 @@
 import type { DatabaseSync } from "node:sqlite";
-import { compareReleaseVersions, type Device, type Params, type Result } from "@chaeyn/maru-protocol";
+import { compareReleaseVersions, featureMissingText, type Device, type Params, type Result } from "@chaeyn/maru-protocol";
 import { deviceAsks } from "../join/ask.js";
 import { MethodError } from "../protocol/errors.js";
 import { busyWorkers } from "../release/update.js";
-import { readDevice, listDevices } from "./devices.js";
+import { listDevices, readDevice, readDeviceRequests } from "./devices.js";
 
 /** An install builds the release, so the ask gets longer than the 30 seconds a request without a part normally has. */
 export const DEVICE_UPDATE_ASK_MS = 10 * 60_000;
 const NEEDS_NEWER = "This needs a newer Maru on";
+const LAST_VERSION_WITHOUT_DEVICE_UPDATE = "0.2.5";
 
 type Outcome = Result<"devices.update">["devices"][number];
 
@@ -25,6 +26,14 @@ function readTarget(db: DatabaseSync, id: string): string | null {
   const row = db.prepare("SELECT update_target FROM devices WHERE id = ?").get(id);
   const value = row?.["update_target"];
   return typeof value === "string" ? value : null;
+}
+
+function cannotUpdateItself(db: DatabaseSync, device: Device): boolean {
+  const listed = readDeviceRequests(db, device.id);
+  if (listed !== null) return !listed.includes("device.update");
+  if (device.version === undefined) return false;
+  const order = compareReleaseVersions(device.version, LAST_VERSION_WITHOUT_DEVICE_UPDATE);
+  return order !== null && order <= 0;
 }
 
 async function askUpdate(db: DatabaseSync, device: Device, version: string): Promise<Outcome> {
@@ -48,6 +57,10 @@ async function updateOne(db: DatabaseSync, device: Device, version: string): Pro
     return { device: device.id, name: device.name, state: "current" };
   }
   if (!deviceAsks(db).online(device.id)) {
+    if (cannotUpdateItself(db, device)) {
+      const message = featureMissingText({ side: "device", feature: "device.update", deviceName: device.name });
+      return { device: device.id, name: device.name, state: "old", message };
+    }
     recordTarget(db, device.id, version);
     return { device: device.id, name: device.name, state: "queued" };
   }

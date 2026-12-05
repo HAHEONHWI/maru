@@ -168,9 +168,10 @@ describe("migrate from an empty file", () => {
         { version: 54, name: "device_update_target" },
         { version: 55, name: "device_machine_id" },
         { version: 56, name: "quick_conversation" },
+        { version: 57, name: "device_requests" },
       ]);
-      expect(SCHEMA_VERSION).toBe(56);
-      expect(columnNames(db, "devices")).toEqual(expect.arrayContaining(["update_target", "machine_id"]));
+      expect(SCHEMA_VERSION).toBe(57);
+      expect(columnNames(db, "devices")).toEqual(expect.arrayContaining(["update_target", "machine_id", "device_requests"]));
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
@@ -400,6 +401,7 @@ describe("migrate from an empty file", () => {
         { version: 54, name: "device_update_target" },
         { version: 55, name: "device_machine_id" },
         { version: 56, name: "quick_conversation" },
+        { version: 57, name: "device_requests" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -561,6 +563,7 @@ describe("migrate from an empty file", () => {
         { version: 54, name: "device_update_target" },
         { version: 55, name: "device_machine_id" },
         { version: 56, name: "quick_conversation" },
+        { version: 57, name: "device_requests" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

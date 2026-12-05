@@ -1552,6 +1552,11 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
     sql: QUICK_CONVERSATION_SQL,
     foreignKeys: "off",
   },
+  {
+    version: 57,
+    name: "device_requests",
+    sql: "ALTER TABLE devices ADD COLUMN device_requests TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

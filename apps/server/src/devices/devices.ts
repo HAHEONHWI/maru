@@ -202,6 +202,21 @@ export function recordDeviceVersion(db: DatabaseSync, id: string, version: strin
   db.prepare("UPDATE devices SET version = ? WHERE id = ? AND version IS NOT ?").run(version, id, version);
 }
 
+export function recordDeviceRequests(db: DatabaseSync, id: string, deviceRequests: readonly string[]): void {
+  db.prepare("UPDATE devices SET device_requests = ? WHERE id = ?").run(JSON.stringify(deviceRequests), id);
+}
+
+export function readDeviceRequests(db: DatabaseSync, id: string): readonly string[] | null {
+  const stored = db.prepare("SELECT device_requests FROM devices WHERE id = ?").get(id)?.["device_requests"];
+  if (typeof stored !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed) && parsed.every((item) => typeof item === "string") ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function toDevice(row: Row): Device {
   const kind = text(row, "kind");
   const base = {
