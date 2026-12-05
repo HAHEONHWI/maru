@@ -67,18 +67,20 @@ export function SignInForm({
     (!ownApp || clientId.trim() !== '') &&
     (!googleClient || !ownApp || clientSecret.trim() !== '')
 
+  const shownNotice: Notice | null = busy
+    ? connector.auth === 'oauth'
+      ? { tone: 'pending', text: t('connectors.finishSignIn', { name: connector.title }) }
+      : {
+          tone: 'pending',
+          text: t('connectors.checkingAddress', { address: `${connector.id}/${label}` }),
+        }
+    : notice
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!ready) return
     setBusy(true)
-    setNotice(
-      connector.auth === 'oauth'
-        ? { tone: 'pending', text: t('connectors.finishSignIn', { name: connector.title }) }
-        : {
-            tone: 'pending',
-            text: t('connectors.checkingAddress', { address: `${connector.id}/${label}` }),
-          },
-    )
+    setNotice(null)
     const result = await api.connect({
       connector: connector.id,
       label,
@@ -239,26 +241,32 @@ export function SignInForm({
           )}
         </>
       )}
-      <div className="inline-controls connector-form-actions">
-        <button type="button" className="text-button" onClick={cancel}>
-          {t('common.cancel')}
-        </button>
-        <button
-          type="submit"
-          className="text-button"
-          data-variant="primary"
-          disabled={disabled || busy || !ready}
-        >
-          {busy
-            ? connector.auth === 'oauth'
-              ? t('connectors.waitingBrowser')
-              : t('connectors.checking')
-            : connector.auth === 'oauth'
-              ? t('connectors.signIn')
-              : t('common.save')}
-        </button>
+      <div className="connector-signin-footer">
+        {shownNotice && <StatusLine notice={shownNotice} />}
+        <div className="inline-controls connector-form-actions">
+          <button type="button" className="text-button" onClick={cancel}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="submit"
+            className="text-button"
+            data-variant="primary"
+            aria-busy={busy || undefined}
+            disabled={disabled || busy || !ready}
+          >
+            {busy && <span className="spinner" aria-hidden="true" />}
+            <span>
+              {busy
+                ? connector.auth === 'oauth'
+                  ? t('connectors.waitingBrowser')
+                  : t('connectors.checking')
+                : connector.auth === 'oauth'
+                  ? t('connectors.signIn')
+                  : t('common.save')}
+            </span>
+          </button>
+        </div>
       </div>
-      {notice && <StatusLine notice={notice} />}
     </form>
   )
 }
