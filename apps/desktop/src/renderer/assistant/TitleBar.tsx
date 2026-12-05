@@ -125,7 +125,7 @@ export function TitleBar({
   )?.id
 
   useLayoutEffect(() => {
-    if (collapsed || !isSplit(workspace.tree)) return
+    if (collapsed || workspace.sidePaneCollapsed || !isSplit(workspace.tree)) return
     const bar = titlebar.current
     const area = bar?.closest('.assistant')?.querySelector(':scope > .assistant-body > .workspace')
     const chat = chatPaneId
@@ -151,7 +151,14 @@ export function TitleBar({
       observer.disconnect()
       bar.style.removeProperty('--titlebar-chat-center-ratio')
     }
-  }, [chatPaneId, collapsed, workspace.tree, workspace.focusedPaneId, workspace.maximizedPaneId])
+  }, [
+    chatPaneId,
+    collapsed,
+    workspace.sidePaneCollapsed,
+    workspace.tree,
+    workspace.focusedPaneId,
+    workspace.maximizedPaneId,
+  ])
 
   const agent = useMemo(() => selectCurrentAgent(state), [state])
   const isTeamChat = state.view?.kind === 'group'

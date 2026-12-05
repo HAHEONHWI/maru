@@ -273,6 +273,13 @@ export function Workspace({
   const dragging = resizing || tabDrag !== null
   const openKey = openSessionKey(assistant)
   const panes = useMemo(() => listPanes(workspace.tree), [workspace.tree])
+  const chatPane = useMemo(() => panes.find((pane) => pane.kind === 'chat') ?? null, [panes])
+  const sideCollapsed = workspace.sidePaneCollapsed && chatPane !== null
+  const layoutNode: LayoutNode = sideCollapsed ? chatPane : workspace.tree
+  const visiblePanes = useMemo(
+    () => (sideCollapsed ? [chatPane] : panes),
+    [sideCollapsed, chatPane, panes],
+  )
   const hiddenTabIds = useMemo(
     () =>
       new Set(
@@ -293,18 +300,18 @@ export function Workspace({
     const element = root.current
     if (!element || typeof ResizeObserver !== 'function') return
 
-    setFits(workspaceFits(workspace.tree, lastSize.current))
+    setFits(workspaceFits(layoutNode, lastSize.current))
     const observer = new ResizeObserver((entries) => {
       const box = entries.at(-1)?.contentRect
       if (!box) return
       lastSize.current = box
-      setFits(workspaceFits(workspace.tree, box))
+      setFits(workspaceFits(layoutNode, box))
     })
     observer.observe(element)
     return () => observer.disconnect()
-  }, [workspace.tree])
+  }, [layoutNode])
 
-  const tooSmall = !workspace.maximizedPaneId && !fits
+  const tooSmall = !sideCollapsed && !workspace.maximizedPaneId && !fits
 
   useEffect(() => cancelTabDrag, [])
 
@@ -362,7 +369,7 @@ export function Workspace({
     })
   }, [])
 
-  const layoutNode: LayoutNode = workspace.tree
+  const activeMaximizedPaneId = sideCollapsed ? null : workspace.maximizedPaneId
 
   return (
     <div
@@ -372,10 +379,11 @@ export function Workspace({
       aria-label={t('workspace.label')}
       aria-keyshortcuts={keyshortcuts}
       tabIndex={-1}
-      data-pane-count={panes.length}
+      data-pane-count={visiblePanes.length}
+      data-side-collapsed={sideCollapsed || undefined}
       data-resizing={resizing || undefined}
       data-tab-dragging={tabDrag ? tabDrag.source.kind : undefined}
-      data-maximized={workspace.maximizedPaneId || undefined}
+      data-maximized={activeMaximizedPaneId || undefined}
       data-too-small={tooSmall || undefined}
     >
       {workspace.loadNotice && (
@@ -394,18 +402,18 @@ export function Workspace({
         node={layoutNode}
         hosts={hosts}
         focusedPaneId={workspace.focusedPaneId}
-        maximizedPaneId={workspace.maximizedPaneId}
+        maximizedPaneId={activeMaximizedPaneId}
         onDragChange={setResizing}
       />
-      {panes.map((pane) => {
-        const maximized = workspace.maximizedPaneId === pane.id
+      {visiblePanes.map((pane) => {
+        const maximized = activeMaximizedPaneId === pane.id
         return createPortal(
           <PaneBody
             pane={pane}
             focused={pane.id === workspace.focusedPaneId}
             maximized={maximized}
             concealed={
-              (Boolean(workspace.maximizedPaneId) && !maximized) ||
+              (Boolean(activeMaximizedPaneId) && !maximized) ||
               hiddenTabIds.has(pane.id) ||
               (tooSmall && pane.id !== workspace.focusedPaneId)
             }
