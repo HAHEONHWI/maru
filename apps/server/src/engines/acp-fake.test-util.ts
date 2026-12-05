@@ -92,6 +92,7 @@ async function prompt(params, id) {
   const said = params.prompt.map((block) => block.text ?? "").join("\n");
   if (marker.length > 0) appendFileSync(join(marker, "prompt-log"), said + "\n");
   if (agy === "late") return latePrompt(params, id);
+  if (agy === "orphans" || agy === "stuck") return orphanPrompt(params, id);
   chunk(params.sessionId, "working ");
   if (said.includes("DIE")) process.exit(3);
   if (said.includes("EXIT0")) {
@@ -169,6 +170,20 @@ async function prompt(params, id) {
   chunk(params.sessionId, "done");
   if (agy === "1") update(params.sessionId, { sessionUpdate: "usage_update", used: 1, size: 1 });
   return { stopReason: "end_turn" };
+}
+
+function orphanPrompt(params, id) {
+  const sessionId = params.sessionId;
+  chunk(sessionId, "reading ");
+  for (const [callId, title] of [["call-file-1", "File DESIGN.md"], ["call-file-2", "File notes/plan.md"]]) {
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId: callId, title, kind: "read", status: "in_progress", rawInput: {} });
+  }
+  if (agy === "stuck") {
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId: "call-async", title: "Run mcp_github_create_issue?", kind: "other", status: "in_progress", rawInput: {} });
+  }
+  chunk(sessionId, "all done");
+  if (agy === "orphans") update(sessionId, { sessionUpdate: "usage_update", used: 4, size: 8 });
+  return { stopReason: "end_turn", usage: { inputTokens: 4, outputTokens: 2 } };
 }
 
 async function latePrompt(params, id) {
