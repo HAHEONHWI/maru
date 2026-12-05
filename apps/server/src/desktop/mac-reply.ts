@@ -129,7 +129,13 @@ function revisionOf(row: Record<string, unknown>): number | undefined {
 }
 
 function refused(row: Record<string, unknown>): boolean {
-  return row["ok"] === false || row["effect"] === "refused" || row["status"] === "refused" || row["isError"] === true;
+  return (
+    row["ok"] === false ||
+    row["effect"] === "refused" ||
+    row["status"] === "refused" ||
+    row["isError"] === true ||
+    (textOf(row["code"]) !== null && (textOf(row["hint"]) !== null || textOf(row["suggestion"]) !== null))
+  );
 }
 
 function elementsText(value: unknown): string | null {
@@ -181,18 +187,32 @@ function looksLikeBase64(text: string): boolean {
 function errorText(row: Record<string, unknown>, stderr: string): string {
   for (const place of [objectOf(row["refusal"]), objectOf(row["error"]), objectOf(row["data"]), row]) {
     if (place === null) continue;
-    const message = textOf(place["message"]) ?? textOf(place["detail"]) ?? textOf(place["error"]) ?? textOf(place["reason"]);
-    if (message === null) continue;
+    const message = textOf(place["message"]) ?? textOf(place["detail"]) ?? textOf(place["error"]) ?? textOf(place["reason"]) ?? textOf(place["hint"]);
     const code = textOf(place["code"]);
-    return clip(code === null || message.includes(code) ? message : `${code}: ${message}`) ?? FAILED;
+    if (message === null && code === null) continue;
+    const suggestion = textOf(place["suggestion"]);
+    const next = nextTool(place);
+    const head = [
+      message === null || code === null || message.includes(code) ? (message ?? code ?? "") : `${code}: ${message}`,
+      suggestion === null || message?.includes(suggestion) === true ? "" : suggestion,
+    ]
+      .filter((part) => part.length > 0)
+      .join(" ");
+    const tail = next === null ? "" : ` Next: call ${next}.`;
+    return `${clip(head, REASON_MAX - tail.length) ?? FAILED}${tail}`;
   }
   return clip(stderr) ?? FAILED;
 }
 
-function clip(text: string): string | null {
+function nextTool(place: Record<string, unknown>): string | null {
+  const tool = textOf(objectOf(place["next_call"])?.["tool"]);
+  return tool !== null && /^[a-z][a-z_]{0,40}$/.test(tool) ? `mac_${tool}` : null;
+}
+
+function clip(text: string, max = REASON_MAX): string | null {
   const trimmed = text.trim();
   if (trimmed.length === 0 || looksLikeBase64(trimmed)) return null;
-  return trimmed.length <= REASON_MAX ? trimmed : `${trimmed.slice(0, REASON_MAX)}…`;
+  return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max)}…`;
 }
 
 function jsonLine(value: unknown): string {
