@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runAdapter } from '../adapters/common.mjs'
 import { createCursorClient, mapRunStatus, watchCursorCloud } from '../adapters/cursor-cloud.mjs'
-import { mapGhRunStatus, parseGhPr, parseGhRun, summarizeChecks, watchGithub } from '../adapters/github.mjs'
+import { mapGhRunStatus, parseGhPr, parseGhPrState, parseGhRun, readGhPrState, summarizeChecks, watchGithub } from '../adapters/github.mjs'
 
 function fakeDaemon(inboxes) {
   const queue = [...inboxes]
@@ -90,6 +90,26 @@ test('cursor cloud client sends the key as a bearer token and hides it from erro
     return true
   })
   assert.equal(headers.authorization, 'Bearer test-key-not-real')
+})
+
+test('github adapter reads one PR as state, checks, and title', async () => {
+  const done = { status: 'COMPLETED', conclusion: 'SUCCESS' }
+  const base = { title: 'Fix the build', createdAt: '2026-12-05T10:00:00Z', url: 'https://github.com/example/repo/pull/2' }
+  assert.deepEqual(parseGhPrState({ ...base, state: 'OPEN', statusCheckRollup: [done, { status: 'IN_PROGRESS' }] }), {
+    state: 'open', checks: 'pending', title: 'Fix the build', createdAt: base.createdAt, url: base.url,
+  })
+  assert.equal(parseGhPrState({ ...base, state: 'OPEN', statusCheckRollup: [done] }).checks, 'passed')
+  assert.equal(parseGhPrState({ ...base, state: 'OPEN', statusCheckRollup: [done, { status: 'COMPLETED', conclusion: 'FAILURE' }] }).checks, 'failed')
+  assert.equal(parseGhPrState({ ...base, state: 'OPEN', statusCheckRollup: [] }).checks, 'none')
+  assert.equal(parseGhPrState({ ...base, state: 'MERGED', mergedAt: '2026-12-05T11:00:00Z' }).state, 'merged')
+  assert.equal(parseGhPrState({ ...base, state: 'CLOSED' }).state, 'closed')
+  const calls = []
+  const runGh = async (args) => {
+    calls.push(args)
+    return { ok: true, stdout: JSON.stringify({ ...base, state: 'OPEN', statusCheckRollup: [done] }), stderr: '' }
+  }
+  assert.equal((await readGhPrState(runGh, 'example/repo', '2')).checks, 'passed')
+  assert.deepEqual(calls[0].slice(0, 5), ['pr', 'view', '2', '--repo', 'example/repo'])
 })
 
 test('github adapter mirrors a run, re-runs it, and finishes', async () => {

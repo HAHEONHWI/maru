@@ -32,9 +32,9 @@ export function parseGhRun(raw) {
   }
 }
 
-export function summarizeChecks(rollup) {
-  if (!Array.isArray(rollup) || rollup.length === 0) return ''
+export function countChecks(rollup) {
   const counts = { passed: 0, failed: 0, pending: 0 }
+  if (!Array.isArray(rollup)) return counts
   for (const check of rollup) {
     const row = check ?? {}
     const outcome = String(row.conclusion ?? row.state ?? '').toUpperCase()
@@ -44,6 +44,11 @@ export function summarizeChecks(rollup) {
     else if (outcome === 'PENDING' || outcome === 'EXPECTED' || outcome === '') counts.pending += 1
     else counts.failed += 1
   }
+  return counts
+}
+
+export function summarizeChecks(rollup) {
+  const counts = countChecks(rollup)
   return Object.entries(counts)
     .filter(([, n]) => n > 0)
     .map(([label, n]) => `${n} ${label}`)
@@ -66,6 +71,31 @@ export function parseGhPr(raw) {
     headRefName: typeof row.headRefName === 'string' ? row.headRefName : '',
     ...(url ? { prUrl: url, url } : {}),
   }
+}
+
+export function parseGhPrState(raw) {
+  if (typeof raw !== 'object' || raw === null) throw new Error('invalid gh pr json')
+  const row = raw
+  const state = String(row.state ?? '').toLowerCase()
+  const merged = row.merged === true || String(row.mergedAt ?? row.merged_at ?? '') !== ''
+  const counts = countChecks(row.statusCheckRollup)
+  let checks = 'none'
+  if (counts.passed + counts.failed + counts.pending > 0) {
+    checks = counts.pending > 0 ? 'pending' : counts.failed > 0 ? 'failed' : 'passed'
+  }
+  return {
+    state: merged || state === 'merged' ? 'merged' : state === 'closed' ? 'closed' : 'open',
+    checks,
+    title: typeof row.title === 'string' ? row.title.slice(0, 200) : '',
+    createdAt: typeof row.createdAt === 'string' ? row.createdAt : '',
+    ...(typeof row.url === 'string' ? { url: row.url } : {}),
+  }
+}
+
+export async function readGhPrState(runGh, repo, pr) {
+  return parseGhPrState(
+    await ghJson(runGh, ['pr', 'view', pr, '--repo', repo, '--json', 'state,mergedAt,url,title,createdAt,statusCheckRollup']),
+  )
 }
 
 async function defaultGh(ghArgs) {
@@ -173,9 +203,17 @@ export async function watchGithub(options) {
 async function main(argv) {
   try {
     const parsed = parseArgs(argv)
+    if (parsed.command === 'pr-state') {
+      const repo = String(parsed.flags.repo ?? '')
+      const pr = String(parsed.flags.pr ?? '')
+      if (!repo || !pr) throw new Error('pr-state needs --repo and --pr')
+      process.stdout.write(`${JSON.stringify(await readGhPrState(defaultGh, repo, pr))}\n`)
+      return 0
+    }
     if (parsed.command !== 'watch') {
       process.stdout.write(
-        'usage: github.mjs watch --id <worker-id> --repo owner/name (--run-id <id>|--pr <n>) [--every 30]\n',
+        'usage: github.mjs watch --id <worker-id> --repo owner/name (--run-id <id>|--pr <n>) [--every 30]\n' +
+          '       github.mjs pr-state --repo owner/name --pr <n>\n',
       )
       return parsed.command === 'help' ? 0 : 1
     }
