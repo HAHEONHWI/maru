@@ -119,4 +119,14 @@ describe('Connect apps layout', () => {
     expect(view?.contains(toast)).toBe(false)
     expect(toast.parentElement).toBe(document.querySelector('.connect-apps'))
   })
+
+  it('styles the add-account sign-in form as a card with inset dividers and a primary busy button', () => {
+    const connectCss = readFileSync(join(__dirname, 'connect-apps.css'), 'utf8')
+    expect(connectCss).toContain('.connect-apps-hero .connector-signin > * + *::before')
+    expect(connectCss).toContain('.connect-apps-hero .connector-signin .connector-signin-footer')
+    const panelCss = readFileSync(join(__dirname, 'panel.css'), 'utf8')
+    expect(panelCss).toContain(".text-button[data-variant='primary'][aria-busy='true']")
+    expect(panelCss).toContain('.connector-signin-footer > .status-line')
+    expect(panelCss).toContain('.connect-card-form .connector-signin-footer')
+  })
 })

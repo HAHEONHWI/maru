@@ -414,7 +414,7 @@ function ConnectAppsBody({
           <Dialog.Title className="connect-apps-title">{title}</Dialog.Title>
           <IconButton label={t('common.close')} icon="close" onClick={onClose} />
         </div>
-        {body}
+        <div className="connect-apps-body">{body}</div>
       </div>
       {toast ? (
         <p className="connect-apps-toast" role="status">
