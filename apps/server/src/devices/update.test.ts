@@ -17,7 +17,7 @@ afterEach(() => {
 type Answer = Promise<{ from: string; to: string }>;
 type Ask = (device: string, name: string, params: { version: string }) => Answer;
 
-function box(devices: readonly { id: string; kind?: string; version?: string; online?: boolean; revoked?: boolean }[]) {
+function box(devices: readonly { id: string; kind?: string; version?: string; online?: boolean; revoked?: boolean; requests?: string[] }[]) {
   const db = openDatabase(tempDatabaseFile());
   databases.push(db);
   migrate(db);
@@ -33,6 +33,9 @@ function box(devices: readonly { id: string; kind?: string; version?: string; on
       device.version ?? null,
       device.revoked === true ? "2026-01-02T00:00:00.000Z" : null,
     );
+  }
+  for (const device of devices) {
+    if (device.requests !== undefined) db.prepare("UPDATE devices SET device_requests = ? WHERE id = ?").run(JSON.stringify(device.requests), device.id);
   }
   const asks = deviceAsks(db);
   const online = new Set(devices.filter((device) => device.online !== false).map((device) => device.id));
@@ -51,7 +54,7 @@ describe("updateJoinedDevices", () => {
       { id: "dev-busy", version: "0.2.0" },
       { id: "dev-fail", version: "0.2.0" },
       { id: "dev-old", version: "0.2.0" },
-      { id: "dev-off", version: "0.2.0", online: false },
+      { id: "dev-off", version: "0.2.0", online: false, requests: ["device.update"] },
       { id: "dev-new", version: "0.3.0" },
       { id: "dev-gone", version: "0.2.0", revoked: true },
       { id: "dev-phone", kind: "client", version: "0.2.0" },
@@ -103,7 +106,7 @@ describe("updateJoinedDevices", () => {
 
 describe("a device that was offline", () => {
   it("gets device.update on reconnect while it is behind the recorded target", async () => {
-    const { db, ask } = box([{ id: "dev-off", version: "0.2.0", online: false }]);
+    const { db, ask } = box([{ id: "dev-off", version: "0.2.0", online: false, requests: ["device.update"] }]);
     ask.mockImplementation((_device, _name, params) => ok(params.version));
     await updateJoinedDevices(db, { version: "0.3.0" });
     expect(ask).not.toHaveBeenCalled();
@@ -115,7 +118,7 @@ describe("a device that was offline", () => {
   });
 
   it("is not asked when it reconnects already on the target, and the target is dropped", async () => {
-    const { db, ask } = box([{ id: "dev-off", version: "0.2.0", online: false }]);
+    const { db, ask } = box([{ id: "dev-off", version: "0.2.0", online: false, requests: ["device.update"] }]);
     await updateJoinedDevices(db, { version: "0.3.0" });
     db.prepare("UPDATE devices SET version = '0.3.0' WHERE id = 'dev-off'").run();
     resumeQueuedUpdate(db, "dev-off");
@@ -128,6 +131,34 @@ describe("a device that was offline", () => {
     const { db, ask } = box([{ id: "dev-a", version: "0.2.0" }]);
     resumeQueuedUpdate(db, "dev-a");
     expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe("an offline device that cannot update itself", () => {
+  it("is answered old right away and no target is stored, whether its last list lacks device.update or only its version is known", async () => {
+    const { db, ask } = box([
+      { id: "dev-list", version: "0.3.0", online: false, requests: ["computer.screenshot"] },
+      { id: "dev-beta", version: "0.2.5-beta.1", online: false },
+      { id: "dev-new", version: "0.2.0", online: false, requests: ["device.update"] },
+    ]);
+    const { devices } = await updateJoinedDevices(db, { version: "0.4.0" });
+    const by = (id: string) => devices.find((device) => device.device === id);
+    expect(by("dev-list")).toMatchObject({ state: "old", message: "This needs a newer Maru on name-dev-list. Update Maru there." });
+    expect(by("dev-beta")).toMatchObject({ state: "old" });
+    expect(by("dev-new")).toMatchObject({ state: "queued" });
+    expect(db.prepare("SELECT id, update_target FROM devices WHERE id LIKE 'dev-%' AND kind = 'joined' ORDER BY id").all()).toEqual([
+      { id: "dev-beta", update_target: null },
+      { id: "dev-list", update_target: null },
+      { id: "dev-new", update_target: "0.4.0" },
+    ]);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it("is remembered from features.report so an offline device keeps its list", async () => {
+    const { db } = box([{ id: "dev-a", version: "0.3.0" }]);
+    const live = { db, move: { assertAllows: () => undefined } } as unknown as Services;
+    await dispatch(live, { kind: "device", id: "dev-a" }, { id: 1, method: "features.report", params: { deviceRequests: ["computer.screenshot"], version: "0.3.0" } });
+    expect(db.prepare("SELECT device_requests FROM devices WHERE id = 'dev-a'").get()).toEqual({ device_requests: '["computer.screenshot"]' });
   });
 });
 
