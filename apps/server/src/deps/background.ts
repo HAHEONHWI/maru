@@ -32,6 +32,7 @@ export interface BackgroundDepsOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly run?: CommandRunner;
   readonly cuaSource?: () => Promise<CuaDriverSource>;
+  readonly recheckMs?: number;
   readonly download?: (url: string) => Promise<Uint8Array>;
   readonly installer?: { readonly baseUrl: string; readonly files: readonly InstallerFile[] };
   readonly uid?: number | null;
@@ -83,7 +84,15 @@ export async function readDepsStatus(dataDir: string): Promise<DepsStatus | null
 }
 
 export function startBackgroundDeps(options: BackgroundDepsOptions): Promise<DepsStatus> {
-  return new Installer(options).run();
+  const installer = new Installer(options);
+  const done = installer.run();
+  const every = options.recheckMs ?? 0;
+  if (every > 0) {
+    void done.then(() => {
+      installer.watchCua(every);
+    });
+  }
+  return done;
 }
 
 class Installer {
@@ -91,6 +100,7 @@ class Installer {
   private readonly run_: CommandRunner;
   private rows: DepRow[] = [];
   private enabled = true;
+  private cuaSeen: string | null = null;
   private readonly options: BackgroundDepsOptions;
 
   constructor(options: BackgroundDepsOptions) {
@@ -155,9 +165,41 @@ class Installer {
     return { kind: "run", file: "sudo", args: ["-n", ...install], command };
   }
 
+  watchCua(everyMs: number): void {
+    if (this.platform !== "darwin" || !this.enabled || this.options.signal?.aborted === true) return;
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy) return;
+      busy = true;
+      void this.recheckCua().finally(() => {
+        busy = false;
+      });
+    }, everyMs);
+    timer.unref();
+    this.options.signal?.addEventListener("abort", () => {
+      clearInterval(timer);
+    });
+  }
+
+  private async recheckCua(): Promise<void> {
+    try {
+      if (this.options.signal?.aborted === true) return;
+      if (describeSource(await this.cuaSource()) === this.cuaSeen) return;
+      await this.cua();
+    } catch {
+      return;
+    }
+  }
+
+  private cuaSource(): Promise<CuaDriverSource> {
+    return (this.options.cuaSource ?? cuaDriverRoute.source)();
+  }
+
   private async cua(): Promise<void> {
+    const source = await this.cuaSource();
+    this.cuaSeen = describeSource(source);
     const before = await this.cuaVersion();
-    if ((await (this.options.cuaSource ?? cuaDriverRoute.source)()).kind === "bundled") {
+    if (source.kind === "bundled") {
       if (before.pinned) {
         return this.settle({ id: "cua-driver", version: before.release, state: "present", reason: null, command: null, bundled: true }, "bundled", CUA_DRIVER_PIN);
       }
@@ -269,6 +311,8 @@ class Installer {
     return status;
   }
 }
+
+const describeSource = (source: CuaDriverSource): string => (source.kind === "bundled" ? `bundled:${source.path}` : "installed");
 
 const httpDownload = async (url: string): Promise<Uint8Array> => {
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });

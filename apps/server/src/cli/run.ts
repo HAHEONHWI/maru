@@ -606,6 +606,8 @@ async function serveCommand(
   return { exitCode: 0, stdout: "", stderr: "" };
 }
 
+const CUA_RECHECK_MS = 30_000;
+
 async function startDeps(
   dataDir: string,
   options: RunOptions,
@@ -618,6 +620,7 @@ async function startDeps(
   const done = startBackgroundDeps({
     env: options.env ?? process.env,
     ...(options.platform === undefined ? {} : { platform: options.platform }),
+    recheckMs: CUA_RECHECK_MS,
     ...deps,
     dataDir,
     signal: stop.signal,

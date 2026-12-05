@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { bundledCuaCandidates, cuaRunner, embeddedDaemon, findBundledCua, type CuaDriverRoute, type DaemonChild } from "./cua-bundled.js";
+import { bundledCuaCandidates, cuaRunner, embeddedDaemon, findBundledCua, trackedCuaSource, type CuaDriverRoute, type DaemonChild } from "./cua-bundled.js";
 import type { CommandRunner } from "./runner.js";
 
 const BUNDLED = "/Applications/Maru.app/Contents/Resources/cua-driver/cua-driver";
@@ -115,6 +115,73 @@ describe("cua-driver bundled with Maru", () => {
   });
 });
 
+describe("cua-driver source tracking", () => {
+  function tracked(options: { readonly now?: () => number; readonly onBundledChanged?: () => void } = {}) {
+    const dir = temp();
+    const file = join(dir, "Maru.app", "cua-driver");
+    const signed = { value: true };
+    const verified: string[] = [];
+    const run: CommandRunner = (_command, args) => {
+      verified.push(args.at(-1) ?? "");
+      return Promise.resolve({ code: signed.value ? 0 : 3, stdout: "", stderr: "" });
+    };
+    const put = (mtime: number): void => {
+      mkdirSync(join(dir, "Maru.app"), { recursive: true });
+      writeFileSync(file, "driver");
+      utimesSync(file, new Date(mtime), new Date(mtime));
+    };
+    return { file, signed, verified, put, source: trackedCuaSource([file], run, options) };
+  }
+
+  it("switches from installed to bundled when the app update brings the bundle later", async () => {
+    const { file, verified, put, source } = tracked();
+    expect(await source()).toEqual({ kind: "installed" });
+    expect(await source()).toEqual({ kind: "installed" });
+    expect(verified).toEqual([]);
+    put(1_000_000);
+    expect(await source()).toEqual({ kind: "bundled", path: file });
+    expect(verified).toEqual([file]);
+  });
+
+  it("does not run codesign again while the bundled file is unchanged", async () => {
+    const { verified, put, source } = tracked();
+    put(1_000_000);
+    await source();
+    await source();
+    await Promise.all([source(), source()]);
+    expect(verified).toHaveLength(1);
+  });
+
+  it("verifies a replaced bundle again and stops the old embedded daemon", async () => {
+    let stopped = 0;
+    const { signed, verified, put, source } = tracked({ onBundledChanged: () => (stopped += 1) });
+    put(1_000_000);
+    expect((await source()).kind).toBe("bundled");
+    put(2_000_000);
+    expect((await source()).kind).toBe("bundled");
+    expect(verified).toHaveLength(2);
+    expect(stopped).toBe(1);
+    signed.value = false;
+    put(3_000_000);
+    expect(await source()).toEqual({ kind: "installed" });
+    expect(stopped).toBe(2);
+  });
+
+  it("retries a bundle that failed the check only after the retry interval", async () => {
+    let clock = 0;
+    const { signed, verified, put, source } = tracked({ now: () => clock });
+    signed.value = false;
+    put(1_000_000);
+    expect(await source()).toEqual({ kind: "installed" });
+    expect(await source()).toEqual({ kind: "installed" });
+    expect(verified).toHaveLength(1);
+    signed.value = true;
+    clock += 6 * 60 * 1000;
+    expect((await source()).kind).toBe("bundled");
+    expect(verified).toHaveLength(2);
+  });
+});
+
 describe("embedded cua-driver daemon", () => {
   function setup() {
     const dir = temp();
@@ -155,6 +222,14 @@ describe("embedded cua-driver daemon", () => {
     utimesSync(driver, new Date(), new Date(Date.now() + 60_000));
     expect(await socket(driver)).toBe(socketPath);
     expect(spawned).toEqual([driver, driver]);
+    expect(killed).toEqual([driver]);
+  });
+
+  it("stops the running daemon on request", async () => {
+    const { driver, socketPath, killed, listening } = setup();
+    const socket = embeddedDaemon({ socketPath, spawnDaemon: listening });
+    await socket(driver);
+    socket.stop();
     expect(killed).toEqual([driver]);
   });
 
