@@ -282,7 +282,7 @@ describe("maru service install", () => {
       "--verify",
       "--strict",
       "--deep",
-      expect.stringContaining('--test-requirement=identifier "com.chaeyn.maru.server" and anchor apple generic'),
+      expect.stringContaining('--test-requirement==identifier "com.chaeyn.maru.server" and anchor apple generic'),
       shipped,
     ]);
     expect(installed.summary).toContain("Developer ID, from Maru.app");
