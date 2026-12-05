@@ -248,7 +248,9 @@ that serves that version.
    workflow, and leave the version empty. Empty means today's date in Asia/Seoul with `N`
    one past today's last stable release (`node scripts/release-version.mjs --next
    --latest <tag>` prints it). A value (`YYYYMMDD.N.0`) overrides it. Either is passed as
-   `release-as`, so no `Release-As` commit is needed. The run refuses a value that is not
+   `release-as`. Until #1453 is fixed, release-please ignores that input in manifest mode
+   and opens a PR bumped by commit type: merge a commit with a `Release-As: YYYYMMDD.N.0`
+   footer first, then run the workflow. The run refuses a value that is not
    a date version or is not newer than the latest stable release. It closes any release
    pull request that is still open, opens a fresh one with the chosen version and the
    `CHANGELOG.md` entry, and rewrites that entry's heading to the short form. From a
