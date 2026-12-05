@@ -14,11 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const { buildServerHelper, pinnedNode, helperOptionsForFile, nodeArchive, ENTITLEMENTS } =
   createRequire(import.meta.url)('../../scripts/server-helper.cjs') as {
-    buildServerHelper: (options: {
-      resources: string
-      node: string
-      run: (command: string, args: string[]) => void
-    }) => string
+    buildServerHelper: (options: { resources: string; node: string }) => string
     pinnedNode: (
       arch: string,
       cacheDir: string,
