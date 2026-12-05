@@ -786,7 +786,7 @@ async function runApp(): Promise<void> {
   })
   app.on('will-quit', () => {
     stopDocumentsIpc()
-    documentsSync.stop()
+    void documentsSync.stop()
   })
   const resolveArtifactMedia = async (
     mediaId: string,

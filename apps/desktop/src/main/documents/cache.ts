@@ -75,6 +75,7 @@ export type DocumentsCache = {
   ack(id: string, bytes: Uint8Array, count: number): Promise<void>
   setAckSeq(id: string, seq: number): Promise<void>
   setBackup(backup: DocumentsBackup): Promise<void>
+  idle(): Promise<void>
   setApplied(id: string, seq: number): Promise<void>
   remember(document: DocumentRecord): Promise<void>
   applyList(input: {
@@ -441,6 +442,9 @@ export function createDocumentsCache(
           if (seq > previous) acked.set(id, seq)
         }),
       )
+    },
+    idle() {
+      return lock(async () => undefined)
     },
     setBackup(backup) {
       return ensure().then(() =>
