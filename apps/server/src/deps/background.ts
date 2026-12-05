@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CUA_DRIVER_INSTALL, CUA_DRIVER_PIN, pinnedRelease } from "../desktop/mac-pin.js";
+import { CUA_DRIVER_INSTALL, CUA_DRIVER_INSTALLER, CUA_DRIVER_PIN, pinnedRelease, type InstallerFile } from "../desktop/mac-pin.js";
 import type { CommandResult, CommandRunner } from "../desktop/runner.js";
 
 export type DepId = "tmux" | "cua-driver";
@@ -27,6 +29,8 @@ export interface BackgroundDepsOptions {
   readonly platform?: NodeJS.Platform;
   readonly env?: NodeJS.ProcessEnv;
   readonly run?: CommandRunner;
+  readonly download?: (url: string) => Promise<Uint8Array>;
+  readonly installer?: { readonly baseUrl: string; readonly files: readonly InstallerFile[] };
   readonly uid?: number | null;
   readonly now?: () => Date;
   readonly log?: (level: "info" | "error", event: string, fields: Readonly<Record<string, string | number>>) => void;
@@ -152,16 +156,48 @@ class Installer {
     const before = await this.cuaVersion();
     if (before.pinned) return this.settle({ id: "cua-driver", version: before.release, state: "present", reason: null, command: null }, "present", CUA_DRIVER_PIN);
     await this.set({ id: "cua-driver", version: before.release, state: "installing", reason: null, command: CUA_DRIVER_INSTALL });
-    const ran = await this.capture("/bin/bash", ["-c", CUA_DRIVER_INSTALL]);
-    const after = await this.cuaVersion();
-    if (ran.code === 0 && after.pinned) {
-      return this.settle({ id: "cua-driver", version: after.release, state: "installed", reason: null, command: null }, "installed", CUA_DRIVER_PIN);
+    const failed = (reason: string, version: string | null) =>
+      this.settle({ id: "cua-driver", version, state: "failed", reason, command: CUA_DRIVER_INSTALL }, "failed", CUA_DRIVER_PIN);
+    const dir = await mkdtemp(join(tmpdir(), "maru-cua-installer-"));
+    try {
+      const rejected = await this.fetchPinnedInstaller(dir);
+      if (rejected !== null) {
+        await failed(rejected, before.release);
+        return;
+      }
+      const ran = await this.capture("/usr/bin/env", [`CUA_DRIVER_RS_VERSION=${CUA_DRIVER_PIN}`, "/bin/bash", join(dir, "install.sh")]);
+      const after = await this.cuaVersion();
+      if (ran.code === 0 && after.pinned) {
+        await this.settle({ id: "cua-driver", version: after.release, state: "installed", reason: null, command: null }, "installed", CUA_DRIVER_PIN);
+        return;
+      }
+      await failed(
+        ran.code !== 0
+          ? `The cua-driver ${CUA_DRIVER_PIN} installer exited with code ${String(ran.code)}.`
+          : `cua-driver reports ${after.release ?? "no version"} after the install, not ${CUA_DRIVER_PIN}.`,
+        after.release,
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
     }
-    const reason =
-      ran.code !== 0
-        ? `The cua-driver ${CUA_DRIVER_PIN} installer exited with code ${String(ran.code)}.`
-        : `cua-driver reports ${after.release ?? "no version"} after the install, not ${CUA_DRIVER_PIN}.`;
-    return this.settle({ id: "cua-driver", version: after.release, state: "failed", reason, command: CUA_DRIVER_INSTALL }, "failed", CUA_DRIVER_PIN);
+  }
+
+  private async fetchPinnedInstaller(dir: string): Promise<string | null> {
+    const download = this.options.download ?? httpDownload;
+    const installer = this.options.installer ?? CUA_DRIVER_INSTALLER;
+    for (const file of installer.files) {
+      let bytes: Uint8Array;
+      try {
+        bytes = await download(`${installer.baseUrl}/${file.name}`);
+      } catch {
+        return `Could not download ${file.name} of the cua-driver ${CUA_DRIVER_PIN} installer, so nothing was installed.`;
+      }
+      if (createHash("sha256").update(bytes).digest("hex") !== file.sha256) {
+        return `${file.name} of the cua-driver ${CUA_DRIVER_PIN} installer does not match its pinned SHA-256, so nothing was installed.`;
+      }
+      await writeFile(join(dir, file.name), bytes, { mode: 0o600 });
+    }
+    return null;
   }
 
   private async tmuxVersion(): Promise<string | null> {
@@ -223,6 +259,12 @@ class Installer {
     return status;
   }
 }
+
+const httpDownload = async (url: string): Promise<Uint8Array> => {
+  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (!response.ok) throw new Error(`HTTP ${String(response.status)}`);
+  return new Uint8Array(await response.arrayBuffer());
+};
 
 const timedRunner: CommandRunner = (command, args) =>
   new Promise((resolve) => {
