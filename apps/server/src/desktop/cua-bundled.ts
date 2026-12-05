@@ -21,12 +21,19 @@ const EMBEDDED_ARGS = Object.entries(EMBEDDED_ENV).map(([key, value]) => `${key}
 const AX_PROMPT = "ObjC.import('ApplicationServices'); $.AXIsProcessTrustedWithOptions($({AXTrustedCheckOptionPrompt: true}))";
 const START_MS = 10_000;
 const STEP_MS = 100;
+const RETRY_MS = 5 * 60 * 1000;
 
 export type CuaDriverSource = { readonly kind: "bundled"; readonly path: string } | { readonly kind: "installed" };
 
 export interface CuaDriverRoute {
   readonly source: () => Promise<CuaDriverSource>;
   readonly socket: (path: string) => Promise<string>;
+}
+
+export interface CuaSourceOptions {
+  readonly now?: () => number;
+  readonly retryMs?: number;
+  readonly onBundledChanged?: () => void;
 }
 
 export interface DaemonChild {
@@ -59,6 +66,46 @@ export async function findBundledCua(candidates: readonly string[], run: Command
   return INSTALLED;
 }
 
+export async function fileIdentity(path: string): Promise<string | null> {
+  try {
+    const info = await stat(path);
+    return `${String(info.ino)}:${String(info.size)}:${String(info.mtimeMs)}`;
+  } catch {
+    return null;
+  }
+}
+
+export function trackedCuaSource(
+  candidates: readonly string[],
+  run: CommandRunner,
+  options: CuaSourceOptions = {},
+): () => Promise<CuaDriverSource> {
+  const now = options.now ?? Date.now;
+  const retryMs = options.retryMs ?? RETRY_MS;
+  let last: { readonly key: string; readonly at: number; readonly source: CuaDriverSource } | null = null;
+  let inflight: { readonly key: string; readonly promise: Promise<CuaDriverSource> } | null = null;
+
+  return async () => {
+    const identities = await Promise.all(candidates.map(fileIdentity));
+    const key = identities.map((identity) => identity ?? "-").join("|");
+    const unverifiable = identities.some((identity) => identity !== null);
+    if (last?.key === key && (last.source.kind === "bundled" || !unverifiable || now() - last.at < retryMs)) return last.source;
+    if (inflight?.key === key) return inflight.promise;
+    const promise = findBundledCua(candidates, run)
+      .then((source) => {
+        const previous = last?.source;
+        last = { key, at: now(), source };
+        if (previous?.kind === "bundled") options.onBundledChanged?.();
+        return source;
+      })
+      .finally(() => {
+        if (inflight?.promise === promise) inflight = null;
+      });
+    inflight = { key, promise };
+    return promise;
+  };
+}
+
 export function cuaRunner(base: CommandRunner, route: CuaDriverRoute): CommandRunner {
   return async (command, args, stdin) => {
     if (command !== "cua-driver") return base(command, args, stdin);
@@ -89,14 +136,16 @@ async function grantAsHost(base: CommandRunner): Promise<CommandResult> {
   return { code: 0, stdout: JSON.stringify({ guide: "started" }), stderr: "" };
 }
 
-export function embeddedDaemon(options: EmbeddedDaemonOptions): (path: string) => Promise<string> {
+export type EmbeddedDaemon = ((path: string) => Promise<string>) & { readonly stop: () => void };
+
+export function embeddedDaemon(options: EmbeddedDaemonOptions): EmbeddedDaemon {
   const spawnDaemon = options.spawnDaemon ?? spawnEmbedded;
   const startMs = options.startMs ?? START_MS;
-  let running: { readonly path: string; readonly stamp: number; readonly child: DaemonChild | null } | null = null;
+  let running: { readonly path: string; readonly stamp: string | null; readonly child: DaemonChild | null } | null = null;
   let starting: Promise<string> | null = null;
 
   const start = async (path: string): Promise<string> => {
-    const stamp = (await stat(path)).mtimeMs;
+    const stamp = await fileIdentity(path);
     if (running !== null && (running.path !== path || running.stamp !== stamp)) {
       running.child?.kill();
       running = null;
@@ -123,12 +172,17 @@ export function embeddedDaemon(options: EmbeddedDaemonOptions): (path: string) =
     throw new Error("The cua-driver bundled with Maru did not start.");
   };
 
-  return (path) => {
+  const socket = (path: string): Promise<string> => {
     starting ??= start(path).finally(() => {
       starting = null;
     });
     return starting;
   };
+  const stop = (): void => {
+    running?.child?.kill();
+    running = null;
+  };
+  return Object.assign(socket, { stop });
 }
 
 function accepts(socket: string): Promise<boolean> {
@@ -157,13 +211,10 @@ const codesignRunner: CommandRunner = (command, args) =>
     });
   });
 
-let found: Promise<CuaDriverSource> | undefined;
+const daemon = embeddedDaemon({ socketPath: join(resolveDataDir(process.env), "cua-driver.sock") });
+const tracked = trackedCuaSource(bundledCuaCandidates(homedir()), codesignRunner, { onBundledChanged: daemon.stop });
 
 export const cuaDriverRoute: CuaDriverRoute = {
-  source: () => {
-    if (process.platform !== "darwin") return Promise.resolve(INSTALLED);
-    found ??= findBundledCua(bundledCuaCandidates(homedir()), codesignRunner);
-    return found;
-  },
-  socket: embeddedDaemon({ socketPath: join(resolveDataDir(process.env), "cua-driver.sock") }),
+  source: () => (process.platform === "darwin" ? tracked() : Promise.resolve(INSTALLED)),
+  socket: daemon,
 };

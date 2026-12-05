@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CUA_DRIVER_INSTALL, CUA_DRIVER_PIN } from "../desktop/mac-pin.js";
+import type { CuaDriverSource } from "../desktop/cua-bundled.js";
 import type { CommandRunner } from "../desktop/runner.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { backgroundDepsEnabled, depsSettingsPath, readDepsStatus, startBackgroundDeps } from "./background.js";
@@ -91,6 +92,21 @@ describe("background host tools", () => {
     expect(status.tools[1]).toEqual({ id: "cua-driver", version: CUA_DRIVER_PIN, state: "present", reason: null, command: null, bundled: true });
     expect(served.urls).toEqual([]);
     expect(calls.filter((call) => call.includes(INSTALL_RUN))).toEqual([]);
+  });
+
+  it("moves the cua-driver row to bundled when the bundle appears after start, without a restart", async () => {
+    const { dataDir } = tempHome();
+    const path = "/Applications/Maru.app/Contents/Resources/cua-driver/cua-driver";
+    const { run } = world({ "tmux -V": { code: 0, stdout: "tmux 3.4" }, "cua-driver --version": { code: 0, stdout: CUA_DRIVER_PIN } });
+    let source: CuaDriverSource = { kind: "installed" };
+    const stop = new AbortController();
+    const status = await startBackgroundDeps({ dataDir, platform: "darwin", run, env: {}, cuaSource: () => Promise.resolve(source), recheckMs: 20, signal: stop.signal, ...serve(), installer });
+    expect(status.tools[1]).toEqual({ id: "cua-driver", version: CUA_DRIVER_PIN, state: "present", reason: null, command: null });
+    source = { kind: "bundled", path };
+    await vi.waitFor(async () => {
+      expect((await readDepsStatus(dataDir))?.tools[1]).toEqual({ id: "cua-driver", version: CUA_DRIVER_PIN, state: "present", reason: null, command: null, bundled: true });
+    });
+    stop.abort();
   });
 
   it("reports a bundled cua-driver of another release instead of installing over it", async () => {
