@@ -2,7 +2,7 @@
 
 - Status: accepted (with the implementation PRs)
 - Date: 2026-12-04
-- Issue: #1385, #1406
+- Issue: #1385, #1406, #1421
 - Related: spec [0027](0027-maru-server.md) (the daemon and `maru service install`), spec [0057](0057-mac-computer-use-connector.md).
 
 ## Goal
@@ -19,12 +19,12 @@ The LaunchAgent ran `<node> cli.js serve`. macOS attributes a permission request
 
 `maru service install` on macOS builds `~/Library/Application Support/Maru/Maru Server.app`:
 
-| Part | Content |
-| --- | --- |
-| `Contents/MacOS/Maru Server` | A copy of the node that `maru` runs on, so a later Homebrew upgrade does not change it |
-| `Contents/Info.plist` | `CFBundleIdentifier` `com.chaeyn.maru.server`, name `Maru Server`, `LSUIElement`, and usage strings for local network, Apple events, Desktop, Documents, Downloads, and external drives |
-| `Contents/Resources/AppIcon.icns` | The Maru icon, made with `sips` (best effort; the app still works without it) |
-| Signature | `codesign --force --sign - --identifier com.chaeyn.maru.server` (ad hoc). A failed `codesign` stops the install before the service changes |
+| Part                              | Content                                                                                                                                                                                 |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Contents/MacOS/Maru Server`      | A copy of the node that `maru` runs on, so a later Homebrew upgrade does not change it                                                                                                  |
+| `Contents/Info.plist`             | `CFBundleIdentifier` `com.chaeyn.maru.server`, name `Maru Server`, `LSUIElement`, and usage strings for local network, Apple events, Desktop, Documents, Downloads, and external drives |
+| `Contents/Resources/AppIcon.icns` | The Maru icon, made with `sips` (best effort; the app still works without it)                                                                                                           |
+| Signature                         | `codesign --force --sign - --identifier com.chaeyn.maru.server` (ad hoc). A failed `codesign` stops the install before the service changes                                              |
 
 The LaunchAgent runs that executable with `cli.js serve`, and adds `AssociatedBundleIdentifiers` = `com.chaeyn.maru` so Login Items shows Maru.
 
@@ -34,11 +34,11 @@ The app is rebuilt only when the source node changes (path, size, mtime, kept in
 
 The desktop bundle carries `Maru.app/Contents/Resources/Maru Server.app`:
 
-| Part | Content |
-| --- | --- |
-| Executable | The node pinned in `apps/desktop/build/server-helper-node.json` (version and SHA-256 per arch), downloaded from nodejs.org in `afterPack` and checked before use. It does not depend on the person's node or Homebrew |
-| `Info.plist`, icon | The same `apps/server/assets/maru-server-Info.plist` and icon as the ad hoc build |
-| Signature | Developer ID, hardened runtime, signed in the `dist:mac` flow (`sign-mac-with-hash.cjs`) and notarized with the app. Files inside the helper get `build/entitlements.server-helper.plist` (node's stock set plus `disable-library-validation`, because the server loads `node-pty` and other addons that are not signed with this team) |
+| Part               | Content                                                                                                                                                                                                                                                                                                                                 |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Executable         | The node pinned in `apps/desktop/build/server-helper-node.json` (version and SHA-256 per arch), downloaded from nodejs.org in `afterPack` and checked before use. It does not depend on the person's node or Homebrew                                                                                                                   |
+| `Info.plist`, icon | The same `apps/server/assets/maru-server-Info.plist` and icon as the ad hoc build                                                                                                                                                                                                                                                       |
+| Signature          | Developer ID, hardened runtime, signed in the `dist:mac` flow (`sign-mac-with-hash.cjs`) and notarized with the app. Files inside the helper get `build/entitlements.server-helper.plist` (node's stock set plus `disable-library-validation`, because the server loads `node-pty` and other addons that are not signed with this team) |
 
 The designated requirement is the Developer ID default for identifier `com.chaeyn.maru.server`. It names the team, not the code hash, so macOS keeps the grant across node bumps and app updates. CI runs `scripts/ci-mac-verify-helper.sh` after `dist:mac`: strict verify, the requirement, the same team as the app, the entitlement, and that the helper's node is the pinned version.
 
@@ -46,21 +46,46 @@ The designated requirement is the Developer ID default for identifier `com.chaey
 
 Switching from an ad hoc helper to the shipped one is a new identity, so the summary says macOS may ask once more. After that, node upgrades and Maru updates keep the grants.
 
+### Bundled cua-driver
+
+Issue #1421, ADR [0029](../adr/0029-bundle-cua-driver.md). The desktop bundle also carries `Maru.app/Contents/Resources/cua-driver/`:
+
+| Part                                | Content                                                                                                                                                                                                                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cua-driver`                        | The upstream release binary from `cua-driver-rs-<version>-darwin-arm64.tar.gz` (tag `cua-driver-rs-v<version>` of `trycua/cua`), pinned with its SHA-256 in `apps/desktop/build/cua-driver.json` and checked in `afterPack` before use. Only arm64 is pinned, like the build |
+| `LICENSE`, `THIRD_PARTY_NOTICES.md` | Upstream's MIT license and notices from the same archive                                                                                                                                                                                                                     |
+| Signature                           | Developer ID, hardened runtime, identifier `com.chaeyn.maru.cua-driver`, `build/entitlements.cua-driver.plist` (Apple events). Signed in the `dist:mac` flow and notarized with the app                                                                                      |
+
+`scripts/ci-mac-verify-helper.sh` also checks it: strict verify, the Developer ID requirement for that identifier, the same team as the app, the hardened runtime and entitlement, the license file, and that `cua-driver --version` names the pinned release.
+
+The server looks for the bundled copy in `/Applications/Maru.app` and `~/Applications/Maru.app` and uses one only when `codesign --verify --strict --test-requirement==<requirement>` accepts it. It checks once per server process. Then every `cua-driver` command the server runs (`apps/server/src/desktop/cua-bundled.ts`):
+
+| Command                           | Runs as                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--version`, `permissions status` | The bundled executable with `CUA_DRIVER_EMBEDDED=1` and `CUA_DRIVER_HOST_BUNDLE_ID=com.chaeyn.maru.server`                                                                                                                                                                                                                   |
+| `call <tool>`                     | The same, with `--socket <data dir>/cua-driver.sock`. The server spawns `cua-driver serve --embedded --socket <that path>` itself (never through `open`) and waits until the socket accepts a connection. A running daemon is reused; one started from an older copy (the bundled file changed) is stopped and started again |
+| `permissions grant`               | No cua-driver call: in embedded mode cua-driver never prompts. Maru Server asks macOS itself, with `AXIsProcessTrustedWithOptions` (prompt) through `osascript -l JavaScript` and one `screencapture -x` into a temp folder for Screen Recording                                                                             |
+
+Because the server spawns every one of these, macOS charges Accessibility and Screen Recording to Maru Server, and the prompts and System Settings name it. The background install sees the bundled copy, records `present` with `bundled: true` in `deps/status.json`, and runs no installer. Device detection reads the bundled copy's version, so the Mac connection is seeded as before. Without a valid bundled copy (a server-only Mac, or an unsigned local build) the server runs `cua-driver` from the path and the hash-checked install of spec [0022](0022-required-tools-setup.md) stays the fallback.
+
+On a Mac that had `CuaDriver.app`, the first use of the bundled copy asks once more, under Maru Server. Maru leaves `CuaDriver.app` in place; the person can remove it.
+
 ### Upgrade
 
 An existing LaunchAgent that runs a bare node is replaced by the helper one. The install summary then says macOS may ask for each permission once more, under the Maru name.
 
 ## Scope
 
-| In | Out |
-| --- | --- |
-| The helper app, plist keys, and upgrade notice | Linux (unchanged) |
-| The shipped, pinned, Developer ID helper and its choice over the ad hoc build | An Intel (x64) desktop build: the pin exists, but `dist:mac` builds arm64 only |
-| | Child tools that ask on their own (cua-driver, iph) keep their own identity |
+| In                                                                                  | Out                                                                                         |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| The helper app, plist keys, and upgrade notice                                      | Linux (unchanged)                                                                           |
+| The shipped, pinned, Developer ID helper and its choice over the ad hoc build       | An Intel (x64) desktop build: the pin exists, but `dist:mac` builds arm64 only              |
+| The bundled, pinned, Developer ID cua-driver run in embedded mode under Maru Server | Child tools that ask on their own (iph) keep their own identity                             |
+|                                                                                     | Settings text that says "bundled with Maru" (the server records `bundled: true`; follow-up) |
 
 ## Test plan
 
-Unit tests in `apps/server/src/service/install.test.ts` cover the bundle contents, the plist, the call order, the upgrade notice, the no-rebuild path, a failed `codesign`, and the choice of the shipped helper over the ad hoc build (valid, missing, failed verification, ad hoc to shipped, changed shipped executable). `apps/desktop/src/main/server-helper.test.ts` covers the pin, the checksum refusal, the bundle layout, and the per-file entitlements. A real Mac is needed to check the prompts themselves:
+Unit tests in `apps/server/src/desktop/cua-bundled.test.ts` cover the bundled lookup (missing, failed and passing verification), the embedded commands, the host-side Grant, and the daemon (one start, reuse, restart after an app update, a daemon that never listens). `deps/background.test.ts` covers the bundled copy over the installer and the fallback, `desktop/mac-detect.test.ts` the detection, `desktop/mac-pin.test.ts` that the desktop pin names the same release with one hash, and `apps/desktop/src/main/cua-driver.test.ts` the pin, the checksum refusal, the layout, and the signing options. Unit tests in `apps/server/src/service/install.test.ts` cover the bundle contents, the plist, the call order, the upgrade notice, the no-rebuild path, a failed `codesign`, and the choice of the shipped helper over the ad hoc build (valid, missing, failed verification, ad hoc to shipped, changed shipped executable). `apps/desktop/src/main/server-helper.test.ts` covers the pin, the checksum refusal, the bundle layout, and the per-file entitlements. A real Mac is needed to check the prompts themselves:
 
 1. On a Mac with Homebrew node, run `maru service install`, then trigger a Local Network, Documents, and Automation prompt from a bot. Each names Maru with the Maru icon.
 2. System Settings → Privacy & Security lists Maru Server, not node.
@@ -69,3 +94,6 @@ Unit tests in `apps/server/src/service/install.test.ts` cover the bundle content
 5. On a Mac with the notarized desktop app installed: `maru service install` reports `Developer ID, from Maru.app`. Grant Local Network and Documents once, `brew upgrade node`, update Maru, restart the service. No new prompt.
 6. `codesign -dr - "/Applications/Maru.app/Contents/Resources/Maru Server.app"` shows `identifier "com.chaeyn.maru.server" and anchor apple generic ... certificate leaf[subject.OU] = <team>`.
 7. A bot that runs a PTY terminal still works under the helper (`node-pty` loads under the hardened runtime).
+8. On a Mac with the notarized app and no `CuaDriver.app` grant: press Grant for this Mac. The Accessibility and Screen Recording prompts name Maru Server. Allow both, then a bot computes 17×23 in Calculator by element token and reads 391.
+9. `codesign -dvv "/Applications/Maru.app/Contents/Resources/cua-driver/cua-driver"` shows identifier `com.chaeyn.maru.cua-driver`, Maru's team, and `flags=0x10000(runtime)`. `ls -l ~/.maru/cua-driver.sock` shows the socket while a bot uses computer use, and `deps/status.json` has `"bundled":true` with no installer run.
+10. On a Mac without the app (server only), the background install still installs the pinned cua-driver from the hash-checked installer files.

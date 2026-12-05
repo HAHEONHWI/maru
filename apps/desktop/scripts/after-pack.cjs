@@ -8,6 +8,8 @@ const path = require('node:path')
 const { tmpdir } = require('node:os')
 // oxlint-disable-next-line typescript/no-require-imports
 const { buildServerHelper, pinnedNode } = require('./server-helper.cjs')
+// oxlint-disable-next-line typescript/no-require-imports
+const { PIN: CUA_PIN, pinnedCuaDriver, placeCuaDriver } = require('./cua-driver.cjs')
 
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64']
 
@@ -87,6 +89,15 @@ async function afterPack(context) {
     console.log(
       `  • server helper  ${path.relative(resources, helper)} with node pinned in build/server-helper-node.json`,
     )
+    if (arch === 'arm64') {
+      const extracted = await pinnedCuaDriver(arch, path.join(tmpdir(), 'maru-cua-driver'))
+      const driver = placeCuaDriver({ resources, extracted })
+      console.log(
+        `  • cua-driver  ${path.relative(resources, driver)} ${CUA_PIN.version} pinned in build/cua-driver.json`,
+      )
+    } else {
+      console.warn(`  • cua-driver  no pinned ${arch} archive; this build ships without cua-driver`)
+    }
   }
 }
 

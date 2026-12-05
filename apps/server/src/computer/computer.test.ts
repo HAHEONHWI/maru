@@ -145,7 +145,7 @@ describe("Mac computer use: the device side", () => {
     expect((await older.call("mac_list_apps", {})).text).toBe(installText());
     const denied: Ran[] = [];
     const blocked = createMacComputer({ platform: "darwin", run: fakeCuaDriver(denied, { accessibility: false }) });
-    expect(await blocked.call("mac_list_apps", {})).toEqual({ ok: false, text: `Accessibility is not allowed for CuaDriver. ${GRANT_STEP}`, image: null });
+    expect(await blocked.call("mac_list_apps", {})).toEqual({ ok: false, text: `Accessibility is not allowed for cua-driver. ${GRANT_STEP}`, image: null });
     expect(denied.some((entry) => entry.args[0] === "call")).toBe(false);
   });
 
@@ -398,7 +398,7 @@ describe("Mac computer use: routed to the Mac", () => {
     const ran: Ran[] = [];
     const local = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran, { accessibility: false }) });
     const route = { db: () => db, asks: () => null, local };
-    expect(await computerStatusOf(route, primary)).toMatchObject({ installed: true, accessibility: "denied", reason: `Accessibility is not allowed for CuaDriver. ${GRANT_STEP}` });
+    expect(await computerStatusOf(route, primary)).toMatchObject({ installed: true, accessibility: "denied", reason: `Accessibility is not allowed for cua-driver. ${GRANT_STEP}` });
     expect(await grantComputer(route, primary)).toEqual({ ok: true, text: "permissions guide started" });
     await expect(computerStatusOf({ db: () => db, asks: () => null, local: null }, primary)).rejects.toThrow(MethodError);
   });

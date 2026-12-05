@@ -65,7 +65,7 @@ A refused call answers with cua-driver's own reason: `refusal`, `error`, or the 
 `withMacComputer` wraps the MCP client the same way `withIphoneDevice` does. A connection of the `mac` connector names its Mac in the plain field `host`. When that device is the primary, the primary's own `MacComputer` runs the call (only on darwin). Otherwise the primary asks the joined device. `listTools` answers the fixed tool list without asking the Mac, so a connection is usable as soon as it is added, and problems surface on the call:
 
 - cua-driver missing or not 0.62.1: the install sentence from spec 0046.
-- Accessibility or Screen Recording not allowed: "… is not allowed for CuaDriver. Open Maru Settings > Devices and press Grant for this Mac, then allow CuaDriver in System Settings > Privacy & Security."
+- Accessibility or Screen Recording not allowed: "… is not allowed for cua-driver. Open Maru Settings > Devices and press Grant for this Mac, then allow Maru Server (or CuaDriver, for a cua-driver installed on its own) in System Settings > Privacy & Security." With the cua-driver bundled in Maru.app, Grant asks under Maru Server (spec [0058](0058-mac-server-helper-app.md#bundled-cua-driver)).
 - The Mac offline: "<name> is offline. Open Maru on <name> or wake it, then try again."
 - A Mac on an older Maru: the feature-missing sentence of spec 0048.
 
