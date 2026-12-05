@@ -203,13 +203,17 @@ const defaultStartOptions: WorkerStartOptions = {
   defaultFolder: '~/work',
 }
 
-export function createFakeJobs(options: { serverBot?: boolean; demo?: boolean } = {}): WorkersApi {
+export function createFakeJobs(
+  options: { serverBot?: boolean; demo?: boolean; empty?: boolean } = {},
+): WorkersApi {
   const byAgent = options.serverBot === true || options.demo === true
-  let rows: WorkerView[] = options.demo
-    ? [...demoWorkers]
-    : options.serverBot
-      ? [...serverWorkers]
-      : [sampleWorker]
+  let rows: WorkerView[] = options.empty
+    ? []
+    : options.demo
+      ? [...demoWorkers]
+      : options.serverBot
+        ? [...serverWorkers]
+        : [sampleWorker]
   let seq = 0
   const listeners = new Map<
     (next: WorkersSnapshot) => void,

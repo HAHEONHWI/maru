@@ -1517,6 +1517,7 @@ export type FakeAssistantOptions = {
   newerKind?: boolean
   soulChange?: boolean
   handoff?: FakeHandoffKind
+  choiceAfterMessage?: boolean
   uuidBots?: boolean
   queued?: boolean
   terminalWait?: boolean
@@ -1618,6 +1619,18 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       msg('system', text, at(0, 18, 3), { route }),
     ]
   }
+  if (!empty && options.choiceAfterMessage === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Which pull request should go in first?', at(0, 18, 1)),
+      msg(
+        'assistant',
+        'Both pull requests passed CI. Pick which one should go in first.',
+        at(0, 18, 2),
+        { progressNote: true },
+      ),
+      choiceCard('after-message', at(0, 18, 3), null, 'Which pull request should merge first?'),
+    ]
+  }
   if (!empty && options.newerKind === true) {
     transcripts[LONG_THREAD_KEY] = [
       msg('user', 'Ask the team where to have lunch on Friday.', at(0, 18, 2)),
@@ -1662,7 +1675,8 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   })
   const reactions: Record<string, Record<string, Record<string, number>>> = {}
   const chiefPlan = transcripts['agent:chief:main']?.[1]
-  if (chiefPlan) reactions['agent:chief:main'] = { [chiefPlan.id]: { '👍': 1 } }
+  if (chiefPlan && options.choiceAfterMessage !== true)
+    reactions['agent:chief:main'] = { [chiefPlan.id]: { '👍': 1 } }
   const summaries = (counts: Record<string, number> = {}) =>
     Object.entries(counts).map(([emoji, count]) => ({ emoji, count }))
   let subagents = empty ? [] : demo.subagents

@@ -62,6 +62,7 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --thread-card-gap: var(--space-5);
   --radius-none: 0px;
   --radius-xs: 2px;
   --radius-sm: 4px;

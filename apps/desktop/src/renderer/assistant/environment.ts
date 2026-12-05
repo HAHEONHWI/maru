@@ -151,6 +151,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       handoff: (['one', 'two', 'auto', 'counting', 'keep'] as const).find(
         (kind) => kind === query.get('fakeHandoff'),
       ),
+      choiceAfterMessage: query.get('fakeChoiceAfterMessage') === '1',
       uuidBots: query.get('fakeUuidBots') === '1',
       queued: query.get('fakeQueue') === '1',
       terminalWait: query.get('fakeTerminalWait') === '1',
@@ -161,7 +162,11 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     hasApprovals,
     connection: createFakeConnection(fakeConnectionState(query)),
     memory: createFakeMemory(fakeMemoryVariantOf(query.get('fakeMemory'))),
-    workers: createFakeJobs({ serverBot: query.get('fakeServer') === '1', demo }),
+    workers: createFakeJobs({
+      serverBot: query.get('fakeServer') === '1',
+      demo,
+      empty: query.get('fakeChoiceAfterMessage') === '1',
+    }),
     subscriptions: createFakeSubscriptions({
       set: fakeSubscriptionSetOf(demo ? 'demo' : query.get('fakeSubscriptions')),
       signIn: fakeSignInOf(query.get('fakeSignIn')),

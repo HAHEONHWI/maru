@@ -1051,6 +1051,11 @@ export const STATES = [
     enter: ["draft-card"],
     reveal: ".choice-card[data-message-id='choice:fake-several-first']",
   },
+  {
+    id: "choice-card-after-message",
+    scenario: "choice-after-message",
+    enter: null,
+  },
   ...["open", "ran", "failed", "dismissed", "device", "running"].map((name) => ({
     id: `run-card-${name}`,
     scenario: "server",
@@ -1264,6 +1269,7 @@ export const SCENARIOS = {
   "handoff-auto": { messages: 0, query: { fakeHandoff: "auto" } },
   "handoff-counting": { messages: 0, query: { fakeHandoff: "counting" } },
   "handoff-keep": { messages: 0, query: { fakeHandoff: "keep" } },
+  "choice-after-message": { messages: 0, query: { fakeChoiceAfterMessage: "1" } },
   "quick-empty": { messages: 0, query: { fakeQuick: "empty" } },
   "quick-exchange": { messages: 0, query: { fakeQuick: "exchange" } },
   "quick-refused": { messages: 0, query: { fakeQuick: "refused" } },
