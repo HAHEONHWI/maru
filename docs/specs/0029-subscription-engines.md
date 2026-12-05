@@ -32,6 +32,42 @@ Vendor terms often forbid "third-party software" with the subscription. Read eac
 - **The vendor's own CLI run by another program.** The CLI holds its own credentials and makes its own requests. This is what Maru does.
 - **A third-party client that uses the subscription's OAuth tokens.** Another program takes the CLI's tokens and calls the vendor's backend directly. Maru does not do this.
 
+## Claude routing by account kind
+
+Issue: #1434, [ADR 0030](../adr/0030-claude-agent-sdk-for-api-key-accounts.md). Claude is out of the engine comparison below, but how Maru runs it depends on how the account signs in:
+
+| Account | Bot chat model (main) | Worker |
+|---|---|---|
+| Claude subscription (Pro/Max/Team login) | Agent SDK through `claude-agent-acp`, as before | Claude Code CLI in tmux, as before |
+| Anthropic API key | Claude Agent SDK, called by Maru Server | Claude Agent SDK, engine `claude-sdk` |
+
+The [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview.md) says: "Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login or rate limits for their products, including agents built on the Claude Agent SDK. Use the API key authentication methods". Only the API-key path calls the SDK directly. The subscription main path stays on `claude-agent-acp`, and the subscription Worker stays on the unmodified Claude Code CLI, which the [legal page](https://code.claude.com/docs/en/legal-and-compliance.md) allows for an end user signing in with their own subscription. The subscription main path stays as it is until Anthropic's terms change.
+
+`engines/claude-route.ts` is the only place that maps an account to an engine. `providerAccountFor(..., { turn: true })` uses it for a bot's turn, and `routeClaudeWorker` uses it for `worker.start`.
+
+### API-key bot turn
+
+A turn whose chain entry is an Anthropic API-key account runs on the `agent` wire with an `sdk` account. `providers/agent/sdk.ts` runs one `query()` per `stream` call with the conversation as the prompt, the built-in tools off (`tools: []`, `allowedTools: ["mcp__maru"]`, no setting sources, no saved session), and Maru's tools as the stdio MCP server `maru` over the same socket bridge the ACP path uses. Text, the narration handed to a tool call, usage, and the step limit behave as on the ACP path. A `result` that is an API error carries its HTTP status: 401 and 403 skip the entry as an auth failure, 429 retries, 529 and 5xx retry as overload, 404 is a missing model, 413 compacts. The key is lent through the SDK `env`. Account tests, model lists, key checks, compaction, and the soul summaries keep the HTTP `messages` wire, so one account still serves both.
+
+### `claude-sdk` Worker
+
+| Part | Behavior |
+|---|---|
+| Start | `worker.start` with engine `claude` (or `claude-sdk`) and an Anthropic API-key account becomes engine `claude-sdk`. The account is the `account` param, else the first account of the bot's chain. `engine: "claude-code"` is always the terminal Worker. |
+| Process | One `query()` with streaming input, the `claude_code` system prompt preset, `cwd` set to the Worker's folder, no setting sources, and a session id Maru chose. No tmux and no screen parsing. |
+| Capabilities | `steer`, `stop`, `rerun`. Never `terminal`. The event stream is the Worker's transcript (user, assistant, and tool steps) in the existing Worker detail view. |
+| Status | A `success` result ends the turn: `done`. A result with `is_error` (an API error) or an `error_*` subtype ends it `failed` with the SDK's error text, with the HTTP status when there is one. A crash of the Claude Code process fails it with the process's message. A tool result with `is_error` marks that step `failed` and does not fail the Worker. An interrupt that Maru asked for is `cancelled`. |
+| Approvals | `canUseTool` asks through the approval card of the Worker's bot conversation. The bot's permission maps to the SDK mode: `read-only` is `plan`, `guarded` is `default`, `workspace` is `acceptEdits`, `full` is `bypassPermissions` (a bot is `full` today, so the SDK does not call `canUseTool` for its own tools). An approval waits 10 minutes, then the call is denied. |
+| Steer | A new user message in the same streaming session. |
+| Stop | `interrupt()`, then `close()`. |
+| Resume | The run id of the Worker's transcript rows is `sdk-<session id>`. A rerun of a Worker that failed or went stale resumes that session (`resume`) with "Continue the task where you left off."; a rerun after `done` or `cancelled` starts a new session. |
+| Devices | Primary only. On an ssh or joined device the Worker runs Claude Code in tmux and its `placement` says why. The key is not sent there, because the terminal launch puts environment values on the `tmux` command line. |
+| Model | The `model` param goes to the SDK per run. |
+| Usage | Tokens and the change in cumulative `total_cost_usd` of each `result` are added to the account's spend on the server, and a `sdk-worker-usage` log line names the Worker, model, tokens, and cost. The key is never in either. |
+| Key | Only in the SDK child's environment. `CLAUDE_CONFIG_DIR` is a folder of Maru's per account. Everything stored is scrubbed of the exact key first. |
+
+The SDK package is not a dependency of this repository. Its license is proprietary, so Maru Server loads the copy that comes with the pinned adapter install (ADR 0030).
+
 ## 1. Summary table
 
 All sources were read on 2026-11-22. "Unconf." marks a point that no first-party page confirmed.
