@@ -60,6 +60,7 @@ export type WorkspaceState = {
   readonly tree: LayoutNode
   readonly focusedPaneId: string
   readonly maximizedPaneId: string | null
+  readonly sidePaneCollapsed: boolean
   readonly poppedOutPaneIds: readonly string[]
   readonly hydrated: boolean
   readonly loadNotice: string | null
@@ -77,6 +78,7 @@ function defaultState(): WorkspaceState {
     tree,
     focusedPaneId: tree.id,
     maximizedPaneId: null,
+    sidePaneCollapsed: false,
     poppedOutPaneIds: [],
     hydrated: false,
     loadNotice: null,
@@ -109,13 +111,29 @@ function dropAbandonedPicker(previous: WorkspaceState, next: WorkspaceState): Wo
   }
 }
 
+function hasSidePanes(tree: LayoutNode): boolean {
+  return listPanes(tree).some((pane) => pane.kind !== 'chat')
+}
+
+function chatPaneOf(tree: LayoutNode): PaneNode | null {
+  return listPanes(tree).find((pane) => pane.kind === 'chat') ?? null
+}
+
+function normalizeCollapsed(next: WorkspaceState): WorkspaceState {
+  if (!next.sidePaneCollapsed) return next
+  if (!hasSidePanes(next.tree)) return { ...next, sidePaneCollapsed: false }
+  const focused = findPane(next.tree, next.focusedPaneId)
+  if (focused && focused.kind !== 'chat') return { ...next, sidePaneCollapsed: false }
+  return next
+}
+
 function withActiveFocus(next: WorkspaceState): WorkspaceState {
   const tree = activateTab(next.tree, next.focusedPaneId)
   return tree === next.tree ? next : { ...next, tree }
 }
 
 function setState(next: WorkspaceState): void {
-  state = withActiveFocus(dropAbandonedPicker(state, next))
+  state = normalizeCollapsed(withActiveFocus(dropAbandonedPicker(state, next)))
   emit()
   scheduleSave()
 }
@@ -164,6 +182,7 @@ function withTab(
       tree: addTab(current.tree, group.id, pane, target?.index),
       focusedPaneId: pane.id,
       maximizedPaneId: null,
+      sidePaneCollapsed: false,
     }
   }
   const anchor = findPane(current.tree, current.focusedPaneId)?.id ?? listPanes(current.tree)[0]?.id
@@ -173,6 +192,7 @@ function withTab(
     tree: anchor ? splitPane(current.tree, anchor, 'row', created, 'after') : created,
     focusedPaneId: pane.id,
     maximizedPaneId: null,
+    sidePaneCollapsed: false,
   }
 }
 
@@ -267,27 +287,57 @@ function withoutPickers(tree: LayoutNode): LayoutNode {
     .reduce((next, picker) => closePane(next, picker.id), tree)
 }
 
-export function hydrateWorkspace(document: WorkspaceLayoutDocument, notice: string | null): void {
+export function hydrateWorkspace(
+  document: WorkspaceLayoutDocument,
+  notice: string | null,
+  options?: { readonly collapseSidePanes?: boolean },
+): void {
   const fixed = fixSavedDocument(document)
   const tree = withoutPickers(fixed.tree)
   const saved = fixed.focusedPaneId
-  const focusedPaneId =
+  const restoredFocus =
     saved && !findPane(tree, saved)
       ? focusAfterRemoval(fixed.tree, tree, saved, saved)
       : ensureFocus(tree, saved)
-  const activeTree = activateTab(tree, focusedPaneId)
+  const activeTree = activateTab(tree, restoredFocus)
+  const chat = chatPaneOf(activeTree)
+  const collapse = (options?.collapseSidePanes ?? true) && hasSidePanes(activeTree) && chat !== null
+  const focusedPaneId = collapse ? chat.id : restoredFocus
   paneZooms = { ...fixed.paneZooms }
   poppedOutEntries = [...fixed.poppedOut]
   state = {
     tree: activeTree,
     focusedPaneId,
     maximizedPaneId:
-      fixed.maximizedPaneId && findPane(tree, fixed.maximizedPaneId) ? fixed.maximizedPaneId : null,
+      !collapse && fixed.maximizedPaneId && findPane(tree, fixed.maximizedPaneId)
+        ? fixed.maximizedPaneId
+        : null,
+    sidePaneCollapsed: collapse,
     poppedOutPaneIds: fixed.poppedOut.map((entry) => entry.pane.id),
     hydrated: true,
     loadNotice: notice,
   }
   emit()
+}
+
+export function setSidePaneCollapsed(collapsed: boolean): void {
+  if (!hasSidePanes(state.tree)) return
+  if (state.sidePaneCollapsed === collapsed) return
+  if (collapsed) {
+    const chat = chatPaneOf(state.tree)
+    if (!chat) return
+    setState({
+      ...state,
+      focusedPaneId: chat.id,
+      maximizedPaneId: null,
+      sidePaneCollapsed: true,
+    })
+    return
+  }
+  setState({
+    ...state,
+    sidePaneCollapsed: false,
+  })
 }
 
 export function dismissWorkspaceLoadNotice(): void {
@@ -345,10 +395,12 @@ export async function flushWorkspaceLayout(): Promise<void> {
 export function focusPane(paneId: string): void {
   const pane = findPane(state.tree, paneId)
   if (!pane) return
-  if (state.focusedPaneId === paneId && state.maximizedPaneId === null) return
+  const expanding = state.sidePaneCollapsed && pane.kind !== 'chat'
+  if (state.focusedPaneId === paneId && state.maximizedPaneId === null && !expanding) return
   setState({
     ...state,
     focusedPaneId: paneId,
+    sidePaneCollapsed: expanding ? false : state.sidePaneCollapsed,
     maximizedPaneId:
       pane.kind === 'chat' ? null : state.maximizedPaneId ? paneId : state.maximizedPaneId,
   })
@@ -536,6 +588,7 @@ export function resetLayout(): void {
     tree,
     focusedPaneId: tree.id,
     maximizedPaneId: null,
+    sidePaneCollapsed: false,
     poppedOutPaneIds: [],
     hydrated: state.hydrated,
     loadNotice: state.loadNotice,
@@ -670,6 +723,7 @@ export function closeWorkspacePane(paneId: string): void {
     focusedPaneId,
     maximizedPaneId:
       state.maximizedPaneId && findPane(tree, state.maximizedPaneId) ? state.maximizedPaneId : null,
+    sidePaneCollapsed: state.sidePaneCollapsed,
     poppedOutPaneIds: state.poppedOutPaneIds.filter((id) => id !== paneId),
     hydrated: state.hydrated,
     loadNotice: state.loadNotice,
@@ -942,6 +996,7 @@ export function requestPopOut(paneId: string, title = t('workspace.pane')): void
     focusedPaneId,
     maximizedPaneId:
       state.maximizedPaneId && findPane(tree, state.maximizedPaneId) ? state.maximizedPaneId : null,
+    sidePaneCollapsed: state.sidePaneCollapsed,
     poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
     hydrated: state.hydrated,
     loadNotice: state.loadNotice,
@@ -997,6 +1052,7 @@ export function dockPaneIntoWorkspace(pane: PaneNode, target: PaneDockTarget = '
       tree: pane,
       focusedPaneId: pane.id,
       maximizedPaneId: null,
+      sidePaneCollapsed: false,
       poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
       hydrated: state.hydrated,
       loadNotice: state.loadNotice,
@@ -1009,6 +1065,7 @@ export function dockPaneIntoWorkspace(pane: PaneNode, target: PaneDockTarget = '
     tree,
     focusedPaneId: pane.id,
     maximizedPaneId: null,
+    sidePaneCollapsed: false,
     poppedOutPaneIds: poppedOutEntries.map((item) => item.pane.id),
     hydrated: state.hydrated,
     loadNotice: state.loadNotice,

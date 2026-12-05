@@ -1,10 +1,51 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
+import { artifactUrl } from '../../shared/artifacts'
+import { fileArtifactRef } from '../../shared/artifact-ref'
+import {
+  createDefaultWorkspaceLayout,
+  type WorkspaceLayoutApi,
+  type WorkspaceLayoutDocument,
+} from '../../shared/workspace-layout'
+import { createPane, createTabGroup, listPanes, splitPane } from '../workspace/splitTree'
+import {
+  getWorkspaceState,
+  openArtifactVersion,
+  resetWorkspaceState,
+} from '../workspace/workspaceStore'
 import { AssistantApp } from './AssistantPanel'
 
-afterEach(cleanup)
+let wideMatches = true
+const mediaListeners = new Set<() => void>()
+
+function setWideWindow(matches: boolean): void {
+  wideMatches = matches
+  for (const listener of mediaListeners) listener()
+}
+
+beforeEach(() => {
+  wideMatches = true
+  mediaListeners.clear()
+  resetWorkspaceState()
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('min-width: 900px') ? wideMatches : false,
+    media: query,
+    onchange: null,
+    addEventListener: (_event: string, listener: () => void) => mediaListeners.add(listener),
+    removeEventListener: (_event: string, listener: () => void) => mediaListeners.delete(listener),
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }))
+})
+
+afterEach(() => {
+  cleanup()
+  resetWorkspaceState()
+  vi.unstubAllGlobals()
+})
 
 const index: AssistantIndex = {
   server: { kind: 'connected' },
@@ -19,12 +60,34 @@ const index: AssistantIndex = {
       unread: 0,
       activity: null,
     },
+    {
+      id: 'research',
+      name: 'Research',
+      emoji: null,
+      title: null,
+      isDefault: false,
+      status: 'idle',
+      unread: 0,
+      activity: null,
+    },
   ],
   sessions: [
     {
       key: 'agent:chief:main',
       agentId: 'chief',
       title: 'Weekly plan',
+      preview: '',
+      updatedAt: 2,
+      unread: false,
+      unreadCount: 0,
+      readThrough: null,
+      running: false,
+      briefing: false,
+    },
+    {
+      key: 'agent:research:main',
+      agentId: 'research',
+      title: 'Notes',
       preview: '',
       updatedAt: 1,
       unread: false,
@@ -57,8 +120,35 @@ function stubApi(): AssistantApi {
   }
 }
 
+function savedTabsLayoutApi(): WorkspaceLayoutApi {
+  const tree = splitPane(
+    createPane('chat', 'agent:chief:main', 'chat-1'),
+    'chat-1',
+    'row',
+    createTabGroup(
+      [
+        createPane('artifact', 'doc:plan', 'doc-1'),
+        createPane('browser', 'https://example.com/', 'web-1'),
+      ],
+      'web-1',
+      'tabs-1',
+    ),
+  )
+  let document: WorkspaceLayoutDocument = {
+    ...createDefaultWorkspaceLayout(tree),
+    focusedPaneId: 'web-1',
+  }
+  return {
+    get: async () => ({ document, notice: null }),
+    set: async (patch) => {
+      document = { ...document, ...patch }
+      return document
+    },
+  }
+}
+
 describe('shell rail', () => {
-  it('draws no right sidebar when a layout saved the rail open', async () => {
+  it('starts with the bot info rail closed on wide windows and toggles explicitly', async () => {
     const { container } = render(
       <AssistantApp
         api={stubApi()}
@@ -75,9 +165,115 @@ describe('shell rail', () => {
     expect(screen.queryByRole('button', { name: 'Show activity' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Hide activity' })).toBeNull()
 
+    act(() => {
+      setWideWindow(false)
+      setWideWindow(true)
+    })
+    expect(root?.getAttribute('data-rail')).toBe('closed')
+
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Chief' }))
     expect(await screen.findByRole('complementary', { name: 'Chief' })).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Routines' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Bot info' })).toBeNull()
+  })
+
+  it('keeps the bot info rail state when switching bots', async () => {
+    const { container } = render(
+      <AssistantApp
+        api={stubApi()}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+      />,
+    )
+    const toolbar = await screen.findByRole('banner', { name: 'Toolbar' })
+    const root = container.querySelector('.assistant')
+    expect(root?.getAttribute('data-rail')).toBe('closed')
+
+    fireEvent.click(screen.getByRole('button', { name: /Research/ }))
+    await within(toolbar).findByRole('button', { name: 'Research' })
+    expect(root?.getAttribute('data-rail')).toBe('closed')
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Research' }))
+    expect(await screen.findByRole('complementary', { name: 'Research' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Chief/ }))
+    expect(await screen.findByRole('complementary', { name: 'Chief' })).toBeTruthy()
+    expect(root?.getAttribute('data-rail')).toBe('open')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close bot info' }))
+    expect(root?.getAttribute('data-rail')).toBe('closed')
+
+    fireEvent.click(screen.getByRole('button', { name: /Research/ }))
+    await within(toolbar).findByRole('button', { name: 'Research' })
+    expect(root?.getAttribute('data-rail')).toBe('closed')
+  })
+
+  it('launches with saved tabs collapsed and reveals them via controls, shortcuts, or artifacts', async () => {
+    const { container } = render(
+      <AssistantApp
+        api={stubApi()}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+        workspaceLayout={savedTabsLayoutApi()}
+      />,
+    )
+    const toolbar = await screen.findByRole('banner', { name: 'Toolbar' })
+    const workspace = screen.getByRole('group', { name: 'Workspace' })
+    await waitFor(() => expect(getWorkspaceState().hydrated).toBe(true))
+
+    const root = container.querySelector('.assistant')
+    expect(root?.getAttribute('data-rail')).toBe('closed')
+    expect(workspace.getAttribute('data-pane-count')).toBe('1')
+    expect(workspace.getAttribute('data-side-collapsed')).toBe('true')
+    expect(container.querySelector('.workspace-tabs')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Research/ }))
+    await within(toolbar).findByRole('button', { name: 'Research' })
+    expect(workspace.getAttribute('data-side-collapsed')).toBe('true')
+    expect(container.querySelector('.workspace-tabs')).toBeNull()
+
+    fireEvent.click(within(toolbar).getByRole('button', { name: /Search documents/ }))
+    await waitFor(() => expect(workspace.getAttribute('data-side-collapsed')).toBeNull())
+    expect(container.querySelectorAll('.workspace-tab[data-tab-id]').length).toBe(3)
+    expect(container.querySelector('.workspace-tab[data-tab-id="doc-1"]')).not.toBeNull()
+    expect(container.querySelector('.workspace-tab[data-tab-id="web-1"]')).not.toBeNull()
+    expect(root?.getAttribute('data-rail')).toBe('closed')
+
+    fireEvent.click(screen.getByRole('button', { name: /Chief/ }))
+    await within(toolbar).findByRole('button', { name: 'Chief' })
+    expect(workspace.getAttribute('data-side-collapsed')).toBeNull()
+    expect(container.querySelector('.workspace-tabs')).not.toBeNull()
+  })
+
+  it('opens the collapsed pane when a file sent from chat is opened', async () => {
+    const { container } = render(
+      <AssistantApp
+        api={stubApi()}
+        platform="linux"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+        workspaceLayout={savedTabsLayoutApi()}
+      />,
+    )
+    const workspace = await screen.findByRole('group', { name: 'Workspace' })
+    await waitFor(() => expect(getWorkspaceState().hydrated).toBe(true))
+    expect(workspace.getAttribute('data-side-collapsed')).toBe('true')
+
+    const url = artifactUrl('b'.repeat(64))
+    act(() => {
+      openArtifactVersion(url, [], { name: 'report' })
+    })
+
+    await waitFor(() => expect(workspace.getAttribute('data-side-collapsed')).toBeNull())
+    expect(container.querySelector('.workspace-tab[data-tab-id="doc-1"]')).not.toBeNull()
+    expect(container.querySelector('.workspace-tab[data-tab-id="web-1"]')).not.toBeNull()
+    expect(
+      listPanes(getWorkspaceState().tree).some((pane) => pane.ref === fileArtifactRef(url)),
+    ).toBe(true)
   })
 })

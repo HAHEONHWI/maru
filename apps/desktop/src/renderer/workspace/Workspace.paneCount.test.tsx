@@ -77,10 +77,21 @@ describe('Workspace pane-count attribute', () => {
     expect(listPanes(getWorkspaceState().tree)).toHaveLength(1)
   })
 
-  it('updates data-pane-count when the tree has two or more panes', () => {
+  it('keeps data-pane-count=1 when a restored split starts collapsed at launch', () => {
     const chat = createPane('chat', null, 'chat-1')
     const tree = splitPane(chat, 'chat-1', 'row', createPane('terminal', null, 'term-1'), 'after')
     hydrateWorkspace(createDefaultWorkspaceLayout(tree), null)
+    render(<Workspace onOpenConnection={() => undefined} />)
+    const root = screen.getByRole('group', { name: 'Workspace' })
+    expect(root.getAttribute('data-pane-count')).toBe('1')
+    expect(root.getAttribute('data-side-collapsed')).toBe('true')
+    expect(screen.queryByTestId('pane-term-1')).toBeNull()
+  })
+
+  it('updates data-pane-count when the tree has two or more visible panes', () => {
+    const chat = createPane('chat', null, 'chat-1')
+    const tree = splitPane(chat, 'chat-1', 'row', createPane('terminal', null, 'term-1'), 'after')
+    hydrateWorkspace(createDefaultWorkspaceLayout(tree), null, { collapseSidePanes: false })
     render(<Workspace onOpenConnection={() => undefined} />)
     const root = screen.getByRole('group', { name: 'Workspace' })
     expect(root.getAttribute('data-pane-count')).toBe('2')

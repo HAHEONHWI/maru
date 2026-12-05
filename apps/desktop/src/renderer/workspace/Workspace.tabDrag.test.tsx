@@ -161,7 +161,9 @@ function tabCenter(index: number, groupId = 'tabs-1') {
 }
 
 function hydrate(tree: LayoutNode, focusedPaneId: string) {
-  store.hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId }, null)
+  store.hydrateWorkspace({ ...createDefaultWorkspaceLayout(tree), focusedPaneId }, null, {
+    collapseSidePanes: false,
+  })
 }
 
 function oneGroup() {

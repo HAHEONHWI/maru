@@ -85,14 +85,14 @@ function Panel() {
   const [wideWindow, setWideWindow] = useState(
     () => window.matchMedia?.('(min-width: 900px)').matches ?? false,
   )
-  const [botRailPreference, setBotRailPreference] = useState<boolean | null>(null)
+  const [botRailPreference, setBotRailPreference] = useState(false)
   const [quickChatBotId, setQuickChatBotId] = useState<string | null>(null)
   const quickChatAgent =
     quickChatBotId !== null
       ? (selectAgents(state).find((agent) => agent.id === quickChatBotId) ?? null)
       : null
   const quickChatOpen = quickChatAgent !== null
-  const railOpen = (botRailPreference ?? wideWindow) && railAgent !== null && !quickChatOpen
+  const railOpen = botRailPreference && railAgent !== null && !quickChatOpen
 
   useEffect(() => {
     const query = window.matchMedia?.('(min-width: 900px)')

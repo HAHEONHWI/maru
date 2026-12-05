@@ -145,7 +145,9 @@ afterEach(() => {
 
 describe('closing a sibling pane', () => {
   it('keeps the chat pane mounted with its draft and Worker list', () => {
-    hydrateWorkspace(createDefaultWorkspaceLayout(chatWithTerminal()), null)
+    hydrateWorkspace(createDefaultWorkspaceLayout(chatWithTerminal()), null, {
+      collapseSidePanes: false,
+    })
     renderWorkspace()
     pushWorkers(['Fix the build'])
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
@@ -167,7 +169,9 @@ describe('closing a sibling pane', () => {
   })
 
   it('notifies the chat pane host when closing a sibling pane reattaches it', () => {
-    hydrateWorkspace(createDefaultWorkspaceLayout(chatWithTerminal()), null)
+    hydrateWorkspace(createDefaultWorkspaceLayout(chatWithTerminal()), null, {
+      collapseSidePanes: false,
+    })
     renderWorkspace()
     const host = document.querySelector('[data-pane-id="chat-1"] .workspace-slot-host')
     if (!host) throw new Error('missing chat host')
@@ -180,7 +184,9 @@ describe('closing a sibling pane', () => {
   })
 
   it('restores the draft and the Worker list at once even when the chat does remount', () => {
-    hydrateWorkspace(createDefaultWorkspaceLayout(chatWithTerminal()), null)
+    hydrateWorkspace(createDefaultWorkspaceLayout(chatWithTerminal()), null, {
+      collapseSidePanes: false,
+    })
     const first = renderWorkspace()
     pushWorkers(['Fix the build'])
     fireEvent.change(screen.getByRole('textbox', { name: 'Message Research' }), {
