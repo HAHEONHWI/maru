@@ -50,6 +50,7 @@ import { continueOnLimit } from "./switch.js";
 import { ACCOUNT_ON_PRIMARY, claudeAccountFor, claudeAccounts, roomiestClaudeAccount, workerAccountEnv } from "./worker-account.js";
 import { quietFor, type Quiet } from "./stall.js";
 import { claudeWatch, readClaudeError, readClaudeScreen, type ClaudeScreen, type TurnSignal } from "./claude-turn.js";
+import { watchWorkerPrs } from "./pr-watch.js";
 import { nextWorkerStatus, type RunFact } from "./status.js";
 import { syncJoinedStreamPull } from "./stream-pull.js";
 import { startPaneStream } from "./pane-stream.js";
@@ -948,6 +949,7 @@ async function watchAll(host: WorkerHost): Promise<void> {
   }
   await pullJoinedWorkerEvents(host);
   watchAcpProgress(host);
+  void watchWorkerPrs(host);
 }
 
 function dueWorkerIds(host: WorkerHost): string[] {

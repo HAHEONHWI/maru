@@ -121,7 +121,8 @@ async function prompt(params, id) {
     return undefined;
   }
   if (said.includes("SLOW")) {
-    chunk(params.sessionId, "waiting");
+    const opened = said.match(/OPENED=(\S+)/);
+    chunk(params.sessionId, opened === null ? "waiting" : "waiting " + opened[1]);
     await new Promise((resolve) => {
       if (session.cancelled) {
         resolve();

@@ -6,6 +6,9 @@ import type { Message, Worker } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { systemPath } from "../test/system-path.test-util.js";
+import { watchAcpProgress } from "./acp-workers.js";
+import { STALL_MS } from "./stall.js";
+import { readWorker, settleWorker } from "./workers.js";
 import { bootCopilotWorld, closeCopilotWorlds, until, type CopilotWorld } from "./copilot-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun"];
@@ -299,6 +302,38 @@ describe("ACP Workers on an ssh device", () => {
     expect(rerun).toMatchObject({ status: "running", progress: null, device: "dev-ssh", capabilities: LIVE });
     expect((await settled(world, "wrk-ssh", (worker) => worker.status === "done", "the rerun to end")).capabilities).toEqual(LIVE);
   }, 60_000);
+
+  it("marks an ssh ACP Worker stale after ten quiet minutes and wakes its owner bot", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok");
+    installSsh(world, true);
+    await startSsh(world, "wrk-quiet", "SLOW");
+    await until(() => mark(world, "prompts"), (value) => value === "1", "the prompt to reach the agent");
+    await until(() => transcript(world, "wrk-quiet"), (rows) => rows.some((row) => row.kind === "user"), "the prompt row");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const worker = await read(world, "wrk-quiet");
+    expect(worker.device).toBe("dev-ssh");
+    const status = (): string | undefined => readWorker(world.services.db, "wrk-quiet")?.status;
+    const wakes = (): number =>
+      Number(world.services.db.prepare("SELECT COUNT(*) AS n FROM turns WHERE conversation_id = ? AND trigger = 'worker'").get(worker.conversation)?.["n"]);
+    let at = Date.now();
+    const host = { ...world.services, now: () => new Date(at) };
+    watchAcpProgress(host);
+    at += STALL_MS / 2;
+    watchAcpProgress(host);
+    expect(status()).toBe("running");
+    expect(wakes()).toBe(0);
+    at += STALL_MS;
+    watchAcpProgress(host);
+    expect(status()).toBe("stale");
+    expect(wakes()).toBe(1);
+    expect(noticeCount(world, "wrk-quiet")).toBe(1);
+    watchAcpProgress(host);
+    expect(wakes()).toBe(1);
+    at += 1000;
+    settleWorker(host, "wrk-quiet", { progress: "reading the notes" });
+    watchAcpProgress(host);
+    expect(status()).toBe("running");
+  }, 30_000);
 
   it("keeps a running worker across an ssh drop and leaves a finished one unchanged", async () => {
     const world = await bootCopilotWorld(false, "hang", "grok", {
