@@ -74,14 +74,14 @@ When `maru serve` starts in a real process, it installs what is missing, one too
 | Tool | Platforms | Missing or different | Unattended install |
 |---|---|---|---|
 | tmux | macOS, Linux | `tmux -V` fails | macOS: `brew install tmux` when Homebrew exists. Linux: the package manager of the host as root, or with `sudo -n` when sudo needs no password. |
-| cua-driver | macOS | `cua-driver --version` is not the pin in `apps/server/src/desktop/mac-pin.ts` | The pinned installer, `CUA_DRIVER_RS_VERSION=<pin> /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"` |
+| cua-driver | macOS | `cua-driver --version` is not the pin in `apps/server/src/desktop/mac-pin.ts` | The installer files of the pinned release tag, each checked against its SHA-256 pin, run as `CUA_DRIVER_RS_VERSION=<pin> /bin/bash <temp>/install.sh` |
 
 - A pin change ships with a release, so the next daemon start sees a different version and reinstalls the pin. A Mac never keeps a cua-driver Maru does not speak.
 - Anything that would prompt (no Homebrew, sudo with a password, no known package manager) is not run. Setup check shows the exact command, as before.
 - Each tool ends as `present`, `installed`, `manual`, or `failed`. The daemon writes the states and, for a failure, a short reason to `<data dir>/deps/status.json` (exit code only, never installer output). Setup check reads that file with its existing probe, on this computer and on each ssh host, and shows "Installing …" and the failure reason with the command. The main device's row in Settings → Devices shows the cua-driver line through `computer.status.reason`. A joined Mac's row does not yet (its status travels as a device request with no reason field).
 - Logs name the tool, the version, and the result (`deps-install`). They never carry installer output or anything from the screen.
 - `install.sh --no-deps` writes `{"background":false}` to `<data dir>/deps/settings.json` before the service starts, which turns the whole background install off. A later plain install removes the file. `MARU_NO_DEPS=1` in the daemon's environment does the same. Only macOS Accessibility and Screen Recording for cua-driver stay a person's step, through Grant (spec [0057](0057-mac-computer-use-connector.md)).
-- cua-driver's own installer script is fetched over HTTPS and is not hash-pinned (iph is). The pinned version is the only thing Maru fixes.
+- The background install never pipes a download into a shell. It fetches `install.sh`, `_install-rust.sh` and `_install-common.sh` from the pinned release tag (`cua-driver-rs-v<pin>`), not from cua.ai, whose copy changes with every release. It hashes each file against `CUA_DRIVER_INSTALLER` in `mac-pin.ts` and runs them from a temp folder only when all match. On a mismatch or a failed download it installs nothing, records the reason in `deps/status.json`, and Setup check shows it with the manual command `CUA_DRIVER_INSTALL`. A pin bump changes the version and the hashes together, and `mac-pin.test.ts` fails when the installer record names another release. The installer then fetches the release archive and checks it against the release's `SHA256SUMS` itself; Maru does not pin the archive (follow-up).
 
 ## Test plan
 
