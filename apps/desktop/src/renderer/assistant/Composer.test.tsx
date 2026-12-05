@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ATTACHMENT_MAX_BYTES, type Attachment } from '@chaeyn/maru-protocol'
+import { setCurrentLanguage } from '../../shared/i18n'
 import {
   PASTE_MAX_BYTES,
   type ServerMediaUpload,
@@ -21,6 +22,7 @@ import { UiProvider } from './ui'
 
 afterEach(() => {
   cleanup()
+  setCurrentLanguage('en')
   vi.restoreAllMocks()
   delete (window as { maru?: unknown }).maru
 })
@@ -60,7 +62,12 @@ async function settle() {
   })
 }
 
-function renderComposer({ running = false, instant = true } = {}) {
+function renderComposer({
+  running = false,
+  stopping = false,
+  compact = false,
+  instant = true,
+} = {}) {
   const onSend = vi.fn()
   const onAbort = vi.fn()
   const handle = createRef<ComposerHandle>()
@@ -69,7 +76,9 @@ function renderComposer({ running = false, instant = true } = {}) {
     <Composer
       ref={handle}
       placeholder="Message Research"
+      compact={compact}
       running={running}
+      stopping={stopping}
       disabled={false}
       uploads={fake.uploads}
       onSend={onSend}
@@ -399,7 +408,7 @@ describe('Composer', () => {
     expect(screen.queryByRole('button', { name: 'Queue message' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stop (Esc)' }))
     expect(onAbort).toHaveBeenCalledOnce()
 
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -656,5 +665,148 @@ describe('Composer drafts', () => {
     expect(composerDrafts.get('chat:a')).toBe('my draft')
     fireEvent.keyDown(view.input(), { key: 'Escape' })
     expect(view.input().value).toBe('my draft')
+  })
+})
+
+describe('Composer Esc stops running turn', () => {
+  it('stops a running turn on Esc when the composer is empty', () => {
+    const { onAbort, onSend, input } = renderComposer({ running: true })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).toHaveBeenCalledOnce()
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('stops a running turn on Esc when the composer has text, keeping the draft unsent', () => {
+    const { onAbort, onSend, input } = renderComposer({ running: true })
+    fireEvent.change(input, { target: { value: 'Next question for the bot' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).toHaveBeenCalledOnce()
+    expect(onSend).not.toHaveBeenCalled()
+    expect(input.value).toBe('Next question for the bot')
+  })
+
+  it('never stops a running turn during Korean IME composition (isComposing or keyCode 229)', () => {
+    const { onAbort, input } = renderComposer({ running: true })
+    fireEvent.change(input, { target: { value: '한글' } })
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true })
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 })
+    expect(onAbort).not.toHaveBeenCalled()
+    expect(input.value).toBe('한글')
+  })
+
+  it('does not double-stop while stopping is true or on key repeat', () => {
+    const first = renderComposer({ running: true, stopping: true })
+    fireEvent.keyDown(first.input, { key: 'Escape' })
+    expect(first.onAbort).not.toHaveBeenCalled()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Stopping…' }).disabled).toBe(true)
+    first.unmount()
+
+    const second = renderComposer({ running: true, stopping: false })
+    fireEvent.keyDown(second.input, { key: 'Escape', repeat: true })
+    expect(second.onAbort).not.toHaveBeenCalled()
+  })
+
+  it('dismisses the mention picker before stopping a running turn', () => {
+    const onAbort = vi.fn()
+    render(
+      <Composer
+        placeholder="Message Team"
+        running
+        disabled={false}
+        onSend={vi.fn()}
+        onAbort={onAbort}
+        mentionMembers={[{ id: 'alpha', name: 'Alpha', displayName: 'Alpha' }]}
+      />,
+      { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
+    )
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Team' })
+    fireEvent.change(input, { target: { value: '@Al' } })
+    input.setSelectionRange(3, 3)
+    fireEvent.select(input)
+    expect(screen.getByRole('listbox')).toBeTruthy()
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(onAbort).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).toHaveBeenCalledOnce()
+    expect(input.value).toBe('@Al')
+  })
+
+  it('cancels a reply or edit intent before stopping a running turn', () => {
+    const onAbort = vi.fn()
+    const onCancelIntent = vi.fn()
+    const view = render(
+      <Composer
+        placeholder="Message Research"
+        running
+        disabled={false}
+        onSend={vi.fn()}
+        onAbort={onAbort}
+        intent={{ kind: 'reply', id: 'm1', sender: 'Chief', quote: 'Check this.' }}
+        onCancelIntent={onCancelIntent}
+      />,
+      { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
+    )
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message Research' })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onCancelIntent).toHaveBeenCalledOnce()
+    expect(onAbort).not.toHaveBeenCalled()
+
+    view.rerender(
+      <Composer
+        placeholder="Message Research"
+        running
+        disabled={false}
+        onSend={vi.fn()}
+        onAbort={onAbort}
+        intent={null}
+        onCancelIntent={onCancelIntent}
+      />,
+    )
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).toHaveBeenCalledOnce()
+  })
+
+  it('yields Esc when a dialog, menu, or quick-chat pane is open', () => {
+    const { onAbort, input } = renderComposer({ running: true })
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).not.toHaveBeenCalled()
+    dialog.remove()
+
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    document.body.appendChild(menu)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).not.toHaveBeenCalled()
+    menu.remove()
+
+    const quick = document.createElement('aside')
+    quick.id = 'quick-chat-pane'
+    document.body.appendChild(quick)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).not.toHaveBeenCalled()
+    quick.remove()
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Stop without Esc behavior on compact composers', () => {
+    const { onAbort, input } = renderComposer({ running: true, compact: true })
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).not.toHaveBeenCalled()
+  })
+
+  it('localizes the chat stop tooltip in Korean', () => {
+    setCurrentLanguage('ko')
+    renderComposer({ running: true })
+    expect(screen.getByRole('button', { name: '중지 (Esc)' })).toBeTruthy()
   })
 })

@@ -161,6 +161,7 @@ export type AssistantState = {
   index: AssistantIndex
   runs: Record<string, Run>
   streaming: Record<string, string>
+  stopping: Record<string, string | true>
   subagents: Record<string, Subagent>
   transcripts: Record<string, Transcript>
   historyReads: Record<string, { pending: number; live: Message[] }>
@@ -217,6 +218,7 @@ export type LocalEvent =
   | { type: 'truncate'; sessionKey: string; messageId: string }
   | { type: 'local-events'; events: LocalSystemEvent[] }
   | { type: 'optimistic'; optimistic: OptimisticOverlay }
+  | { type: 'stopping'; sessionKey: string; runId: string | true | null }
 
 export type StoreEvent = AssistantPush | LocalEvent
 
@@ -230,6 +232,7 @@ export const initialState: AssistantState = {
   index: { agents: [], sessions: [], routines: [] },
   runs: {},
   streaming: {},
+  stopping: {},
   subagents: {},
   transcripts: {},
   historyReads: {},
@@ -460,7 +463,24 @@ function applyRun(state: AssistantState, run: Run): AssistantState {
   let streaming = state.streaming
   if (run.state === 'running') streaming = { ...streaming, [run.sessionKey]: run.runId }
   else if (streaming[run.sessionKey] === run.runId) streaming = omit(streaming, run.sessionKey)
-  return { ...state, runs, streaming }
+  let stopping = state.stopping
+  const currentStopping = stopping[run.sessionKey]
+  if (currentStopping !== undefined) {
+    if (run.state !== 'running') {
+      const stillRunning = Object.values(runs).some(
+        (candidate) =>
+          candidate.sessionKey === run.sessionKey &&
+          candidate.state === 'running' &&
+          !candidate.routine,
+      )
+      if (!stillRunning || currentStopping === run.runId) {
+        stopping = omit(stopping, run.sessionKey)
+      }
+    } else if (currentStopping !== true && currentStopping !== run.runId) {
+      stopping = omit(stopping, run.sessionKey)
+    }
+  }
+  return { ...state, runs, streaming, stopping }
 }
 
 function applySubagent(state: AssistantState, subagent: Subagent): AssistantState {
@@ -685,9 +705,29 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
     }
     case 'optimistic':
       return withOptimisticView(state, event.optimistic)
+    case 'stopping':
+      return {
+        ...state,
+        stopping:
+          event.runId === null
+            ? omit(state.stopping, event.sessionKey)
+            : { ...state.stopping, [event.sessionKey]: event.runId },
+      }
     case 'snapshot': {
       const indexed = applyPush({ ...state, synced: true }, { type: 'index', index: event.index })
-      return (event.subagents ?? []).reduce(applySubagent, event.runs.reduce(applyRun, indexed))
+      const applied = (event.subagents ?? []).reduce(
+        applySubagent,
+        event.runs.reduce(applyRun, indexed),
+      )
+      const activeRuns = new Set(
+        event.runs
+          .filter((run) => run.state === 'running' && !run.routine)
+          .map((run) => run.sessionKey),
+      )
+      const stopping = Object.fromEntries(
+        Object.entries(applied.stopping).filter(([sessionKey]) => activeRuns.has(sessionKey)),
+      )
+      return { ...applied, stopping }
     }
     case 'run':
       return applyRun(state, event.run)
@@ -1053,6 +1093,11 @@ export function selectWorking(state: AssistantState, sessionKey: string | null):
   return Object.values(state.runs).some(
     (run) => run.sessionKey === sessionKey && run.state === 'running' && !run.routine,
   )
+}
+
+export function selectStopping(state: AssistantState, sessionKey: string | null): boolean {
+  if (!sessionKey) return false
+  return Boolean(state.stopping[sessionKey])
 }
 
 function withoutQueued(entries: TimelineEntry[], queue: readonly QueuedMessage[]): TimelineEntry[] {
@@ -1972,7 +2017,24 @@ export function createAssistantStore(
     },
     async abort(target) {
       const sessionKey = target ?? openSessionKey(state)
-      if (sessionKey) await api.abort(sessionKey)
+      if (!sessionKey || state.stopping[sessionKey]) return
+      const activeRun = Object.values(state.runs).find(
+        (run) => run.sessionKey === sessionKey && run.state === 'running' && !run.routine,
+      )
+      const marker: string | true = activeRun?.runId ?? true
+      const currentMarker = () => state.stopping[sessionKey]
+      dispatch({ type: 'stopping', sessionKey, runId: marker })
+      try {
+        await api.abort(sessionKey)
+      } catch (error) {
+        if (currentMarker() === marker) {
+          dispatch({ type: 'stopping', sessionKey, runId: null })
+        }
+        throw error
+      }
+      if (marker === true && currentMarker() === true && !selectWorking(state, sessionKey)) {
+        dispatch({ type: 'stopping', sessionKey, runId: null })
+      }
     },
     async queue(sessionKey, action) {
       if (!api.queue) return

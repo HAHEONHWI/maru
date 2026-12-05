@@ -21,6 +21,7 @@ import type { UploadedFile } from './attachmentModel'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { ArtifactOriginContext } from './artifactOrigins'
 import { composerFill } from './composerFill'
+import { hasBlockingOverlay, isImeComposing, isNonComposerInput, isPlainEscape } from './escapeStop'
 import { useChatControls } from './useChatControls'
 import {
   botConnection,
@@ -63,6 +64,7 @@ import {
   selectOpenSubagent,
   selectQueue,
   selectRunningSubagentCount,
+  selectStopping,
   selectTimeline,
   selectTranscript,
   selectWorking,
@@ -357,6 +359,7 @@ export function Conversation({
   const serverView = useMaruServerView(connection?.maruServer)
   const now = useNow(true, 60_000)
   const composer = useRef<ComposerHandle>(null)
+  const conversationMainRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState(false)
   const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const view = state.view
@@ -422,6 +425,7 @@ export function Conversation({
   )
   const openKey = openSessionKey(state)
   const running = selectWorking(state, openKey)
+  const stopping = selectStopping(state, openKey)
   const queued = selectQueue(state, openKey)
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
@@ -547,6 +551,36 @@ export function Conversation({
     })
   }, [conversationId])
 
+  useEffect(() => {
+    if (!visible || (!running && !compose)) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isPlainEscape(event)) return
+      if (isImeComposing(event)) return
+      const main = conversationMainRef.current
+      if (!main || hasBlockingOverlay(main.ownerDocument)) return
+      const target =
+        event.target instanceof Element
+          ? event.target
+          : event.target === window || event.target === main.ownerDocument
+            ? main.ownerDocument.activeElement
+            : null
+      const chatPane = main.closest('.workspace-pane[data-kind="chat"]')
+      const inConversation =
+        target !== null && (main.contains(target) || (chatPane !== null && target === chatPane))
+      if (!inConversation || isNonComposerInput(target)) return
+      if (compose) {
+        event.preventDefault()
+        composer.current?.cancelIntent()
+        return
+      }
+      if (!running) return
+      event.preventDefault()
+      if (!stopping && !event.repeat) void store.abort()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [visible, running, stopping, compose, store])
+
   const botCount = selectAgents(state).length
   const hasBots = botCount > 0
   const openAccount = onOpenAccount ?? (() => requestOpenSettings('account'))
@@ -661,6 +695,7 @@ export function Conversation({
       {...dropHandlers}
     >
       <div
+        ref={conversationMainRef}
         className="conversation-main"
         data-avatar-gaze-agent={view?.kind === 'agent' ? view.agentId : undefined}
       >
@@ -701,6 +736,7 @@ export function Conversation({
               onModelMenuOpenChange={setModelMenuOpen}
               mentionMembers={mentionMembers}
               running={running}
+              stopping={stopping}
               disabled={!connected}
               uploads={store}
               onSend={(text, files) => {

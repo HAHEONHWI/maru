@@ -7,6 +7,7 @@ import {
   selectActiveRun,
   selectOpenSubagent,
   selectSessionTimeline,
+  selectStopping,
   selectSubagents,
 } from './store'
 import { StatusMark, SubagentDot, SubagentList } from './Subagents'
@@ -20,6 +21,7 @@ function ChildView({ subagent }: { subagent: Subagent }) {
   const state = useAssistantState()
   const key = subagent.sessionKey
   const running = subagent.state === 'running' || selectActiveRun(state, key) !== null
+  const stopping = selectStopping(state, key)
   const now = useNow(true, 60_000)
   const transcript = state.transcripts[key]
   const items = useMemo(() => selectSessionTimeline(state, key, now), [state, key, now])
@@ -62,6 +64,7 @@ function ChildView({ subagent }: { subagent: Subagent }) {
           placeholder={t('work.subagents.followUp')}
           compact
           running={running}
+          stopping={stopping}
           disabled={state.index.server?.kind !== 'connected'}
           uploads={store}
           onSend={(text, files) => void store.send(text, files, key)}

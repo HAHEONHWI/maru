@@ -91,6 +91,8 @@ test("every state has a unique id and a known scenario", () => {
     "quick-chat-refused",
     "quick-chat-outdated",
     "quick-chat-korean",
+    "quick-chat-stop-tooltip",
+    "composer-stop-tooltip",
     "launch-saved-tabs",
     "launch-saved-tabs-open",
   ]) {
@@ -176,6 +178,7 @@ test("every state has a unique id and a known scenario", () => {
         "quick-refused",
         "quick-outdated",
         "quick-korean",
+        "quick-running",
       ].includes(state.scenario),
       state.id,
     );
