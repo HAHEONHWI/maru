@@ -76,7 +76,7 @@ export type DocumentsSync = {
   onUpdate(listener: (id: string, update: Uint8Array) => void): () => void
   onSave(listener: (save: DocumentSave) => void): () => void
   onIndex(listener: (snapshot: DocumentsSnapshot) => void): () => void
-  stop(): void
+  stop(): Promise<void>
 }
 
 export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSync {
@@ -566,6 +566,7 @@ export function createDocumentsSync(options: DocumentsSyncOptions): DocumentsSyn
       mode = 'offline'
       generation += 1
       clearTimers()
+      return afterQueue(() => cache.idle())
     },
   }
 
