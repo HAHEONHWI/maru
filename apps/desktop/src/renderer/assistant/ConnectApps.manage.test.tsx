@@ -177,4 +177,41 @@ describe('Connect apps, managing an app', () => {
     const added = (await snapshotOf(api)).find((connector) => connector.title === 'Study notes')
     expect(added?.plugin).toBeNull()
   })
+
+  it('shows the waiting status and pending primary button in one footer row while signing in', async () => {
+    const cancel = vi.fn(async () => undefined)
+    const base = createFakeConnectors()
+    const api: ServerConnectorsApi = {
+      ...base,
+      connect: () => new Promise(() => undefined),
+      cancel,
+    }
+    mount(null, api)
+    const accounts = await openApp('Google Drive')
+    fireEvent.click(within(accounts).getByRole('button', { name: 'Add Google Drive account' }))
+    const form = accounts.querySelector('form.connector-signin')
+    if (!(form instanceof HTMLFormElement)) throw new Error('no sign-in form')
+    const signIn = within(form).getByRole('button', { name: 'Sign in' })
+    expect(signIn.getAttribute('aria-busy')).toBeNull()
+    expect(signIn.querySelector('.spinner')).toBeNull()
+
+    fireEvent.click(signIn)
+    const waiting = await within(form).findByRole('button', { name: 'Waiting for browser…' })
+    expect(waiting.getAttribute('data-variant')).toBe('primary')
+    expect(waiting.getAttribute('aria-busy')).toBe('true')
+    expect(waiting.hasAttribute('disabled')).toBe(true)
+    expect(waiting.querySelector('.spinner')).not.toBeNull()
+
+    const status = within(form).getByRole('status')
+    expect(status.textContent).toBe('Finish signing in to Google Drive in your browser…')
+    const footer = form.querySelector('.connector-signin-footer')
+    expect(footer).not.toBeNull()
+    expect(footer?.contains(status)).toBe(true)
+    expect(footer?.contains(waiting)).toBe(true)
+    expect(footer?.contains(within(form).getByRole('button', { name: 'Cancel' }))).toBe(true)
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }))
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(accounts.querySelector('form.connector-signin')).toBeNull()
+  })
 })

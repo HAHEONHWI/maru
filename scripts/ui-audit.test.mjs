@@ -86,6 +86,8 @@ test("every state has a unique id and a known scenario", () => {
     "image-viewer-zoomed",
     "image-viewer-menu",
     "connect-apps-open",
+    "connect-apps-add-account",
+    "connect-apps-add-account-waiting",
     "quick-chat-empty",
     "quick-chat-exchange",
     "quick-chat-refused",
@@ -297,6 +299,16 @@ test("every state has a unique id and a known scenario", () => {
   const connectAppsOpen = STATES.find((state) => state.id === "connect-apps-open");
   assert.equal(connectAppsOpen?.scenario, "server");
   assert.deepEqual(connectAppsOpen?.enter, ["connect-apps", "open"]);
+  const addAccount = STATES.find((state) => state.id === "connect-apps-add-account");
+  assert.equal(addAccount?.scenario, "server");
+  assert.deepEqual(addAccount?.enter, ["connect-apps", "add-account"]);
+  assert.equal(addAccount?.reveal, ".connector-signin");
+  const addAccountWaiting = STATES.find(
+    (state) => state.id === "connect-apps-add-account-waiting",
+  );
+  assert.equal(addAccountWaiting?.scenario, "server");
+  assert.deepEqual(addAccountWaiting?.enter, ["connect-apps", "add-account-waiting"]);
+  assert.equal(addAccountWaiting?.reveal, ".connector-signin");
   const queueStrip = STATES.find((state) => state.id === "queue-strip");
   assert.equal(queueStrip?.scenario, "queue");
   assert.deepEqual(queueStrip?.enter, ["queue", 2]);

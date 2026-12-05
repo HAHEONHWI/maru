@@ -980,6 +980,12 @@ export const STATES = [
     reveal: ".connector-signin",
   },
   {
+    id: "connect-apps-add-account-waiting",
+    scenario: "server",
+    enter: ["connect-apps", "add-account-waiting"],
+    reveal: ".connector-signin",
+  },
+  {
     id: "connect-apps-account-error",
     scenario: "server",
     enter: ["connect-apps", "account-error"],
@@ -3671,16 +3677,32 @@ export async function enterState(action, arg, mac) {
     if (arg === "attention") {
       await wait(() => document.querySelector(".connect-apps-attention"), "attention banner");
     }
-    if (arg === "accounts" || arg === "add-account" || arg === "permissions") {
+    if (arg === "accounts" || arg === "permissions") {
       await openApp("Notes");
     }
-    if (arg === "add-account") {
+    if (arg === "add-account" || arg === "add-account-waiting") {
+      await openApp("Google Drive");
       const add = await wait(
-        () => document.querySelector("button[aria-label='Add Notes account']"),
-        "Add Notes account",
+        () => document.querySelector("button[aria-label='Add Google Drive account']"),
+        "Add Google Drive account",
       );
       add.click();
       await wait(() => document.querySelector(".connector-signin"), "sign-in form");
+    }
+    if (arg === "add-account-waiting") {
+      globalThis.__maruConnectPace = "hang";
+      const submit = await wait(
+        () => document.querySelector(".connector-signin button[type='submit']:not(:disabled)"),
+        "Sign in button",
+      );
+      submit.click();
+      await wait(
+        () =>
+          document.querySelector(".connector-signin button[aria-busy='true'] .spinner") &&
+          document.querySelector(".connector-signin-footer .status-line[data-tone='pending']"),
+        "waiting for browser",
+      );
+      delete globalThis.__maruConnectPace;
     }
     if (arg === "permissions") {
       await wait(

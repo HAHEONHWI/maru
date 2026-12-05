@@ -42,6 +42,14 @@ async function untilMark(path: string, value: string): Promise<void> {
   }
 }
 
+function timeoutAfter(ms: number): Promise<null> {
+  return new Promise((resolve) => {
+    setTimeout(() => {
+      resolve(null);
+    }, ms);
+  });
+}
+
 function started(worker: Promise<AcpWorker>): Promise<AcpWorker> {
   return worker.then((value) => {
     workers.push(value);
@@ -238,6 +246,33 @@ describe("startAcpWorker", () => {
       summary: '{"input":12,"output":5,"cached":3,"thoughts":2}',
       state: "done",
     });
+  });
+
+  it("ends a finished agy turn whose File steps never closed, and shows them done", async () => {
+    const { folder, config } = await fixture();
+    const worker = await started(startAcpWorker({ ...config, ...AGY, env: { ...config.env, ACP_FAKE_AGY: "orphans" } }, { folder, prompt: "go" }));
+    const turn = await Promise.race([worker.first, timeoutAfter(3000)]);
+    expect(turn).toMatchObject({ stopReason: "end_turn" });
+    const files = worker.rows.filter((row) => row.kind === "step" && row.tool.startsWith("File"));
+    expect(files).toHaveLength(2);
+    expect(files.every((row) => row.kind === "step" && row.state === "done")).toBe(true);
+    expect(worker.rows.some((row) => row.kind === "step" && row.state === "running")).toBe(false);
+  });
+
+  it("settles a held turn after the idle limit and closes the step that never reported back", async () => {
+    const { folder, config } = await fixture();
+    const worker = await started(
+      startAcpWorker({ ...config, ...AGY, holdIdleMs: 400, env: { ...config.env, ACP_FAKE_AGY: "stuck" } }, { folder, prompt: "go" }),
+    );
+    let ended = false;
+    void worker.first.then(() => {
+      ended = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(ended).toBe(false);
+    const turn = await Promise.race([worker.first, timeoutAfter(3000)]);
+    expect(turn).toMatchObject({ stopReason: "end_turn" });
+    expect(worker.rows.some((row) => row.kind === "step" && row.state === "running")).toBe(false);
   });
 
   it("still stops a slow turn that never sends usage", async () => {
