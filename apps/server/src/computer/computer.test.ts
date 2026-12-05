@@ -8,7 +8,7 @@ import { callConnection, readConnection, removeConnection, type McpClient } from
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { CUA_DRIVER_PIN } from "../desktop/mac-pin.js";
-import { parseCuaReply } from "../desktop/mac-reply.js";
+import { parseCuaReply, refusalCode } from "../desktop/mac-reply.js";
 import type { CommandResult } from "../desktop/runner.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
 import type { DeviceAsks } from "../join/ask.js";
@@ -228,6 +228,98 @@ describe("Mac computer use: the cua-driver 0.62.1 contract", () => {
     });
     await mac.call("mac_get_window_state", { pid: 42, window_id: 7 });
     expect((await mac.call("mac_click", { pid: 42, window_id: 7, element_token: "s000000a1:13" })).ok).toBe(true);
+  });
+
+  it("re-reads once and clicks the same element when a token went stale", async () => {
+    const calls: { tool: string; input: Record<string, unknown> }[] = [];
+    let reads = 0;
+    const run = (command: string, args: readonly string[], stdin?: string): Promise<CommandResult> => {
+      if (command === "ioreg") return Promise.resolve({ code: 0, stdout: '"HIDIdleTime" = 600000000000', stderr: "" });
+      if (args[0] === "--version") return Promise.resolve({ code: 0, stdout: `cua-driver ${CUA_DRIVER_PIN}\n`, stderr: "" });
+      if (args[0] === "permissions") return Promise.resolve({ code: 0, stdout: JSON.stringify({ permissions: { accessibility: true, screen_recording: true } }), stderr: "" });
+      const input = JSON.parse(stdin ?? "{}") as Record<string, unknown>;
+      calls.push({ tool: args[1] ?? "", input });
+      if (args[1] === "get_window_state") {
+        reads += 1;
+        return Promise.resolve({ code: 0, stdout: CUA(reads === 1 ? "get-window-state-maru.json" : "get-window-state-maru-churned.json"), stderr: "" });
+      }
+      const stale = input["element_token"] !== "s000000b2:2" && input["element_token"] !== "s000000b2:5";
+      return Promise.resolve(stale ? { code: 1, stdout: CUA("click-stale-element-token.json"), stderr: "" } : { code: 0, stdout: JSON.stringify({ status: "ok" }), stderr: "" });
+    };
+    const mac = createMacComputer({ platform: "darwin", run });
+    await mac.call("mac_get_window_state", { pid: 42, window_id: 7 });
+    expect(await mac.call("mac_click", { pid: 42, window_id: 7, element_token: "s000000b1:2" })).toEqual({ ok: true, text: "ok", image: null });
+    expect(calls.map((entry) => entry.tool)).toEqual(["get_window_state", "click", "get_window_state", "click"]);
+    expect(calls[2]?.input).toEqual({ session: "maru", pid: 42, window_id: 7, include_screenshot: false });
+    expect(calls[3]?.input).toMatchObject({ element_token: "s000000b2:2", ui_tree_revision: 1764800000000200 });
+  });
+
+  it("retries a stale type_text the same way, and the new read replaces the old", async () => {
+    const calls: string[] = [];
+    let reads = 0;
+    const run = (command: string, args: readonly string[], stdin?: string): Promise<CommandResult> => {
+      if (command === "ioreg") return Promise.resolve({ code: 0, stdout: '"HIDIdleTime" = 600000000000', stderr: "" });
+      if (args[0] === "--version") return Promise.resolve({ code: 0, stdout: `cua-driver ${CUA_DRIVER_PIN}\n`, stderr: "" });
+      if (args[0] === "permissions") return Promise.resolve({ code: 0, stdout: JSON.stringify({ permissions: { accessibility: true, screen_recording: true } }), stderr: "" });
+      const input = JSON.parse(stdin ?? "{}") as Record<string, unknown>;
+      const sent = input["element_token"];
+      calls.push(`${args[1] ?? ""}:${typeof sent === "string" ? sent : ""}`);
+      if (args[1] === "get_window_state") {
+        reads += 1;
+        return Promise.resolve({ code: 0, stdout: CUA(reads === 1 ? "get-window-state-maru.json" : "get-window-state-maru-churned.json"), stderr: "" });
+      }
+      const fresh = input["element_token"] === "s000000b2:3";
+      return Promise.resolve(fresh ? { code: 0, stdout: JSON.stringify({ status: "ok" }), stderr: "" } : { code: 1, stdout: CUA("click-stale-element-token.json"), stderr: "" });
+    };
+    const mac = createMacComputer({ platform: "darwin", run });
+    await mac.call("mac_get_window_state", { pid: 42, window_id: 7 });
+    expect((await mac.call("mac_type_text", { text: "hi", pid: 42, window_id: 7, element_token: "s000000b1:3" })).ok).toBe(true);
+    expect(calls).toEqual(["get_window_state:", "type_text:s000000b1:3", "get_window_state:", "type_text:s000000b2:3"]);
+  });
+
+  it("returns the refusal without a retry when the element is gone, changed, or ambiguous, and retries only once", async () => {
+    const tree = (rows: string): string => JSON.stringify({ ...JSON.parse(CUA("get-window-state-maru.json")), snapshot_id: "s000000c1", tree_markdown: rows });
+    const read = "- [0] AXWindow \"Maru\"\n  - [1] AXButton \"Settings\" [actions=[press]]\n  - [2] AXButton [actions=[press]]\n  - [3] AXButton \"Copy\" [actions=[press]]\n  - [4] AXButton \"Copy\" [actions=[press]]";
+    const after: Record<string, string> = {
+      gone: "- [0] AXWindow \"Maru\"\n  - [1] AXButton \"New chat\" [actions=[press]]",
+      renamed: "- [0] AXWindow \"Maru\"\n  - [1] AXButton \"Preferences\" [actions=[press]]",
+      moved: "- [0] AXWindow \"Maru\"\n  - [1] AXGroup\n    - [1] AXButton \"Settings\" [actions=[press]]",
+      twice: "- [0] AXWindow \"Maru\"\n  - [1] AXButton \"Settings\" [actions=[press]]\n  - [2] AXButton \"Settings\" [actions=[press]]",
+      same: "- [0] AXWindow \"Maru\"\n  - [1] AXButton \"Settings\" [actions=[press]]",
+    };
+    const attempt = async (name: string, token: string): Promise<{ text: string; clicks: number }> => {
+      let reads = 0;
+      let clicks = 0;
+      const run = (command: string, args: readonly string[]): Promise<CommandResult> => {
+        if (command === "ioreg") return Promise.resolve({ code: 0, stdout: '"HIDIdleTime" = 600000000000', stderr: "" });
+        if (args[0] === "--version") return Promise.resolve({ code: 0, stdout: `cua-driver ${CUA_DRIVER_PIN}\n`, stderr: "" });
+        if (args[0] === "permissions") return Promise.resolve({ code: 0, stdout: JSON.stringify({ permissions: { accessibility: true, screen_recording: true } }), stderr: "" });
+        if (args[1] === "get_window_state") {
+          reads += 1;
+          return Promise.resolve({ code: 0, stdout: tree(reads === 1 ? read : (after[name] ?? "")), stderr: "" });
+        }
+        clicks += 1;
+        return Promise.resolve({ code: 1, stdout: CUA("click-stale-element-token.json"), stderr: "" });
+      };
+      const mac = createMacComputer({ platform: "darwin", run });
+      await mac.call("mac_get_window_state", { pid: 42, window_id: 7 });
+      const reply = await mac.call("mac_click", { pid: 42, window_id: 7, element_token: token });
+      return { text: reply.ok ? "ok" : reply.text, clicks };
+    };
+    const refused = "stale_element_token: element_token is stale; call get_window_state again to refresh";
+    for (const name of ["gone", "renamed", "moved"]) expect(await attempt(name, "s000000c1:1")).toEqual({ text: refused, clicks: 1 });
+    expect(await attempt("twice", "s000000c1:1")).toEqual({ text: refused, clicks: 1 });
+    expect(await attempt("same", "s000000c1:2")).toEqual({ text: refused, clicks: 1 });
+    expect(await attempt("same", "s000000c1:3")).toEqual({ text: refused, clicks: 1 });
+    expect(await attempt("same", "s000000c1:1")).toEqual({ text: refused, clicks: 2 });
+  });
+
+  it("reads the refusal code from every place cua-driver puts it", () => {
+    expect(refusalCode(CUA("click-stale-element-token.json"))).toBe("stale_element_token");
+    expect(refusalCode(CUA("click-stale-revision.json"))).toBe("stale_revision");
+    expect(refusalCode(JSON.stringify({ code: "window_id_not_found", hint: "h" }))).toBe("window_id_not_found");
+    expect(refusalCode("element_token is stale")).toBeNull();
+    expect(refusalCode("")).toBeNull();
   });
 
   it("passes a refusal on the list path too", async () => {

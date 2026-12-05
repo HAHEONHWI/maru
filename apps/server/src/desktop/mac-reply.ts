@@ -38,6 +38,16 @@ export function cuaFailure(stdout: string, code: number, stderr = ""): string | 
   return refused(row) || code !== 0 ? errorText(row, stderr) : null;
 }
 
+export function refusalCode(stdout: string): string | null {
+  const row = objectOf(parseJson(stdout.trim()));
+  if (row === null) return null;
+  for (const place of [objectOf(row["refusal"]), objectOf(row["error"]), objectOf(row["data"]), row]) {
+    const code = place === null ? null : textOf(place["code"]);
+    if (code !== null) return code;
+  }
+  return null;
+}
+
 export function parseAsideReply(stdout: string): MacReply {
   const line = stdout
     .split("\n")
