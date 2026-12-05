@@ -86,6 +86,8 @@ export const CALLBACK_PAGES = {
 
 export const STATES = [
   { id: "chat", scenario: "default", enter: null },
+  { id: "launch-saved-tabs", scenario: "saved-tabs", enter: null },
+  { id: "launch-saved-tabs-open", scenario: "saved-tabs", enter: ["saved-tabs-open"] },
   { id: "chat-wide-reply", scenario: "wide", enter: null, reveal: ".markdown pre" },
   { id: "chat-line-breaks", scenario: "line-breaks", enter: null, reveal: ".markdown br" },
   { id: "chat-newer-kind", scenario: "newer-kind", enter: null, reveal: ".system-line" },
@@ -1230,6 +1232,7 @@ export const STATES = [
 
 export const SCENARIOS = {
   default: { messages: 0 },
+  "saved-tabs": { messages: 0, query: { fakeLayout: "saved-tabs" } },
   queue: { messages: 0, query: { fakeQueue: "1" } },
   "uuid-bots": { messages: 0, query: { fakeUuidBots: "1" } },
   wide: { messages: 0, query: { fakeWide: "1" } },
@@ -1834,6 +1837,24 @@ export async function enterState(action, arg, mac) {
         Boolean(group.querySelector("button[aria-label^='Restore pane']"))
       );
     }, "the maximized terminal group fills the workspace and keeps Restore pane");
+  }
+  if (action === "saved-tabs-open") {
+    await wait(
+      () =>
+        document.querySelector(".workspace[data-side-collapsed='true']") &&
+        document.querySelector(".assistant[data-rail='closed']"),
+      "collapsed launch with saved tabs",
+    );
+    chord("1", "Digit1");
+    await wait(
+      () =>
+        document.querySelectorAll("[role='tablist'] [role='tab'][data-tab-id]").length >= 2 &&
+        document.querySelector(".workspace:not([data-side-collapsed])") &&
+        document.querySelector(".assistant[data-rail='closed']"),
+      "expanded restored tabs",
+    );
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
   }
   if (action === "terminal-tab") {
     chord("t", "KeyT");

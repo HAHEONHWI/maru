@@ -126,6 +126,7 @@ function renderTabs(platform: 'linux' | 'darwin' = 'linux', single = false) {
       focusedPaneId: single ? 'chat-1' : 'term-b',
     },
     null,
+    { collapseSidePanes: false },
   )
   return render(
     <AssistantContext.Provider

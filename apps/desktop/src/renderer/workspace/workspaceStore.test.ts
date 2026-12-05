@@ -51,7 +51,7 @@ describe('workspaceStore', () => {
     expect(listPanes(state.tree)[0]).toMatchObject({ kind: 'chat' })
   })
 
-  it('hydrates a saved tree and focuses the saved pane', () => {
+  it('hydrates a saved tree collapsed on launch while keeping restored panes', () => {
     const tree = splitPane(
       createPane('chat', 'agent:main:s1', 'chat-1'),
       'chat-1',
@@ -69,10 +69,54 @@ describe('workspaceStore', () => {
     )
     const state = getWorkspaceState()
     expect(listPanes(state.tree)).toHaveLength(2)
-    expect(state.focusedPaneId).toBe('term-1')
+    expect(state.sidePaneCollapsed).toBe(true)
+    expect(state.focusedPaneId).toBe('chat-1')
     expect(state.maximizedPaneId).toBeNull()
     expect(state.hydrated).toBe(true)
     expect(state.loadNotice).toContain('reset')
+  })
+
+  it('keeps the side pane collapsed across bot switches and expands on artifact or link actions', () => {
+    const tree = splitPane(
+      createPane('chat', 'agent:chief:main', 'chat-1'),
+      'chat-1',
+      'row',
+      createPane('artifact', 'doc:plan', 'doc-1'),
+      'after',
+    )
+    hydrateWorkspace(
+      {
+        ...createDefaultWorkspaceLayout(tree),
+        focusedPaneId: 'doc-1',
+        poppedOut: [
+          {
+            id: 'popout-term-1',
+            pane: createPane('terminal', 'term/local/a', 'term-1'),
+            bounds: { x: 10, y: 10, width: 400, height: 300 },
+            displayId: 1,
+          },
+        ],
+      },
+      null,
+    )
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(true)
+    expect(getWorkspaceState().poppedOutPaneIds).toEqual(['term-1'])
+
+    bindChatPane('agent:research:main')
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(true)
+    expect(findPane(getWorkspaceState().tree, 'chat-1')?.ref).toBe('agent:research:main')
+    expect(findPane(getWorkspaceState().tree, 'doc-1')).toBeTruthy()
+
+    const url = artifactUrl('a'.repeat(64))
+    openArtifactVersion(url, [], { name: 'brief' })
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(false)
+    expect(findPane(getWorkspaceState().tree, 'doc-1')).toBeTruthy()
+    expect(
+      listPanes(getWorkspaceState().tree).some((pane) => pane.ref === fileArtifactRef(url)),
+    ).toBe(true)
+
+    bindChatPane('agent:chief:main')
+    expect(getWorkspaceState().sidePaneCollapsed).toBe(false)
   })
 
   it('debounces persistence patches after hydrate', async () => {

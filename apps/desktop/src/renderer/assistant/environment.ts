@@ -10,6 +10,7 @@ import type { SubscriptionsApi } from '../../shared/subscriptions'
 import {
   createDefaultWorkspaceLayout,
   WORKSPACE_LAYOUT_VERSION,
+  type LayoutNode,
   type WorkspaceLayoutApi,
   type WorkspaceLayoutDocument,
 } from '../../shared/workspace-layout'
@@ -31,8 +32,34 @@ export type ResolvedEnvironment = {
   workspaceLayout: WorkspaceLayoutApi
 }
 
-function createFakeWorkspaceLayoutApi(): WorkspaceLayoutApi {
-  let document: WorkspaceLayoutDocument = createDefaultWorkspaceLayout()
+function createSavedTabsLayout(): WorkspaceLayoutDocument {
+  const tree: LayoutNode = {
+    type: 'split',
+    id: 'split-saved-tabs',
+    direction: 'row',
+    children: [
+      { type: 'pane', id: 'chat-1', kind: 'chat', ref: null },
+      {
+        type: 'tabs',
+        id: 'tabs-saved',
+        tabs: [
+          { type: 'pane', id: 'doc-saved-1', kind: 'artifact', ref: 'doc:saved-brief' },
+          { type: 'pane', id: 'doc-saved-2', kind: 'artifact', ref: 'list' },
+        ],
+        activeId: 'doc-saved-1',
+      },
+    ],
+    sizes: [0.5, 0.5],
+  }
+  return {
+    ...createDefaultWorkspaceLayout(tree),
+    focusedPaneId: 'doc-saved-1',
+  }
+}
+
+function createFakeWorkspaceLayoutApi(layoutKind: string | null): WorkspaceLayoutApi {
+  let document: WorkspaceLayoutDocument =
+    layoutKind === 'saved-tabs' ? createSavedTabsLayout() : createDefaultWorkspaceLayout()
   return {
     get: async () => ({ document, notice: null }),
     set: async (patch) => {
@@ -94,6 +121,17 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   ])
   const botAppearance = createFakeBotAppearanceApi()
   botAppearanceStore.use(botAppearance)
+  const fakeLayout = query.get('fakeLayout')
+  if (fakeLayout === 'saved-tabs') {
+    const { getDocumentsMemory } = await import('../artifacts/client')
+    getDocumentsMemory().seed([
+      {
+        id: 'saved-brief',
+        title: 'Launch brief',
+        body: '# Launch brief\n\nRestored tabs stay collapsed until opened.',
+      },
+    ])
+  }
   return {
     api: createFakeAssistant({
       demo,
@@ -132,6 +170,6 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
     serverConnectors:
       query.get('fakeServer') === '1' || demo ? createFakeConnectors({ demo }) : null,
     botAppearance,
-    workspaceLayout: createFakeWorkspaceLayoutApi(),
+    workspaceLayout: createFakeWorkspaceLayoutApi(fakeLayout),
   }
 }
