@@ -14,9 +14,9 @@ export function parseCuaReply(name: string, stdout: string, code: number, stderr
   const row = objectOf(parseJson(stdout.trim()));
   if (row === null) return plain(stdout, code, stderr);
   const data = objectOf(row["data"]) ?? row;
-  const image = imageOf(data) ?? imageOf(row);
+  const image = imageOf(data) ?? imageOf(row) ?? contentImage(row);
   const scale = scaleOf(data) ?? scaleOf(row);
-  if (name === "screenshot") return screenshotReply(row, code, image, scale, stderr);
+  if (name === "screenshot") return screenshotReply(row, code, image, scale, stderr, stdout.length);
   const tree = treeOf(data) ?? treeOf(row);
   const ok = !refused(row) && code === 0;
   if (tree !== null && ok) {
@@ -108,14 +108,35 @@ function screenshotReply(
   image: string | undefined,
   scale: number | undefined,
   stderr: string,
+  size: number,
 ): MacReply {
   const ok = !refused(row) && code === 0 && image !== undefined;
   return {
     ok,
-    text: ok ? "captured" : errorText(row, stderr),
+    text: ok ? "captured" : screenshotFailure(row, code, stderr, size),
     scale: scale ?? 1,
     ...(image === undefined ? {} : { imageBase64: image }),
   };
+}
+
+function screenshotFailure(row: Record<string, unknown>, code: number, stderr: string, size: number): string {
+  const reason = errorText(row, stderr);
+  if (reason !== FAILED || refused(row) || code !== 0) return reason;
+  const fields = Object.keys(row)
+    .filter((key) => /^[a-z][a-z0-9_]{0,40}$/.test(key))
+    .slice(0, 16)
+    .join(", ");
+  return `cua-driver answered without a screenshot (${String(size)} bytes; fields: ${fields}).`;
+}
+
+function contentImage(row: Record<string, unknown>): string | undefined {
+  const content = objectOf(row["result"])?.["content"] ?? row["content"];
+  if (!Array.isArray(content)) return undefined;
+  for (const block of content) {
+    const item = objectOf(block);
+    if (item !== null && item["type"] === "image" && typeof item["data"] === "string" && item["data"].length > 80) return item["data"];
+  }
+  return undefined;
 }
 
 function treeOf(row: Record<string, unknown> | null): string | null {
@@ -195,7 +216,7 @@ function looksLikeBase64(text: string): boolean {
 }
 
 function errorText(row: Record<string, unknown>, stderr: string): string {
-  for (const place of [objectOf(row["refusal"]), objectOf(row["error"]), objectOf(row["data"]), row]) {
+  for (const place of [objectOf(row["refusal"]), objectOf(row["error"]), objectOf(row["screenshot_error"]), objectOf(row["data"]), row]) {
     if (place === null) continue;
     const message = textOf(place["message"]) ?? textOf(place["detail"]) ?? textOf(place["error"]) ?? textOf(place["reason"]) ?? textOf(place["hint"]);
     const code = textOf(place["code"]);

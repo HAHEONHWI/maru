@@ -91,6 +91,7 @@ The plugin ships the `mac` skill: list apps, open the app, list windows, read th
 
 - Processes are spawned with `shell: false`. Typed text is only in stdin JSON.
 - A screenshot is one window. There is no whole-screen tool on this connector.
+- When `get_window_state` answers without `screenshot_png_b64`, `mac_screenshot` reports cua-driver's `screenshot_error` (code, reason, suggestion). With no reason in the reply it names the reply's size and field names, never its contents. An image sent as an MCP `image` content block is read too.
 - Read text is not written to the daemon log.
 - The bot cannot call `computer.status` or `computer.grant`; they are app and CLI methods.
 
