@@ -64,6 +64,7 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     versionArgs: ["--version"],
     authMethod: "oauth-personal",
     authMethods: ["oauth-personal", "oauth-business", "gemini-api-key", "agent-platform"],
+    sessionModel: true,
     detachedRequests: true,
     continueAfterSettle: true,
     deferWhileBackground: true,

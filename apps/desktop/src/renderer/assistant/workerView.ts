@@ -1,9 +1,5 @@
-import {
-  TERMINAL_WORKER_STATUSES,
-  type WorkerStatus,
-  type WorkerTurn,
-  type WorkerView,
-} from '@chaeyn/maru-jobs'
+import { TERMINAL_WORKER_STATUSES, type WorkerStatus, type WorkerTurn } from '@chaeyn/maru-jobs'
+import type { WorkerView } from '../../shared/jobs'
 import type { RunStep } from '../../shared/assistant'
 import type { RunsListing } from '../../shared/runs'
 import { t, type MessageKey } from '../i18n'
@@ -40,6 +36,7 @@ const ENGINE_NAMES: Record<string, string> = {
   'claude-code': 'Claude Code',
   grok: 'Grok Build',
   codex: 'Codex',
+  antigravity: 'Antigravity',
   agy: 'Antigravity',
 }
 
@@ -124,7 +121,8 @@ export function workerEngineLabel(worker: WorkerView, model: string | null = nul
       : worker.engine
         ? (ENGINE_NAMES[worker.engine] ?? worker.engine)
         : workerKindLabel(worker.kind)
-  return model ? `${engine} · ${model}` : engine
+  const shown = model ?? worker.model
+  return shown ? `${engine} · ${shown}` : engine
 }
 
 const TOOL_VERBS: Record<string, MessageKey> = {

@@ -32,14 +32,14 @@ import { listPins } from "../devices/pins.js";
 import { agentProblem, listAgents } from "../agents/agents.js";
 import { agentsReady, recheckMissingAgent, refreshOwnAgents } from "../agents/detect.js";
 import { workerEngineName } from "../engines/followers.js";
-import { ACP_ENGINE_NAMES, acpEngineName } from "../engines/acp-engines.js";
+import { ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
 import { acceptKeys, ENGINES, fullAccessArgs, modelArgs, screenMatch, type WorkerEngine } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
 import { assertLendable, lentNamesOf, readLent } from "../envsettings/env-settings.js";
-import { closeAcpWorkers, isAcpSession, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
+import { NO_MODEL_ON_JOINED, closeAcpWorkers, isAcpSession, isAcpWorker, launchAcpWorker, settleLostAcpWorkers, steerAcpWorker, stopAcpWorker } from "./acp-workers.js";
 import { joinedDeviceOf, requireWorkerDevice, startOnJoined, steerAcpOnJoined, steerOnJoined, stopAcpOnJoined, stopOnJoined, type JoinedDevice } from "./joined.js";
 import { devicesWithRunningWorker, pullWorkerEvents } from "./joined-events.js";
 import { placeWorker, type PlaceDevice, type PlaceInput, type Placement } from "./place.js";
@@ -91,7 +91,6 @@ const WATCH_INTERVAL_MS = 2_000;
 const FINISHED_WATCH_INTERVAL_MS = 30_000;
 const SCREEN_INTERVAL_MS = 6_000;
 const SCREEN_LINES = 40;
-const NO_MODEL_ON_JOINED = "A model can be chosen only for a Worker on the primary or an ssh device.";
 const RESUME_PROMPT = "You now run on another Claude account. Continue the task where you left off.";
 const STOP_POLL_MS = 100;
 const TERMINAL_GONE = "the worker's terminal is gone";
@@ -278,7 +277,7 @@ function primaryDeviceId(db: DatabaseSync): string | null {
 function assertTakesModel(engine: string | undefined): void {
   const known = engineOf(engine);
   if (known === null) throw new MethodError("invalid_params", "a model needs an engine");
-  if (known.modelFlag === undefined) {
+  if (known.modelFlag === undefined && acpEngineEntry(engine)?.sessionModel !== true) {
     throw new MethodError("invalid_params", `${known.label} takes no model from Maru; choose it in ${known.label}'s own settings`);
   }
 }

@@ -27,6 +27,7 @@ export type WorkerView = BaseWorkerView & {
   readonly liveDraft?: string
   readonly codexSignIn?: boolean
   readonly account?: string
+  readonly model?: string
 }
 
 export type JobView = WorkerView

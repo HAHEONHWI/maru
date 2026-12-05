@@ -98,6 +98,48 @@ describe("Antigravity Workers over ACP", () => {
     });
   }, 30_000);
 
+  it("runs on the model it is asked for, and records the model Antigravity would use when none is asked", async () => {
+    const world = await bootCopilotWorld(true, "hang", "antigravity", { ACP_FAKE_MODELS: "1" });
+    sign(world);
+    const start = (id: string, model?: string) =>
+      callMethod(world.daemon.socketPath, "worker.start", {
+        id,
+        title: "Model",
+        kind: "local-agent",
+        prompt: "hello",
+        bot: "bot-1",
+        engine: "antigravity",
+        folder: world.work,
+        ...(model === undefined ? {} : { model }),
+      });
+    await start("wrk-default");
+    expect(await settled(world, "wrk-default", (worker) => worker.status === "done", "the turn to end")).toMatchObject({ model: "fake-fast-low" });
+    expect(mark(world, "model")).toBeNull();
+
+    await start("wrk-chosen", "fake-deep-high");
+    expect(await settled(world, "wrk-chosen", (worker) => worker.status === "done", "the turn to end")).toMatchObject({ model: "fake-deep-high" });
+    expect(mark(world, "model")).toBe("fake-deep-high");
+  }, 30_000);
+
+  it("fails a Worker whose model Antigravity does not offer, and names the models it does", async () => {
+    const world = await bootCopilotWorld(true, "hang", "antigravity", { ACP_FAKE_MODELS: "1" });
+    sign(world);
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-nomodel",
+      title: "Model",
+      kind: "local-agent",
+      prompt: "hello",
+      bot: "bot-1",
+      engine: "antigravity",
+      folder: world.work,
+      model: "fake-missing",
+    });
+    expect(await settled(world, "wrk-nomodel", (worker) => worker.status === "failed", "the worker to fail")).toMatchObject({
+      progress: "Antigravity did not start: Antigravity has no model fake-missing. It offers: fake-fast-low, fake-deep-high. Without a model it runs fake-fast-low.",
+    });
+    expect(mark(world, "model")).toBeNull();
+  }, 30_000);
+
   it("uses the device auth method when the setting names one", async () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity", { ACP_FAKE_AUTH: "oauth-business" });
     sign(world);

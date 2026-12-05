@@ -92,6 +92,8 @@ describe('Workers from Maru Server', () => {
       deviceName: 'Home server',
     })
     expect(toWorkerView(waiting, on('joined')).codexSignIn).toBeUndefined()
+    expect(toWorkerView(waiting, on('primary')).model).toBeUndefined()
+    expect(toWorkerView({ ...waiting, model: 'model-a' }, on('primary')).model).toBe('model-a')
     expect(
       toWorkerView({ ...waiting, capabilities: [] }, on('primary')).codexSignIn,
     ).toBeUndefined()

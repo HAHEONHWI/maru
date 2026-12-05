@@ -26,6 +26,7 @@ export type AcpEngineConfig = {
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
   readonly authMethod?: string;
   readonly authMethods?: readonly string[];
+  readonly sessionModel?: boolean;
   readonly detachedRequests?: boolean;
   readonly continueAfterSettle?: boolean;
   readonly deferWhileBackground?: boolean;
@@ -52,6 +53,7 @@ export type AcpWorkerOptions = {
   readonly mode?: PermissionMode;
   readonly env?: NodeJS.ProcessEnv;
   readonly authMethod?: string;
+  readonly model?: string;
   readonly transport?: AcpTransport;
 };
 
@@ -71,6 +73,7 @@ export type AcpRowsListener = (rows: readonly TranscriptRow[]) => void;
 
 export type AcpWorker = {
   readonly sessionId: string;
+  readonly model: string | null;
   readonly rows: readonly TranscriptRow[];
   readonly first: Promise<AcpTurn>;
   readonly exited: Promise<number | null>;
@@ -85,6 +88,7 @@ type AcpState = {
   rows: readonly TranscriptRow[];
   openAssistant: number;
   sessionId: string;
+  model: string | null;
   readonly mode: PermissionMode;
   readonly config: AcpEngineConfig;
   finished: boolean;
@@ -122,6 +126,7 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     rows: [],
     openAssistant: -1,
     sessionId: "",
+    model: null,
     mode: options.mode ?? "full",
     config,
     finished: false,
@@ -179,7 +184,7 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     return turn;
   };
   const authMethod = options.authMethod ?? config.authMethod;
-  const opening = openSession(peer, state, options.folder, authMethod);
+  const opening = openSession(peer, state, options.folder, authMethod, options.model);
   opening.catch(() => undefined);
   try {
     await Promise.race([opening, startupFailed]);
@@ -209,6 +214,9 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
   };  return {
     get sessionId(): string {
       return state.sessionId;
+    },
+    get model(): string | null {
+      return state.model;
     },
     get rows(): readonly TranscriptRow[] {
       return state.rows;
@@ -243,7 +251,13 @@ export function acpPermissionChoice(
   return { outcome: "selected", optionId: match.optionId };
 }
 
-async function openSession(peer: Peer, state: AcpState, folder: string, authMethod: string | undefined): Promise<void> {
+async function openSession(
+  peer: Peer,
+  state: AcpState,
+  folder: string,
+  authMethod: string | undefined,
+  model: string | undefined,
+): Promise<void> {
   const initialized = await peer.request("initialize", {
     protocolVersion: 1,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
@@ -257,6 +271,26 @@ async function openSession(peer: Peer, state: AcpState, folder: string, authMeth
   const sessionId = text(field(opened, "sessionId"));
   if (sessionId === undefined) throw new Error("session/new returned no session");
   state.sessionId = sessionId;
+  await chooseModel(peer, state, opened, model);
+}
+
+async function chooseModel(peer: Peer, state: AcpState, opened: unknown, wanted: string | undefined): Promise<void> {
+  const models = field(opened, "models");
+  const offered = list(field(models, "availableModels"))
+    .map((item) => text(field(item, "modelId")))
+    .filter((id): id is string => id !== undefined && id.length > 0);
+  const current = text(field(models, "currentModelId")) ?? null;
+  if (wanted === undefined) {
+    state.model = current;
+    return;
+  }
+  if (offered.length === 0) throw new Error(`${state.config.label} did not list its models, so Maru cannot set ${wanted}`);
+  if (!offered.includes(wanted)) {
+    const now = current === null ? "" : ` Without a model it runs ${current}.`;
+    throw new Error(`${state.config.label} has no model ${wanted}. It offers: ${offered.join(", ")}.${now}`);
+  }
+  await peer.request("session/set_model", { sessionId: state.sessionId, modelId: wanted });
+  state.model = wanted;
 }
 
 async function authenticate(peer: Peer, methodId: string): Promise<void> {
