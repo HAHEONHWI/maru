@@ -236,6 +236,26 @@ describe("Mac computer use: the cua-driver 0.62.1 contract", () => {
     expect(await mac.call("mac_list_windows", { pid: 42 })).toEqual({ ok: false, text: "invalid_arguments: list_windows: pid 42 is not running", image: null });
   });
 
+  it("tells the bot window_id_not_found and to list windows again, for a read and a screenshot of a closed window", async () => {
+    const gone: CommandResult = { code: 1, stdout: CUA("window-id-not-found.json"), stderr: "" };
+    const mac = createMacComputer({ platform: "darwin", run: fakeCuaDriver([], { reply: (tool) => (tool === "get_window_state" ? gone : undefined) }) });
+    for (const name of ["mac_get_window_state", "mac_screenshot"]) {
+      const reply = await mac.call(name, { pid: 2156, window_id: 7 });
+      expect(reply.ok).toBe(false);
+      expect(reply.text).toContain("window_id_not_found");
+      expect(reply.text).toContain("No window matches that target now.");
+      expect(reply.text).toContain("the window may have closed");
+      expect(reply.text.endsWith("Next: call mac_list_windows.")).toBe(true);
+    }
+    expect(parseCuaReply("get_window_state", gone.stdout, 0).ok).toBe(false);
+    expect(parseCuaReply("screenshot", gone.stdout, 0).ok).toBe(false);
+    const long = JSON.stringify({ code: "x", hint: "h".repeat(5_000), next_call: { tool: "list_windows" } });
+    const clipped = parseCuaReply("click", long, 1).text;
+    expect(clipped.length).toBeLessThan(700);
+    expect(clipped.endsWith("Next: call mac_list_windows.")).toBe(true);
+    expect(parseCuaReply("click", JSON.stringify({ code: "x", hint: "h", next_call: { tool: "rm -rf" } }), 1).text).toBe("x: h");
+  });
+
   it("presses punctuation keys by the character cua-driver 0.62.1 accepts", async () => {
     const ran: Ran[] = [];
     const mac = createMacComputer({ platform: "darwin", run: fakeCuaDriver(ran) });
