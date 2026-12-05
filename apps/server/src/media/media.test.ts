@@ -29,6 +29,8 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
 import type { FetchLike } from "../providers/index.js";
+import { FakeSdk, success, tick } from "../engines/claude-sdk-fake.test-util.js";
+import { setSdkLoader } from "../engines/claude-sdk.js";
 import { sendBotFile } from "./index.js";
 
 const PASSPHRASE = "passphrase-media-9c2e-bb17";
@@ -39,7 +41,21 @@ const running: RunningDaemon[] = [];
 const clients: TestClient[] = [];
 const extra: DatabaseSync[] = [];
 
+function sdkPosts(posts: { url: string; body: string }[]): void {
+  const sdk = new FakeSdk();
+  sdk.onQuery = (query) => {
+    void (async () => {
+      await tick();
+      const sent = query.inputs[0];
+      if (sent !== undefined) posts.push({ url: "sdk/messages", body: JSON.stringify({ messages: [{ role: "user", content: JSON.parse(sent) as unknown }] }) });
+      query.push(success("Hello"));
+    })();
+  };
+  setSdkLoader(() => Promise.resolve(sdk));
+}
+
 afterEach(async () => {
+  setSdkLoader(null);
   for (const client of clients.splice(0)) client.close();
   for (const db of extra.splice(0)) db.close();
   for (const daemon of running.splice(0)) await daemon.close();
@@ -121,6 +137,7 @@ describe("media on the server", () => {
 
   it("gives an image to a model that accepts images and a file to one that does not", async () => {
     const posts: { url: string; body: string }[] = [];
+    sdkPosts(posts);
     const fixture = await serve({
       fetch: (input, init) => {
         const url = httpUrl(input);
@@ -237,6 +254,7 @@ describe("media on the server", () => {
 
   it("keeps a message's media when an edit has none and uses the new media when it does", async () => {
     const posts: { url: string; body: string }[] = [];
+    sdkPosts(posts);
     const fixture = await serve({
       fetch: (input, init) => {
         const url = httpUrl(input);

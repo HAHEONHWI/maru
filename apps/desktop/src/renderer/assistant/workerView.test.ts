@@ -132,6 +132,9 @@ describe('Worker row text', () => {
     expect(workerEngineLabel(worker('a', { engine: 'claude' }), 'Opus 5.5')).toBe(
       'Claude Code · Opus 5.5',
     )
+    expect(workerEngineLabel(worker('a', { engine: 'claude-sdk' }), 'Sonnet 5.5')).toBe(
+      'Claude Agent SDK · Sonnet 5.5',
+    )
     expect(
       workerEngineLabel(
         worker('a', {

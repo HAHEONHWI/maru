@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame, Message } from "@chaeyn/maru-protocol";
 import { isPlainObject } from "@chaeyn/maru-protocol";
+import { providerAccountFor } from "../accounts/accounts.js";
 import { postConversation } from "../approvals/post.js";
 import { createBot, listBots } from "../bots/bots.js";
 import { callMethod } from "../cli/client.js";
@@ -1123,7 +1124,9 @@ function makeHost(db: DatabaseSync, fake: Provider | null, fetchImpl?: FetchLike
     now: () => new Date(NOW),
     wait: () => Promise.resolve(),
     ...(fake === null
-      ? {}
+      ? fetchImpl === undefined
+        ? {}
+        : { loadProvider: (database, store, id) => providerAccountFor(database, store, id, { fetch: fetchImpl }) }
       : {
           loadProvider: () =>
             Promise.resolve({

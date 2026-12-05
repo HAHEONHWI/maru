@@ -1,0 +1,208 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type { Account, PermissionMode, Worker } from "@chaeyn/maru-protocol";
+import { providerAccountFor, readAccount } from "../accounts/accounts.js";
+import { costDelta, recordSpend } from "../accounts/spend.js";
+import { agentsReady } from "../agents/detect.js";
+import { requestApproval } from "../approvals/store.js";
+import { readBot } from "../bots/bots.js";
+import { text } from "../db/rows.js";
+import { CLAUDE_SDK_ENGINE, claudeMainRoute, claudeWorkerRoute, isSdkWorkerEngine } from "../engines/claude-route.js";
+import { CLAUDE_ENGINE } from "../engines/claude.js";
+import { sdkConfigDir, sdkRunEnv, startSdkWorker, SdkUnavailable, type AskTool, type SdkApi } from "../engines/claude-sdk.js";
+import { workerEngineName } from "../engines/followers.js";
+import { requireWorkerDevice } from "./joined.js";
+import { MethodError } from "../protocol/errors.js";
+import { isHttpAccount } from "../providers/index.js";
+import { redactStoredText } from "../tools/redact.js";
+import { ACP_RESTART_PROGRESS, adoptLiveAgent, endLiveAgent } from "./acp-workers.js";
+import type { WorkerHost, WorkerPlace } from "./launch.js";
+import { FINISHED_WORKER_STATUSES, readWorker, settleWorker, type WorkerPatch } from "./workers.js";
+
+const PROGRESS_MAX = 2000;
+const RUN_PREFIX = "sdk-";
+const FORCE_CLI_ENGINE = "claude-code";
+export const SDK_RESUME_PROMPT = "Continue the task where you left off.";
+const ENDED_CAPABILITIES: Worker["capabilities"] = ["rerun"];
+
+export type ApiKeyAccount = Extract<Account, { kind: "api-key" }>;
+
+let sdkOverride: SdkApi | null = null;
+
+export function setWorkerSdk(next: SdkApi | null): void {
+  sdkOverride = next;
+}
+
+export type SdkRoute = { readonly engine: typeof CLAUDE_SDK_ENGINE; readonly account: string } | null;
+
+export function routeClaudeWorker(
+  db: DatabaseSync,
+  input: { readonly engine?: string | null | undefined; readonly account?: string | undefined; readonly bot?: string | null | undefined },
+): SdkRoute {
+  const engine = input.engine ?? null;
+  if (engine === FORCE_CLI_ENGINE) return null;
+  if (!isSdkWorkerEngine(engine) && workerEngineName(engine) !== "claude") return null;
+  const id = input.account ?? botAccountId(db, input.bot ?? null);
+  if (id === null) return null;
+  const account = readAccount(db, id);
+  if (account === null) return null;
+  const route = claudeWorkerRoute({ kind: account.kind, provider: providerOf(account) }, false);
+  return route === "sdk" ? { engine: CLAUDE_SDK_ENGINE, account: account.id } : null;
+}
+
+function providerOf(account: Account): string {
+  if (account.kind === "api-key") return account.provider;
+  return account.kind === "subscription" ? account.engine : "chatgpt";
+}
+
+function botAccountId(db: DatabaseSync, botId: string | null): string | null {
+  if (botId === null || botId === "") return null;
+  return readBot(db, botId)?.chain[0]?.account ?? null;
+}
+
+export function sdkApiKeyAccount(db: DatabaseSync, id: string): ApiKeyAccount {
+  const account = readAccount(db, id);
+  if (account === null) throw new MethodError("not_found", `no account ${id}`);
+  if (account.kind !== "api-key" || claudeMainRoute({ kind: account.kind, provider: account.provider }) !== "sdk") {
+    throw new MethodError("invalid_params", `${account.label} is not an Anthropic API key account`);
+  }
+  return account;
+}
+
+export function lastSdkSession(db: DatabaseSync, worker: Pick<Worker, "transcript">): string | null {
+  if (worker.transcript === null) return null;
+  const row = db
+    .prepare(
+      `SELECT json_extract(data, '$.extra.run') AS run FROM messages
+       WHERE conversation_id = ? AND json_extract(data, '$.extra.run') LIKE ?
+       ORDER BY rowid DESC LIMIT 1`,
+    )
+    .get(worker.transcript, `${RUN_PREFIX}%`);
+  if (row === undefined) return null;
+  const run = text(row, "run");
+  return run.startsWith(RUN_PREFIX) ? run.slice(RUN_PREFIX.length) : null;
+}
+
+export type LaunchCli = (host: WorkerHost, id: string, place: WorkerPlace) => Promise<Worker>;
+
+export async function launchSdkWorker(host: WorkerHost, worker: Worker, place: WorkerPlace, launchCli: LaunchCli): Promise<Worker> {
+  const device = requireWorkerDevice(host.db, place.device);
+  await agentsReady(host);
+  await endLiveAgent(host.db, worker.id);
+  const base: WorkerPatch = {
+    device: device.id,
+    folder: place.folder,
+    stopRequested: false,
+    tmux: null,
+    ...(place.reason === undefined ? {} : { placement: place.reason }),
+  };
+  if (device.kind !== "primary") return fallbackToCli(host, worker, place, cliFallbackReason(device.name, "runs only on the primary for now"), launchCli);
+  const known = worker.account === undefined ? null : readAccount(host.db, worker.account);
+  if (known === null || known.kind !== "api-key") return settleFailed(host, worker.id, base, "This Worker needs an Anthropic API key account.");
+  let key: string;
+  try {
+    const loaded = await providerAccountFor(host.db, host.secrets, known.id);
+    if (!isHttpAccount(loaded.account)) return settleFailed(host, worker.id, base, "This account has no API key.");
+    key = loaded.account.apiKey;
+  } catch (error) {
+    return settleFailed(host, worker.id, base, error instanceof Error ? error.message : "The API key is not available.");
+  }
+  const home = homeOf(host);
+  const folder = expandHome(place.folder, home);
+  if (!existsSync(folder)) return settleFailed(host, worker.id, base, `the folder ${place.folder} does not exist`);
+  const cut = worker.status === "stale" || worker.status === "failed" || worker.progress === ACP_RESTART_PROGRESS;
+  const earlier = cut ? lastSdkSession(host.db, worker) : null;
+  const config = sdkConfigDir(known.id);
+  const env = sdkRunEnv(host.runEnv, key, {
+    ...CLAUDE_ENGINE.env,
+    ...(config === null ? {} : { CLAUDE_CONFIG_DIR: config }),
+    ...(known.baseUrl === null ? {} : { ANTHROPIC_BASE_URL: known.baseUrl.replace(/\/v1\/?$/, "") }),
+  });
+  const sessionId = randomUUID();
+  const sdk = sdkOverride ?? undefined;
+  const billed: { cost: number | null } = { cost: earlier === null ? null : Number.POSITIVE_INFINITY };
+  try {
+    const agent = await startSdkWorker({
+      folder,
+      prompt: earlier === null ? worker.prompt : SDK_RESUME_PROMPT,
+      mode: modeOf(host.db, worker.bot),
+      env,
+      sessionId,
+      ...(earlier === null ? {} : { resume: earlier }),
+      ...(worker.model === undefined ? {} : { model: worker.model }),
+      ask: approvalAsker(host, worker),
+      onUsage: (usage, model) => {
+        const cost = costDelta(billed.cost, usage.costUsd);
+        billed.cost = usage.costUsd;
+        recordSpend(host.db, known.id, { ...usage, costUsd: cost });
+        host.log?.("info", "sdk-worker-usage", { worker: worker.id, account: known.id, model: model ?? "", input: String(usage.input), output: String(usage.output), costUsd: cost.toFixed(4) });
+      },
+      ...(sdk === undefined ? {} : { sdk }),
+    });
+    return adoptLiveAgent(host, worker, base, agent, "Claude Agent SDK", `${RUN_PREFIX}${earlier ?? sessionId}`);
+  } catch (error) {
+    return settleFailed(host, worker.id, base, startProblem(error));
+  }
+}
+
+function approvalAsker(host: WorkerHost, worker: Worker): AskTool {
+  return (request) =>
+    requestApproval({
+      db: host.db,
+      hub: host.hub,
+      now: host.now().toISOString(),
+      botId: worker.bot,
+      conversationId: worker.conversation,
+      turnId: `worker-${worker.id}`,
+      tool: request.tool,
+      summary: request.summary,
+      detail: request.detail,
+      actor: `worker:${worker.id}`,
+      signal: request.signal,
+    });
+}
+
+export function cliFallbackReason(device: string, why: string): string {
+  return `The Claude Agent SDK ${why} (${device}), so this Worker runs Claude Code in a terminal instead. Maru never puts the API key on a command line, so Claude Code uses the sign-in of ${device}.`;
+}
+
+function fallbackToCli(host: WorkerHost, worker: Worker, place: WorkerPlace, reason: string, launchCli: LaunchCli): Promise<Worker> {
+  host.db.prepare("UPDATE workers SET engine = 'claude', account = NULL WHERE id = ?").run(worker.id);
+  return launchCli(host, worker.id, { ...place, reason: reason.slice(0, PROGRESS_MAX) });
+}
+
+function settleFailed(host: WorkerHost, id: string, base: WorkerPatch, problem: string): Worker {
+  const before = readWorker(host.db, id);
+  const settled = settleWorker(host, id, {
+    ...base,
+    status: "failed",
+    progress: redactStoredText(problem).slice(0, PROGRESS_MAX),
+    capabilities: ENDED_CAPABILITIES,
+  });
+  if (before !== null && !FINISHED_WORKER_STATUSES.has(before.status)) host.log?.("info", "worker-end", { worker: id, signal: "agent-exit", detail: "start" });
+  host.hub.flush();
+  return settled;
+}
+
+function startProblem(error: unknown): string {
+  if (error instanceof SdkUnavailable) return error.message;
+  return `The Claude Agent SDK did not start: ${error instanceof Error ? error.message : "no answer"}`;
+}
+
+function modeOf(db: DatabaseSync, botId: string): PermissionMode {
+  return readBot(db, botId)?.permission ?? "full";
+}
+
+function homeOf(host: WorkerHost): string {
+  const home = host.runEnv["HOME"];
+  return home === undefined || home === "" ? homedir() : home;
+}
+
+function expandHome(folder: string, home: string): string {
+  if (folder === "~") return home;
+  if (folder.startsWith("~/")) return join(home, folder.slice(2));
+  return folder;
+}
