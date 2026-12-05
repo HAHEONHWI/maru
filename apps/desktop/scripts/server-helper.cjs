@@ -55,7 +55,15 @@ async function defaultFetch(url) {
   return Buffer.from(await response.arrayBuffer())
 }
 
-function buildServerHelper({ resources, node, run = execFileSync }) {
+function parentIconFile(resources) {
+  const plist = path.join(resources, '..', 'Info.plist')
+  const text = fs.existsSync(plist) ? fs.readFileSync(plist, 'utf8') : ''
+  const name =
+    /<key>CFBundleIconFile<\/key>\s*<string>([^<]+)<\/string>/.exec(text)?.[1] ?? 'icon.icns'
+  return name.endsWith('.icns') ? name : `${name}.icns`
+}
+
+function buildServerHelper({ resources, node }) {
   const bundle = path.join(resources, `${NAME}.app`)
   const macos = path.join(bundle, 'Contents', 'MacOS')
   const res = path.join(bundle, 'Contents', 'Resources')
@@ -68,20 +76,9 @@ function buildServerHelper({ resources, node, run = execFileSync }) {
     path.join(SERVER_ASSETS, 'maru-server-Info.plist'),
     path.join(bundle, 'Contents', 'Info.plist'),
   )
-  run(
-    'sips',
-    [
-      '-s',
-      'format',
-      'icns',
-      path.join(SERVER_ASSETS, 'icon.png'),
-      '--out',
-      path.join(res, 'AppIcon.icns'),
-    ],
-    {
-      stdio: 'pipe',
-    },
-  )
+  const appIcon = path.join(resources, parentIconFile(resources))
+  if (fs.existsSync(appIcon)) fs.copyFileSync(appIcon, path.join(res, 'AppIcon.icns'))
+  else console.warn(`  • server helper  no ${appIcon}; the helper has no icon`)
   return bundle
 }
 
