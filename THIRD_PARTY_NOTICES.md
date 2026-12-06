@@ -376,7 +376,7 @@ Apache License
 | `@codemirror/lang-json` | 6.0.2 | MIT | [https://github.com/codemirror/lang-json](https://github.com/codemirror/lang-json) |
 | `@codemirror/lang-less` | 6.0.2 | MIT | [https://github.com/codemirror/lang-less](https://github.com/codemirror/lang-less) |
 | `@codemirror/lang-liquid` | 6.3.4 | MIT | [https://code.haverbeke.berlin/codemirror/lang-liquid](https://code.haverbeke.berlin/codemirror/lang-liquid) |
-| `@codemirror/lang-markdown` | 6.5.2 | MIT | [https://code.haverbeke.berlin/codemirror/lang-markdown](https://code.haverbeke.berlin/codemirror/lang-markdown) |
+| `@codemirror/lang-markdown` | 6.5.3 | MIT | [https://code.haverbeke.berlin/codemirror/lang-markdown](https://code.haverbeke.berlin/codemirror/lang-markdown) |
 | `@codemirror/lang-php` | 6.0.2 | MIT | [https://github.com/codemirror/lang-php](https://github.com/codemirror/lang-php) |
 | `@codemirror/lang-python` | 6.2.1 | MIT | [https://github.com/codemirror/lang-python](https://github.com/codemirror/lang-python) |
 | `@codemirror/lang-rust` | 6.0.2 | MIT | [https://github.com/codemirror/lang-rust](https://github.com/codemirror/lang-rust) |
@@ -393,7 +393,7 @@ Apache License
 | `@codemirror/search` | 6.7.3 | MIT | [https://code.haverbeke.berlin/codemirror/search](https://code.haverbeke.berlin/codemirror/search) |
 | `@codemirror/state` | 6.7.6 | MIT | [https://code.haverbeke.berlin/codemirror/state](https://code.haverbeke.berlin/codemirror/state) |
 | `@codemirror/streamparser` | 6.0.0 | MIT | [https://code.haverbeke.berlin/codemirror/streamparser](https://code.haverbeke.berlin/codemirror/streamparser) |
-| `@codemirror/view` | 6.44.0 | MIT | [https://code.haverbeke.berlin/codemirror/view](https://code.haverbeke.berlin/codemirror/view) |
+| `@codemirror/view` | 6.44.2 | MIT | [https://code.haverbeke.berlin/codemirror/view](https://code.haverbeke.berlin/codemirror/view) |
 | `@lezer/common` | 1.5.6 | MIT | [https://code.haverbeke.berlin/lezer/common](https://code.haverbeke.berlin/lezer/common) |
 | `@lezer/cpp` | 1.1.6 | MIT | [https://code.haverbeke.berlin/lezer/cpp](https://code.haverbeke.berlin/lezer/cpp) |
 | `@lezer/css` | 1.3.9 | MIT | [https://code.haverbeke.berlin/lezer/css](https://code.haverbeke.berlin/lezer/css) |
@@ -404,7 +404,7 @@ Apache License
 | `@lezer/javascript` | 1.5.6 | MIT | [https://code.haverbeke.berlin/lezer/javascript](https://code.haverbeke.berlin/lezer/javascript) |
 | `@lezer/json` | 1.0.3 | MIT | [https://github.com/lezer-parser/json](https://github.com/lezer-parser/json) |
 | `@lezer/lr` | 1.4.12 | MIT | [https://code.haverbeke.berlin/lezer/lr](https://code.haverbeke.berlin/lezer/lr) |
-| `@lezer/markdown` | 1.8.2 | MIT | [https://code.haverbeke.berlin/lezer/markdown](https://code.haverbeke.berlin/lezer/markdown) |
+| `@lezer/markdown` | 1.8.3 | MIT | [https://code.haverbeke.berlin/lezer/markdown](https://code.haverbeke.berlin/lezer/markdown) |
 | `@lezer/php` | 1.0.6 | MIT | [https://code.haverbeke.berlin/lezer/php](https://code.haverbeke.berlin/lezer/php) |
 | `@lezer/python` | 1.1.20 | MIT | [https://code.haverbeke.berlin/lezer/python](https://code.haverbeke.berlin/lezer/python) |
 | `@lezer/rust` | 1.0.3 | MIT | [https://code.haverbeke.berlin/lezer/rust](https://code.haverbeke.berlin/lezer/rust) |
@@ -494,7 +494,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 | `katex` | 0.18.10 | MIT | [https://github.com/KaTeX/KaTeX](https://github.com/KaTeX/KaTeX) |
 | `katex` | 0.19.1 | MIT | [https://github.com/KaTeX/KaTeX](https://github.com/KaTeX/KaTeX) |
 | `lib0` | 0.2.120 | MIT | [https://github.com/dmonad/lib0](https://github.com/dmonad/lib0) |
-| `mermaid` | 12.3.0 | MIT | [https://github.com/mermaid-js/mermaid](https://github.com/mermaid-js/mermaid) |
+| `mermaid` | 12.4.1 | MIT | [https://github.com/mermaid-js/mermaid](https://github.com/mermaid-js/mermaid) |
 | `ms` | 2.1.3 | MIT | [vercel/ms](vercel/ms) |
 | `react-markdown` | 10.1.0 | MIT | [remarkjs/react-markdown](remarkjs/react-markdown) |
 
@@ -2534,7 +2534,7 @@ terms above.
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
-| `lucide-react` | 1.81.0 | ISC | [https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react](https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react) |
+| `lucide-react` | 1.87.0 | ISC | [https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react](https://github.com/lucide-icons/lucide/tree/HEAD/packages/lucide-react) |
 
 Copyright notices:
 
@@ -3079,7 +3079,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 | Package | Version | License | Repository |
 | --- | --- | --- | --- |
-| `ws` | 8.23.0 | MIT | [https://github.com/websockets/ws](https://github.com/websockets/ws) |
+| `ws` | 8.23.1 | MIT | [https://github.com/websockets/ws](https://github.com/websockets/ws) |
 
 Copyright notices:
 
