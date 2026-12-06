@@ -28,7 +28,7 @@ export interface WorkerEngine extends EngineBinary {
 export interface EnginePrompt {
   readonly pattern: RegExp;
   readonly reason: string;
-  readonly accept?: RegExp;
+  readonly accept?: RegExp | "Enter";
 }
 
 const ACP_WORKER_ENGINES = Object.fromEntries(
@@ -48,6 +48,20 @@ export const ENGINES: Readonly<Record<WorkerEngineName, WorkerEngine>> = {
     transcript: "jsonl",
     modelFlag: "--model",
     prompts: [
+      {
+        pattern: /Choose the text style that looks best with your terminal/,
+        reason: "Claude Code asks to pick a text style. Open the terminal and answer it.",
+        accept: /✔/,
+      },
+      {
+        pattern: /Select login method|Paste code here if prompted/,
+        reason: "Claude Code is not signed in for this Worker. Sign in to the account in Maru, then start the Worker again.",
+      },
+      {
+        pattern: /Press Enter to continue/,
+        reason: "Claude Code shows a notice that waits for Enter. Open the terminal and answer it.",
+        accept: "Enter",
+      },
       {
         pattern: /Is this a project you created or one you trust|Yes, I trust this folder/,
         reason: "Claude Code asks whether to trust this folder. Open the terminal and answer it.",
@@ -259,9 +273,11 @@ export function screenPrompt(engine: WorkerEngine, screen: string): string | nul
 const CURSOR = /^\s*[❯›>]\s/;
 
 export function acceptKeys(prompt: EnginePrompt, screen: string): readonly string[] | null {
-  if (prompt.accept === undefined) return null;
+  const accept = prompt.accept;
+  if (accept === undefined) return null;
+  if (accept === "Enter") return ["Enter"];
   const lines = screen.split("\n");
-  const target = lines.findIndex((line) => prompt.accept?.test(line) === true);
+  const target = lines.findIndex((line) => accept.test(line));
   if (target < 0) return null;
   const cursors = lines.flatMap((line, index) => (CURSOR.test(line) ? [index] : []));
   if (cursors.length === 0) return null;

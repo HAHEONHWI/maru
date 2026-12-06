@@ -127,6 +127,18 @@ printf '\\033[2J\\033[Hready\\n'
 while IFS= read -r line; do :; done
 `;
 
+const TRUST_THEN_BYPASS_SCRIPT = `#!/bin/sh
+case " $* " in *" --version "*) echo 1.0.0; exit 0 ;; esac
+printf ' Quick safety check: Is this a project you created or one you trust?\\n ❯ No, exit\\n   Yes, I trust this folder\\n'
+IFS= read -r answer
+printf 'trust %s\\n' "$answer" >> answers.log
+printf '\\033[2J\\033[H WARNING: Claude Code running in Bypass Permissions mode\\n ❯ 1. No, exit\\n   2. Yes, I accept\\n'
+IFS= read -r answer
+printf 'bypass %s\\n' "$answer" >> answers.log
+printf '\\033[2J\\033[Hready\\n'
+while IFS= read -r line; do :; done
+`;
+
 const QUESTION_SCRIPT = `#!/bin/sh
 case " $* " in *" --version "*) echo 1.0.0; exit 0 ;; esac
 printf ' Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
@@ -196,6 +208,22 @@ describe("the primary applies a joined device's Worker events", () => {
     await until(() => tmuxScreen(joined.runEnv, started.tmux ?? ""), (screen) => screen.includes("ready"), "the CLI to move on");
     await pullWorkerEvents(world.services, joined.device);
     expect(readWorker(world.services.db, "wrk-bypass")).toMatchObject({ status: "running", progress: null, tmux: started.tmux });
+  }, 60_000);
+
+  it("answers two different screens in a row on the device", async () => {
+    const world = await bootTmuxWorld();
+    const joined = await pairJoined(world);
+    writeFileSync(join(joined.home, "bin", "claude"), TRUST_THEN_BYPASS_SCRIPT, { mode: 0o755 });
+    const started = await callMethod(world.daemon.socketPath, "worker.start", startParams(joined, "wrk-two"));
+    const log = join(joined.work, "answers.log");
+    await until(
+      () => (existsSync(log) ? readFileSync(log, "utf8") : ""),
+      (text) => text.includes("bypass"),
+      "the device to answer both screens",
+    );
+    await until(() => tmuxScreen(joined.runEnv, started.tmux ?? ""), (screen) => screen.includes("ready"), "the CLI to move on");
+    await pullWorkerEvents(world.services, joined.device);
+    expect(readWorker(world.services.db, "wrk-two")).toMatchObject({ status: "running", progress: null });
   }, 60_000);
 
   it("reports a permission question on the device as needs-input and clears it when the screen moves on", async () => {
