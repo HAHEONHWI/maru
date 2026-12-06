@@ -30,7 +30,8 @@ export function PopoutWindow({
   const t = useT()
   const [pane, setPane] = useState<PaneNode | null>(null)
   const [error, setError] = useState<MessageKey | null>(null)
-  const agent = selectCurrentAgent(useAssistantState())
+  const assistantState = useAssistantState()
+  const agent = assistantState.view?.kind === 'agent' ? selectCurrentAgent(assistantState) : null
   useBotAppearanceSync(pane?.kind === 'chat')
   useBotAccent(pane?.kind === 'chat' ? agent : null)
 

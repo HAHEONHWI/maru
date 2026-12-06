@@ -9,7 +9,7 @@ Change this file and `tokens.css` in the same commit.
 
 - **Grok-style layout, Codex polish.** Agents on the left and a center workspace. Live work opens in the conversation. In M1 the center is one conversation column. From M2 it is tiled panes, and the chat is one pane among terminals, runs, and a browser ([spec 0013](docs/specs/0013-m2-workspace-shell.md)). Details stay quiet until you need them.
 - **Dark first.** Dark is the default theme. Light is a full peer that follows the same tokens.
-- **One accent.** The accent marks the send button and progress, plus links and the NEW divider through `--accent-text`. Selection is neutral (`--selected`). Page surfaces are solid near-black steps in the dark theme and solid neutrals in the light theme. Hover, borders, and quiet fills are the ink colour at a fixed opacity. Status colors only mean status. The composer’s UltraMaru effort uses a semibold accent gradient in the menu and selected pill. The gradient adjusts lightness for the theme and keeps plain text in forced colors. The accent follows the selected bot’s avatar colour or the coordinator’s in a team chat. Without a selected bot it defaults to `#38bdf8`.
+- **One accent.** The accent marks the send button and progress, plus links and the NEW divider through `--accent-text`. Selection is neutral (`--selected`). Page surfaces are solid near-black steps in the dark theme and solid neutrals in the light theme. Hover, borders, and quiet fills are the ink colour at a fixed opacity. Status colors only mean status. The composer’s UltraMaru effort uses a semibold accent gradient in the menu and selected pill. The gradient adjusts lightness for the theme and keeps plain text in forced colors. The accent follows the selected bot’s avatar colour in a one-bot conversation. With no bot in view, and on the team screen itself, it is neutral: black in light theme and white in dark theme. In a team chat each bot’s bubbles, speaker name, typing row and work trace set `--accent` locally to that bot’s colour (`data-bot-accent`). Links are underlined so they do not rely on colour alone.
 - **Own components on Radix Primitives.** Radix supplies behavior: focus management, keyboard support, and ARIA. Maru's own CSS supplies every pixel. No component library styles ship.
 - **Text selection.** Drag-selected text uses a translucent tint of the active accent (`--text-selection-fill`). Selected controls use the neutral `--selected` fill.
 - **Process is muted, content is clear.** Traces, timestamps, and meta lines use muted text. Replies and the user's words use full contrast.
@@ -36,7 +36,7 @@ Dark is the default (`:root` together with `:root[data-theme='dark']`). Light is
 
 Semantic colours are one ink (a neutral step or a hue ramp) at a per-theme opacity. The hex values are the compiled result and are used as given. `--opacity-*` stores the percentage so a later colour can be mixed the same way. Rows written as `bg/{role}-secondary` are patterns, not variables: each role already has its compiled colour.
 
-`--accent` uses the active bot’s avatar colour. `--on-accent` is the contrasting ink for filled controls. `--accent-text` uses the same hue, mixed toward black in light theme and white in dark theme. Geist, Geist Mono, and `--tracking-hangul-extra` stay. Transparent material clears `--chrome-bg` and tints the bar and sidebar at 82% in dark theme and 80% in light theme. The title bar blends into the opaque workspace surface. The docked panel and its gutter stay on that surface. The sidebar keeps its tint when collapsed. Changing material blends the chrome over 300ms.
+`--accent` uses the active bot’s avatar colour in a one-bot conversation and is neutral otherwise. `--on-accent` is the contrasting ink for filled controls. `--accent-text` uses the same hue, mixed toward black in light theme and white in dark theme. Geist, Geist Mono, and `--tracking-hangul-extra` stay. Transparent material clears `--chrome-bg` and tints the bar and sidebar at 82% in dark theme and 80% in light theme. The title bar blends into the opaque workspace surface. The docked panel and its gutter stay on that surface. The sidebar keeps its tint when collapsed. Changing material blends the chrome over 300ms.
 
 On macOS 26 or later, the main window attaches a regular native Liquid Glass view below the web content. Earlier systems and builds without the native view use active `popover` vibrancy. Windowed Transparent mode applies the theme’s sidebar tint to the expanded sidebar and outer corners. The workspace, title bar over it, docked panel, and gutter are opaque. Solid mode and fullscreen use an opaque sidebar, and the collapsed rail uses the opaque workspace fill. The window shell owns the animated sidebar color.
 
@@ -706,8 +706,8 @@ Group titles use the colour solid, icons use it at `--group-icon-mix` (70%), and
 | `--shadow-md` | `var(--shadow-popup), 0 0 0 1px var(--border)` |
 | `--ink-dark` | `#111111` |
 | `--ink-light` | `#ffffff` |
-| `--accent` | `#38bdf8` |
-| `--on-accent` | `var(--ink-dark)` |
+| `--accent` | `var(--ink-light)` (light theme: `var(--ink-dark)`) |
+| `--on-accent` | `var(--ink-dark)` (light theme: `var(--ink-light)`) |
 | `--accent-line` | `color-mix(in srgb, var(--accent) 55%, transparent)` |
 | `--accent-soft` | `color-mix(in srgb, var(--accent) 20%, transparent)` |
 | `--text-selection-fill` | `color-mix(in srgb, var(--accent) 30%, transparent)` |

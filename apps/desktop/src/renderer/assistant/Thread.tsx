@@ -15,7 +15,7 @@ import {
 import { flushSync } from 'react-dom'
 import type { Run, RunAttempt, RunFailure } from '../../shared/assistant'
 import type { TeamMemberName } from '../../shared/teamRouting'
-import { useResolvedAppearance } from './botAppearance'
+import { useBotAccentStyle, useResolvedAppearance } from './botAppearance'
 import { artifactVersionsOf } from './artifactVersions'
 import { AgentAvatar } from './Avatar'
 import { BriefingCard } from './BriefingCard'
@@ -131,6 +131,7 @@ function TeamActivityRow({
   const agents = useAssistantSelector((state) => state.index.agents)
   const agent = agents.find((candidate) => candidate.id === agentId)
   const appearance = useResolvedAppearance(agentId, agent?.name ?? agentId)
+  const accentStyle = useBotAccentStyle(agentId, agent?.name ?? agentId)
   const name = appearance.displayName || agentId
   const [expanded, setExpanded] = useState(false)
   const liveStep = work ? currentLiveStep(work) : null
@@ -152,7 +153,7 @@ function TeamActivityRow({
 
   return (
     <Collapsible.Root asChild open={expanded && canExpand} onOpenChange={setExpanded}>
-      <div className="typing-row" data-agent-id={agentId}>
+      <div className="typing-row" data-agent-id={agentId} data-bot-accent="" style={accentStyle}>
         <Collapsible.Trigger
           type="button"
           className="typing-row-toggle"
