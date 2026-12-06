@@ -1091,35 +1091,47 @@ const catalogKeyField = object({
   secret: boolean,
 });
 
-export const catalogPlugin = object({
+export const catalogPart = object({
   id: slug,
   title: label,
-  summary: string({ min: 1, max: 500 }),
-  version: string({ min: 1, max: 64 }),
-  installed: boolean,
   icon: string({ min: 1, max: 64 }),
-  category: pluginCategory,
-  developer: string({ max: 200 }),
-  website: string({ max: 2048 }),
-  description: string({ max: 8000 }),
-  recommended: boolean,
-  skills: array(
-    object({
-      name: skillName,
-      description: string({ max: 1000 }),
-    }),
-    { max: 64 },
-  ),
-  connectors: array(
-    object({
-      id: slug,
-      title: label,
-      auth: connectorAuth,
-      keyFields: array(catalogKeyField, { max: 16 }),
-    }),
-    { max: 32 },
-  ),
 });
+export type CatalogPart = Infer<typeof catalogPart>;
+
+export const catalogParts = array(catalogPart, { max: 16 });
+
+export const catalogPlugin = object(
+  {
+    id: slug,
+    title: label,
+    summary: string({ min: 1, max: 500 }),
+    version: string({ min: 1, max: 64 }),
+    installed: boolean,
+    icon: string({ min: 1, max: 64 }),
+    category: pluginCategory,
+    developer: string({ max: 200 }),
+    website: string({ max: 2048 }),
+    description: string({ max: 8000 }),
+    recommended: boolean,
+    skills: array(
+      object({
+        name: skillName,
+        description: string({ max: 1000 }),
+      }),
+      { max: 64 },
+    ),
+    connectors: array(
+      object({
+        id: slug,
+        title: label,
+        auth: connectorAuth,
+        keyFields: array(catalogKeyField, { max: 16 }),
+      }),
+      { max: 32 },
+    ),
+  },
+  { parts: catalogParts },
+);
 export type CatalogPlugin = Infer<typeof catalogPlugin>;
 
 const clockTime = object({

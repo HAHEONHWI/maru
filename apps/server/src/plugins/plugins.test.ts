@@ -229,6 +229,7 @@ describe("plugins", () => {
         website: "https://www.notion.com",
         description: "Search, read, and write pages in a workspace.",
         recommended: true,
+        parts: [],
         skills: [{ name: "notion", description: "Work with Notion pages, databases, and comments." }],
         connectors: [{ id: "notion", title: "Notion", auth: "oauth", keyFields: [] }],
       },
@@ -334,6 +335,17 @@ describe("plugins", () => {
     ]);
     expect(() => readPlugin(make({ ...route, hosts: ["https://r2.example.com/"] }))).toThrow();
     expect(() => readPlugin(make({ ...route, hosts: [] }))).toThrow();
+  });
+
+  it("lists the parts an app declares and none for the others", () => {
+    const listed = catalogPlugins(open(), "").plugins;
+    expect(listed.find((plugin) => plugin.id === "icloud")?.parts).toEqual([
+      { id: "mail", title: "Mail", icon: "icloud-mail" },
+      { id: "calendar", title: "Calendar", icon: "icloud-calendar" },
+      { id: "reminders", title: "Reminders", icon: "icloud-reminders" },
+      { id: "contacts", title: "Contacts", icon: "icloud-contacts" },
+    ]);
+    expect(listed.find((plugin) => plugin.id === "notion")?.parts).toEqual([]);
   });
 
   it("hides Google's MCP connectors from the catalog while the switch is off", () => {

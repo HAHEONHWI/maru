@@ -1,10 +1,16 @@
 import { existsSync, lstatSync, readFileSync, type Stats } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { array, boolean, label, object, parse, pluginCategory, slug, string, type PluginCategory } from "@chaeyn/maru-protocol";
+import { array, boolean, catalogParts, label, object, parse, pluginCategory, slug, string, type PluginCategory } from "@chaeyn/maru-protocol";
 import { errorCode } from "../daemon/errors.js";
 import { MethodError } from "../protocol/errors.js";
 import { pluginIdentity } from "./read.js";
+
+export type CatalogPart = {
+  readonly id: string;
+  readonly title: string;
+  readonly icon: string;
+};
 
 export type CatalogEntry = {
   readonly id: string;
@@ -17,23 +23,27 @@ export type CatalogEntry = {
   readonly website: string;
   readonly description: string;
   readonly recommended: boolean;
+  readonly parts: readonly CatalogPart[];
   readonly dir: string;
 };
 
 const catalogFile = object({
   plugins: array(
-    object({
-      id: slug,
-      title: label,
-      summary: string({ min: 1, max: 500 }),
-      version: string({ min: 1, max: 64 }),
-      icon: string({ min: 1, max: 64 }),
-      category: pluginCategory,
-      developer: string({ min: 1, max: 200 }),
-      website: string({ min: 1, max: 2048 }),
-      description: string({ min: 1, max: 8000 }),
-      recommended: boolean,
-    }),
+    object(
+      {
+        id: slug,
+        title: label,
+        summary: string({ min: 1, max: 500 }),
+        version: string({ min: 1, max: 64 }),
+        icon: string({ min: 1, max: 64 }),
+        category: pluginCategory,
+        developer: string({ min: 1, max: 200 }),
+        website: string({ min: 1, max: 2048 }),
+        description: string({ min: 1, max: 8000 }),
+        recommended: boolean,
+      },
+      { parts: catalogParts },
+    ),
     { max: 200 },
   ),
 });
@@ -91,6 +101,7 @@ export function loadCatalog(root: string): CatalogEntry[] {
       website: entry.website,
       description: entry.description,
       recommended: entry.recommended,
+      parts: entry.parts ?? [],
       dir,
     });
   }
