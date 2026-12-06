@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from './assistant'
-import { mergeTeamThread, namedMembers, parseSaveTeamInput, teamSessionKey } from './teams'
+import {
+  mergeTeamThread,
+  namedMembers,
+  parseSaveTeamInput,
+  teamSessionKey,
+  teamTurnIds,
+  withoutTeamTurns,
+} from './teams'
 
 const ROSTER = [
   { id: 'lead', name: 'Lead' },
@@ -37,6 +44,7 @@ describe('namedMembers', () => {
 
 describe('mergeTeamThread', () => {
   const team = {
+    id: 'desk',
     sessionKey: teamSessionKey('lead', 'desk'),
     coordinatorId: 'lead',
     memberIds: ['lead', 'scout', 'data'],
@@ -87,6 +95,59 @@ describe('mergeTeamThread', () => {
       ['s2', 'scout', 's1'],
       ['d2', 'data', 's1'],
     ])
+  })
+
+  it('reads tagged member rows by team and keeps old untagged rows by name', () => {
+    const tag = (post: string, turn: string, conversation = 'desk') => ({
+      conversation,
+      post,
+      turn,
+    })
+    const thread = mergeTeamThread({
+      team,
+      members: ROSTER,
+      teamMessages: [row('p1', 'user', 'what now?', 5000)],
+      memberMessages: {
+        scout: [
+          row('s1', 'user', '@scout old question', 1000),
+          row('s2', 'assistant', 'Old answer.', 2000),
+          { ...row('s3', 'user', 'what now?', 5001), team: tag('p1', 'turn-1') },
+          { ...row('s4', 'assistant', 'Next is the review.', 6000), team: tag('p1', 'turn-1') },
+          { ...row('s5', 'assistant', 'Another team.', 6500), team: tag('p9', 'turn-9', 'other') },
+          row('s6', 'assistant', 'A private follow-up.', 7000),
+        ],
+      },
+    })
+    expect(thread.map((entry) => [entry.message.id, entry.speakerAgentId, entry.postId])).toEqual([
+      ['s1', null, 's1'],
+      ['s2', 'scout', 's1'],
+      ['p1', null, undefined],
+      ['s4', 'scout', 'p1'],
+    ])
+  })
+})
+
+describe('withoutTeamTurns', () => {
+  it('folds each team turn in a main chat into one line and keeps the rest', () => {
+    const tag = { conversation: 'desk', post: 'p1', turn: 'turn-1' }
+    const messages: Message[] = [
+      row('m1', 'user', 'hi', 1000),
+      { ...row('m2', 'user', 'what now?', 2000), team: tag },
+      { ...row('m3', 'assistant', 'Next is the review.', 3000), team: tag },
+      row('m4', 'assistant', 'hello', 4000),
+    ]
+    expect(withoutTeamTurns(messages)).toEqual([
+      messages[0],
+      { ...row('team-answer:p1', 'system', '', 2000), teamAnswer: tag },
+      messages[3],
+    ])
+    expect([...teamTurnIds(messages)]).toEqual(['turn-1'])
+  })
+
+  it('leaves rows from an older server alone', () => {
+    const messages = [row('m1', 'user', '@scout hi', 1000), row('m2', 'assistant', 'hi', 2000)]
+    expect(withoutTeamTurns(messages)).toEqual(messages)
+    expect(teamTurnIds(messages).size).toBe(0)
   })
 })
 

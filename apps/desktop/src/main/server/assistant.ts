@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { botDisplayName } from '../../shared/botDisplayName'
 import { nfc } from '../../shared/nfc'
+import { t } from '../../shared/i18n'
 import type {
   Attachment,
   Attempt,
@@ -154,6 +155,9 @@ export function toMessage(
     error: false,
     tool: null,
     ...(row.exchange ? { exchange: { id: row.exchange.id, bots: [...row.exchange.bots] } } : {}),
+    ...(row.team
+      ? { team: { conversation: row.team.conversation, post: row.team.post, turn: row.turn } }
+      : {}),
   }
   switch (row.kind) {
     case 'user':
@@ -957,6 +961,13 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           unconfirmed.delete(key)
           return { ok: true, runId: result.turn }
         } catch (error) {
+          if (
+            input.replyToId &&
+            error instanceof MaruServerCallError &&
+            error.code === 'not_found'
+          ) {
+            return { ok: false, error: t('chat.reply.targetGone') }
+          }
           if (!input.clientKey || !lostAnswer(error)) throw error
           unconfirmed.set(key, id)
           checkUnconfirmed()

@@ -60,6 +60,8 @@ import {
 import {
   isServerTeam,
   mergeTeamThread,
+  teamTurnIds,
+  withoutTeamTurns,
   type SaveTeamInput,
   type TeamResult,
 } from '../../shared/teams'
@@ -1202,7 +1204,7 @@ function groupTimelineFor(
   }
   const merged = isServerTeam(storedGroup)
     ? mergeTeamThread({
-        team: { sessionKey, coordinatorId, memberIds: memberIds ?? [] },
+        team: { id: groupId, sessionKey, coordinatorId, memberIds: memberIds ?? [] },
         members: state.index.agents.map((agent) => ({ id: agent.id, name: agent.name })),
         teamMessages: groupMessages,
         memberMessages,
@@ -1248,18 +1250,21 @@ function timelineFor(
   now: number,
 ): TimelineItem[] {
   const transcript = state.transcripts[sessionKey]
-  const delivered: TimelineEntry[] =
-    transcript?.status === 'ready'
-      ? transcript.messages.map((message) => ({ message, delivery: { state: 'delivered' } }))
-      : []
+  const messages = transcript?.status === 'ready' ? transcript.messages : []
+  const teamTurns = teamTurnIds(messages)
+  const delivered: TimelineEntry[] = withoutTeamTurns(messages).map((message) => ({
+    message,
+    delivery: { state: 'delivered' },
+  }))
+  const draft = selectActiveRun(state, sessionKey)
   return buildTimeline({
     entries: withoutQueued(
       [...delivered, ...(state.outbox[sessionKey] ?? [])],
       selectQueue(state, sessionKey),
     ),
     firstUnreadId: unreadId,
-    runs: selectSessionRuns(state, sessionKey),
-    draft: selectActiveRun(state, sessionKey),
+    runs: selectSessionRuns(state, sessionKey).filter((run) => !teamTurns.has(run.runId)),
+    draft: draft && teamTurns.has(draft.runId) ? null : draft,
     subagents: selectSubagents(state, sessionKey),
     now,
     group: null,

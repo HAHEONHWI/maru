@@ -1,7 +1,7 @@
 import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantPush, Message, Run } from '../../shared/assistant'
-import { createServerAssistant, type ServerAssistant } from './assistant'
+import { createServerAssistant, toMessage, type ServerAssistant } from './assistant'
 import { connectMaruServer, type MaruServerClient } from './client'
 import { FakeMaruServer } from './fake-server'
 
@@ -549,6 +549,43 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     const page = await h.chat.openSession(KEY)
     expect(page.messages.find((row) => row.id === 'id-1')?.replyTo).toEqual(quote)
     expect(page.messages.find((row) => row.id === 'q')?.replyTo).toBeUndefined()
+  })
+
+  it('says a quoted message is gone instead of the server error', async () => {
+    const h = await setup()
+    await h.chat.openSession(KEY)
+    const sent = await h.chat.send({
+      sessionKey: KEY,
+      text: 'Yes',
+      attachments: [],
+      replyToId: 'gone-message',
+    })
+    expect(sent).toEqual({
+      ok: false,
+      error: 'The message you replied to is gone. Remove the quote and send again.',
+    })
+  })
+
+  it('keeps the team of a row from a team turn, and reads an older server row without one', () => {
+    const row = {
+      id: 'm-1',
+      conversation: CONVERSATION,
+      seq: 3,
+      turn: 'turn-7',
+      createdAt: '2026-12-06T10:00:00Z',
+      replaced: false,
+      kind: 'assistant' as const,
+      text: 'Next is the review.',
+      post: 'reply' as const,
+      attachments: [],
+      model: null,
+    }
+    expect(toMessage({ ...row, team: { conversation: 'team-1', post: 'post-1' } })?.team).toEqual({
+      conversation: 'team-1',
+      post: 'post-1',
+      turn: 'turn-7',
+    })
+    expect(toMessage(row)?.team).toBeUndefined()
   })
 
   it('marks a running stop for timing and hides the server’s confirmation', async () => {

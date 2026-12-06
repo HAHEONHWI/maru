@@ -30,6 +30,7 @@ export const chat = defineMessages(
     'chat.empty.newChat': 'New chat',
     'chat.empty.newChatSubtitle': 'Start a new conversation. Drop files anywhere to attach them.',
     'chat.reply.fallbackSender': 'message',
+    'chat.reply.targetGone': 'The message you replied to is gone. Remove the quote and send again.',
     'chat.team.title': 'Team chat',
     'chat.team.serverHint':
       'The leader answers posts that name no bot. A named bot answers from its own chat.',
@@ -279,6 +280,7 @@ export const chat = defineMessages(
     'chat.event.subagentFinished': 'Subagent finished',
     'chat.event.team': 'team',
     'chat.event.fromTeam': 'from team {name}',
+    'chat.event.answeredInTeam': 'Answered in {name}',
     'chat.event.messageFrom': 'Message from {name}',
     'chat.event.waiting': 'Waiting · #{position} in line',
     'chat.event.backgroundTaskFinished': 'Background task finished',
@@ -385,6 +387,7 @@ export const chat = defineMessages(
     'chat.empty.newChatSubtitle':
       '새 대화를 시작하세요. 파일을 아무 곳에나 끌어다 놓으면 첨부돼요.',
     'chat.reply.fallbackSender': '메시지',
+    'chat.reply.targetGone': '답장한 메시지가 없어졌어요. 인용을 지우고 다시 보내세요.',
     'chat.team.title': '팀 채팅',
     'chat.team.serverHint':
       '봇을 지정하지 않은 글에는 리더가 답해요. 이름을 부른 봇은 자기 채팅에서 답해요.',
@@ -627,6 +630,7 @@ export const chat = defineMessages(
     'chat.event.subagentFinished': '서브에이전트 완료',
     'chat.event.team': '팀',
     'chat.event.fromTeam': '팀 {name}에서',
+    'chat.event.answeredInTeam': '{name}에서 답함',
     'chat.event.messageFrom': '{name}의 메시지',
     'chat.event.waiting': '대기 중 · {position}번째',
     'chat.event.backgroundTaskFinished': '백그라운드 작업 완료',

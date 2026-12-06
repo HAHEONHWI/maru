@@ -15,7 +15,7 @@ export const EMPTY_ARTIFACT_VERSIONS: ArtifactVersions = new Map()
 export type MessageActions = {
   senderName(message: Message): string
   speakerAgentId?(message: Message): string | null
-  reply(message: Message): void
+  reply(message: Message, sender?: string): void
   edit(message: Message): void
   regenerate(message: Message): void
   resend?(message: Message): void

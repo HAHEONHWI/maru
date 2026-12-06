@@ -311,6 +311,8 @@ export type Message = {
   run?: RunCard
   secret?: SecretCard
   exchange?: BotExchange
+  team?: TeamPostRef
+  teamAnswer?: TeamPostRef
   handoff?: { bot: string; name: string; brief: string; conversation: string }
   handoffReply?: { bot: string; name: string; conversation: string }
   handoffInbound?: boolean
@@ -318,6 +320,8 @@ export type Message = {
   soul?: SoulEvent
   route?: HandoffRoute
 }
+
+export type TeamPostRef = { conversation: string; post: string; turn: string | null }
 
 export type BotExchange = {
   id: string
@@ -329,6 +333,7 @@ export function firstUnreadAfterSeq(messages: readonly Message[], readSeq: numbe
     (message) =>
       message.role === 'assistant' &&
       message.exchange === undefined &&
+      message.team === undefined &&
       message.seq !== undefined &&
       message.seq > readSeq,
   )
