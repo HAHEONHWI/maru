@@ -769,17 +769,25 @@ html:lang(ko)
 }
 
 .pinned-bot-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  --pinned-bot-cols: 2;
+
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-1);
 }
 
 .sidebar[data-roster-layout='wide'] .pinned-bot-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  --pinned-bot-cols: 3;
+}
+
+.pinned-bot-grid[data-full='true'] {
+  justify-content: space-evenly;
 }
 
 .pinned-bot-item {
   position: relative;
+  flex: 0 0 calc((100% - (var(--pinned-bot-cols) - 1) * var(--space-1)) / var(--pinned-bot-cols));
   min-width: 0;
 }
 

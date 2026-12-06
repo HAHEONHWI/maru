@@ -461,9 +461,12 @@ describe('Sidebar roster', () => {
     }
   })
 
-  it.each([220, 272])(
-    'shows pinned avatars in a responsive grid at the top of the roster at %ipx',
-    async (width) => {
+  it.each([
+    { width: 220, expectedFull: 'true', expectedJustify: 'space-evenly' },
+    { width: 272, expectedFull: null, expectedJustify: 'center' },
+  ])(
+    'shows pinned avatars in a responsive flex grid at the top of the roster at $width px',
+    async ({ width, expectedFull, expectedJustify }) => {
       const style = document.createElement('style')
       style.textContent = readFileSync(join(__dirname, 'panel.css'), 'utf8')
       document.head.append(style)
@@ -473,7 +476,11 @@ describe('Sidebar roster', () => {
         const roster = screen.getByRole('navigation', { name: 'Bots' })
         const pinned = within(roster).getByRole('group', { name: 'Pinned bots' })
         expect(roster.firstElementChild).toBe(pinned)
-        expect(getComputedStyle(pinned).display).toBe('grid')
+        expect(pinned.getAttribute('data-full')).toBe(expectedFull)
+        const computed = getComputedStyle(pinned)
+        expect(computed.display).toBe('flex')
+        expect(computed.flexWrap).toBe('wrap')
+        expect(computed.justifyContent).toBe(expectedJustify)
 
         const rows = pinned.querySelectorAll('.pinned-bot-row')
         expect(
@@ -490,6 +497,135 @@ describe('Sidebar roster', () => {
       } finally {
         style.remove()
       }
+    },
+  )
+
+  it.each([
+    {
+      layout: 'medium',
+      width: 220,
+      collapsed: false,
+      count: 1,
+      className: 'pinned-bot-grid',
+      full: null,
+    },
+    {
+      layout: 'medium',
+      width: 220,
+      collapsed: false,
+      count: 2,
+      className: 'pinned-bot-grid',
+      full: 'true',
+    },
+    {
+      layout: 'medium',
+      width: 220,
+      collapsed: false,
+      count: 3,
+      className: 'pinned-bot-grid',
+      full: null,
+    },
+    {
+      layout: 'medium',
+      width: 220,
+      collapsed: false,
+      count: 4,
+      className: 'pinned-bot-grid',
+      full: 'true',
+    },
+    {
+      layout: 'medium',
+      width: 220,
+      collapsed: false,
+      count: 5,
+      className: 'pinned-bot-grid',
+      full: null,
+    },
+    {
+      layout: 'wide',
+      width: 272,
+      collapsed: false,
+      count: 1,
+      className: 'pinned-bot-grid',
+      full: null,
+    },
+    {
+      layout: 'wide',
+      width: 272,
+      collapsed: false,
+      count: 2,
+      className: 'pinned-bot-grid',
+      full: null,
+    },
+    {
+      layout: 'wide',
+      width: 272,
+      collapsed: false,
+      count: 3,
+      className: 'pinned-bot-grid',
+      full: 'true',
+    },
+    {
+      layout: 'wide',
+      width: 272,
+      collapsed: false,
+      count: 4,
+      className: 'pinned-bot-grid',
+      full: null,
+    },
+    {
+      layout: 'wide',
+      width: 272,
+      collapsed: false,
+      count: 5,
+      className: 'pinned-bot-grid',
+      full: null,
+    },
+    {
+      layout: 'wide',
+      width: 272,
+      collapsed: false,
+      count: 6,
+      className: 'pinned-bot-grid',
+      full: 'true',
+    },
+    {
+      layout: 'rail',
+      width: 272,
+      collapsed: true,
+      count: 2,
+      className: 'bot-rail-stack',
+      full: null,
+    },
+    {
+      layout: 'rail',
+      width: 272,
+      collapsed: true,
+      count: 3,
+      className: 'bot-rail-stack',
+      full: null,
+    },
+  ])(
+    'sets pinned container class and data-full for $count pins in $layout layout',
+    async ({ width, collapsed, count, className, full }) => {
+      const agents = [
+        ...index.agents,
+        agent('pin-4', { name: 'Pin 4' }),
+        agent('pin-5', { name: 'Pin 5' }),
+        agent('pin-6', { name: 'Pin 6' }),
+      ]
+      savePinnedBots(agents.slice(0, count).map((row) => row.id))
+      await renderSidebar({
+        width,
+        collapsed,
+        index: {
+          ...index,
+          agents,
+        },
+      })
+      const pinned = screen.getByRole('group', { name: 'Pinned bots' })
+      expect(pinned.className).toBe(className)
+      expect(pinned.getAttribute('data-full')).toBe(full)
     },
   )
 

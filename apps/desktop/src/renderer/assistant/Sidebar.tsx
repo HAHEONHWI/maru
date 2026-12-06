@@ -1334,6 +1334,11 @@ export function Sidebar({
         {pinned.length > 0 && (
           <div
             className={layout === 'rail' ? 'bot-rail-stack' : 'pinned-bot-grid'}
+            data-full={
+              layout !== 'rail' && pinned.length % (layout === 'wide' ? 3 : 2) === 0
+                ? 'true'
+                : undefined
+            }
             role="group"
             aria-label={t('sidebar.pinnedBots')}
           >
