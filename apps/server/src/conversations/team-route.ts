@@ -1,0 +1,398 @@
+import type { DatabaseSync } from "node:sqlite";
+import { choice, noul, TypeSafeClient, type JsonValue, type Questions } from "@typesafe-ai/sdk";
+import type { Params, Result, TeamPostRole, TeamRoute } from "@chaeyn/maru-protocol";
+import { parse, teamRoute } from "@chaeyn/maru-protocol";
+import { providerAccountFor } from "../accounts/accounts.js";
+import { readTurnSources } from "../bots/files.js";
+import { soulScope } from "../bots/soul.js";
+import { appendEvent, withTransaction } from "../db/database.js";
+import { text, textOrNull } from "../db/rows.js";
+import { chainFor, entrySkipReason } from "../loop/fallback.js";
+import { deliverTeamAnswer, launchHeld, sendConversation, type LoopHost, type TeamSendDecision } from "../loop/engine.js";
+import { MethodError } from "../protocol/errors.js";
+import type { AgentToolResult, ModelTool } from "../providers/index.js";
+import { rulesRoles, seatOf, teamPostFacts, type TeamAssignment, type TeamPostFacts } from "./teams.js";
+
+export const JEV_TIMEOUT_MS = 3000;
+export const LEADER_TIMEOUT_MS = 8000;
+export const ANSWER_THRESHOLD = 0.6;
+export const ROLE_THRESHOLD = 0.5;
+export const ROLE_CAP = 3;
+export const TYPESAFE_SECRET = "typesafe";
+const RECENT_LIMIT = 12;
+const LINE_LIMIT = 300;
+const POST_LIMIT = 2000;
+const SCOPE_LIMIT = 600;
+const NONE = "none";
+
+export interface RouteMember {
+  readonly id: string;
+  readonly name: string;
+  readonly scope: string;
+}
+
+export interface RouteLine {
+  readonly author: string;
+  readonly text: string;
+}
+
+export interface TeamRouteInput {
+  readonly post: string;
+  readonly leader: string;
+  readonly members: readonly RouteMember[];
+  readonly named: readonly string[];
+  readonly quotedAuthor: string | null;
+  readonly recent: readonly RouteLine[];
+}
+
+export interface PickedRoles {
+  readonly answer: string | null;
+  readonly work: readonly string[];
+  readonly read: readonly string[];
+}
+
+export interface JevAnswer {
+  readonly choice?: string;
+  readonly probabilities?: Readonly<Record<string, number>>;
+  readonly noul?: number;
+}
+
+export type JevState = { readonly [key: string]: JsonValue };
+
+export interface JevClient {
+  ask(state: JevState, questions: Questions, signal: AbortSignal): Promise<Readonly<Record<string, JevAnswer>>>;
+}
+
+export type JevFactory = (key: string, host: LoopHost) => JevClient;
+export type LeaderRouter = (host: LoopHost, teamId: string, input: TeamRouteInput, signal: AbortSignal) => Promise<PickedRoles | null>;
+
+const typesafeClient: JevFactory = (key, host) => {
+  const client = new TypeSafeClient({ apiKey: key, fetch: host.fetch, timeout: JEV_TIMEOUT_MS, retry: { maxRetries: 0 }, logLevel: "off" });
+  return {
+    async ask(state, questions, signal) {
+      const result = await client.systemOne({ state, questions }, { signal });
+      return result.answers as Readonly<Record<string, JevAnswer>>;
+    },
+  };
+};
+
+let jevFactory: JevFactory = typesafeClient;
+let leaderRouter: LeaderRouter = askLeader;
+const queues = new WeakMap<DatabaseSync, Map<string, Promise<unknown>>>();
+const inflight = new WeakMap<DatabaseSync, Map<string, Promise<Result<"conversation.send">>>>();
+
+export function setTeamRouters(next: { readonly jev?: JevFactory | null; readonly leader?: LeaderRouter | null }): void {
+  if (next.jev !== undefined) jevFactory = next.jev ?? typesafeClient;
+  if (next.leader !== undefined) leaderRouter = next.leader ?? askLeader;
+}
+
+export async function sendPost(host: LoopHost, params: Params<"conversation.send">): Promise<Result<"conversation.send">> {
+  const row = host.db.prepare("SELECT kind FROM conversations WHERE id = ?").get(params.conversation);
+  if (row === undefined || text(row, "kind") !== "team" || stored(host.db, params.id)) return sendConversation(host, params);
+  const posts = mapFor(inflight, host.db);
+  const running = posts.get(params.id);
+  if (running !== undefined) return running;
+  const work = inOrder(host.db, params.conversation, async () => {
+    if (stored(host.db, params.id)) return sendConversation(host, params);
+    const facts = teamPostFacts(host.db, params.conversation, params.text, params.replyTo);
+    const decision = await decideTeamRoute(host, params.conversation, routeInput(host, params.conversation, facts, params.text), facts);
+    return sendConversation(host, params, decision);
+  });
+  posts.set(params.id, work);
+  try {
+    return await work;
+  } finally {
+    posts.delete(params.id);
+  }
+}
+
+export async function decideTeamRoute(host: LoopHost, teamId: string, input: TeamRouteInput, facts: TeamPostFacts): Promise<TeamSendDecision> {
+  const jev = await askJev(host, input);
+  const fromJev = jev === null ? null : finish(jev, input);
+  if (fromJev !== null) return { backend: "jev", roles: fromJev };
+  const leader = await withTimeout(LEADER_TIMEOUT_MS, (signal) => leaderRouter(host, teamId, input, signal));
+  const fromLeader = leader === null ? null : finish(leader, input);
+  if (fromLeader !== null) return { backend: "leader", roles: fromLeader };
+  return { backend: "rules", roles: rulesRoles(facts) };
+}
+
+export function finish(picked: PickedRoles, input: TeamRouteInput): TeamAssignment[] | null {
+  const ids = input.members.map((member) => member.id);
+  const live = new Set(ids);
+  const roles = new Map<string, TeamPostRole>();
+  if (picked.answer !== null && live.has(picked.answer)) roles.set(picked.answer, "answer");
+  for (const bot of input.named) if (live.has(bot)) roles.set(bot, "answer");
+  const capped = (wanted: readonly string[]): string[] =>
+    ids.filter((bot) => wanted.includes(bot) && !roles.has(bot)).slice(0, ROLE_CAP);
+  for (const bot of capped(picked.work)) roles.set(bot, "work");
+  for (const bot of capped(picked.read)) roles.set(bot, "read");
+  if (roles.size === 0) return null;
+  const order: Record<TeamPostRole, number> = { answer: 0, work: 1, read: 2 };
+  return ids
+    .filter((bot) => roles.has(bot))
+    .map((bot) => ({ bot, role: roles.get(bot) as TeamPostRole }))
+    .sort((left, right) => order[left.role] - order[right.role]);
+}
+
+async function askJev(host: LoopHost, input: TeamRouteInput): Promise<PickedRoles | null> {
+  const key = await host.secrets.get(TYPESAFE_SECRET).catch(() => null);
+  if (key === null || key.length === 0) return null;
+  return withTimeout(JEV_TIMEOUT_MS, async (signal) => {
+    const client = jevFactory(key, host);
+    const answers = await client.ask(jevState(input), jevQuestions(input), signal);
+    return readJev(answers, input);
+  });
+}
+
+export function jevState(input: TeamRouteInput): JevState {
+  return {
+    post: input.post,
+    thread: input.recent.map((line) => ({ author: line.author, text: line.text })),
+    named: input.named.map((bot) => nameOf(input, bot)),
+    quoted: input.quotedAuthor === null ? null : nameOf(input, input.quotedAuthor),
+    members: input.members.map((member, index) => ({ key: `m${String(index)}`, name: member.name, scope: member.scope })),
+  };
+}
+
+export function jevQuestions(input: TeamRouteInput): Questions {
+  const options: Record<string, string> = {};
+  input.members.forEach((member, index) => {
+    options[`m${String(index)}`] = member.name;
+  });
+  options[NONE] = "No member should answer";
+  const questions: Questions = {
+    answerer: choice("Which member should answer this post in the thread, given who the person has been talking to?", options),
+  };
+  input.members.forEach((member, index) => {
+    questions[`read_${String(index)}`] = noul(`Should ${member.name} read this post as context without answering?`);
+    questions[`work_${String(index)}`] = noul(`Should ${member.name} start or continue work from this post?`);
+  });
+  return questions;
+}
+
+function readJev(answers: Readonly<Record<string, JevAnswer>>, input: TeamRouteInput): PickedRoles | null {
+  const picked = answers["answerer"];
+  const label = picked?.choice;
+  if (label === undefined) return null;
+  const sure = (picked?.probabilities?.[label] ?? 0) >= ANSWER_THRESHOLD;
+  if (!sure) return null;
+  const answer = label === NONE ? null : (input.members[Number(label.slice(1))]?.id ?? null);
+  if (label !== NONE && answer === null) return null;
+  const yes = (name: string): boolean => (answers[name]?.noul ?? 0) >= ROLE_THRESHOLD;
+  const work = input.members.filter((_, index) => yes(`work_${String(index)}`)).map((member) => member.id);
+  const read = input.members.filter((_, index) => yes(`read_${String(index)}`)).map((member) => member.id);
+  return { answer, work, read };
+}
+
+export const TEAM_ROUTE_TOOL: ModelTool = {
+  name: "team_route",
+  description: "Say which team members answer, work on, or only read the person's latest post.",
+  parameters: {
+    type: "object",
+    properties: {
+      answer: { type: ["string", "null"], description: "The id of the one member who replies in the thread, or null for none." },
+      work: { type: "array", items: { type: "string" }, description: "Ids of members who start or continue a task from the post." },
+      read: { type: "array", items: { type: "string" }, description: "Ids of members who only need the post as context." },
+    },
+    required: ["answer", "work", "read"],
+    additionalProperties: false,
+  },
+};
+
+const LEADER_SYSTEM = [
+  "You lead a team of bots in a group chat with one person. Decide who handles the person's latest post.",
+  "Read the thread: the member the person has been talking to usually answers a follow-up, even when the post names nobody.",
+  "A member the person named answers unless the person clearly addressed someone else. A quoted message's author is a hint, not a rule.",
+  "Usually one member answers. Add a worker only when the post asks that member to do something, and a reader only when the post changes what that member must know.",
+  "Call the team_route tool once with member ids. Do not write anything else.",
+].join("\n");
+
+export function leaderPrompt(input: TeamRouteInput): string {
+  const members = input.members.map((member) => `- ${member.name} (id ${member.id})${member.id === input.leader ? " — leader" : ""}\n${indent(member.scope)}`);
+  const thread = input.recent.map((line) => `${line.author}: ${line.text}`);
+  return [
+    "Members:",
+    ...members,
+    "",
+    "Recent thread, oldest first:",
+    ...(thread.length === 0 ? ["(empty)"] : thread),
+    "",
+    `Named in the post: ${input.named.length === 0 ? "nobody" : input.named.map((bot) => nameOf(input, bot)).join(", ")}`,
+    `Replying to a message by: ${input.quotedAuthor === null ? "nobody" : nameOf(input, input.quotedAuthor)}`,
+    "",
+    "Latest post:",
+    input.post,
+  ].join("\n");
+}
+
+async function askLeader(host: LoopHost, teamId: string, input: TeamRouteInput, signal: AbortSignal): Promise<PickedRoles | null> {
+  const now = host.now();
+  const entry = chainFor(host.db, teamId).find((item) => entrySkipReason(host.db, item, now) === null);
+  if (entry === undefined) return null;
+  const load = host.loadProvider ?? ((db, secrets, account) => providerAccountFor(db, secrets, account, { fetch: host.fetch, now }));
+  const loaded = await load(host.db, host.secrets, entry.account);
+  let called: string | null = null;
+  const runTool = (call: { readonly name: string; readonly arguments: unknown }): Promise<AgentToolResult> => {
+    if (call.name === TEAM_ROUTE_TOOL.name && called === null) called = JSON.stringify(call.arguments);
+    return Promise.resolve({ text: "routed", isError: false });
+  };
+  for await (const event of loaded.provider.stream(
+    {
+      model: entry.model,
+      system: LEADER_SYSTEM,
+      messages: [{ role: "user", text: leaderPrompt(input) }],
+      tools: [TEAM_ROUTE_TOOL],
+      maxTokens: 400,
+      signal,
+    },
+    loaded.account,
+    { fetch: host.fetch, runTool },
+  )) {
+    if (signal.aborted) return null;
+    if (event.type === "tool_call" && event.call.name === TEAM_ROUTE_TOOL.name && called === null) called = event.call.arguments;
+  }
+  return called === null ? null : parsePicked(called);
+}
+
+export function parsePicked(raw: string): PickedRoles | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const ids = (list: unknown): string[] | null =>
+    Array.isArray(list) && list.every((item) => typeof item === "string") ? list : null;
+  const answer = record["answer"];
+  const work = ids(record["work"] ?? []);
+  const read = ids(record["read"] ?? []);
+  if ((answer !== null && typeof answer !== "string") || work === null || read === null) return null;
+  return { answer: answer ?? null, work, read };
+}
+
+function routeInput(host: LoopHost, teamId: string, facts: TeamPostFacts, post: string): TeamRouteInput {
+  return {
+    post: clip(post, POST_LIMIT),
+    leader: facts.leader,
+    members: facts.roster.map((member) => ({ id: member.id, name: member.name, scope: scopeOf(host, member.id, member.name) })),
+    named: facts.named,
+    quotedAuthor: facts.author?.botId ?? null,
+    recent: recentLines(host.db, teamId),
+  };
+}
+
+function scopeOf(host: LoopHost, botId: string, name: string): string {
+  if (host.dataDir === undefined) return name;
+  const instructions = readTurnSources(host.dataDir, botId).instructions;
+  return clip(soulScope(host.dataDir, botId, name, instructions), SCOPE_LIMIT);
+}
+
+function recentLines(db: DatabaseSync, teamId: string): RouteLine[] {
+  return db
+    .prepare(
+      `SELECT messages.text AS text, messages.kind AS kind, bots.name AS author FROM messages
+       JOIN conversations ON conversations.id = messages.conversation_id
+       LEFT JOIN bots ON bots.id = messages.author_bot_id
+       WHERE messages.replaced_by IS NULL
+         AND ((messages.conversation_id = ? AND messages.kind IN ('user', 'assistant'))
+           OR (conversations.kind = 'seat' AND conversations.team_id = ? AND messages.kind = 'assistant'))
+       ORDER BY messages.created_at DESC, messages.seq DESC
+       LIMIT ?`,
+    )
+    .all(teamId, teamId, RECENT_LIMIT)
+    .reverse()
+    .map((row) => ({
+      author: text(row, "kind") === "user" ? "person" : (textOrNull(row, "author") ?? "a bot"),
+      text: clip(textOrNull(row, "text") ?? "", LINE_LIMIT),
+    }));
+}
+
+export function rerouteTeamPost(host: LoopHost, params: Params<"team.reroute">): TeamRoute {
+  const result = withTransaction(host.db, () => {
+    const row = host.db
+      .prepare("SELECT conversation_id, text, data FROM messages WHERE id = ? AND kind = 'user'")
+      .get(params.post);
+    if (row === undefined) throw new MethodError("not_found", `no team post ${params.post}`);
+    const data = JSON.parse(text(row, "data")) as Record<string, unknown>;
+    const parsed = parse(teamRoute, data["teamRoute"]);
+    if (!parsed.ok) throw new MethodError("not_found", `message ${params.post} is not a routed team post`);
+    const route = parsed.value;
+    const teamId = text(row, "conversation_id");
+    const facts = teamPostFacts(host.db, teamId, text(row, "text"), undefined);
+    if (!facts.roster.some((member) => member.id === params.bot)) {
+      throw new MethodError("invalid_params", `${params.bot} is not a member of this team`);
+    }
+    if (route.roles.some((item) => item.bot === params.bot && item.role === "answer")) return { route, launches: [] as string[] };
+    const now = host.now().toISOString();
+    const roles = [
+      { bot: params.bot, role: "answer" as const },
+      ...route.roles.filter((item) => item.bot !== params.bot).map((item) => (item.role === "answer" ? { ...item, role: "read" as const } : item)),
+    ];
+    const next: TeamRoute = { ...route, roles, corrections: [...(route.corrections ?? []), { bot: params.bot, at: now }] };
+    host.db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(JSON.stringify({ ...data, teamRoute: next }), params.post);
+    appendEvent(host.db, { type: "message", ref: params.post, createdAt: now });
+    const seat = seatOf(host.db, teamId, params.bot, now);
+    return { route: next, launches: deliverTeamAnswer(host, { conversationId: seat, team: { conversation: teamId, post: params.post }, text: text(row, "text") }) };
+  });
+  for (const turnId of result.launches) launchHeld(host, turnId);
+  host.hub.flush();
+  return result.route;
+}
+
+function stored(db: DatabaseSync, messageId: string): boolean {
+  return db.prepare("SELECT 1 FROM messages WHERE id = ?").get(messageId) !== undefined;
+}
+
+function inOrder<T>(db: DatabaseSync, key: string, work: () => Promise<T>): Promise<T> {
+  const chains = mapFor(queues, db);
+  const previous = chains.get(key) ?? Promise.resolve();
+  const next = previous.then(work, work);
+  const settled = next.catch(() => undefined);
+  chains.set(key, settled);
+  void settled.then(() => {
+    if (chains.get(key) === settled) chains.delete(key);
+  });
+  return next;
+}
+
+function mapFor<V>(map: WeakMap<DatabaseSync, Map<string, V>>, db: DatabaseSync): Map<string, V> {
+  const found = map.get(db);
+  if (found !== undefined) return found;
+  const created = new Map<string, V>();
+  map.set(db, created);
+  return created;
+}
+
+async function withTimeout<T>(ms: number, work: (signal: AbortSignal) => Promise<T | null>): Promise<T | null> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(null);
+    }, ms);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([work(controller.signal).catch(() => null), expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function nameOf(input: TeamRouteInput, botId: string): string {
+  return input.members.find((member) => member.id === botId)?.name ?? botId;
+}
+
+function clip(value: string, limit: number): string {
+  return value.length <= limit ? value : `${value.slice(0, limit)}…`;
+}
+
+function indent(value: string): string {
+  return value
+    .split("\n")
+    .map((line) => `  ${line}`)
+    .join("\n");
+}

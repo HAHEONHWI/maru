@@ -337,6 +337,7 @@ function answering(captured: ModelRequest[], names: readonly (readonly [string, 
     wire: "messages",
     models: () => Promise.resolve({ models: [], builtIn: false }),
     stream(request) {
+      if (request.tools?.some((tool) => tool.name === "team_route") === true) return events(reply("no route"));
       captured.push(request);
       const system = request.system ?? "";
       const named = names.find(([, name]) => system.includes(`# ${name}`));

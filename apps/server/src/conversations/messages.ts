@@ -22,6 +22,8 @@ import {
   secretCard,
   soulEvent,
   teamTag,
+  teamRoute,
+  type TeamRoute,
   type Message,
   type Schema,
   type Turn,
@@ -303,6 +305,7 @@ function toMessage(row: Row): Message {
         text: body,
         attachments: attachmentsOf(data["attachments"]),
         ...(replyTo === null ? {} : { replyTo }),
+        ...(parse(teamRoute, data["teamRoute"]).ok ? { teamRoute: data["teamRoute"] as TeamRoute } : {}),
       };
       break;
     }

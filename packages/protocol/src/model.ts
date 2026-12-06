@@ -414,8 +414,23 @@ export const exchange = object({
 });
 export type Exchange = Infer<typeof exchange>;
 
-export const teamTag = object({ conversation: id, post: id });
+export const TEAM_POST_ROLES = ["answer", "work", "read"] as const;
+export type TeamPostRole = (typeof TEAM_POST_ROLES)[number];
+export const TEAM_ROUTE_BACKENDS = ["jev", "leader", "rules"] as const;
+export type TeamRouteBackend = (typeof TEAM_ROUTE_BACKENDS)[number];
+
+export const teamTag = object({ conversation: id, post: id }, { role: oneOf(TEAM_POST_ROLES) });
 export type TeamTag = Infer<typeof teamTag>;
+
+export const teamRoute = object(
+  {
+    backend: oneOf(TEAM_ROUTE_BACKENDS),
+    roles: array(object({ bot: id, role: oneOf(TEAM_POST_ROLES) }), { max: 6 }),
+    done: array(id, { max: 6 }),
+  },
+  { corrections: array(object({ bot: id, at: timestamp }), { max: 50 }) },
+);
+export type TeamRoute = Infer<typeof teamRoute>;
 
 export const handoffBrief = object({ bot: id, name: label, conversation: id }, { brief: text });
 export type HandoffBrief = Infer<typeof handoffBrief>;
@@ -483,7 +498,7 @@ export const soulEvent = object({ bot: id, change: id, section: soulSection, sta
 export type SoulEvent = Infer<typeof soulEvent>;
 
 export const message = tagged("kind", {
-  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange, team: teamTag }),
+  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange, team: teamTag, teamRoute }),
   assistant: object(
     {
       ...messageCommon,

@@ -43,6 +43,7 @@
     "@lezer/markdown": "^1.8.1",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
+    "@typesafe-ai/sdk": "0.7.0",
     "node-pty": "1.1.0",
     "ws": "8.23.0",
     "yaml": "2.9.1",

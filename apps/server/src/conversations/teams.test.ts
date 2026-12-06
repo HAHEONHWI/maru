@@ -608,6 +608,7 @@ function provider(captured: ModelRequest[]): Provider {
     wire: "messages",
     models: () => Promise.resolve({ models: [], builtIn: false }),
     stream(request) {
+      if (request.tools?.some((tool) => tool.name === "team_route") === true) return events(reply("no route"));
       captured.push(request);
       return events(reply("ok"));
     },

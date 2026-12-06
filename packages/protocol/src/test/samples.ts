@@ -1064,6 +1064,20 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [sampleTeam],
   },
   "team.delete": { params: [{ id: "conv-team", key: "k-team-rm" }], result: [{}] },
+  "team.reroute": {
+    params: [{ post: "msg-1", bot: "scout", key: "k-reroute" }],
+    result: [
+      {
+        backend: "jev",
+        roles: [
+          { bot: "scout", role: "answer" },
+          { bot: "lead", role: "read" },
+        ],
+        done: ["lead"],
+        corrections: [{ bot: "scout", at: "2026-12-06T10:00:00.000Z" }],
+      },
+    ],
+  },
   "message.react": {
     params: [{ message: "msg-reply", emoji: "👍", key: "k-10" }, { message: "msg-reply", emoji: "👍", key: "k-11", remove: true }],
     result: [{}],

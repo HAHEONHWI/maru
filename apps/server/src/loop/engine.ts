@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Attempt, ChainEntry, Params, Result, TeamTag } from "@chaeyn/maru-protocol";
+import type { Attempt, ChainEntry, Params, Result, TeamRoute, TeamRouteBackend, TeamTag } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor, renewRejectedChatGpt } from "../accounts/accounts.js";
 import { recordSpend } from "../accounts/spend.js";
@@ -24,7 +24,7 @@ import {
 import { cancelWaiting, isWaitingOnTerminal } from "../exec/registry.js";
 import { applyOnce, clearTurnRead, listQueue, noteQueueMoved, noteTurnRead, requireQueued } from "../conversations/queue.js";
 import { attachReactionLines, userReactionLines } from "../conversations/reactions.js";
-import { sendRoute } from "../conversations/teams.js";
+import { rulesRoles, teamPlan, teamPostFacts, type TeamAssignment } from "../conversations/teams.js";
 import { recordTurnUsage } from "../conversations/turn-usage.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
@@ -63,7 +63,17 @@ import type { VaultHost } from "../vault/host.js";
 import { inBackground, proposeFromHistory } from "../bots/soul-fast.js";
 import { attachRecall } from "../memory/attach.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
-import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary, WORKER_TURN_NOTE } from "./context.js";
+import {
+  BOT_TURN_NOTE,
+  composeSystem,
+  contextFor,
+  ROUTINE_DELIVERY_NOTE,
+  TEAM_FLAG,
+  TEAM_READ_NOTE,
+  TEAM_WORK_NOTE,
+  withSummary,
+  WORKER_TURN_NOTE,
+} from "./context.js";
 import { quietAnswer } from "./quiet-answer.js";
 import { estimateTokens } from "./tokens.js";
 import { STEP_LIMIT_NOTE } from "./step-limit.js";
@@ -277,25 +287,31 @@ const retryKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const editKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const KEY_LIMIT = 256;
 
-export function sendConversation(host: LoopHost, params: Params<"conversation.send">): Result<"conversation.send"> {
+export interface TeamSendDecision {
+  readonly backend: TeamRouteBackend;
+  readonly roles: readonly TeamAssignment[];
+}
+
+export function sendConversation(
+  host: LoopHost,
+  params: Params<"conversation.send">,
+  decision?: TeamSendDecision,
+): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
     const conversation = requireConversation(host.db, params.conversation);
-    const route = sendRoute(host.db, params.conversation, conversation.kind, params.text, params.replyTo, nowIso(host));
+    const team = conversation.kind === "team";
     const existing = host.db.prepare("SELECT conversation_id, turn_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
-      const home = route.kind === "team" ? route.team : route.conversationId;
-      if (text(existing, "conversation_id") !== home) {
+      if (text(existing, "conversation_id") !== params.conversation) {
         throw new MethodError("conflict", "that message id belongs to another conversation");
       }
-      const turnId = route.kind === "team" ? firstTeamTurn(host.db, params.id) : textOrNull(existing, "turn_id");
+      const turnId = textOrNull(existing, "turn_id") ?? (team ? firstTeamTurn(host.db, params.id) : null);
       if (turnId === null) throw new MethodError("conflict", "this message has no turn");
       return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[], answered: [] as string[], fresh: false };
     }
-    const deliveries: Delivery[] =
-      route.kind === "team"
-        ? route.deliveries.map((delivery) => ({ ...delivery, messageId: randomUUID(), team: { conversation: route.team, post: params.id } }))
-        : [{ conversationId: route.conversationId, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null }];
-    if (route.kind === "team") storeTeamPost(host, params, route.team, route.replyToMember);
+    const deliveries: Delivery[] = team
+      ? teamDeliveries(host, params, decision)
+      : [{ conversationId: params.conversation, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null }];
     const interrupted: string[] = [];
     const launches: string[] = [];
     const answered: string[] = [];
@@ -305,7 +321,7 @@ export function sendConversation(host: LoopHost, params: Params<"conversation.se
       interrupted.push(...stored.interrupted);
       launches.push(...stored.launches);
       if (stored.answered) answered.push(delivery.conversationId);
-      if (first === undefined) first = { messageId: route.kind === "team" ? params.id : stored.messageId, turnId: stored.turnId };
+      if (first === undefined) first = { messageId: team ? params.id : stored.messageId, turnId: stored.turnId };
     }
     if (first === undefined) throw new MethodError("not_found", "no conversation for the named bot");
     return { messageId: first.messageId, turnId: first.turnId, launches, interrupted, answered, fresh: true };
@@ -357,6 +373,7 @@ interface Delivery {
   readonly text: string;
   readonly replyTo: string | undefined;
   readonly team: TeamTag | null;
+  readonly post?: TeamSendDecision;
 }
 
 function storeUserSend(
@@ -386,6 +403,7 @@ function storeUserSend(
     data: {
       attachments: bindAttachments(host.db, conversationId, params.attachments ?? []),
       ...(sent.replyTo === undefined ? {} : { replyTo: sent.replyTo }),
+      ...(delivery.post === undefined ? {} : { teamRoute: teamRouteData(delivery.post) }),
     },
     createdAt: nowIso(host),
     unread: false,
@@ -398,7 +416,41 @@ function storeUserSend(
   return { messageId, turnId, launches: queued || answered ? [] : [turnId], interrupted, answered };
 }
 
-function storeTeamPost(host: LoopHost, params: Params<"conversation.send">, teamId: string, replyToMember: boolean): void {
+function teamDeliveries(host: LoopHost, params: Params<"conversation.send">, decision: TeamSendDecision | undefined): Delivery[] {
+  const teamId = params.conversation;
+  const facts = teamPostFacts(host.db, teamId, params.text, params.replyTo);
+  const chosen = decision ?? { backend: "rules" as const, roles: rulesRoles(facts) };
+  const plan = teamPlan(host.db, teamId, facts, chosen.roles, params.text, params.replyTo, nowIso(host));
+  const deliveries: Delivery[] = [];
+  if (plan.leaderInTeam) {
+    deliveries.push({ conversationId: teamId, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null, post: chosen });
+  } else {
+    storeTeamPost(host, params, teamId, facts.author !== null, chosen);
+  }
+  for (const delivery of plan.deliveries) {
+    const tag: TeamTag = { conversation: teamId, post: params.id, ...(delivery.role === "answer" ? {} : { role: delivery.role }) };
+    deliveries.push({ conversationId: delivery.conversationId, text: delivery.text, replyTo: delivery.replyTo, messageId: randomUUID(), team: tag });
+  }
+  return deliveries;
+}
+
+export function deliverTeamAnswer(host: LoopHost, input: { readonly conversationId: string; readonly team: TeamTag; readonly text: string }): string[] {
+  const messageId = randomUUID();
+  const params = { conversation: input.conversationId, id: messageId, text: input.text };
+  return storeUserSend(host, params, { conversationId: input.conversationId, messageId, text: input.text, replyTo: undefined, team: input.team }).launches;
+}
+
+function teamRouteData(decision: TeamSendDecision): TeamRoute {
+  return { backend: decision.backend, roles: decision.roles.map((item) => ({ bot: item.bot, role: item.role })), done: [] };
+}
+
+function storeTeamPost(
+  host: LoopHost,
+  params: Params<"conversation.send">,
+  teamId: string,
+  replyToMember: boolean,
+  decision: TeamSendDecision,
+): void {
   if (params.replyTo !== undefined && !replyToMember) requireReplyTarget(host.db, teamId, params.replyTo);
   insertMessage(host.db, {
     id: params.id,
@@ -410,6 +462,7 @@ function storeTeamPost(host: LoopHost, params: Params<"conversation.send">, team
     data: {
       attachments: bindAttachments(host.db, teamId, params.attachments ?? []),
       teamPost: true,
+      teamRoute: teamRouteData(decision),
       ...(params.replyTo === undefined ? {} : { replyTo: params.replyTo }),
     },
     createdAt: nowIso(host),
@@ -920,6 +973,7 @@ async function collect(
     replayPrompt ? ROUTINE_DELIVERY_NOTE : "",
     active.trigger === "bot" ? BOT_TURN_NOTE : "",
     active.trigger === "worker" ? WORKER_TURN_NOTE : "",
+    teamRoleNote(teamRoleOf(host.db, active.id)),
     last ? STEP_LIMIT_NOTE : "",
   ]
     .filter((part) => part.length > 0)
@@ -1344,6 +1398,7 @@ function endTurnRow(
     turnId,
   );
   writeEndRow(db, conversationId, turnId, trigger, routineId, options, kept, now);
+  if (options.state === "done") noteTeamDone(db, turnId, conversationId, now);
   appendEvent(db, { type: "turn", ref: turnId, createdAt: now });
   if (int(row, "queued") === 0 && trigger !== "routine") clearTurnRead(db, conversationId);
   if (int(row, "queued") === 1) noteQueueMoved(db, conversationId, now);
@@ -1758,8 +1813,42 @@ function lastSentRow(db: DatabaseSync, turnId: string): string | null {
   return row === undefined ? null : text(row, "id");
 }
 
+function teamRoleOf(db: DatabaseSync, turnId: string): string | null {
+  const row = db.prepare("SELECT json_extract(team, '$.role') AS role FROM turns WHERE id = ?").get(turnId);
+  return row === undefined ? null : textOrNull(row, "role");
+}
+
+function teamRoleNote(role: string | null): string {
+  if (role === "read") return TEAM_READ_NOTE;
+  if (role === "work") return TEAM_WORK_NOTE;
+  return "";
+}
+
+function noteTeamDone(db: DatabaseSync, turnId: string, conversationId: string, now: string): void {
+  const post = db
+    .prepare(
+      `SELECT id, data FROM messages
+       WHERE kind = 'user' AND json_extract(data, '$.teamRoute') IS NOT NULL
+         AND (id = (SELECT json_extract(team, '$.post') FROM turns WHERE id = ?) OR turn_id = ?)
+       LIMIT 1`,
+    )
+    .get(turnId, turnId);
+  const bot = botOf(db, conversationId);
+  if (post === undefined || bot === null) return;
+  const data = JSON.parse(text(post, "data")) as Record<string, unknown>;
+  const route = data["teamRoute"] as TeamRoute;
+  if (route.done.includes(bot) || !route.roles.some((item) => item.bot === bot)) return;
+  db.prepare("UPDATE messages SET data = ? WHERE id = ?").run(
+    JSON.stringify({ ...data, teamRoute: { ...route, done: [...route.done, bot] } }),
+    text(post, "id"),
+  );
+  appendEvent(db, { type: "message", ref: text(post, "id"), createdAt: now });
+}
+
 function silentBotAnswer(db: DatabaseSync, turnId: string, trigger: TurnTrigger, answer: string): boolean {
-  if (trigger === "worker") return quietAnswer(answer);
+  const role = teamRoleOf(db, turnId);
+  if (role === "read") return !TEAM_FLAG.test(answer);
+  if (trigger === "worker" || role === "work") return quietAnswer(answer);
   if (trigger !== "bot" || !quietAnswer(answer)) return false;
   const relayed = db
     .prepare(

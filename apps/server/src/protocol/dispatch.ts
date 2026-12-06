@@ -50,6 +50,7 @@ import { readConversationPage } from "../conversations/messages.js";
 import { clearQuick, continueInMain, openQuick } from "../quick/quick.js";
 import { listArtifacts } from "../media/artifact-list.js";
 import { mediaSize } from "../media/size.js";
+import { rerouteTeamPost, sendPost } from "../conversations/team-route.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
 import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
@@ -73,7 +74,6 @@ import { deviceExec } from "../exec/device-exec.js";
 import {
   editConversation,
   retryConversation,
-  sendConversation,
   sendQueuedNow,
   startTurn,
   stopConversation,
@@ -427,8 +427,8 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "prefs.appearance.set": ({ db, now }, _caller, params) => setAppearance(db, params, now().toISOString()),
   "conversation.read": (services, caller, params) => readConversationPage(services.db, params, caller.kind === "bot"),
   "artifact.list": ({ db }, _caller, params) => listArtifacts(db, params),
-  "conversation.send": (services, _caller, params) => {
-    const result = sendConversation(services, params);
+  "conversation.send": async (services, _caller, params) => {
+    const result = await sendPost(services, params);
     markConversationWorkersSeen(services.db, params.conversation, services.now().toISOString());
     return result;
   },
@@ -454,6 +454,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     void closeAgentConversations({ conversation: params.id }, "conversation deleted");
     return {};
   },
+  "team.reroute": (services, _caller, params) => rerouteTeamPost(services, params),
   "message.react": ({ db, now }, caller, params) => reactToMessage(db, caller, params, now().toISOString()),
   "routine.list": ({ db }, caller, params) => listRoutinesFor(db, caller, params.bot),
   "routine.create": ({ db, now }, caller, params) => createRoutine(db, caller, params, now()),

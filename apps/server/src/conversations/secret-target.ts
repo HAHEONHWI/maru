@@ -14,12 +14,14 @@ import { noteAccountAdded } from "../models/refresh.js";
 import type { Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { saveSearchKey } from "../websearch/store.js";
+import { TYPESAFE_SECRET } from "./team-route.js";
 
 type HttpProvider = (typeof HTTP_PROVIDERS)[number];
 
 export type SecretTarget =
   | { readonly kind: "account"; readonly id: string; readonly provider: HttpProvider | null }
   | { readonly kind: "search"; readonly provider: WebSearchKeyProvider }
+  | { readonly kind: "typesafe" }
   | { readonly kind: "connector"; readonly connector: string; readonly label: string; readonly field: string }
   | { readonly kind: "device"; readonly device: string; readonly path: string }
   | { readonly kind: "env"; readonly name: string };
@@ -44,10 +46,11 @@ function accountTarget(rest: string): SecretTarget {
   const id = slash === -1 ? rest : rest.slice(slash + 1);
   if (!parse(idSchema, id).ok) throw new MethodError("invalid_params", TARGET_FORMS);
   if (provider === null) return { kind: "account", id, provider: null };
+  if (provider === TYPESAFE_SECRET) return { kind: "typesafe" };
   const search = WEB_SEARCH_KEY_PROVIDERS.find((item) => item === provider);
   if (search !== undefined) return { kind: "search", provider: search };
   if (!isHttpProvider(provider)) {
-    throw new MethodError("invalid_params", `unknown provider ${provider}; use one of ${[...HTTP_PROVIDERS, ...WEB_SEARCH_KEY_PROVIDERS].join(", ")}`);
+    throw new MethodError("invalid_params", `unknown provider ${provider}; use one of ${[...HTTP_PROVIDERS, ...WEB_SEARCH_KEY_PROVIDERS, TYPESAFE_SECRET].join(", ")}`);
   }
   return { kind: "account", id, provider };
 }
@@ -101,7 +104,7 @@ export function assertSecretTarget(db: DatabaseSync, target: SecretTarget): void
     resolveDevice(db, target.device);
     return;
   }
-  if (target.kind === "env" || target.kind === "search") return;
+  if (target.kind === "env" || target.kind === "search" || target.kind === "typesafe") return;
   if (target.kind === "account") {
     const existing = readAccount(db, target.id);
     if (existing !== null) {
@@ -143,6 +146,15 @@ export async function writeSecret(
   if (target.kind === "device") return writeDeviceFile(services, resolveDevice(services.db, target.device), target.path, value);
   if (target.kind === "env") return putEnvSetting(services.db, services.secrets, target.name, asker, value, now);
   if (target.kind === "search") return saveSearchKey(services, target.provider, value);
+  if (target.kind === "typesafe") {
+    if (services.secrets.locked()) throw lockedError(services.secrets);
+    try {
+      await services.secrets.put(TYPESAFE_SECRET, value);
+    } catch (error) {
+      rethrowSeal(error);
+    }
+    return;
+  }
   if (target.kind === "account") {
     const existing = readAccount(services.db, target.id);
     if (existing === null && target.provider !== null) {
