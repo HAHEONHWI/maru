@@ -2,7 +2,7 @@
 import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, request } from "node:http";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -856,6 +856,7 @@ async function runScenario(context, wire, scenario, run) {
   const conversation = listed.conversations.find((item) => item.bot === bot)?.id;
   if (conversation === undefined) throw new Error(`no conversation for ${bot}`);
   model.reset();
+  const startedAt = Date.now();
   const turns = [];
   let lastReply = null;
   for (const [index, turn] of scenario.turns.entries()) {
@@ -892,10 +893,30 @@ async function runScenario(context, wire, scenario, run) {
       read: suggestions.reduce((total, request) => total + request.counted.read, 0),
     },
     reported: reportedSummary(turns.map((turn) => ({ requests: turn.requests, stored: stored.get(turn.id) ?? null })), wire),
+    sessionFiles: sessionFiles(dataDir, startedAt),
   };
 }
 
 const SETTLE_MS = 1000;
+
+const SESSION_FILE = /[/\\]projects[/\\][^/\\]+[/\\][0-9a-f-]{36}\.jsonl$/;
+
+export function sessionFiles(dataDir, since) {
+  const engineHome = `${path.join(dataDir, "engines", "claude-sdk-home")}${path.sep}`;
+  const found = { kept: 0, elsewhere: [] };
+  const walk = (folder) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory() && entry.name !== "node_modules") walk(full);
+      else if (entry.isFile() && SESSION_FILE.test(full)) {
+        if (!full.startsWith(engineHome)) found.elsewhere.push(full);
+        else if (statSync(full).mtimeMs >= since) found.kept += 1;
+      }
+    }
+  };
+  walk(path.dirname(dataDir));
+  return found;
+}
 
 async function storedUsage(socketPath, conversation) {
   const usage = new Map();
@@ -1022,6 +1043,10 @@ function medianOf(results) {
       read: Math.round(pick((result) => result.suggestions.read)),
     },
     reported: medianReported(results.map((result) => result.reported)),
+    sessionFiles: {
+      kept: pick((result) => result.sessionFiles.kept),
+      elsewhere: results.flatMap((result) => result.sessionFiles.elsewhere),
+    },
   };
 }
 
@@ -1083,6 +1108,8 @@ function renderWire(wire, runs) {
     row("Prompt suggestion requests, not in the turn's usage", (result) => count(result.suggestions.requests)),
     row("Prompt suggestion input tokens", (result) => count(result.suggestions.input)),
     row("Prompt suggestion cache read", (result) => count(result.suggestions.read)),
+    row("Engine session files written and kept, data folder", (result) => count(result.sessionFiles.kept)),
+    row("Engine session files outside the data folder", (result) => count(result.sessionFiles.elsewhere.length)),
     "",
     ...head("Median request, by part"),
     ...shown.map(([key, label]) => row(label, (result) => count(result.parts[key]))),
@@ -1107,6 +1134,8 @@ export function renderMarkdown(report) {
     `Billed input counts a cache write as ${String(CACHE_WRITE_PRICE)} and a cache read as ${String(CACHE_READ_PRICE)} of an input token. The fake model keeps a cache by the provider's rules. With \`cache_control\` marks in the request, a prefix is stored at each mark when it has ${String(CACHE_MIN_TOKENS)} tokens or more, and a request reads the longest stored prefix that ends within ${String(CACHE_LOOKBACK_BLOCKS)} blocks before one of its marks. With no marks, the longest prefix of ${String(CACHE_MIN_TOKENS)} tokens or more that an earlier request also began with is read, and nothing is charged for a write. No entry expires during a run.`,
     "",
     "Provider-reported rows sum the usage that the server stored for each turn, read back through `conversation.read`. The fake model fills the usage fields of each wire from its own cache model, so they equal the bench's count when every report reaches the database unchanged. The Claude Agent SDK and a live Claude session report once per turn and the HTTP wires once per request. Chat completions has no cache write field. A live Claude Code session also asks the model for a suggestion of the person's next message after a turn; those requests are not part of the turn, the adapter leaves them out of the turn's usage, and they get rows of their own (counted as cache reads only, with nothing stored). † The first turn makes more than one request and a turn's stored usage is a sum, so this hit is from the 2nd turn on; the bench's own count for the same turns is the same.",
+    "",
+    "Engine session files are Claude Code session files (`projects/<folder>/<id>.jsonl`) anywhere in the bench's temporary home folder. The data folder row counts those in an account's `engines/claude-sdk-home/<account>/projects/` that the scenario wrote and that are still there when it ends. A file anywhere else fails the run.",
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -1222,6 +1251,11 @@ async function main() {
     );
     if (mismatches.length > 0) {
       process.stderr.write(`bench:tokens: the stored provider usage differs from the bench's count:\n${mismatches.map((line) => `  ${line}`).join("\n")}\n`);
+      process.exitCode = 1;
+    }
+    const stray = report.wires.flatMap((wire) => wire.scenarios.flatMap((scenario) => scenario.result.sessionFiles.elsewhere));
+    if (stray.length > 0) {
+      process.stderr.write(`bench:tokens: engine session files outside the data folder's engine homes:\n${stray.map((file) => `  ${file}`).join("\n")}\n`);
       process.exitCode = 1;
     }
   } catch (error) {

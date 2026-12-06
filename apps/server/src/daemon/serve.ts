@@ -69,7 +69,7 @@ import { withMacComputer } from "../computer/route.js";
 import { deviceAsks } from "../join/ask.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
-import { closeAgentProcesses, setAgentLog } from "../providers/agent/index.js";
+import { closeAgentProcesses, removeStaleSdkSessions, setAgentLog } from "../providers/agent/index.js";
 import { Hub } from "../protocol/hub.js";
 import { stopAdapters, syncAdapters } from "../workers/adapters.js";
 import { loadConfig } from "./config.js";
@@ -471,6 +471,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     }
     interruptRunningTurns(db, services.now().toISOString());
     await removeUploadRoot(paths.root);
+    await removeStaleSdkSessions();
     previousRunner = installToolRunner({ db, dataDir: paths.root, secrets, mcp, fetch: services.fetch, vault: () => vault.current() });
     sockets = attachWebSocket(tcp, logger, services, attachTerminals(services, options.loadPty ?? loadNodePty), options.pingIntervalMs);
     await listenTcp(tcp, listenPort, host);

@@ -14,6 +14,10 @@ describe("claude engine", () => {
     expect(CLAUDE_ENGINE.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1");
   });
 
+  it("asks Claude Code for no guess of the person's next message after a turn", () => {
+    expect(claudeSessionFields()._meta.claudeCode.options.promptSuggestions).toBe(false);
+  });
+
   it("drops the email from a sign-in payload", () => {
     const read = readClaudeSignIn({
       state: "authenticated",

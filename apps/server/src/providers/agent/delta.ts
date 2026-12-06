@@ -1,0 +1,21 @@
+import { createHash } from "node:crypto";
+import type { ModelContent } from "../types.js";
+
+export function deltaFrom(sent: readonly string[], messages: readonly ModelContent[]): number | null {
+  if (sent.length === 0 || sent.length > messages.length) return null;
+  for (let index = 0; index < sent.length; index += 1) {
+    const message = messages[index];
+    if (message === undefined || messagePrint(message) !== sent[index]) return null;
+  }
+  let from = sent.length;
+  while (from < messages.length && messages[from]?.role !== "user") from += 1;
+  return from < messages.length ? from : null;
+}
+
+export function messagePrint(message: ModelContent): string {
+  return digest(JSON.stringify(message));
+}
+
+export function digest(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
