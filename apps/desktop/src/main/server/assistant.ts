@@ -38,6 +38,7 @@ import {
   type SessionHistory,
 } from '../../shared/assistant'
 import type { BotTemplateView } from '../../shared/bot-templates'
+import { workerEndNotice } from '../assistant/notices'
 import { serverMediaRef } from '../../shared/local-files'
 import { stepBodies } from '../../shared/step-fields'
 import { noteArtifactAttachment } from '../artifactFiles'
@@ -641,7 +642,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
   }
 
   const applyNotice = (data: NoticeFrame['data']) => {
-    if (data.kind !== 'failed') return
+    if (data.kind !== 'failed' || workerEndNotice(data)) return
     failedCards.add(cardKey(data.conversation, data.seq))
     for (const card of cards.values()) {
       if (card.conversation === data.conversation && card.seq === data.seq) pushRow(card)

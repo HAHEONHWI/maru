@@ -256,6 +256,26 @@ describe('Maru Server notices', () => {
     )
   })
 
+  it('ignores an older server notice for a Worker that ended', async () => {
+    const { server, one } = await setup()
+    one.state.focused = false
+    server.notice('worker', CONVERSATION, 'Worker wrk-1 done. Build')
+    server.notice('worker', CONVERSATION, 'Worker wrk-2 cancelled. Lint')
+    server.notice(
+      'worker',
+      CONVERSATION,
+      'Worker wrk-3 has made no progress for a while and may be stuck. Test',
+    )
+    server.notice('failed', CONVERSATION, 'Worker wrk-4 failed. Deploy API Error')
+    server.notice('input', CONVERSATION, 'Worker wrk-5 needs-input. Trust')
+    server.notice('failed', CONVERSATION, 'All models failed')
+    await vi.waitFor(() => expect(one.shown).toHaveLength(2))
+    expect(one.shown.map((notice) => notice.body)).toEqual([
+      'Worker wrk-5 needs-input. Trust',
+      'All models failed',
+    ])
+  })
+
   it('follows the notification settings and per-bot mute', async () => {
     const { server, one } = await setup()
     server.createBot('atlas', 'Atlas')
