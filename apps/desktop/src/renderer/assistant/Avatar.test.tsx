@@ -84,10 +84,10 @@ it('uses the selected bot color and follows changes to its appearance', async ()
 
 it('leaves the accent to the neutral token when no bot is in view', () => {
   const style = document.documentElement.style
-  const { rerender } = renderHook<ReturnType<typeof useBotAccent>, Parameters<typeof useBotAccent>[0]>(
-    (agent) => useBotAccent(agent),
-    { initialProps: { id: 'chief', name: 'Chief' } },
-  )
+  const { rerender } = renderHook<
+    ReturnType<typeof useBotAccent>,
+    Parameters<typeof useBotAccent>[0]
+  >((agent) => useBotAccent(agent), { initialProps: { id: 'chief', name: 'Chief' } })
   expect(style.getPropertyValue('--accent')).not.toBe('')
   rerender(null)
   expect(style.getPropertyValue('--accent')).toBe('')
