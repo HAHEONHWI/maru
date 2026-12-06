@@ -624,19 +624,25 @@ describe('applyPush', () => {
       },
     ])
     const listed = open([])
-    expect(selectTimeline(listed, 0).filter((item) => item.kind === 'typing')).toEqual([
+    expect(selectTimeline(listed, 0).filter((item) => item.kind === 'typing-group')).toEqual([
       {
-        kind: 'typing',
-        key: 'typing-chief',
-        agentId: 'chief',
-        progress: 'Thinking…',
-        work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
-      },
-      {
-        kind: 'typing',
-        key: 'typing-research',
-        agentId: 'research',
-        work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
+        kind: 'typing-group',
+        key: 'typing-group',
+        rows: [
+          {
+            kind: 'typing',
+            key: 'typing-chief',
+            agentId: 'chief',
+            progress: 'Thinking…',
+            work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
+          },
+          {
+            kind: 'typing',
+            key: 'typing-research',
+            agentId: 'research',
+            work: { state: 'running', startedAt: 1000, endedAt: null, steps: [], subagents: [] },
+          },
+        ],
       },
     ])
     seedBotTeams([])

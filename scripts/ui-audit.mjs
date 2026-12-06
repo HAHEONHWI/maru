@@ -525,6 +525,22 @@ export const STATES = [
   },
   { id: "team-live", scenario: "team", enter: ["team-live"] },
   { id: "team-live-reply", scenario: "team", enter: ["team-live-reply"] },
+  { id: "team-activity-pair", scenario: "team-crowd", enter: ["team-activity", "Desk, 2 bots"] },
+  {
+    id: "team-activity-pair-open",
+    scenario: "team-crowd",
+    enter: ["team-activity-open", "Desk, 2 bots"],
+  },
+  {
+    id: "team-activity-mixed",
+    scenario: "team-crowd",
+    enter: ["team-activity", "Design review, 3 bots"],
+  },
+  {
+    id: "team-activity-mixed-open",
+    scenario: "team-crowd",
+    enter: ["team-activity-open", "Design review, 3 bots"],
+  },
   { id: "team-mention", scenario: "team", enter: ["team-mention"] },
   { id: "team-mention-delete", scenario: "team", enter: ["team-mention-delete"] },
   {
@@ -1351,6 +1367,7 @@ export const SCENARIOS = {
   older: { messages: 300, query: { fakeOlder: "1" } },
   "long-routines": { messages: 0, query: { fakeLongRoutines: "1" } },
   team: { messages: 0, query: { fakeTeam: "1" } },
+  "team-crowd": { messages: 0, query: { fakeTeam: "crowd" } },
   demo: { messages: 0, query: { fake: "demo" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   "server-settings": { messages: 0, query: { fakeServer: "1", fakeServerSettings: "1" } },
@@ -2226,6 +2243,28 @@ export async function enterState(action, arg, mac) {
         () => true,
       );
     });
+  }
+  if (action === "team-activity" || action === "team-activity-open") {
+    const team = await wait(
+      () =>
+        [...document.querySelectorAll("button")].find(
+          (button) => button.getAttribute("aria-label") === arg,
+        ),
+      `${arg} team`,
+    );
+    team.click();
+    const toggle = await wait(
+      () => document.querySelector(".thread-scroll .typing-group > .typing-row-toggle"),
+      "grouped team activity row",
+    );
+    if (action === "team-activity-open") {
+      toggle.click();
+      await wait(
+        () => document.querySelectorAll(".typing-group .typing-group-rows .typing-row").length > 1,
+        "expanded team activity rows",
+      );
+    }
+    return true;
   }
   if (action === "scroll-up") {
     return wait(() => document.querySelector(".thread-scroll"), "thread").then(

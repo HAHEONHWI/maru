@@ -106,6 +106,10 @@ test("every state has a unique id and a known scenario", () => {
     "chat-search-suggestions",
     "team-tagged-thread",
     "team-answered-line",
+    "team-activity-pair",
+    "team-activity-pair-open",
+    "team-activity-mixed",
+    "team-activity-mixed-open",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -119,6 +123,7 @@ test("every state has a unique id and a known scenario", () => {
         "older",
         "long-routines",
         "team",
+        "team-crowd",
         "demo",
         "server",
         "server-settings",
