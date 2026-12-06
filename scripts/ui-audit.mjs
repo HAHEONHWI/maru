@@ -206,6 +206,7 @@ export const STATES = [
   { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
   { id: "file-pane-pdf", scenario: "default", enter: ["file-pane", "pdf"] },
   { id: "file-pane-pdf-find", scenario: "default", enter: ["file-pane", "pdf-find"] },
+  { id: "file-pane-pdf-wide", scenario: "default", enter: ["file-pane", "pdf-wide"] },
   { id: "file-pane-text", scenario: "default", enter: ["file-pane", "text"] },
   { id: "file-pane-csv", scenario: "default", enter: ["file-pane", "csv"] },
   { id: "file-pane-json", scenario: "default", enter: ["file-pane", "json"] },
@@ -4318,7 +4319,7 @@ export async function enterState(action, arg, mac) {
   if (action === "file-pane") {
     const hook = window.__maruDocuments;
     if (!hook) throw new Error("documents audit hook is missing");
-    const kind = arg === "pdf-find" ? "pdf" : arg;
+    const kind = arg === "pdf-find" || arg === "pdf-wide" ? "pdf" : arg;
     await hook.openFile(kind);
     const ready = {
       pdf: () => document.querySelectorAll(".file-pdf .textLayer span").length > 0,
@@ -4335,7 +4336,7 @@ export async function enterState(action, arg, mac) {
       unknown: () => document.querySelector(".file-card"),
     }[kind];
     await wait(() => (ready() ? true : null), `${kind} file pane`, 15000);
-    if (arg === "pdf-find") {
+    if (arg === "pdf-find" || arg === "pdf-wide") {
       const input = document.querySelector(".file-pdf-find input");
       if (!input) throw new Error("PDF find box is missing");
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
@@ -4350,6 +4351,40 @@ export async function enterState(action, arg, mac) {
         () => /\d/.test(document.querySelector(".file-pdf-matches")?.textContent || "") || null,
         "PDF match count",
       );
+    }
+    if (arg === "pdf-wide") {
+      const assistant = document.querySelector(".assistant");
+      const body = assistant.querySelector(":scope > .assistant-body");
+      const sidebar = body.querySelector(":scope > .sidebar");
+      const assertShell = (when) => {
+        const track = getComputedStyle(assistant).getPropertyValue("--sidebar-track-width").trim();
+        const width = getComputedStyle(sidebar).width;
+        if (body.scrollLeft !== 0)
+          throw new Error(`${when}: .assistant-body scrolled ${body.scrollLeft}px`);
+        if (width !== track)
+          throw new Error(`${when}: sidebar is ${width}, --sidebar-track-width is ${track}`);
+      };
+      const handle = document.querySelector(".pane-split-handle[data-orientation='vertical']");
+      if (!handle) throw new Error("pane split handle is missing");
+      handle.focus();
+      for (let step = 0; step < 10; step += 1) {
+        handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      const zoomIn = [...document.querySelectorAll(".file-pdf-bar button")].find((button) =>
+        /zoom in/i.test(button.getAttribute("aria-label") || ""),
+      );
+      if (!zoomIn) throw new Error("PDF zoom in button is missing");
+      for (let step = 0; step < 4; step += 1) zoomIn.click();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assertShell("wide PDF pane");
+      const toggle = document.querySelector("button[aria-controls='assistant-sidebar']");
+      toggle.click();
+      await wait(() => assistant.dataset.sidebar === "collapsed" || null, "rail sidebar");
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      assertShell("rail with a PDF open");
+      toggle.click();
+      await wait(() => assistant.dataset.sidebar === "expanded" || null, "expanded sidebar");
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

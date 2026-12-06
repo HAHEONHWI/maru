@@ -49,6 +49,17 @@ function pdfjsData(): Plugin {
   }
 }
 
+export function pdfjsViewerCss(): Plugin {
+  return {
+    name: 'maru-pdfjs-viewer-css',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.endsWith('/pdfjs-dist/web/pdf_viewer.css')) return null
+      return { code: code.replace(/^\.sidebar(?=\s*\{)/gm, '.pdfjs-sidebar'), map: null }
+    },
+  }
+}
+
 function buildCommit(): string {
   const git = (...args: string[]) =>
     execFileSync('git', args, { cwd: __dirname, encoding: 'utf8' }).trim()
@@ -116,7 +127,7 @@ export default defineConfig({
   },
   renderer: {
     build: { minify: true },
-    plugins: [react(), pdfjsData()],
+    plugins: [react(), pdfjsData(), pdfjsViewerCss()],
     resolve: {
       alias: [
         {

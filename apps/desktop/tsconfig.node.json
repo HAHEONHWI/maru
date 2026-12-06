@@ -22,6 +22,7 @@
     "src/design.test.ts",
     "src/motion.test.ts",
     "src/renderer-csp.test.ts",
+    "src/pdfjsViewerCss.test.ts",
     "src/shellLayout.css.test.ts",
     "../../packages/maru-jobs/src/**/*.ts",
     "../../packages/protocol/src/**/*.ts",
