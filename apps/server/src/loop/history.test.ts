@@ -6,7 +6,7 @@ import { removeTempDirs } from "../db/temp-database.test-util.js";
 import { attachRecall } from "../memory/attach.js";
 import { RECALL_HEADER } from "../memory/recall.js";
 import { ask, BOT, openWorld, say, type World } from "../memory/world.test-util.js";
-import { contextFor, earlierResult, EARLIER_RESULT_CHARS, toContents } from "./context.js";
+import { contextFor, earlierResult, EARLIER_RESULT_CHARS, skillsSection, SKILL_LINE_CHARS, toContents } from "./context.js";
 
 const worlds: World[] = [];
 
@@ -123,5 +123,22 @@ describe("attachReactionLines", () => {
     expect(attachReactionLines(made.db, asked.turnId, ["The user reacted star to message m-1."])).toBe(true);
     expect(toContents(listStoredMessages(made.db, made.main)).at(-1)?.text).toBe("Hello.\n\n[reactions]\nThe user reacted star to message m-1.");
     expect(attachReactionLines(made.db, "no-such-turn", ["The user reacted star to message m-1."])).toBe(false);
+  });
+});
+
+describe("skillsSection", () => {
+  it("cuts a long description and keeps a short one", () => {
+    const long = `Start. ${"word ".repeat(200)}`;
+    const text = skillsSection([
+      { name: "long", description: long },
+      { name: "short", description: "Commands a bot\ncan run." },
+    ]).text;
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("# Skills");
+    expect(lines[1]?.startsWith("- `long`: Start. word word")).toBe(true);
+    expect(lines[1]?.endsWith("…")).toBe(true);
+    expect(lines[1]).not.toContain(" …");
+    expect((lines[1] ?? "").length).toBeLessThanOrEqual("- `long`: ".length + SKILL_LINE_CHARS);
+    expect(lines[2]).toBe("- `short`: Commands a bot can run.");
   });
 });
