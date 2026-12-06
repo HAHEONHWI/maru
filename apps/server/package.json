@@ -28,6 +28,8 @@
     "test": "vitest run",
     "build": "tsc -p tsconfig.build.json",
     "bench": "node bench/run.mjs",
+    "bench:seed": "node bench/seed.mjs",
+    "bench:large": "node bench/large.mjs",
     "proof:wire": "node proofs/wire/run.ts",
     "proof:connectors": "node proofs/connectors/run.ts"
   },
