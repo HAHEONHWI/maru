@@ -37,7 +37,7 @@ export type Seat = {
   readonly account: SeatAccount | null;
 };
 
-export type SeatAccount = { readonly id: string; readonly label: string };
+export type SeatAccount = { readonly id: string; readonly label: string; readonly ownHome: boolean };
 
 export type FixedRow = { readonly device: string; readonly unknown: string };
 
@@ -90,26 +90,44 @@ function withAccountSeats(db: DatabaseSync, plan: AgentPlan, localName: string):
     return plan;
   }
   const accounts = listed.filter(
-    (account) => account.kind === "subscription" && account.engine === "claude" && hasClaudeHome(account.id),
+    (account) => account.kind === "subscription" && account.engine === "claude",
   );
   if (accounts.length === 0) return plan;
-  const seats = accounts.map(
-    (account): Seat => ({
+  const primaryIndex = plan.seats.findIndex((seat) => seat.place === null || seat.place.kind === "primary");
+  const primary = primaryIndex === -1 ? null : (plan.seats[primaryIndex] as Seat);
+  const defaultAccount = primary === null ? null : (accounts.find((account) => !hasClaudeHome(account.id)) ?? null);
+  const seats = accounts.map((account): Seat => {
+    const ownHome = hasClaudeHome(account.id);
+    if (primary !== null && defaultAccount !== null && account.id === defaultAccount.id) {
+      return {
+        ...primary,
+        key: `account\n${account.id}`,
+        credential: `${primary.credential}\naccount\n${account.id}`,
+        account: { id: account.id, label: account.label, ownHome: false },
+      };
+    }
+    return {
       key: `account\n${account.id}`,
       agent: "claude",
       device: localName,
       identity: null,
-      credential: `account\n${account.id}`,
+      credential: `account\n${account.id}\n${String(ownHome)}`,
       place: null,
-      account: { id: account.id, label: account.label },
-    }),
-  );
-  return { ...plan, fixed: null, seats: [...plan.seats, ...seats] };
+      account: { id: account.id, label: account.label, ownHome },
+    };
+  });
+  const remaining = defaultAccount !== null ? plan.seats.filter((_, index) => index !== primaryIndex) : plan.seats;
+  return { ...plan, fixed: null, seats: [...remaining, ...seats] };
 }
 
 export async function readSeat(seat: Seat, services: UsageServices, local: UsageDeps): Promise<SeatResult> {
   const place = seat.place;
   if (seat.account !== null) {
+    if (!seat.account.ownHome) {
+      const reading = await readSafely(seat.agent, local);
+      const identity = (await readClaudeIdentity(local)) ?? seat.identity;
+      return { reading, offline: false, identity };
+    }
     const env = { ...services.runEnv, ...claudeAccountEnv(seat.account.id) };
     const deps = services.accountUsage?.(env) ?? services.usage ?? systemUsageDeps(env, services.now);
     return { reading: await readSafely(seat.agent, deps), offline: false, identity: await readClaudeIdentity(deps) };

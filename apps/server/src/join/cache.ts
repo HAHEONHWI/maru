@@ -333,14 +333,14 @@ export class SettingsCache {
   }
 
   #models(accountId: string | undefined): Result<"model.list"> {
-    const lists = readRows(this.#db, "model", modelList);
+    const labels = new Map(readRows(this.#db, "account", account).map((item) => [item.id, item.label]));
+    const lists = readRows(this.#db, "model", modelList).filter((item) => labels.has(item.account));
     const eventSeq = this.#eventSeq();
     if (accountId !== undefined) {
       const one = lists.find((item) => item.account === accountId);
       if (one === undefined) throw new MethodError("not_found", `no account ${accountId}`);
       return { accounts: [one], eventSeq };
     }
-    const labels = new Map(readRows(this.#db, "account", account).map((item) => [item.id, item.label]));
     lists.sort((left, right) => compareText(labels.get(left.account) ?? "", labels.get(right.account) ?? "") || compareText(left.account, right.account));
     return { accounts: lists, eventSeq };
   }
@@ -387,8 +387,13 @@ function requireEventSeq(value: { readonly eventSeq?: number }): number {
 function replaceSnap(db: DatabaseSync, snap: Snap): void {
   replaceDomain(db, "bot", snap.bots.map((item) => ({ id: item.id, body: item })));
   replaceDomain(db, "conversation", snap.conversations.map((item) => ({ id: item.id, body: item })));
+  const accountIds = new Set(snap.accounts.map((item) => item.id));
   replaceDomain(db, "account", snap.accounts.map((item) => ({ id: item.id, body: item })));
-  replaceDomain(db, "model", snap.models.map((item) => ({ id: item.account, body: item })));
+  replaceDomain(
+    db,
+    "model",
+    snap.models.filter((item) => accountIds.has(item.account)).map((item) => ({ id: item.account, body: item })),
+  );
   replaceDomain(db, "device", snap.devices.map((item) => ({ id: item.id, body: item })));
   replaceDomain(db, "settings", [{ id: SETTINGS_ID, body: snap.settings }]);
   const messages: { id: string; body: unknown }[] = [];
@@ -424,6 +429,7 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
       return;
     case "model":
       if (frame.seq <= marks.model) return;
+      if (readOne(db, "account", frame.data.account, account) === undefined) return;
       putRow(db, "model", frame.data.account, frame.data);
       return;
     case "device":

@@ -181,7 +181,7 @@ class UsageMonitor {
     slot.checkedAt = this.#services.now().toISOString();
     const account = this.#claudeAccount(slot.seat);
     if (account === null) return false;
-    const identity = slot.seat.account === null ? (result.identity ?? slot.seat.identity) : slot.identity;
+    const identity = result.identity ?? slot.identity ?? slot.seat.identity;
     const idChanged = identity !== null && recordAccountIdentity(this.#services.db, account, identity, slot.checkedAt);
     const released = releaseClaudeLimit(this.#services.db, account, reading.limits, since, slot.checkedAt);
     const windows = claudeUsageFromLimits(reading.limits, new Date(slot.checkedAt));
@@ -218,7 +218,7 @@ class UsageMonitor {
     const rows = entry.seats.flatMap((seat): Row[] => {
       const slot = this.#slots.get(seat.key);
       if (slot === undefined) return [];
-      const identity = seat.account === null ? (slot.identity ?? seat.identity) : slot.identity;
+      const identity = slot.identity ?? seat.identity;
       const account = seat.account === null ? {} : { account: seat.account.label };
       const refreshing = slot.running !== null || slot.reading === null;
       if (slot.reading === null) {
@@ -277,6 +277,13 @@ export function listUsage(services: UsageServices, params: Params<"usage.list">)
 
 export function usageChanged(services: UsageServices): void {
   const monitor = monitorOf(services);
+  monitor.replan();
+  monitor.kick();
+}
+
+export function usageAccountsChanged(db: DatabaseSync): void {
+  const monitor = monitors.get(db);
+  if (monitor === undefined) return;
   monitor.replan();
   monitor.kick();
 }
