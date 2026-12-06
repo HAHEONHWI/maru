@@ -24,6 +24,7 @@ import { t } from '../i18n'
 import type { MaruServerStatus } from '../../shared/connection'
 import { buildTeamSessionKey } from '../../shared/teamModel'
 import { withDirectTeamPreamble } from '../../shared/teamRouting'
+import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
 import {
   buildCronFromDraft,
   DEFAULT_ROUTINE_TZ,
@@ -809,6 +810,55 @@ function seedTranscripts(): Record<string, Message[]> {
   }
 }
 
+function launchDeskFixture(): {
+  team: ServerTeam
+  session: SessionSeed
+  transcripts: Record<string, Message[]>
+} {
+  const id = 'conv-launch-desk'
+  const team: ServerTeam = {
+    id,
+    name: 'Launch desk',
+    coordinatorId: 'chief',
+    memberIds: ['chief', 'trends'],
+    sessionKey: teamSessionKey('chief', id),
+    createdAt: at(2, 14, 0),
+    updatedAt: at(0, 10, 2),
+    backend: SERVER_TEAM,
+  }
+  const question = '@Trends which short-form format should lead the launch?'
+  const post = msg('user', question, at(0, 10, 0))
+  const tag = { conversation: id, post: post.id, turn: 'turn-launch-format' }
+  const answer = 'Lead with a 30-second vertical explainer. It grew fastest three weeks in a row.'
+  return {
+    team,
+    session: [team.sessionKey, team.name, answer, at(0, 10, 2)],
+    transcripts: {
+      [team.sessionKey]: [
+        msg('user', 'Kickoff is Friday. What is still open?', at(0, 9, 50)),
+        msg(
+          'assistant',
+          'The launch note is drafted. The lead format is still open.',
+          at(0, 9, 51),
+        ),
+        post,
+      ],
+      'agent:trends:main': [
+        msg('user', '@Trends what moved in short-form video last week?', at(2, 15, 0)),
+        msg(
+          'assistant',
+          'Vertical explainers under 40 seconds grew fastest. Live replays slowed down.',
+          at(2, 15, 1),
+        ),
+        msg('user', question, at(0, 10, 0), { team: tag }),
+        msg('assistant', answer, at(0, 10, 2), { team: tag }),
+        msg('user', 'Move my Monday digest to 8 AM.', at(0, 11, 30)),
+        msg('assistant', 'Done. The digest now arrives on Mondays at **8:00**.', at(0, 11, 31)),
+      ],
+    },
+  }
+}
+
 const writingExchangeId = { id: 'ex-writing', bots: ['research', 'writing'] }
 
 function writingExchange(): Message[] {
@@ -1538,6 +1588,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   const pagedCut = new Map<string, number>()
   const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
   const teamThread = !empty && options.teamThread === true
+  const serverTeams: ServerTeam[] = []
   const serverBot = !empty && options.serverBot === true
   const seedQueue = !empty && options.queued === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
@@ -1927,6 +1978,10 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         },
       ],
     })
+    const launchDesk = launchDeskFixture()
+    serverTeams.push(launchDesk.team)
+    sessions.push(toSession(launchDesk.session, false))
+    Object.assign(transcripts, launchDesk.transcripts)
   }
   if (!empty && options.workSteps === true) {
     const fixture = workStepsFixture(Date.now())
@@ -1960,6 +2015,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     sessions: [...sessions],
     routines: [...routineList],
     server: options.server ?? { kind: 'connected' },
+    ...(serverTeams.length > 0 ? { serverTeams: [...serverTeams] } : {}),
   })
   const setRun = (run: Run) => {
     runs = [...runs.filter((existing) => existing.runId !== run.runId), run]

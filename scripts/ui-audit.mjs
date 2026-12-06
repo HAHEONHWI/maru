@@ -414,6 +414,13 @@ export const STATES = [
     scenario: "team",
     enter: ["team", "button[aria-label='Design review, 3 bots']"],
   },
+  { id: "team-tagged-thread", scenario: "team", enter: ["team-tagged"] },
+  {
+    id: "team-answered-line",
+    scenario: "team",
+    enter: ["team-answered"],
+    reveal: ".day-stamp:has(+ [data-team-answer])",
+  },
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
   { id: "sidebar-no-update", scenario: "default", enter: null },
@@ -1967,6 +1974,40 @@ export async function enterState(action, arg, mac) {
           : null;
       }, "team transcript");
     });
+  }
+  if (action === "team-tagged") {
+    const button = await wait(
+      () => document.querySelector("button[aria-label='Launch desk, 2 bots']"),
+      "Launch desk team",
+    );
+    button.click();
+    return wait(() => {
+      const text = document.querySelector(".thread-scroll")?.textContent || "";
+      return text.includes("what moved in short-form video last week?") &&
+        text.includes("Lead with a 30-second vertical explainer.") &&
+        text.split("which short-form format should lead the launch?").length === 2
+        ? true
+        : null;
+    }, "tagged team thread");
+  }
+  if (action === "team-answered") {
+    const button = await wait(
+      () => document.querySelector(".sidebar button[aria-label^='Trends']"),
+      "Trends bot",
+    );
+    button.click();
+    return wait(() => {
+      const thread = document.querySelector(".thread-scroll");
+      if (!thread) return null;
+      const text = thread.textContent || "";
+      return thread.querySelectorAll("[data-team-answer]").length === 1 &&
+        text.includes("Answered in Launch desk") &&
+        text.includes("Move my Monday digest to 8 AM.") &&
+        !text.includes("which short-form format should lead the launch?") &&
+        !text.includes("Lead with a 30-second vertical explainer.")
+        ? true
+        : null;
+    }, "answered-in-team line");
   }
   if (action === "palette") {
     const search = document.querySelector(

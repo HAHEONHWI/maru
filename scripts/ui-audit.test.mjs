@@ -98,6 +98,8 @@ test("every state has a unique id and a known scenario", () => {
     "composer-stop-tooltip",
     "launch-saved-tabs",
     "launch-saved-tabs-open",
+    "team-tagged-thread",
+    "team-answered-line",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -211,6 +213,14 @@ test("every state has a unique id and a known scenario", () => {
   const reply = STATES.find((state) => state.id === "team-live-reply");
   assert.equal(reply?.scenario, "team");
   assert.deepEqual(reply?.enter, ["team-live-reply"]);
+  for (const [id, action] of [
+    ["team-tagged-thread", "team-tagged"],
+    ["team-answered-line", "team-answered"],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, "team", id);
+    assert.deepEqual(state?.enter, [action], id);
+  }
   const pins = STATES.find((state) => state.id === "sidebar-pins");
   assert.equal(pins?.scenario, "default");
   assert.deepEqual(pins?.enter, ["roster"]);
