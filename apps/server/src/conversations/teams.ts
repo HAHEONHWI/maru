@@ -57,6 +57,7 @@ export function namedMembers(text: string, members: readonly TeamRosterMember[])
 export interface TeamAssignment {
   readonly bot: string;
   readonly role: TeamPostRole;
+  readonly turn?: boolean;
 }
 
 export interface TeamPostFacts {
@@ -68,10 +69,12 @@ export interface TeamPostFacts {
 }
 
 export interface TeamDelivery {
+  readonly bot: string;
   readonly conversationId: string;
   readonly text: string;
   readonly replyTo: string | undefined;
   readonly role: TeamPostRole;
+  readonly turn: boolean;
 }
 
 export interface TeamPlan {
@@ -111,14 +114,15 @@ export function teamPlan(
     roles.some((item) => item.bot === facts.leader && item.role === "answer");
   const deliveries = roles
     .filter((item) => !(leaderInTeam && item.bot === facts.leader))
-    .map(({ bot, role }): TeamDelivery => {
+    .map(({ bot, role, turn }): TeamDelivery => {
       const seat = seatOf(db, teamId, bot, now);
+      const run = role !== "read" || turn !== false;
       const author = facts.author;
       const own = author !== null && bot === author.botId;
       if (facts.quoted === null || (own && author.inSeat)) {
-        return { conversationId: seat, text: body, replyTo: own ? replyTo : undefined, role };
+        return { bot, conversationId: seat, text: body, replyTo: own ? replyTo : undefined, role, turn: run };
       }
-      return { conversationId: seat, text: `${quoteLines(facts.quoted)}${body}`, replyTo: undefined, role };
+      return { bot, conversationId: seat, text: `${quoteLines(facts.quoted)}${body}`, replyTo: undefined, role, turn: run };
     });
   return { leaderInTeam, deliveries };
 }

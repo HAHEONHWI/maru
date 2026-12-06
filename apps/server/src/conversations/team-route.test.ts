@@ -10,7 +10,8 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { int, text } from "../db/rows.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
-import type { ModelEvent, Provider, ProviderAccount, Stop } from "../providers/index.js";
+import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
+import { TEAM_PASSIVE_READ_LINE } from "../loop/context.js";
 import { finish, setTeamRouters, TYPESAFE_SECRET, type JevAnswer, type JevClient, type TeamRouteInput } from "./team-route.js";
 
 interface Pick {
@@ -18,6 +19,7 @@ interface Pick {
   readonly sure?: boolean;
   readonly work?: readonly string[];
   readonly read?: readonly string[];
+  readonly alert?: readonly string[];
 }
 
 interface Script {
@@ -43,6 +45,7 @@ const CONTEXT_ROUTES: Record<string, Pick> = {
   "and the budget?": { answer: "ada", read: ["lead"] },
   "@scout please draft the notes": { answer: "scout", read: ["ada"] },
   "why that number?": { answer: "ada" },
+  "what is next for the launch?": { answer: "lead" },
 };
 
 describe("team routing", () => {
@@ -68,12 +71,16 @@ describe("team routing", () => {
           { bot: "ada", role: "answer" },
           { bot: "lead", role: "read" },
         ],
-        done: expect.arrayContaining(["ada", "lead"]) as unknown,
+        done: ["ada"],
       });
       expect(turnsIn(world.db, teamId)).toBe(0);
       const leadSeat = await seatId(world.a, teamId, "lead");
+      expect(turnsIn(world.db, leadSeat)).toBe(0);
       const leadRows = (await read(world.a, leadSeat)).messages;
-      expect(leadRows.find((row) => row.kind === "user")?.team).toEqual({ conversation: teamId, post: "p2", role: "read" });
+      expect(leadRows.find((row) => row.kind === "user")).toMatchObject({
+        turn: null,
+        team: { conversation: teamId, post: "p2", role: "read" },
+      });
       expect(leadRows.some((row) => row.kind === "assistant")).toBe(false);
       if (backend === "jev") {
         const state = JSON.stringify(seen.at(-1));
@@ -87,18 +94,31 @@ describe("team routing", () => {
       }
 
       await post(world, teamId, "p3", "@scout please draft the notes");
-      expect(routeOf(await teamPost(world, teamId, "p3")).roles).toEqual([
-        { bot: "scout", role: "answer" },
-        { bot: "ada", role: "read" },
-      ]);
+      expect(routeOf(await teamPost(world, teamId, "p3"))).toEqual({
+        backend,
+        roles: [
+          { bot: "scout", role: "answer" },
+          { bot: "ada", role: "read" },
+        ],
+        done: ["scout"],
+      });
 
       const adaSeat = await seatId(world.a, teamId, "ada");
       const adaAnswer = (await read(world.a, adaSeat)).messages.find((row) => row.kind === "assistant");
       if (adaAnswer === undefined) throw new Error("no answer from ada");
+      const beforeAdaTurn = world.turnRequests.length;
       await post(world, teamId, "p4", "why that number?", adaAnswer.id);
       expect(routeOf(await teamPost(world, teamId, "p4")).roles).toEqual([{ bot: "ada", role: "answer" }]);
+      expect(routeOf(await teamPost(world, teamId, "p3")).done).toEqual(["scout", "ada"]);
+      expect(userTexts(world.turnRequests[beforeAdaTurn])).toContain(`${TEAM_PASSIVE_READ_LINE}\n@scout please draft the notes`);
       expect(turnsIn(world.db, teamId)).toBe(0);
       if (backend === "leader") expect(world.routerPrompts.at(-1)).toContain("Replying to a message by: Ada");
+
+      const beforeLeadTurn = world.turnRequests.length;
+      await post(world, teamId, "p5", "what is next for the launch?");
+      expect(turnsIn(world.db, teamId)).toBe(1);
+      expect(userTexts(world.turnRequests[beforeLeadTurn])).toContain(`${TEAM_PASSIVE_READ_LINE}\nand the budget?`);
+      expect(routeOf(await teamPost(world, teamId, "p2")).done).toEqual(["ada", "lead"]);
     });
   }
 
@@ -120,19 +140,64 @@ describe("team routing", () => {
     expect(turnsIn(world.db, teamId)).toBe(1);
   });
 
-  it("asks the leader when Jev is unsure", async () => {
-    const script: Script = { routes: { "and the budget?": { answer: "scout" } }, reader: "", worker: "ok" };
+  it("asks the leader when Jev is unsure, and keeps Jev when a post names members", async () => {
+    const script: Script = {
+      routes: {
+        "and the budget?": { answer: "scout" },
+        "@ada @scout handle both": { answer: "ada", sure: false, read: ["lead"] },
+      },
+      reader: "",
+      worker: "ok",
+    };
     const world = await boot(script);
     await storeKey(world);
-    setTeamRouters({ jev: () => fakeJev({ ...script, routes: { "and the budget?": { answer: "ada", sure: false } } }, []) });
+    setTeamRouters({
+      jev: () =>
+        fakeJev(
+          {
+            ...script,
+            routes: {
+              "and the budget?": { answer: "ada", sure: false },
+              "@ada @scout handle both": { answer: "ada", sure: false, read: ["lead"] },
+            },
+          },
+          [],
+        ),
+    });
     const teamId = await launchTeam(world);
     await post(world, teamId, "p1", "and the budget?");
     expect(routeOf(await teamPost(world, teamId, "p1"))).toMatchObject({ backend: "leader", roles: [{ bot: "scout", role: "answer" }] });
+    await post(world, teamId, "p2", "@ada @scout handle both");
+    expect(routeOf(await teamPost(world, teamId, "p2"))).toMatchObject({
+      backend: "jev",
+      roles: [
+        { bot: "ada", role: "answer" },
+        { bot: "scout", role: "answer" },
+        { bot: "lead", role: "read" },
+      ],
+    });
+  });
+
+  it("falls back to rules when the leader returns only readers or an unknown member", async () => {
+    const script: Script = {
+      routes: {
+        "only readers": { answer: null, read: ["ada"] },
+        "unknown member": { answer: "ada", read: ["ghost"] },
+      },
+      reader: "",
+      worker: "ok",
+    };
+    const world = await boot(script);
+    const teamId = await launchTeam(world);
+    await post(world, teamId, "p1", "only readers");
+    expect(routeOf(await teamPost(world, teamId, "p1"))).toMatchObject({ backend: "rules", roles: [{ bot: "lead", role: "answer" }] });
+    await post(world, teamId, "p2", "unknown member");
+    expect(routeOf(await teamPost(world, teamId, "p2"))).toMatchObject({ backend: "rules", roles: [{ bot: "lead", role: "answer" }] });
   });
 
   it("keeps a reader silent unless it flags a blocker, and a worker silent when it only acknowledges", async () => {
     const script: Script = {
-      routes: { "ship it": { answer: "ada", read: ["lead"], work: ["scout"] } },
+      routes: { "ship it": { answer: "ada", read: ["lead"], alert: ["lead"], work: ["scout"] } },
       reader: "Noted, nothing to add.",
       worker: "OK",
     };
@@ -147,7 +212,7 @@ describe("team routing", () => {
     expect(world.systems.some((system) => system.includes("start or continue a task"))).toBe(true);
     expect(routeOf(await teamPost(world, teamId, "p1")).done).toEqual(expect.arrayContaining(["ada", "lead", "scout"]));
 
-    script.routes["ship it again"] = { answer: "ada", read: ["lead"], work: ["scout"] };
+    script.routes["ship it again"] = { answer: "ada", read: ["lead"], alert: ["lead"], work: ["scout"] };
     script.reader = "[blocker] the budget is frozen until Monday";
     script.worker = "Drafted the release notes in notes.md.";
     await post(world, teamId, "p2", "ship it again");
@@ -193,23 +258,38 @@ describe("team route rules", () => {
     recent: [],
   };
 
-  it("gives a named member at least answer, one role each, and caps readers and workers", () => {
-    expect(finish({ answer: "ada", work: ["ada", "scout"], read: ["scout", "lead", "mia", "noa"] }, { ...input, named: ["noa"] })).toEqual([
+  it("gives a named member at least answer, one role each, and caps workers at 3 and readers at 2 in router order", () => {
+    expect(
+      finish(
+        { answer: "ada", work: ["ada", "scout"], read: ["mia", "lead", "noa"], alert: ["lead"] },
+        { ...input, named: ["noa"] },
+      ),
+    ).toEqual([
       { bot: "ada", role: "answer" },
       { bot: "noa", role: "answer" },
       { bot: "scout", role: "work" },
-      { bot: "lead", role: "read" },
-      { bot: "mia", role: "read" },
+      { bot: "mia", role: "read", turn: false },
+      { bot: "lead", role: "read", turn: true },
     ]);
-    expect(finish({ answer: null, work: [], read: ["lead", "ada", "scout", "mia"] }, input)).toEqual([
-      { bot: "lead", role: "read" },
-      { bot: "ada", role: "read" },
-      { bot: "scout", role: "read" },
+    expect(
+      finish({ answer: "ada", work: [], read: ["noa", "mia", "scout", "lead"] }, input),
+    ).toEqual([
+      { bot: "ada", role: "answer" },
+      { bot: "noa", role: "read", turn: false },
+      { bot: "mia", role: "read", turn: false },
+    ]);
+    expect(
+      finish({ answer: null, work: ["noa", "mia", "scout", "lead"], read: [] }, input),
+    ).toEqual([
+      { bot: "lead", role: "work" },
+      { bot: "scout", role: "work" },
+      { bot: "mia", role: "work" },
     ]);
   });
 
-  it("treats a decision with nobody or only unknown ids as a failure", () => {
+  it("treats a decision with nobody, only readers, or only unknown ids as a failure", () => {
     expect(finish({ answer: null, work: [], read: [] }, input)).toBeNull();
+    expect(finish({ answer: null, work: [], read: ["lead", "ada"] }, input)).toBeNull();
     expect(finish({ answer: "ghost", work: ["ghost"], read: [] }, input)).toBeNull();
   });
 });
@@ -222,6 +302,7 @@ interface World {
   readonly a: TestClient;
   readonly routerPrompts: string[];
   readonly systems: string[];
+  readonly turnRequests: ModelRequest[];
 }
 
 const NAMES: Record<string, string> = { lead: "Lead", ada: "Ada", scout: "Scout" };
@@ -240,8 +321,9 @@ function fakeJev(script: Script, seen: TeamRouteInput[] | object[]): JevClient {
       };
       members.forEach((member, index) => {
         const bot = Object.keys(NAMES).find((id) => NAMES[id] === member.name) ?? "";
-        answers[`read_${String(index)}`] = { noul: pick.read?.includes(bot) === true ? 0.8 : 0.1 };
-        answers[`work_${String(index)}`] = { noul: pick.work?.includes(bot) === true ? 0.8 : 0.1 };
+        const readScore = pick.alert?.includes(bot) === true ? 0.85 : pick.read?.includes(bot) === true ? 0.55 : 0.1;
+        answers[`read_${String(index)}`] = { noul: readScore };
+        answers[`work_${String(index)}`] = { noul: pick.work?.includes(bot) === true ? 0.85 : 0.1 };
       });
       return Promise.resolve(answers);
     },
@@ -252,6 +334,7 @@ async function boot(script: Script): Promise<World> {
   const { home, dataDir } = tempHome();
   const routerPrompts: string[] = [];
   const systems: string[] = [];
+  const turnRequests: ModelRequest[] = [];
   const daemon = await startDaemon({
     dataDir,
     home,
@@ -259,7 +342,7 @@ async function boot(script: Script): Promise<World> {
     env: {},
     platform: "linux",
     stderr: () => undefined,
-    loadProvider: () => Promise.resolve({ provider: provider(script, routerPrompts, systems), account: account() }),
+    loadProvider: () => Promise.resolve({ provider: provider(script, routerPrompts, systems, turnRequests), account: account() }),
   });
   running.push(daemon);
   const db = openDatabase(join(dataDir, DATABASE_FILENAME));
@@ -276,10 +359,10 @@ async function boot(script: Script): Promise<World> {
   clients.push(a);
   const paired = await pair(daemon, home, dataDir);
   expect((await a.hello(paired.id, paired.key, null)).ok).toBe(true);
-  return { daemon, home, dataDir, db, a, routerPrompts, systems };
+  return { daemon, home, dataDir, db, a, routerPrompts, systems, turnRequests };
 }
 
-function provider(script: Script, routerPrompts: string[], systems: string[]): Provider {
+function provider(script: Script, routerPrompts: string[], systems: string[], turnRequests: ModelRequest[]): Provider {
   return {
     wire: "messages",
     models: () => Promise.resolve({ models: [], builtIn: false }),
@@ -291,9 +374,15 @@ function provider(script: Script, routerPrompts: string[], systems: string[]): P
         const latest = prompt.slice(prompt.lastIndexOf("Latest post:\n") + "Latest post:\n".length);
         const pick = script.routes[latest];
         if (pick === undefined || pick === "fail") return events(reply("no route"));
-        const args = JSON.stringify({ answer: pick.answer, work: pick.work ?? [], read: pick.read ?? [] });
+        const args = JSON.stringify({
+          answer: pick.answer,
+          work: pick.work ?? [],
+          read: pick.read ?? [],
+          alert: pick.alert ?? [],
+        });
         return events([{ type: "tool_call", call: { id: "call-1", name: "team_route", arguments: args } }, done("tool_use")]);
       }
+      turnRequests.push(request);
       systems.push(system);
       if (system.includes("shared with you for context only")) return events(reply(script.reader));
       if (system.includes("start or continue a task")) return events(reply(script.worker));
@@ -336,6 +425,11 @@ function routeOf(message: Message): TeamRoute {
 
 function assistantTexts(page: Result<"conversation.read">): string[] {
   return page.messages.flatMap((message) => (message.kind === "assistant" ? [message.text] : []));
+}
+
+function userTexts(request: ModelRequest | undefined): string[] {
+  if (request === undefined) return [];
+  return request.messages.flatMap((message) => (message.role === "user" ? [message.text] : []));
 }
 
 function turnsIn(db: DatabaseSync, conversationId: string): number {

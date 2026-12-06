@@ -16,8 +16,11 @@ import { rulesRoles, seatOf, teamPostFacts, type TeamAssignment, type TeamPostFa
 export const JEV_TIMEOUT_MS = 3000;
 export const LEADER_TIMEOUT_MS = 8000;
 export const ANSWER_THRESHOLD = 0.6;
-export const ROLE_THRESHOLD = 0.5;
-export const ROLE_CAP = 3;
+export const WORK_THRESHOLD = 0.7;
+export const READ_THRESHOLD = 0.45;
+export const READ_TURN_THRESHOLD = 0.7;
+export const WORK_CAP = 3;
+export const READ_CAP = 2;
 export const TYPESAFE_SECRET = "typesafe";
 const RECENT_LIMIT = 12;
 const LINE_LIMIT = 300;
@@ -49,6 +52,7 @@ export interface PickedRoles {
   readonly answer: string | null;
   readonly work: readonly string[];
   readonly read: readonly string[];
+  readonly alert?: readonly string[];
 }
 
 export interface JevAnswer {
@@ -122,16 +126,20 @@ export function finish(picked: PickedRoles, input: TeamRouteInput): TeamAssignme
   const roles = new Map<string, TeamPostRole>();
   if (picked.answer !== null && live.has(picked.answer)) roles.set(picked.answer, "answer");
   for (const bot of input.named) if (live.has(bot)) roles.set(bot, "answer");
-  const capped = (wanted: readonly string[]): string[] =>
-    ids.filter((bot) => wanted.includes(bot) && !roles.has(bot)).slice(0, ROLE_CAP);
-  for (const bot of capped(picked.work)) roles.set(bot, "work");
-  for (const bot of capped(picked.read)) roles.set(bot, "read");
-  if (roles.size === 0) return null;
-  const order: Record<TeamPostRole, number> = { answer: 0, work: 1, read: 2 };
-  return ids
-    .filter((bot) => roles.has(bot))
-    .map((bot) => ({ bot, role: roles.get(bot) as TeamPostRole }))
-    .sort((left, right) => order[left.role] - order[right.role]);
+  const workers = ids.filter((bot) => picked.work.includes(bot) && !roles.has(bot)).slice(0, WORK_CAP);
+  for (const bot of workers) roles.set(bot, "work");
+  const alertSet = new Set((picked.alert ?? []).filter((bot) => live.has(bot)));
+  const readOrder: string[] = [];
+  for (const bot of [...picked.read, ...(picked.alert ?? [])]) {
+    if (live.has(bot) && !roles.has(bot) && !readOrder.includes(bot)) readOrder.push(bot);
+  }
+  const readers = readOrder.slice(0, READ_CAP);
+  for (const bot of readers) roles.set(bot, "read");
+  const answers = ids.filter((bot) => roles.get(bot) === "answer").map((bot): TeamAssignment => ({ bot, role: "answer" }));
+  const workList = workers.map((bot): TeamAssignment => ({ bot, role: "work" }));
+  if (answers.length === 0 && workList.length === 0) return null;
+  const readList = readers.map((bot): TeamAssignment => ({ bot, role: "read", turn: alertSet.has(bot) }));
+  return [...answers, ...workList, ...readList];
 }
 
 async function askJev(host: LoopHost, input: TeamRouteInput): Promise<PickedRoles | null> {
@@ -155,17 +163,23 @@ export function jevState(input: TeamRouteInput): JevState {
 }
 
 export function jevQuestions(input: TeamRouteInput): Questions {
+  const leader = nameOf(input, input.leader);
   const options: Record<string, string> = {};
   input.members.forEach((member, index) => {
     options[`m${String(index)}`] = member.name;
   });
   options[NONE] = "No member should answer";
   const questions: Questions = {
-    answerer: choice("Which member should answer this post in the thread, given who the person has been talking to?", options),
+    answerer: choice(
+      `Which member should answer this post in the thread? A follow-up goes to the member the person has been talking to. A post about one member's area goes to that member. Small talk, greetings and general questions go to the leader, ${leader}.`,
+      options,
+    ),
   };
   input.members.forEach((member, index) => {
-    questions[`read_${String(index)}`] = noul(`Should ${member.name} read this post as context without answering?`);
-    questions[`work_${String(index)}`] = noul(`Should ${member.name} start or continue work from this post?`);
+    questions[`read_${String(index)}`] = noul(
+      `Does the latest post change, contradict, or block a task ${member.name} is working on right now?`,
+    );
+    questions[`work_${String(index)}`] = noul(`Does this post give ${member.name} a task to do?`);
   });
   return questions;
 }
@@ -175,13 +189,20 @@ function readJev(answers: Readonly<Record<string, JevAnswer>>, input: TeamRouteI
   const label = picked?.choice;
   if (label === undefined) return null;
   const sure = (picked?.probabilities?.[label] ?? 0) >= ANSWER_THRESHOLD;
-  if (!sure) return null;
-  const answer = label === NONE ? null : (input.members[Number(label.slice(1))]?.id ?? null);
-  if (label !== NONE && answer === null) return null;
-  const yes = (name: string): boolean => (answers[name]?.noul ?? 0) >= ROLE_THRESHOLD;
-  const work = input.members.filter((_, index) => yes(`work_${String(index)}`)).map((member) => member.id);
-  const read = input.members.filter((_, index) => yes(`read_${String(index)}`)).map((member) => member.id);
-  return { answer, work, read };
+  if (!sure && input.named.length === 0) return null;
+  const answer = !sure || label === NONE ? null : (input.members[Number(label.slice(1))]?.id ?? null);
+  if (sure && label !== NONE && answer === null) return null;
+  const score = (name: string): number => answers[name]?.noul ?? 0;
+  const work = input.members
+    .filter((_, index) => score(`work_${String(index)}`) >= WORK_THRESHOLD)
+    .map((member) => member.id);
+  const rankedReads = input.members
+    .map((member, index) => ({ id: member.id, score: score(`read_${String(index)}`) }))
+    .filter((entry) => entry.score >= READ_THRESHOLD)
+    .sort((left, right) => right.score - left.score);
+  const read = rankedReads.map((entry) => entry.id);
+  const alert = rankedReads.filter((entry) => entry.score >= READ_TURN_THRESHOLD).map((entry) => entry.id);
+  return { answer, work, read, alert };
 }
 
 export const TEAM_ROUTE_TOOL: ModelTool = {
@@ -191,19 +212,30 @@ export const TEAM_ROUTE_TOOL: ModelTool = {
     type: "object",
     properties: {
       answer: { type: ["string", "null"], description: "The id of the one member who replies in the thread, or null for none." },
-      work: { type: "array", items: { type: "string" }, description: "Ids of members who start or continue a task from the post." },
-      read: { type: "array", items: { type: "string" }, description: "Ids of members who only need the post as context." },
+      work: { type: "array", items: { type: "string" }, description: "Ids of members given a task to do by the post." },
+      read: {
+        type: "array",
+        items: { type: "string" },
+        description: "Ids of members whose own ongoing work the post changes, most affected first. Empty for most posts.",
+      },
+      alert: {
+        type: "array",
+        items: { type: "string" },
+        description: "Readers whose work in progress the post contradicts or blocks and who need a turn now.",
+      },
     },
-    required: ["answer", "work", "read"],
+    required: ["answer", "work", "read", "alert"],
     additionalProperties: false,
   },
 };
 
 const LEADER_SYSTEM = [
   "You lead a team of bots in a group chat with one person. Decide who handles the person's latest post.",
-  "Read the thread: the member the person has been talking to usually answers a follow-up, even when the post names nobody.",
+  "A follow-up goes to the member the person has been talking to, even when the post names nobody. A post about one member's area goes to that member. Small talk, greetings, and general questions go to the leader.",
   "A member the person named answers unless the person clearly addressed someone else. A quoted message's author is a hint, not a rule.",
-  "Usually one member answers. Add a worker only when the post asks that member to do something, and a reader only when the post changes what that member must know.",
+  "Usually one member answers. Add a member to work only when the post gives that member a task to do.",
+  "Most posts have no reader. Small talk has no reader and no worker. Add a member to read only when the post changes, contradicts, or blocks a task that member is working on right now, most affected first, at most two.",
+  "Add a reader to alert only when the post clearly contradicts or blocks its work in progress so it must check now.",
   "Call the team_route tool once with member ids. Do not write anything else.",
 ].join("\n");
 
@@ -251,7 +283,16 @@ async function askLeader(host: LoopHost, teamId: string, input: TeamRouteInput, 
     if (signal.aborted) return null;
     if (event.type === "tool_call" && event.call.name === TEAM_ROUTE_TOOL.name && called === null) called = event.call.arguments;
   }
-  return called === null ? null : parsePicked(called);
+  if (called === null) return null;
+  const parsed = parsePicked(called);
+  if (parsed === null || hasUnknownMember(parsed, input)) return null;
+  return parsed;
+}
+
+function hasUnknownMember(picked: PickedRoles, input: TeamRouteInput): boolean {
+  const live = new Set(input.members.map((member) => member.id));
+  if (picked.answer !== null && !live.has(picked.answer)) return true;
+  return [...picked.work, ...picked.read, ...(picked.alert ?? [])].some((bot) => !live.has(bot));
 }
 
 export function parsePicked(raw: string): PickedRoles | null {
@@ -268,8 +309,9 @@ export function parsePicked(raw: string): PickedRoles | null {
   const answer = record["answer"];
   const work = ids(record["work"] ?? []);
   const read = ids(record["read"] ?? []);
-  if ((answer !== null && typeof answer !== "string") || work === null || read === null) return null;
-  return { answer: answer ?? null, work, read };
+  const alert = ids(record["alert"] ?? []);
+  if ((answer !== null && typeof answer !== "string") || work === null || read === null || alert === null) return null;
+  return { answer: answer ?? null, work, read, alert };
 }
 
 function routeInput(host: LoopHost, teamId: string, facts: TeamPostFacts, post: string): TeamRouteInput {

@@ -311,12 +311,16 @@ export function sendConversation(
     }
     const deliveries: Delivery[] = team
       ? teamDeliveries(host, params, decision)
-      : [{ conversationId: params.conversation, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null }];
+      : [{ conversationId: params.conversation, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null, turn: true }];
     const interrupted: string[] = [];
     const launches: string[] = [];
     const answered: string[] = [];
     let first: { messageId: string; turnId: string } | undefined;
     for (const delivery of deliveries) {
+      if (!delivery.turn) {
+        storePassiveRead(host, params, delivery);
+        continue;
+      }
       const stored = storeUserSend(host, params, delivery);
       interrupted.push(...stored.interrupted);
       launches.push(...stored.launches);
@@ -374,6 +378,29 @@ interface Delivery {
   readonly replyTo: string | undefined;
   readonly team: TeamTag | null;
   readonly post?: TeamSendDecision;
+  readonly turn: boolean;
+}
+
+function storePassiveRead(host: LoopHost, params: Params<"conversation.send">, delivery: Delivery): void {
+  const { conversationId, messageId } = delivery;
+  if (delivery.replyTo !== undefined) requireReplyTarget(host.db, conversationId, delivery.replyTo);
+  const now = nowIso(host);
+  insertMessage(host.db, {
+    id: messageId,
+    conversationId,
+    kind: "user",
+    authorBotId: null,
+    turnId: null,
+    text: delivery.text,
+    data: {
+      attachments: bindAttachments(host.db, conversationId, params.attachments ?? []),
+      ...(delivery.replyTo === undefined ? {} : { replyTo: delivery.replyTo }),
+      ...(delivery.team === null ? {} : { team: delivery.team }),
+    },
+    createdAt: now,
+    unread: false,
+  });
+  appendEvent(host.db, { type: "message", ref: messageId, createdAt: now });
 }
 
 function storeUserSend(
@@ -423,13 +450,21 @@ function teamDeliveries(host: LoopHost, params: Params<"conversation.send">, dec
   const plan = teamPlan(host.db, teamId, facts, chosen.roles, params.text, params.replyTo, nowIso(host));
   const deliveries: Delivery[] = [];
   if (plan.leaderInTeam) {
-    deliveries.push({ conversationId: teamId, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null, post: chosen });
+    deliveries.push({ conversationId: teamId, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null, post: chosen, turn: true });
   } else {
-    storeTeamPost(host, params, teamId, facts.author !== null, chosen);
+    const leaderRead = plan.deliveries.find((item) => item.bot === facts.leader && item.role === "read" && !item.turn);
+    storeTeamPost(host, params, teamId, facts.author !== null, chosen, leaderRead?.text);
   }
   for (const delivery of plan.deliveries) {
     const tag: TeamTag = { conversation: teamId, post: params.id, ...(delivery.role === "answer" ? {} : { role: delivery.role }) };
-    deliveries.push({ conversationId: delivery.conversationId, text: delivery.text, replyTo: delivery.replyTo, messageId: randomUUID(), team: tag });
+    deliveries.push({
+      conversationId: delivery.conversationId,
+      text: delivery.text,
+      replyTo: delivery.replyTo,
+      messageId: randomUUID(),
+      team: tag,
+      turn: delivery.turn,
+    });
   }
   return deliveries;
 }
@@ -437,7 +472,7 @@ function teamDeliveries(host: LoopHost, params: Params<"conversation.send">, dec
 export function deliverTeamAnswer(host: LoopHost, input: { readonly conversationId: string; readonly team: TeamTag; readonly text: string }): string[] {
   const messageId = randomUUID();
   const params = { conversation: input.conversationId, id: messageId, text: input.text };
-  return storeUserSend(host, params, { conversationId: input.conversationId, messageId, text: input.text, replyTo: undefined, team: input.team }).launches;
+  return storeUserSend(host, params, { conversationId: input.conversationId, messageId, text: input.text, replyTo: undefined, team: input.team, turn: true }).launches;
 }
 
 function teamRouteData(decision: TeamSendDecision): TeamRoute {
@@ -450,6 +485,7 @@ function storeTeamPost(
   teamId: string,
   replyToMember: boolean,
   decision: TeamSendDecision,
+  leaderReadText?: string,
 ): void {
   if (params.replyTo !== undefined && !replyToMember) requireReplyTarget(host.db, teamId, params.replyTo);
   insertMessage(host.db, {
@@ -463,6 +499,7 @@ function storeTeamPost(
       attachments: bindAttachments(host.db, teamId, params.attachments ?? []),
       teamPost: true,
       teamRoute: teamRouteData(decision),
+      ...(leaderReadText === undefined ? {} : { leaderRead: true, ...(leaderReadText === params.text ? {} : { leaderReadText }) }),
       ...(params.replyTo === undefined ? {} : { replyTo: params.replyTo }),
     },
     createdAt: nowIso(host),
@@ -1825,16 +1862,76 @@ function teamRoleNote(role: string | null): string {
 }
 
 function noteTeamDone(db: DatabaseSync, turnId: string, conversationId: string, now: string): void {
-  const post = db
+  const conversation = db.prepare("SELECT bot_id, kind FROM conversations WHERE id = ?").get(conversationId);
+  if (conversation === undefined) return;
+  const bot = text(conversation, "bot_id");
+  const kind = text(conversation, "kind");
+  const postIds = new Set<string>();
+  const direct = db
     .prepare(
-      `SELECT id, data FROM messages
+      `SELECT id FROM messages
        WHERE kind = 'user' AND json_extract(data, '$.teamRoute') IS NOT NULL
          AND (id = (SELECT json_extract(team, '$.post') FROM turns WHERE id = ?) OR turn_id = ?)
        LIMIT 1`,
     )
     .get(turnId, turnId);
-  const bot = botOf(db, conversationId);
-  if (post === undefined || bot === null) return;
+  if (direct !== undefined) postIds.add(text(direct, "id"));
+  if (kind === "seat" || kind === "team") {
+    const turnUser = db
+      .prepare("SELECT seq FROM messages WHERE turn_id = ? AND kind = 'user' AND replaced_by IS NULL ORDER BY seq ASC LIMIT 1")
+      .get(turnId);
+    const turnSeq = turnUser === undefined ? null : int(turnUser, "seq");
+    const turnRow = db.prepare("SELECT started_at FROM turns WHERE id = ?").get(turnId);
+    const startedAt = turnRow === undefined ? null : text(turnRow, "started_at");
+    const rows =
+      kind === "seat"
+        ? turnSeq !== null
+          ? db
+              .prepare(
+                `SELECT json_extract(data, '$.team.post') AS post FROM messages
+                 WHERE conversation_id = ? AND kind = 'user' AND turn_id IS NULL AND replaced_by IS NULL
+                   AND json_extract(data, '$.team.role') = 'read' AND seq < ?`,
+              )
+              .all(conversationId, turnSeq)
+          : startedAt === null
+            ? []
+            : db
+                .prepare(
+                  `SELECT json_extract(data, '$.team.post') AS post FROM messages
+                   WHERE conversation_id = ? AND kind = 'user' AND turn_id IS NULL AND replaced_by IS NULL
+                     AND json_extract(data, '$.team.role') = 'read' AND created_at <= ?`,
+                )
+                .all(conversationId, startedAt)
+        : turnSeq !== null
+          ? db
+              .prepare(
+                `SELECT id AS post FROM messages
+                 WHERE conversation_id = ? AND kind = 'user' AND turn_id IS NULL AND replaced_by IS NULL
+                   AND json_extract(data, '$.leaderRead') = 1 AND seq < ?`,
+              )
+              .all(conversationId, turnSeq)
+          : startedAt === null
+            ? []
+            : db
+                .prepare(
+                  `SELECT id AS post FROM messages
+                   WHERE conversation_id = ? AND kind = 'user' AND turn_id IS NULL AND replaced_by IS NULL
+                     AND json_extract(data, '$.leaderRead') = 1 AND created_at <= ?`,
+                )
+                .all(conversationId, startedAt);
+    for (const row of rows) {
+      const postId = textOrNull(row, "post");
+      if (postId !== null) postIds.add(postId);
+    }
+  }
+  for (const postId of postIds) markTeamPostDone(db, postId, bot, now);
+}
+
+function markTeamPostDone(db: DatabaseSync, postId: string, bot: string, now: string): void {
+  const post = db
+    .prepare("SELECT id, data FROM messages WHERE id = ? AND kind = 'user' AND json_extract(data, '$.teamRoute') IS NOT NULL")
+    .get(postId);
+  if (post === undefined) return;
   const data = JSON.parse(text(post, "data")) as Record<string, unknown>;
   const route = data["teamRoute"] as TeamRoute;
   if (route.done.includes(bot) || !route.roles.some((item) => item.bot === bot)) return;

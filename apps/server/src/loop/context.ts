@@ -79,6 +79,8 @@ export const WORKER_TURN_NOTE = [
   "When there is nothing worth telling, run maru send --quiet: no message is shown and the turn ends.",
 ].join(" ");
 
+export const TEAM_PASSIVE_READ_LINE = "[Team post shared for context; another member answers it.]";
+
 export const TEAM_READ_NOTE = [
   "The last team post is shared with you for context only. Another member answers it, so do not answer in its place.",
   "Update your memory or notes if the post changes what you know. End with no text.",
@@ -277,7 +279,7 @@ export function toContents(stored: readonly StoredMessage[], runningTurn?: strin
       pushSteps(out, group, runningTurn);
       continue;
     }
-    pushRow(out, row, byId);
+    pushRow(out, row, byId, runningTurn);
     index += 1;
   }
   return out;
@@ -308,15 +310,17 @@ export function contextFor(
 
 export const QUOTE_LIMIT = 1000;
 
-function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<string, Message>): void {
+function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<string, Message>, runningTurn?: string): void {
   const message = row.message;
   switch (message.kind) {
     case "user": {
       const quoted = message.replyTo === undefined ? undefined : byId.get(message.replyTo);
       const body = quoted === undefined ? message.text : withQuote(quoted, message.text);
+      const prefixed =
+        message.team?.role === "read" && message.turn !== runningTurn ? `${TEAM_PASSIVE_READ_LINE}\n${body}` : body;
       const reactions = row.reactions ?? "";
       const recall = row.recall ?? "";
-      const noted = reactions.length === 0 ? body : `${body}\n\n${REACTIONS_HEADER}\n${reactions}`;
+      const noted = reactions.length === 0 ? prefixed : `${prefixed}\n\n${REACTIONS_HEADER}\n${reactions}`;
       out.push({ role: "user", text: recall.length === 0 ? noted : `${noted}\n\n${recall}` });
       return;
     }
