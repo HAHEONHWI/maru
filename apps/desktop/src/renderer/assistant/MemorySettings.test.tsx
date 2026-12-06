@@ -113,12 +113,15 @@ async function pickType(label: string) {
 }
 
 describe('MemorySettings', () => {
-  it('lists profile files for the selected bot', async () => {
+  it('lists profile files and memory items for the selected bot', async () => {
     await renderMemorySettings()
     expect(screen.getByRole('button', { name: 'Memory type: Profile' })).toBeTruthy()
     expect(await screen.findByText('USER.md')).toBeTruthy()
     await pickType('Facts')
-    expect(await screen.findByText('MEMORY.md')).toBeTruthy()
+    expect(await screen.findByText('Staging server hostname is test-box.')).toBeTruthy()
+    expect(screen.getByText('As of 2030-01-01')).toBeTruthy()
+    expect(screen.getByText('Staging server hostname is old-box.')).toBeTruthy()
+    expect(screen.getByText('Replaced by: Staging server hostname is test-box.')).toBeTruthy()
   })
 
   it('requires typed confirmation before delete all', async () => {
@@ -194,10 +197,200 @@ describe('MemorySettings', () => {
 
   it('names the file to delete apart from the dialog title', async () => {
     await renderMemorySettings()
-    await pickType('Facts')
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     const dialog = await screen.findByRole('dialog', { name: 'Delete this file?' })
-    expect(within(dialog).getByText('MEMORY.md', { selector: 'code' })).toBeTruthy()
+    expect(within(dialog).getByText('USER.md', { selector: 'code' })).toBeTruthy()
+  })
+
+  it('shows empty states on Facts when the bot has no memory items', async () => {
+    await renderMemorySettings({ memory: createFakeMemory('empty') })
+    await pickType('Facts')
+    expect(await screen.findByText('No memory items yet.')).toBeTruthy()
+    expect(screen.getByText('No superseded items.')).toBeTruthy()
+  })
+
+  it('marks items that do not fit in the Facts section when over budget', async () => {
+    await renderMemorySettings({ memory: createFakeMemory('many') })
+    await pickType('Facts')
+    const badges = await screen.findAllByText('Not in Facts')
+    expect(badges.length).toBeGreaterThan(0)
+    expect(screen.getByText(/do not fit in the Facts section/)).toBeTruthy()
+  })
+
+  it('edits one memory item inline and keeps the whole-file editor available', async () => {
+    const memory = createFakeMemory()
+    await renderMemorySettings({ memory })
+    await pickType('Facts')
+    const itemText = await screen.findByText('Staging server hostname is test-box.')
+    const row = itemText.closest('li') as HTMLElement
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }))
+
+    const textBox = within(row).getByLabelText('Memory item text')
+    const dateBox = within(row).getByLabelText('As of date (YYYY-MM-DD)')
+    fireEvent.change(dateBox, { target: { value: 'bad-date' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }))
+    expect((await within(row).findByRole('alert')).textContent).toBe('Enter a date as YYYY-MM-DD.')
+
+    fireEvent.change(textBox, { target: { value: 'Staging server hostname is stage-2.' } })
+    fireEvent.change(dateBox, { target: { value: '2030-02-01' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByText('Staging server hostname is stage-2.')).toBeTruthy()
+    expect(screen.getByText('As of 2030-02-01')).toBeTruthy()
+
+    const factsFile = await memory.read('chief', 'MEMORY.md')
+    if ('error' in factsFile) throw new Error(factsFile.error)
+    expect(factsFile.content).toContain('- Staging server hostname is stage-2. (as of 2030-02-01)')
+    expect(factsFile.content).toContain('- Weekly plan draft is due Wednesday. (as of 2030-01-10)')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit file' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('MEMORY.md')).toBeTruthy()
+  })
+
+  it('retires an item to Superseded and restores it back to Facts', async () => {
+    const memory = createFakeMemory()
+    await renderMemorySettings({ memory })
+    await pickType('Facts')
+    const factsSection = screen.getByRole('region', { name: 'Facts files' })
+    const supersededSection = screen.getByRole('region', { name: 'Superseded' })
+
+    const activeRow = (
+      await within(factsSection).findByText('Staging server hostname is test-box.')
+    ).closest('li') as HTMLElement
+    fireEvent.click(within(activeRow).getByRole('button', { name: 'Retire' }))
+
+    expect(
+      await within(supersededSection).findByText('Staging server hostname is test-box.'),
+    ).toBeTruthy()
+    expect(within(factsSection).queryByText('Staging server hostname is test-box.')).toBeNull()
+
+    const retiredRow = within(supersededSection)
+      .getByText('Staging server hostname is test-box.')
+      .closest('li') as HTMLElement
+    fireEvent.click(within(retiredRow).getByRole('button', { name: 'Restore' }))
+
+    expect(
+      await within(factsSection).findByText('Staging server hostname is test-box.'),
+    ).toBeTruthy()
+    expect(within(supersededSection).queryByText('Staging server hostname is test-box.')).toBeNull()
+  })
+
+  it('reloads and alerts on conflict when facts changed on the server before retire', async () => {
+    const memory = createFakeMemory()
+    await renderMemorySettings({ memory })
+    await pickType('Facts')
+    const factsSection = screen.getByRole('region', { name: 'Facts files' })
+    const activeRow = (
+      await within(factsSection).findByText('Staging server hostname is test-box.')
+    ).closest('li') as HTMLElement
+
+    const current = await memory.read('chief', 'MEMORY.md')
+    if ('error' in current) throw new Error(current.error)
+    const serverEdit = await memory.save({
+      agentId: 'chief',
+      name: 'MEMORY.md',
+      content: `${current.content}- Server added a fresh item. (as of 2030-03-01)\n`,
+      expectedHash: current.hash,
+    })
+    expect(serverEdit.ok).toBe(true)
+
+    fireEvent.click(within(activeRow).getByRole('button', { name: 'Retire' }))
+
+    expect((await within(factsSection).findByRole('alert')).textContent).toBe(
+      'Changed on Maru Server. Reloaded the latest copy.',
+    )
+    expect(await within(factsSection).findByText('Server added a fresh item.')).toBeTruthy()
+    expect(within(factsSection).getByText('Staging server hostname is test-box.')).toBeTruthy()
+  })
+
+  it('rolls back facts and alerts on conflict when superseded.md changed on the server during retire', async () => {
+    const memory = createFakeMemory()
+    await renderMemorySettings({ memory })
+    await pickType('Facts')
+    const factsSection = screen.getByRole('region', { name: 'Facts files' })
+    const supersededSection = screen.getByRole('region', { name: 'Superseded' })
+    const activeRow = (
+      await within(factsSection).findByText('Staging server hostname is test-box.')
+    ).closest('li') as HTMLElement
+
+    const currentSuperseded = await memory.read('chief', 'memory/superseded.md')
+    if ('error' in currentSuperseded) throw new Error(currentSuperseded.error)
+    const serverEdit = await memory.save({
+      agentId: 'chief',
+      name: 'memory/superseded.md',
+      content: `${currentSuperseded.content}- Remote retired item. (as of 2029-05-01) (superseded 2030-03-01)\n`,
+      expectedHash: currentSuperseded.hash,
+    })
+    expect(serverEdit.ok).toBe(true)
+
+    fireEvent.click(within(activeRow).getByRole('button', { name: 'Retire' }))
+
+    expect((await within(factsSection).findByRole('alert')).textContent).toBe(
+      'Changed on Maru Server. Reloaded the latest copy.',
+    )
+    expect(within(factsSection).getByText('Staging server hostname is test-box.')).toBeTruthy()
+    expect(await within(supersededSection).findByText('Remote retired item.')).toBeTruthy()
+  })
+
+  it('rolls back superseded.md and alerts on conflict when facts changed on the server during restore', async () => {
+    const memory = createFakeMemory()
+    await renderMemorySettings({ memory })
+    await pickType('Facts')
+    const factsSection = screen.getByRole('region', { name: 'Facts files' })
+    const supersededSection = screen.getByRole('region', { name: 'Superseded' })
+    const retiredRow = (
+      await within(supersededSection).findByText('Staging server hostname is old-box.')
+    ).closest('li') as HTMLElement
+
+    const currentFacts = await memory.read('chief', 'MEMORY.md')
+    if ('error' in currentFacts) throw new Error(currentFacts.error)
+    const serverEdit = await memory.save({
+      agentId: 'chief',
+      name: 'MEMORY.md',
+      content: `${currentFacts.content}- Server added a note during restore. (as of 2030-03-02)\n`,
+      expectedHash: currentFacts.hash,
+    })
+    expect(serverEdit.ok).toBe(true)
+
+    fireEvent.click(within(retiredRow).getByRole('button', { name: 'Restore' }))
+
+    expect((await within(factsSection).findByRole('alert')).textContent).toBe(
+      'Changed on Maru Server. Reloaded the latest copy.',
+    )
+    expect(
+      await within(factsSection).findByText('Server added a note during restore.'),
+    ).toBeTruthy()
+    expect(within(supersededSection).getByText('Staging server hostname is old-box.')).toBeTruthy()
+  })
+
+  it('reloads and alerts on conflict when superseded.md changed on the server before restore', async () => {
+    const memory = createFakeMemory()
+    await renderMemorySettings({ memory })
+    await pickType('Facts')
+    const factsSection = screen.getByRole('region', { name: 'Facts files' })
+    const supersededSection = screen.getByRole('region', { name: 'Superseded' })
+    const retiredRow = (
+      await within(supersededSection).findByText('Staging server hostname is old-box.')
+    ).closest('li') as HTMLElement
+
+    const currentSuperseded = await memory.read('chief', 'memory/superseded.md')
+    if ('error' in currentSuperseded) throw new Error(currentSuperseded.error)
+    const serverEdit = await memory.save({
+      agentId: 'chief',
+      name: 'memory/superseded.md',
+      content: `${currentSuperseded.content}- Another retired fact. (superseded 2030-03-03)\n`,
+      expectedHash: currentSuperseded.hash,
+    })
+    expect(serverEdit.ok).toBe(true)
+
+    fireEvent.click(within(retiredRow).getByRole('button', { name: 'Restore' }))
+
+    expect((await within(factsSection).findByRole('alert')).textContent).toBe(
+      'Changed on Maru Server. Reloaded the latest copy.',
+    )
+    expect(await within(supersededSection).findByText('Another retired fact.')).toBeTruthy()
+    expect(within(factsSection).queryByText('Staging server hostname is old-box.')).toBeNull()
   })
 })
 

@@ -67,8 +67,9 @@ const FEW: MutableSnapshot = {
     [
       '# Memory',
       '',
-      '- Staging server hostname is test-box. (2030-01-01)',
-      '- Weekly plan draft is due Wednesday. (2030-01-10)',
+      '- Staging server hostname is test-box. (as of 2030-01-01)',
+      '- Weekly plan draft is due Wednesday. (as of 2030-01-10)',
+      '- Keep status summaries in plain language.',
       '',
     ].join('\n'),
     HASH(2),
@@ -87,16 +88,27 @@ const FEW: MutableSnapshot = {
       HASH(4),
     ),
   ],
-  extras: [],
+  extras: [
+    file(
+      'memory/superseded.md',
+      'notes',
+      [
+        '- Staging server hostname is old-box. (as of 2029-11-04) (superseded 2030-01-01: Staging server hostname is test-box.)',
+        '- Weekly plan draft is due Tuesday. (as of 2029-12-15) (superseded 2030-01-10: Weekly plan draft is due Wednesday.)',
+        '',
+      ].join('\n'),
+      HASH(5),
+    ),
+  ],
 }
 
 function manySnapshot(): MutableSnapshot {
   const longLine = `https://example.com/${'very-long-path-segment-'.repeat(12)}end`
-  const facts = Array.from(
-    { length: 60 },
-    (_, at) =>
-      `- Fact ${at + 1}: the parts list for the north site keeps the spare pump, the filter set, and the gauge that reads the river level every hour. (2030-01-${String((at % 28) + 1).padStart(2, '0')})`,
-  )
+  const facts = Array.from({ length: 90 }, (_, at) => {
+    const month = at < 30 ? '01' : at < 60 ? '02' : '03'
+    const day = String((at % 28) + 1).padStart(2, '0')
+    return `- Fact ${at + 1}: the parts list for the north site keeps the spare pump, the filter set, and the gauge that reads the river level every hour. (as of 2030-${month}-${day})`
+  })
   return {
     ...structuredClone(FEW),
     profile: file(
@@ -130,6 +142,16 @@ function manySnapshot(): MutableSnapshot {
       )
     }),
     extras: [
+      file(
+        'memory/superseded.md',
+        'notes',
+        [
+          '- Staging server hostname is old-box. (as of 2029-11-04) (superseded 2030-01-01: Staging server hostname is test-box.)',
+          '- North site river gauge reads every six hours. (as of 2029-10-12) (superseded 2030-01-15: The gauge reads the river level every hour.)',
+          '',
+        ].join('\n'),
+        HASH(5),
+      ),
       ...Array.from({ length: 12 }, (_, at) =>
         file(
           `work/${at % 2 === 0 ? 'migrate-the-north-site-inventory-to-the-new-parts-catalog' : `task-${at}`}-${at}/${at % 3 === 0 ? 'decisions' : 'brief'}.md`,
@@ -176,8 +198,8 @@ function koreanSnapshot(): MutableSnapshot {
       [
         '# 메모',
         '',
-        '- 주간 계획 초안은 수요일까지 낸다. (2030-01-10)',
-        '- 스테이징 서버 이름은 test-box 이다. 배포 전에 항상 상태 점검을 먼저 돌리고 결과를 채널에 남긴다. (2030-01-01)',
+        '- 주간 계획 초안은 수요일까지 낸다. (as of 2030-01-10)',
+        '- 스테이징 서버 이름은 test-box 이다. 배포 전에 항상 상태 점검을 먼저 돌리고 결과를 채널에 남긴다. (as of 2030-01-01)',
         '',
       ].join('\n'),
       HASH(2),
@@ -197,6 +219,16 @@ function koreanSnapshot(): MutableSnapshot {
       ),
     ],
     extras: [
+      file(
+        'memory/superseded.md',
+        'notes',
+        [
+          '- 주간 계획 초안은 화요일까지 낸다. (as of 2029-12-15) (superseded 2030-01-10: 주간 계획 초안은 수요일까지 낸다.)',
+          '- 스테이징 서버 이름은 old-box 이다. (as of 2029-11-04) (superseded 2030-01-01: 스테이징 서버 이름은 test-box 이다.)',
+          '',
+        ].join('\n'),
+        HASH(6),
+      ),
       file(
         'work/주간-일정-정리와-회의록-요약/brief.md',
         'notes',
@@ -307,6 +339,8 @@ function toList(agentId: string, type: MemoryType, files: MemoryFile[]): MemoryT
 
 export function createFakeMemory(variant: FakeMemoryVariant = 'few'): MemoryApi {
   const store = new Map<string, MutableSnapshot>()
+  let hashCounter = 1000
+  const nextHash = () => HASH(++hashCounter)
 
   const get = (agentId: string) => {
     const existing = store.get(agentId)
@@ -338,7 +372,35 @@ export function createFakeMemory(variant: FakeMemoryVariant = 'few'): MemoryApi 
       const current = get(input.agentId)
       const target = findFile(current, input.name)
       if (!target) {
-        return { ok: false, code: 'error', reason: `Unknown file ${input.name}` }
+        if (input.expectedHash !== null) {
+          return {
+            ok: false,
+            code: 'conflict',
+            file: {
+              name: input.name,
+              kind: 'notes',
+              content: '',
+              hash: null,
+              missing: true,
+              updatedAtMs: null,
+              size: null,
+              memoryType: memoryTypeOfPath(input.name),
+            },
+          }
+        }
+        const created: MemoryFile = {
+          name: input.name,
+          kind: 'notes',
+          content: input.content,
+          hash: nextHash(),
+          missing: false,
+          updatedAtMs: Date.now(),
+          size: input.content.length,
+          memoryType: memoryTypeOfPath(input.name),
+        }
+        writeFile(current, created)
+        store.set(input.agentId, current)
+        return { ok: true, file: structuredClone(created) }
       }
       const expected = input.expectedHash
       const serverHash = target.missing ? null : target.hash
@@ -349,7 +411,7 @@ export function createFakeMemory(variant: FakeMemoryVariant = 'few'): MemoryApi 
         ...target,
         content: input.content,
         missing: false,
-        hash: HASH(Date.now() % 0xfffff),
+        hash: nextHash(),
         updatedAtMs: Date.now(),
         size: input.content.length,
         memoryType: memoryTypeOfPath(input.name),
