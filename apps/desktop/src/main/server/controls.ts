@@ -111,28 +111,29 @@ export function serverControlsView(input: {
   accounts: readonly Account[]
 }): ControlsView {
   const accounts = new Map(input.accounts.map((account) => [account.id, account]))
-  const named = input.lists.filter((list) => list.models.length > 0).length > 1
-  const ordered = input.lists
-    .map((list, index) => ({ list, index, account: accounts.get(list.account) }))
+  const existing = input.lists.filter((list) => accounts.has(list.account))
+  const named = existing.filter((list) => list.models.length > 0).length > 1
+  const ordered = existing
+    .map((list, index) => ({ list, index, account: accounts.get(list.account) as Account }))
     .sort((a, b) => accountKindOrder(a.account) - accountKindOrder(b.account) || a.index - b.index)
   const models: ModelOption[] = ordered.flatMap(({ list, account }) => {
     const group =
-      account && account.label !== providerLabelOf(account)
+      account.label !== providerLabelOf(account)
         ? `${accountKindLabel(account)} · ${account.label}`
-        : (account?.label ?? list.account)
-    const provider = account ? providerOfAccount(account) : undefined
-    const catalog = account?.kind === 'chatgpt' ? list.models.toReversed() : list.models
+        : account.label
+    const provider = providerOfAccount(account)
+    const catalog = account.kind === 'chatgpt' ? list.models.toReversed() : list.models
     return catalog.map((model) => {
       const readable = displayModelName(model.name ?? model.label ?? model.id)
       return {
         ref: `${list.account}/${model.id}`,
-        name: named ? `${readable} · ${account?.label ?? list.account}` : readable,
+        name: named ? `${readable} · ${account.label}` : readable,
         unavailable: unavailable(account),
         thinkingLevels: levels(model.efforts),
         thinkingDefault: null,
         group,
         ...(provider ? { provider } : {}),
-        ...(account ? { account: account.label } : {}),
+        account: account.label,
         short: readable,
         ...(model.status === undefined ? {} : { status: model.status }),
         ...(model.isNew === true ? { isNew: true } : {}),
@@ -154,7 +155,7 @@ export function serverControlsView(input: {
       thinkingLevels: models.find((option) => option.ref === primary)?.thinkingLevels ?? [],
       permissionMode: input.bot.permission,
     },
-    ...listNotes(input.lists, accounts),
+    ...listNotes(existing, accounts),
   }
 }
 

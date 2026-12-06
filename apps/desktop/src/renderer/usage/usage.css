@@ -339,11 +339,6 @@
   color: var(--text-primary);
 }
 
-.usage-add-row {
-  margin: 0 0 var(--space-2) var(--space-8);
-  font-size: var(--text-sm);
-}
-
 .usage-badge {
   margin-left: var(--space-2);
   color: var(--text-secondary);

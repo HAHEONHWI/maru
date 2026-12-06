@@ -282,6 +282,23 @@ describe('Maru Server chat controls', () => {
     expect(view.models[0]?.unavailable).toBe('Work key: needs sign-in')
   })
 
+  it('drops model lists whose account id has no account row so every offered model can be picked', async () => {
+    const h = await setup()
+    h.server.setModelList({
+      state: 'fresh',
+      account: 'claude-old',
+      models: [{ ...SONNET, id: 'claude-opus-5-5', label: 'Claude Opus 5.5' }],
+      builtIn: false,
+      fetchedAt: '2026-01-02T03:04:05.000Z',
+    })
+    const view = await h.controls.controls({ agentId: 'scout', sessionKey: KEY })
+    expect(view.models.map((option) => option.ref)).toEqual(['work/claude-sonnet'])
+    for (const option of view.models) {
+      const result = await h.controls.patch(KEY, { model: option.ref })
+      expect(result.ok).toBe(true)
+    }
+  })
+
   it('saves the model, effort, and permission through conversation.settings', async () => {
     const h = await setup()
     const result = await h.controls.patch(KEY, {

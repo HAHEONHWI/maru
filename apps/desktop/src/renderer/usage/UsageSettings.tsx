@@ -1,5 +1,5 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { WebSearchProvider } from '@chaeyn/maru-protocol'
 import type {
   UsageAgentName,
@@ -191,21 +191,15 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
                   data-seats={group.seats.length}
                 >
                   {group.seats.map((seat, index) => (
-                    <Fragment key={`${seat.agent}-${index}`}>
-                      <AgentRow
-                        agent={seat}
-                        clock={clock}
-                        view={view}
-                        shared={group.seats.length > 1}
-                        continued={index > 0}
-                        onOpen={() => setOpenAgent(seat.agent)}
-                      />
-                      {seat.unlisted && (
-                        <button type="button" className="usage-add usage-add-row" onClick={manage}>
-                          Add to Models
-                        </button>
-                      )}
-                    </Fragment>
+                    <AgentRow
+                      key={`${seat.agent}-${index}`}
+                      agent={seat}
+                      clock={clock}
+                      view={view}
+                      shared={group.seats.length > 1}
+                      continued={index > 0}
+                      onOpen={() => setOpenAgent(seat.agent)}
+                    />
                   ))}
                 </div>
               ))}

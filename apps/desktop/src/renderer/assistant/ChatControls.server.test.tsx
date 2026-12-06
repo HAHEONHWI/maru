@@ -4,6 +4,11 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
 import type { PatchResult } from '../../shared/session-settings'
+import {
+  buildSubscriptionsSnapshot,
+  type SubscriptionsApi,
+  type SubscriptionsSnapshot,
+} from '../../shared/subscriptions'
 import { createServerControls, type ServerControls } from '../../main/server/controls'
 import { FakeMaruServer, SONNET, testApiAccount } from '../../main/server/fake-server'
 import { createMaruServerService } from '../../main/server/service'
@@ -82,7 +87,11 @@ function Controls({ link }: { link: BotConnection }) {
   )
 }
 
-function openWindow(api: Partial<AssistantApi>, link: BotConnection = LIVE) {
+function openWindow(
+  api: Partial<AssistantApi>,
+  link: BotConnection = LIVE,
+  subscriptions?: SubscriptionsApi,
+) {
   const host = document.createElement('div')
   document.body.append(host)
   render(
@@ -96,6 +105,7 @@ function openWindow(api: Partial<AssistantApi>, link: BotConnection = LIVE) {
         memory: null,
         workers: null,
         workspaceLayout: null,
+        ...(subscriptions ? { subscriptions } : {}),
       }}
     >
       <UiProvider container={host}>
@@ -370,5 +380,82 @@ describe('composer controls for a Maru Server bot', () => {
         name: 'Model and effort: Opus 5.5 Medium. Connect to Maru Server to change this.',
       }),
     ).toBeTruthy()
+  })
+
+  it('drops a removed Claude account from the picker when accounts change', async () => {
+    const server = await startServer()
+    server.setAccount({
+      kind: 'subscription',
+      id: 'claude-old',
+      label: 'old@example.com',
+      engine: 'claude',
+      status: 'signed-in',
+      skipUntil: null,
+      error: null,
+    })
+    server.setModelList({
+      state: 'fresh',
+      account: 'claude-old',
+      models: [{ ...SONNET, id: 'claude-opus', label: 'Claude Opus', efforts: [] }],
+      builtIn: false,
+      fetchedAt: null,
+    })
+    const controls = await openDevice(server)
+    let snapshot: SubscriptionsSnapshot = buildSubscriptionsSnapshot(
+      [{ serverId: 'primary', deviceName: 'Home', url: server.url, connected: true }],
+      [
+        {
+          serverId: 'primary',
+          deviceName: 'Home',
+          account: testApiAccount('work', 'Work key'),
+        },
+        {
+          serverId: 'primary',
+          deviceName: 'Home',
+          account: {
+            kind: 'subscription',
+            id: 'claude-old',
+            label: 'old@example.com',
+            engine: 'claude',
+            status: 'signed-in',
+            skipUntil: null,
+            error: null,
+          },
+        },
+      ],
+      [],
+      [],
+    )
+    const listeners = new Set<(next: SubscriptionsSnapshot) => void>()
+    const subscriptions = {
+      snapshot: async () => snapshot,
+      onChange: (listener: (next: SubscriptionsSnapshot) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    } as unknown as SubscriptionsApi
+    const view = openWindow(windowApi(controls), LIVE, subscriptions)
+
+    await view.findByRole('button', { name: /^Model and effort: Opus/ })
+    server.removeAccount('claude-old')
+    snapshot = buildSubscriptionsSnapshot(
+      [{ serverId: 'primary', deviceName: 'Home', url: server.url, connected: true }],
+      [
+        {
+          serverId: 'primary',
+          deviceName: 'Home',
+          account: testApiAccount('work', 'Work key'),
+        },
+      ],
+      [],
+      [],
+    )
+    await act(async () => {
+      for (const listener of listeners) listener(snapshot)
+    })
+
+    const menu = await openMenu(view, /^Model and effort: Sonnet/)
+    expect(within(menu).queryByText('Claude subscription · old@example.com')).toBeNull()
+    expect(within(menu).getByRole('menuitemradio', { name: /^Claude Sonnet/ })).toBeTruthy()
   })
 })
