@@ -5,16 +5,20 @@ import { useApprovals, useNow } from './useApprovals'
 import { useDecision } from './useDecision'
 
 export function ApprovalDock({
-  sessionKey,
+  sessionKeys,
   botName,
+  botNames,
 }: {
-  readonly sessionKey: string
+  readonly sessionKeys: readonly string[]
   readonly botName: string | null
+  readonly botNames?: Readonly<Record<string, string>>
 }) {
   const t = useT()
   const snapshot = useApprovals()
   const now = useNow(1000)
-  const pending = (snapshot?.pending ?? []).filter((request) => request.sessionKey === sessionKey)
+  const pending = (snapshot?.pending ?? []).filter(
+    (request) => request.sessionKey !== null && sessionKeys.includes(request.sessionKey),
+  )
   if (pending.length === 0) return null
 
   return (
@@ -25,7 +29,7 @@ export function ApprovalDock({
           request={request}
           now={now}
           canResolve={snapshot?.state === 'connected'}
-          botName={botName}
+          botName={(request.agentId ? botNames?.[request.agentId] : undefined) ?? botName}
         />
       ))}
     </div>

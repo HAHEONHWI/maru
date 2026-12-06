@@ -31,7 +31,7 @@ import {
 } from './connection'
 import { useAssistant, useAssistantState, useNow } from './context'
 import { loadBotTeams, subscribeBotTeams } from './teams'
-import { isServerTeam } from '../../shared/teams'
+import { isServerTeam, teamChatKeys } from '../../shared/teams'
 import { Icon } from './icons'
 import { BotComputerPreview, BotComputerTakeover } from './BotComputer'
 import {
@@ -62,7 +62,10 @@ import {
   selectAgents,
   selectCurrentAgent,
   selectOpenSubagent,
-  selectQueue,
+  keyedQueueAction,
+  selectKeyedQueue,
+  selectRowSessionKeys,
+  selectTeamRegenerable,
   selectRunningSubagentCount,
   selectStopping,
   selectTimeline,
@@ -424,9 +427,31 @@ export function Conversation({
     [store],
   )
   const openKey = openSessionKey(state)
-  const running = selectWorking(state, openKey)
-  const stopping = selectStopping(state, openKey)
-  const queued = selectQueue(state, openKey)
+  const chatKeys = useMemo(
+    () => (isGroup && activeGroup ? teamChatKeys(activeGroup) : openKey ? [openKey] : []),
+    [isGroup, activeGroup, openKey],
+  )
+  const running = chatKeys.some((key) => selectWorking(state, key))
+  const stopping = chatKeys.some((key) => selectStopping(state, key))
+  const keyedQueue = selectKeyedQueue(state, chatKeys)
+  const queued = useMemo(() => keyedQueue.map((entry) => entry.item), [keyedQueue])
+  const rowKeys = useMemo(
+    () => (isGroup ? selectRowSessionKeys(state.transcripts, chatKeys) : null),
+    [isGroup, state.transcripts, chatKeys],
+  )
+  const teamRegenerable = isGroup ? selectTeamRegenerable(state, activeGroup, running) : null
+  const memberNames = useMemo(
+    () => Object.fromEntries(state.index.agents.map((agent) => [agent.id, agent.name])),
+    [state.index.agents],
+  )
+  const workingKeys = chatKeys.filter((key) => selectWorking(state, key)).join('\n')
+  const stopChat = useCallback(() => {
+    if (!isGroup) {
+      void store.abort()
+      return
+    }
+    for (const key of workingKeys.split('\n')) if (key) void store.abort(key)
+  }, [isGroup, store, workingKeys])
   const runningSubagents = selectRunningSubagentCount(state, openKey)
   const showComposer = view !== null
   const link = botConnection(state.index, serverView)
@@ -481,10 +506,11 @@ export function Conversation({
   const paneWorkers = useMemo(() => chatWorkers(workers).reverse(), [workers])
   const slot = botComputerSlot(computerView?.focus ?? null, computer)
   const showChild = selectOpenSubagent(state) !== null
-  const targets = useMemo(
-    () => messageTargets(messages ?? [], running || !connected),
-    [messages, running, connected],
-  )
+  const targets = useMemo(() => {
+    const own = messageTargets(messages ?? [], running || !connected)
+    if (!isGroup || !connected) return own
+    return { ...own, regenerable: teamRegenerable?.messageId ?? own.regenerable }
+  }, [messages, running, connected, isGroup, teamRegenerable?.messageId])
 
   useEffect(() => {
     if (jobsSnapshot) botComputerStore.reportWorkers(jobsSnapshot.agentId, workers)
@@ -513,14 +539,14 @@ export function Conversation({
         composer.current?.focus()
       },
       edit: startEdit,
-      regenerate: (message) => void store.regenerate(message.id),
+      regenerate: (message) => void store.regenerate(message.id, rowKeys?.get(message.id)),
       resend: (message) => void store.resend(openKey, message.id),
       retryFailed: (failure) =>
         void (failure.turnId ? store.retryTurn(failure.turnId) : store.retryLastTurn()),
       changeModel: () => setModelMenuOpen(true),
-      react: (message, emoji) => void store.react(message.id, emoji),
+      react: (message, emoji) => void store.react(message.id, emoji, rowKeys?.get(message.id)),
     }
-  }, [openKey, agentName, targets, sessionReactions, store])
+  }, [openKey, agentName, targets, sessionReactions, store, rowKeys])
 
   const editLast = () => {
     const message = messages?.find((candidate) => candidate.id === targets.editable)
@@ -575,11 +601,11 @@ export function Conversation({
       }
       if (!running) return
       event.preventDefault()
-      if (!stopping && !event.repeat) void store.abort()
+      if (!stopping && !event.repeat) stopChat()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, running, stopping, compose, store])
+  }, [visible, running, stopping, compose, stopChat])
 
   const botCount = selectAgents(state).length
   const hasBots = botCount > 0
@@ -711,7 +737,13 @@ export function Conversation({
         </ArtifactOriginContext.Provider>
         {showComposer && (
           <div className="composer-dock">
-            {openKey && <ApprovalDock sessionKey={openKey} botName={agent?.name ?? null} />}
+            {openKey && (
+              <ApprovalDock
+                sessionKeys={chatKeys}
+                botName={agent?.name ?? null}
+                botNames={memberNames}
+              />
+            )}
             {agent && (
               <WorkerDock key={agent.id} agentId={agent.id} dock={dock} onSeen={markDockSeen} />
             )}
@@ -722,7 +754,10 @@ export function Conversation({
             {openKey && !(running && waitingOnTerminal(messages)) && (
               <MessageQueue
                 items={queued}
-                onAction={(action) => void store.queue(openKey, action)}
+                onAction={(action) => {
+                  const routed = keyedQueueAction(keyedQueue, action)
+                  if (routed) void store.queue(routed.sessionKey, routed.action)
+                }}
               />
             )}
             <ChatComposer
@@ -743,7 +778,7 @@ export function Conversation({
                 markDockSeen()
                 void store.send(text, files, undefined, sendOptions(compose))
               }}
-              onAbort={() => void store.abort()}
+              onAbort={stopChat}
               intent={composerIntent(compose)}
               onCancelIntent={() => store.dispatch({ type: 'compose', intent: null })}
               onEditLast={targets.editable ? editLast : undefined}

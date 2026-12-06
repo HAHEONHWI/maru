@@ -287,10 +287,13 @@ describe("phase 2 exit: a team of three bots with a fake provider", () => {
       await client.call("conversation.send", { conversation: team.id, id: "msg-ada", text: "@ada report" }),
     );
     const memberTurn = await turnSeen(client, named.turn);
-    expect(memberTurn.conversation).toBe(adaMain);
-    const memberAnswer = await answerSeen(client, adaMain, "answered by Ada");
-    expect(memberAnswer.conversation).toBe(adaMain);
-    expect(ownerOf(ok<"bot.list">(await client.call("bot.list", {})), memberAnswer.conversation)).toBe("ada");
+    const listedTeam = ok<"bot.list">(await client.call("bot.list", {})).conversations.find((item) => item.id === team.id);
+    const adaSeat = listedTeam?.seats?.find((seat) => seat.bot === "ada")?.conversation;
+    expect(adaSeat).toBeDefined();
+    expect(memberTurn.conversation).toBe(adaSeat);
+    expect(memberTurn.conversation).not.toBe(adaMain);
+    const memberAnswer = await answerSeen(client, memberTurn.conversation, "answered by Ada");
+    expect(memberAnswer.conversation).toBe(adaSeat);
     expect(captured).toHaveLength(2);
     expect(captured[1]?.system).toContain("# Ada");
   });

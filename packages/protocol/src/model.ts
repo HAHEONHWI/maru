@@ -148,7 +148,7 @@ export const bot = object({
 }, { checkIn: nullable(checkInMinutes), tier: nullable(taskTierName), handoff: handoffMode, handoffCountdown: boolean });
 export type Bot = Infer<typeof bot>;
 
-export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker", "quick"] as const;
+export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker", "quick", "seat"] as const;
 
 export const QUICK_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
@@ -159,6 +159,12 @@ export const teamMember = object({
 });
 export type TeamMember = Infer<typeof teamMember>;
 export const teamMembers = array(teamMember, { min: 2, max: 6 });
+export const teamSeat = object({
+  bot: id,
+  conversation: id,
+});
+export type TeamSeat = Infer<typeof teamSeat>;
+export const teamSeats = array(teamSeat, { max: 64 });
 
 export const conversation = object(
   {
@@ -177,6 +183,8 @@ export const conversation = object(
     lastAt: nullable(timestamp),
     preview: nullable(string({ max: 200 })),
     members: teamMembers,
+    seats: teamSeats,
+    team: id,
   },
 );
 export type Conversation = Infer<typeof conversation>;

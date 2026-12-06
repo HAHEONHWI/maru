@@ -1499,3 +1499,65 @@ describe('stopped work timing in the timeline', () => {
     ])
   })
 })
+
+describe('team seat cards', () => {
+  it('draws a member ask card and key card from its seat as cards, not bubbles', () => {
+    const post = message('post', 'user', at(15, 9, 0))
+    const ask: Message = {
+      ...message('ask', 'assistant', at(15, 9, 1)),
+      text: 'Which PR first?',
+      choice: {
+        question: 'Which PR first?',
+        options: [
+          { key: 'A', label: '#412' },
+          { key: 'B', label: '#415' },
+        ],
+        answer: null,
+      },
+    }
+    const key: Message = {
+      ...message('key', 'assistant', at(15, 9, 2)),
+      text: 'Paste the key',
+      secret: {
+        label: 'Key',
+        reason: 'Paste the key',
+        target: 'env:KEY',
+        expiresAt: at(15, 10, 0),
+        outcome: null,
+      },
+    }
+    const items = buildTimeline({
+      entries: [
+        { message: post, delivery: { state: 'delivered' }, source: 'group', speakerAgentId: null },
+        {
+          message: ask,
+          delivery: { state: 'delivered' },
+          source: 'direct',
+          speakerAgentId: 'ada',
+          sessionKey: 'agent:ada:seat-desk',
+        },
+        {
+          message: key,
+          delivery: { state: 'delivered' },
+          source: 'direct',
+          speakerAgentId: 'ada',
+          sessionKey: 'agent:ada:seat-desk',
+        },
+      ],
+      firstUnreadId: null,
+      runs: [],
+      draft: null,
+      subagents: [],
+      now,
+      group: { coordinatorId: 'chief' },
+    })
+    expect(items.map((item) => item.kind)).toEqual([
+      'day-stamp',
+      'bubble',
+      'choice-card',
+      'secret-card',
+    ])
+    const card = items.find((item) => item.kind === 'choice-card')
+    expect(card?.kind === 'choice-card' && card.keys).toBe(true)
+  })
+})

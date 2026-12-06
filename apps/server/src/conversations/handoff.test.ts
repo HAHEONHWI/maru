@@ -316,8 +316,12 @@ describe("direct mention handoff", () => {
     await untilDone(world.db, sent.turn);
     expect(countType(world.db, "handoff")).toBe(0);
     expect(countType(world.db, "handoff-skipped")).toBe(0);
-    const scoutPage = await read(world.a, chatId(chats, "scout"));
+    const listedTeam = ok<"bot.list">(await world.a.call("bot.list", {})).conversations.find((item) => item.id === "team-1");
+    const seat = listedTeam?.seats?.find((item) => item.bot === "scout")?.conversation;
+    if (seat === undefined) throw new Error("no seat for scout");
+    const scoutPage = await read(world.a, seat);
     expect(scoutPage.messages.some((message) => message.kind === "user" && message.text === "@scout hello")).toBe(true);
+    expect((await read(world.a, chatId(chats, "scout"))).messages).toEqual([]);
   });
 
   it("does not offer the sender back while the handoff has no reply", async () => {

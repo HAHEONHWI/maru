@@ -41,9 +41,10 @@ import type { BotTemplateView } from '../../shared/bot-templates'
 import { serverMediaRef } from '../../shared/local-files'
 import { stepBodies } from '../../shared/step-fields'
 import { noteArtifactAttachment } from '../artifactFiles'
-import { teamSessionKey, type SaveTeamInput, type TeamResult } from '../../shared/teams'
+import type { SaveTeamInput, TeamResult } from '../../shared/teams'
 import { workerTranscriptKey } from '../../shared/worker-transcript'
 import { MaruServerCallError, type ServerRoster } from './client'
+import { conversationSessionKey as rosterSessionKey } from './roster'
 import { toDraftMessage, type DraftApproval } from './drafts'
 
 export const PAGE_SIZE = 50
@@ -356,11 +357,10 @@ export function conversationSessionKey(conversation: {
   id: string
   bot: string
   kind: string
+  team?: string
 }): string | null {
-  if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
-  if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
   if (conversation.kind === 'worker') return workerTranscriptKey(conversation.id)
-  return null
+  return rosterSessionKey(conversation)
 }
 
 export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistant {

@@ -1141,6 +1141,8 @@ export function buildGroupTimeline(input: {
     return unique
   }
   let previous: Message | undefined
+  const lastOpenChoice = indexed.findLast(({ entry }) => entry.message.choice?.answer === null)
+    ?.entry.message.id
   for (const { entry, index } of indexed) {
     const visible = groupVisible(entry, input.group)
     if (!visible) continue
@@ -1164,6 +1166,17 @@ export function buildGroupTimeline(input: {
         failure: message.failure ?? { error: t('chat.runError.runFailed'), model: null },
         retry: afterNewestUser(message, index, newestUser),
       })
+    } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.choice) {
+      const keys = message.id === lastOpenChoice
+      items.push({ kind: 'choice-card', key, message, card: message.choice, keys })
+    } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.run) {
+      items.push({ kind: 'run-card', key, message, card: message.run })
+    } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.secret) {
+      items.push({ kind: 'secret-card', key, message, card: message.secret })
+    } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.draft) {
+      items.push({ kind: 'draft-card', key, message, card: message.draft })
+    } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.connect) {
+      items.push({ kind: 'connect-card', key, message, card: message.connect })
     } else if (visible.kind === 'bubble') {
       items.push({
         kind: 'bubble',

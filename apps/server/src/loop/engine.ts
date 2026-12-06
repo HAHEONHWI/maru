@@ -277,7 +277,7 @@ const KEY_LIMIT = 256;
 export function sendConversation(host: LoopHost, params: Params<"conversation.send">): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
     const conversation = requireConversation(host.db, params.conversation);
-    const route = sendRoute(host.db, params.conversation, conversation.kind, params.text, params.replyTo);
+    const route = sendRoute(host.db, params.conversation, conversation.kind, params.text, params.replyTo, nowIso(host));
     const existing = host.db.prepare("SELECT conversation_id, turn_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
       const home = route.kind === "team" ? route.team : route.conversationId;

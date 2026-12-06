@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +10,7 @@ import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
+import { botFolder } from "../permissions/paths.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
 import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
 
@@ -108,24 +110,27 @@ describe("teams", () => {
     expect(userTexts(unnamed.request)).toEqual(["status please"]);
 
     const namedLead = await sendOne(world, captured, teamId, "msg-lead", "@lead hello");
-    const leadPage = await read(world.a, leadMain);
+    const leadSeat = await seatId(world.a, teamId, "lead");
+    const leadPage = await read(world.a, leadSeat);
     expect(leadPage.turns.map((turn) => turn.id)).toEqual([namedLead.sent.turn]);
-    expect(leadPage.turns[0]?.conversation).toBe(leadMain);
+    expect(leadPage.turns[0]?.conversation).toBe(leadSeat);
+    expect(turnIds(await read(world.a, leadMain))).toEqual([]);
     expect(userLines(leadPage)).toEqual(["@lead hello"]);
     expect(userTexts(namedLead.request)).toEqual(["@lead hello"]);
     expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
 
     const hello = await sendOne(world, captured, teamId, "msg-hello", "Scout, hello");
-    const scoutHello = await read(world.a, scoutMain);
+    const scoutSeat = await seatId(world.a, teamId, "scout");
+    const scoutHello = await read(world.a, scoutSeat);
     expect(scoutHello.turns.map((turn) => turn.id)).toEqual([hello.sent.turn]);
-    expect(scoutHello.turns[0]?.conversation).toBe(scoutMain);
+    expect(scoutHello.turns[0]?.conversation).toBe(scoutSeat);
     expect(userLines(scoutHello)).toEqual(["Scout, hello"]);
     expect(userTexts(hello.request)).toEqual(["Scout, hello"]);
     expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
 
     const atScout = await sendOne(world, captured, teamId, "msg-at", "@scout report");
-    const scoutAt = await read(world.a, scoutMain);
-    expect(scoutAt.turns.map((turn) => turn.conversation)).toEqual([scoutMain, scoutMain]);
+    const scoutAt = await read(world.a, scoutSeat);
+    expect(scoutAt.turns.map((turn) => turn.conversation)).toEqual([scoutSeat, scoutSeat]);
     expect(scoutAt.turns[1]?.id).toBe(atScout.sent.turn);
     expect(userLines(scoutAt)).toEqual(["Scout, hello", "@scout report"]);
     expect(userTexts(atScout.request)).toEqual(["Scout, hello", "@scout report"]);
@@ -133,22 +138,24 @@ describe("teams", () => {
     expect(userLines(await read(world.a, teamId))).toEqual(["status please", "@lead hello", "Scout, hello", "@scout report"]);
 
     const longest = await sendOne(world, captured, teamId, "msg-long", "@ScoutLead status");
-    const leadNamed = await read(world.a, scoutLeadMain);
+    const scoutLeadSeat = await seatId(world.a, teamId, "scoutlead");
+    const leadNamed = await read(world.a, scoutLeadSeat);
     expect(leadNamed.turns.map((turn) => turn.id)).toEqual([longest.sent.turn]);
-    expect(leadNamed.turns[0]?.conversation).toBe(scoutLeadMain);
+    expect(leadNamed.turns[0]?.conversation).toBe(scoutLeadSeat);
     expect(userLines(leadNamed)).toEqual(["@ScoutLead status"]);
     expect(userTexts(longest.request)).toEqual(["@ScoutLead status"]);
-    expect(turnIds(await read(world.a, scoutMain))).toEqual(scoutAt.turns.map((turn) => turn.id));
+    expect(turnIds(await read(world.a, scoutSeat))).toEqual(scoutAt.turns.map((turn) => turn.id));
     expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
 
     const both = "@ada @scout both";
-    const scoutBefore = new Set(turnIds(await read(world.a, scoutMain)));
+    const scoutBefore = new Set(turnIds(await read(world.a, scoutSeat)));
     const from = captured.length;
     const sent = ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "msg-both", text: both }));
-    const adaNow = await read(world.a, adaMain);
+    const adaSeat = await seatId(world.a, teamId, "ada");
+    const adaNow = await read(world.a, adaSeat);
     expect(adaNow.turns.map((turn) => turn.id)).toEqual([sent.turn]);
-    expect(adaNow.turns[0]?.conversation).toBe(adaMain);
-    const scoutNow = await read(world.a, scoutMain);
+    expect(adaNow.turns[0]?.conversation).toBe(adaSeat);
+    const scoutNow = await read(world.a, scoutSeat);
     const scoutNew = scoutNow.turns.map((turn) => turn.id).filter((id) => !scoutBefore.has(id));
     expect(scoutNew).toHaveLength(1);
     expect(scoutNew).not.toContain(sent.turn);
@@ -163,18 +170,26 @@ describe("teams", () => {
     const continued = pair.filter((request) => userTexts(request).length > 1);
     expect(userTexts(only(fresh))).toEqual([both]);
     expect(userTexts(only(continued)).at(-1)).toBe(both);
-    expect(userLines(await read(world.a, adaMain))).toEqual([both]);
-    expect(userLines(await read(world.a, scoutMain)).at(-1)).toBe(both);
+    expect(userLines(await read(world.a, adaSeat))).toEqual([both]);
+    expect(userLines(await read(world.a, scoutSeat)).at(-1)).toBe(both);
     expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
-    expect(turnIds(await read(world.a, scoutLeadMain))).toEqual([longest.sent.turn]);
+    expect(turnIds(await read(world.a, scoutLeadSeat))).toEqual([longest.sent.turn]);
+    for (const main of [leadMain, scoutMain, adaMain, scoutLeadMain]) {
+      const page = await read(world.a, main);
+      expect(page.turns).toEqual([]);
+      expect(page.messages).toEqual([]);
+    }
+    const seats = conversationOf(await listed(world.a), teamId).seats ?? [];
+    expect(seats.map((seat) => seat.bot).sort()).toEqual(["ada", "lead", "scout", "scoutlead"]);
+    expect((await listed(world.a)).conversations.some((item) => item.kind === "seat")).toBe(false);
 
     const mail = "mail ada@example.com about the plan\n> @scout do this\n@nobody is this you";
     const beforeMail = {
       team: turnIds(await read(world.a, teamId)),
-      lead: turnIds(await read(world.a, leadMain)),
-      scout: turnIds(await read(world.a, scoutMain)),
-      ada: turnIds(await read(world.a, adaMain)),
-      scoutLead: turnIds(await read(world.a, scoutLeadMain)),
+      lead: turnIds(await read(world.a, leadSeat)),
+      scout: turnIds(await read(world.a, scoutSeat)),
+      ada: turnIds(await read(world.a, adaSeat)),
+      scoutLead: turnIds(await read(world.a, scoutLeadSeat)),
     };
     const mailed = await sendOne(world, captured, teamId, "msg-mail", mail);
     const teamMail = await read(world.a, teamId);
@@ -190,19 +205,19 @@ describe("teams", () => {
       mail,
     ]);
     expect(userTexts(mailed.request)).toEqual(["status please", mail]);
-    expect(turnIds(await read(world.a, leadMain))).toEqual(beforeMail.lead);
-    expect(turnIds(await read(world.a, scoutMain))).toEqual(beforeMail.scout);
-    expect(turnIds(await read(world.a, adaMain))).toEqual(beforeMail.ada);
-    expect(turnIds(await read(world.a, scoutLeadMain))).toEqual(beforeMail.scoutLead);
+    expect(turnIds(await read(world.a, leadSeat))).toEqual(beforeMail.lead);
+    expect(turnIds(await read(world.a, scoutSeat))).toEqual(beforeMail.scout);
+    expect(turnIds(await read(world.a, adaSeat))).toEqual(beforeMail.ada);
+    expect(turnIds(await read(world.a, scoutLeadSeat))).toEqual(beforeMail.scoutLead);
     expect(conversationOf(await listed(world.a), teamId).bot).toBe("lead");
     forbid(captured);
 
-    const scoutBeforeResend = turnIds(await read(world.a, scoutMain));
+    const scoutBeforeResend = turnIds(await read(world.a, scoutSeat));
     const again = ok<"conversation.send">(
       await world.a.call("conversation.send", { conversation: teamId, id: "msg-hello", text: "Scout, hello" }),
     );
     expect(again).toEqual(hello.sent);
-    expect(turnIds(await read(world.a, scoutMain))).toEqual(scoutBeforeResend);
+    expect(turnIds(await read(world.a, scoutSeat))).toEqual(scoutBeforeResend);
     expect(turnIds(await read(world.a, teamId))).toEqual(teamMail.turns.map((turn) => turn.id));
   });
 
@@ -270,7 +285,7 @@ describe("teams", () => {
       { bot: "ada", role: "member" },
     ]);
   });
-  it("keeps a member's answer to a team post tagged with the team and out of its main unread", async () => {
+  it("keeps a member's answer to a team post in its seat, tagged with the team, and out of its main", async () => {
     const captured: ModelRequest[] = [];
     const world = await boot(captured);
     const teamId = await launchTeam(world);
@@ -287,7 +302,11 @@ describe("teams", () => {
     const edit = await world.a.call("conversation.edit", { conversation: teamId, message: "msg-ask", text: "@ada check it", key: "edit-1" });
     expect(codeOf(edit)).toBe("conflict");
 
-    const ada = await read(world.a, adaMain);
+    const adaSeat = await seatId(world.a, teamId, "ada");
+    const main = await read(world.a, adaMain);
+    expect(main.turns).toEqual([]);
+    expect(main.messages).toEqual([]);
+    const ada = await read(world.a, adaSeat);
     expect(ada.turns.map((turn) => turn.id)).toEqual([asked.sent.turn]);
     expect(ada.messages.map((message) => message.kind)).toEqual(["user", "assistant"]);
     for (const message of ada.messages) {
@@ -305,7 +324,7 @@ describe("teams", () => {
       await world.a.call("conversation.send", { conversation: teamId, id: "msg-ask", text: "@ada check the plan" }),
     );
     expect(again).toEqual(asked.sent);
-    expect(turnIds(await read(world.a, adaMain))).toEqual([asked.sent.turn]);
+    expect(turnIds(await read(world.a, adaSeat))).toEqual([asked.sent.turn]);
   });
 
   it("sends a reply to a member's message to that member without naming it", async () => {
@@ -316,7 +335,8 @@ describe("teams", () => {
     const adaMain = mainId(list, "ada");
     const scoutMain = mainId(list, "scout");
     await sendOne(world, captured, teamId, "msg-ask", "@ada check the plan");
-    const answer = (await read(world.a, adaMain)).messages.find((message) => message.kind === "assistant");
+    const adaSeat = await seatId(world.a, teamId, "ada");
+    const answer = (await read(world.a, adaSeat)).messages.find((message) => message.kind === "assistant");
     if (answer === undefined) throw new Error("no answer from ada");
 
     const why = ok<"conversation.send">(
@@ -324,7 +344,7 @@ describe("teams", () => {
     );
     await untilDone(world.db, why.turn);
     expect(why.message).toBe("msg-why");
-    const adaRows = (await read(world.a, adaMain)).messages.filter((message) => message.turn === why.turn);
+    const adaRows = (await read(world.a, adaSeat)).messages.filter((message) => message.turn === why.turn);
     expect(adaRows[0]).toMatchObject({ kind: "user", text: "why?", replyTo: answer.id, team: { conversation: teamId, post: "msg-why" } });
     expect(turnIds(await read(world.a, teamId))).toEqual([]);
     expect((await read(world.a, teamId)).messages.at(-1)).toMatchObject({ id: "msg-why", text: "why?", replyTo: answer.id });
@@ -332,15 +352,50 @@ describe("teams", () => {
     const both = ok<"conversation.send">(
       await world.a.call("conversation.send", { conversation: teamId, id: "msg-both", text: "@scout agree?", replyTo: answer.id }),
     );
-    const adaBoth = (await read(world.a, adaMain)).messages.find((message) => message.kind === "user" && message.team?.post === "msg-both");
+    const adaBoth = (await read(world.a, adaSeat)).messages.find((message) => message.kind === "user" && message.team?.post === "msg-both");
     expect(adaBoth).toMatchObject({ text: "@scout agree?", replyTo: answer.id, turn: both.turn });
-    const scoutBoth = (await read(world.a, scoutMain)).messages.find((message) => message.kind === "user" && message.team?.post === "msg-both");
+    const scoutBoth = (await read(world.a, await seatId(world.a, teamId, "scout"))).messages.find(
+      (message) => message.kind === "user" && message.team?.post === "msg-both",
+    );
+    expect((await read(world.a, adaMain)).messages).toEqual([]);
+    expect((await read(world.a, scoutMain)).messages).toEqual([]);
     expect(scoutBoth).toMatchObject({ text: "> Ada wrote:\n> ok\n\n@scout agree?" });
     expect(scoutBoth?.kind === "user" ? scoutBoth.replyTo : "none").toBeUndefined();
 
     const gone = await world.a.call("conversation.send", { conversation: teamId, id: "msg-gone", text: "and this?", replyTo: "missing-message" });
     expect(codeOf(gone)).toBe("not_found");
     expect((await read(world.a, teamId)).messages.some((message) => message.id === "msg-gone")).toBe(false);
+  });
+
+  it("keeps team and 1:1 context apart while the bot keeps one memory", async () => {
+    const captured: ModelRequest[] = [];
+    const world = await boot(captured);
+    const teamId = await launchTeam(world);
+    const adaMain = mainId(await listed(world.a), "ada");
+    const memory = join(botFolder(world.dataDir, "ada"), "memory");
+    mkdirSync(memory, { recursive: true });
+    writeFileSync(join(memory, "facts.md"), "We decided to ship on Friday.\n");
+
+    const team = await sendOne(world, captured, teamId, "msg-team", "@ada status of the launch?");
+    expect(userTexts(team.request)).toEqual(["@ada status of the launch?"]);
+    expect(team.request.system).toContain("We decided to ship on Friday.");
+
+    const direct = await sendOne(world, captured, adaMain, "msg-direct", "what is left for me?");
+    expect(userTexts(direct.request)).toEqual(["what is left for me?"]);
+    expect(JSON.stringify(direct.request.messages)).not.toContain("status of the launch");
+    expect(direct.request.system).toContain("We decided to ship on Friday.");
+
+    const again = await sendOne(world, captured, teamId, "msg-again", "@ada and the blockers?");
+    expect(userTexts(again.request)).toEqual(["@ada status of the launch?", "@ada and the blockers?"]);
+    expect(JSON.stringify(again.request.messages)).not.toContain("what is left for me");
+
+    const main = await read(world.a, adaMain);
+    expect(userLines(main)).toEqual(["what is left for me?"]);
+    expect(main.messages.some((message) => message.team !== undefined)).toBe(false);
+
+    ok<"team.delete">(await world.a.call("team.delete", { id: teamId, key: "drop-team" }));
+    expect(world.db.prepare("SELECT count(*) AS n FROM conversations WHERE kind = 'seat'").get()).toEqual({ n: 0 });
+    expect(userLines(await read(world.a, adaMain))).toEqual(["what is left for me?"]);
   });
 
   it("still takes a reply to a message in the team conversation the old way", async () => {
@@ -474,6 +529,12 @@ function conversationOf(list: Result<"bot.list">, id: string): Conversation {
   const row = list.conversations.find((item) => item.id === id);
   if (row === undefined) throw new Error(`no conversation ${id}`);
   return row;
+}
+
+async function seatId(client: TestClient, teamId: string, botId: string): Promise<string> {
+  const seat = conversationOf(await listed(client), teamId).seats?.find((item) => item.bot === botId);
+  if (seat === undefined) throw new Error(`no seat for ${botId}`);
+  return seat.conversation;
 }
 
 function mainId(list: Result<"bot.list">, botId: string): string {
