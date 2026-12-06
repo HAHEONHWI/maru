@@ -79,7 +79,7 @@ function Panel() {
   const resolvedTheme = resolveTheme(appearance.theme)
   const workspace = useWorkspaceState()
   const currentAgent = selectCurrentAgent(state)
-  useBotAccent(currentAgent)
+  useBotAccent(state.view?.kind === 'agent' ? currentAgent : null)
   const focusedPane = findPane(workspace.tree, workspace.maximizedPaneId ?? workspace.focusedPaneId)
   const railAgent =
     focusedPane?.kind === 'chat' && state.view?.kind === 'agent' ? currentAgent : null

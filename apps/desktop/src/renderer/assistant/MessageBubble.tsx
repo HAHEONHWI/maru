@@ -11,7 +11,7 @@ import {
   type ReactElement,
 } from 'react'
 import { isOwnerUserTurn, userBubbleName, type Message } from '../../shared/assistant'
-import { useResolvedAppearance } from './botAppearance'
+import { useBotAccentStyle, useResolvedAppearance } from './botAppearance'
 import { isPreviewable } from './attachmentModel'
 import { AttachmentList } from './Attachments'
 import { AgentAvatar } from './Avatar'
@@ -221,6 +221,10 @@ export const Bubble = memo(function Bubble({
     speakerAgentId ?? '',
     speakerAgent?.name ?? speakerAgentId ?? '',
   )
+  const speakerAccent = useBotAccentStyle(
+    role === 'assistant' ? speakerAgentId : null,
+    speakerAgent?.name,
+  )
   const namedForeign = role === 'user' && !ownerTurn
   const sender =
     speakerAgentId && role === 'assistant'
@@ -429,6 +433,8 @@ export const Bubble = memo(function Bubble({
           : undefined
       }
       className="message"
+      style={speakerAccent}
+      data-bot-accent={speakerAccent ? '' : undefined}
       data-role={role}
       data-owner-turn={ownerTurn || undefined}
       data-continued={continued || undefined}
