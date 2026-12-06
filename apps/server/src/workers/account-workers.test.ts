@@ -103,6 +103,8 @@ describe("a Claude Worker on a chosen account", () => {
     await until(() => lines(join(world.home, "started")), (seen) => seen.length === 1, "the Worker to start");
     expect(lines(join(world.home, "started"))).toEqual([folderB]);
     await until(() => transcriptHas(world, "wrk-acct", "Fix the build"), Boolean, "the transcript to be followed");
+    expect(JSON.parse(readFileSync(join(folderB, ".claude.json"), "utf8"))).toMatchObject({ hasCompletedOnboarding: true });
+    expect(JSON.parse(readFileSync(join(folderB, "settings.json"), "utf8"))).toMatchObject({ skipDangerousModePermissionPrompt: true });
 
     const moved = await callMethod(socket, "worker.switch", { id: "wrk-acct", key: "k-switch", account: "claude-a" });
     expect(moved).toMatchObject({ id: "wrk-acct", status: "running", account: "claude-a" });

@@ -20,6 +20,7 @@ import {
   windowKey,
 } from "@chaeyn/maru-runner";
 import type { LoopHost } from "../loop/engine.js";
+import { prepareClaudeHome } from "../accounts/claude-homes.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { resolveWorkerModel } from "../models/tasks.js";
@@ -394,6 +395,15 @@ function expandHome(folder: string, home: string): string {
   return folder;
 }
 
+async function prepareAccount(host: WorkerHost, account: string): Promise<void> {
+  const own = host.runEnv["CLAUDE_CONFIG_DIR"];
+  try {
+    await prepareClaudeHome(account, own === undefined || own === "" ? join(homeOf(host), ".claude") : own);
+  } catch (error) {
+    host.log?.("error", "claude-home-prepare", { account, problem: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 function problemWith(device: Device): string | null {
   if (device.revoked) return `the device ${device.name} is revoked`;
   if (device.kind !== "primary" && device.kind !== "ssh" && device.kind !== "joined") return `the device ${device.name} cannot run Workers`;
@@ -419,6 +429,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   if (isAcpWorker(worker)) return launchAcpWorker(host, worker, place);
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
+  if (worker.account !== undefined && device.kind === "primary") await prepareAccount(host, worker.account);
   const env = { ...(await readLent(host.db, host.secrets, lentNamesOf(host.db, id))), ...workerAccountEnv(worker) };
   await agentsReady(host);
   const signIn = await codexSignInNeeded(host, device, worker.engine);
