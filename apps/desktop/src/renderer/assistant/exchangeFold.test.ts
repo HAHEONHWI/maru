@@ -4,6 +4,8 @@ import {
   type Agent,
   type AssistantIndex,
   type Message,
+  type Run,
+  type RunStep,
   type Session,
 } from '../../shared/assistant'
 import type { ConversationItem } from './conversationFeed'
@@ -304,6 +306,177 @@ describe('selectTimeline exchange fold', () => {
     expect(items.flatMap((item) => (item.kind === 'bubble' ? [item.message.text] : []))).toEqual([
       'How is the launch note going?',
     ])
+  })
+})
+
+describe('a bot-to-bot turn from running to done', () => {
+  const key = 'agent:writing:main'
+  const agent = (id: string, name: string, isDefault = false): Agent => ({
+    id,
+    name,
+    emoji: null,
+    title: null,
+    isDefault,
+    status: 'idle',
+    unread: 0,
+    activity: null,
+  })
+  const index: AssistantIndex = {
+    server: { kind: 'connected' },
+    agents: [agent('writing', 'Writing', true), agent('research', 'Research')],
+    sessions: [
+      {
+        key,
+        agentId: 'writing',
+        title: key,
+        preview: '',
+        updatedAt: 1,
+        unread: false,
+        unreadCount: 0,
+        readThrough: null,
+        running: false,
+        briefing: false,
+      },
+    ],
+    routines: [],
+  }
+  const live = { id: 'ex-live', bots: ['research', 'writing'] }
+  const fromBot = (id: string, text: string, timestamp: number, rowExchange = live) =>
+    message(id, 'user', text, timestamp, {
+      exchange: rowExchange,
+      provenance: {
+        kind: 'inter_session',
+        sourceTool: 'bot.message',
+        sourceSessionKey: 'agent:research:main',
+      },
+    })
+  const step: RunStep = {
+    id: 'step-read',
+    tool: 'read',
+    title: 'Read draft.md',
+    status: 'done',
+    startedAt: 2_100,
+    endedAt: 2_200,
+    input: '{"path":"draft.md"}',
+    output: 'four pages',
+  }
+  const run = (state: Run['state'], draft: string): Run => ({
+    runId: 'run-live',
+    sessionKey: key,
+    agentId: 'writing',
+    state,
+    startedAt: 2_050,
+    endedAt: state === 'running' ? null : 2_900,
+    progress: null,
+    draft,
+    error: null,
+    steps: [step],
+  })
+  const outside = (items: readonly ConversationItem[]) =>
+    items.filter((item) => item.kind === 'work' || item.kind === 'streaming-run')
+
+  const opened: StoreEvent[] = [
+    { type: 'index', index },
+    { type: 'select-agent', agentId: 'writing' },
+  ]
+  const transcript = (messages: Message[]): StoreEvent => ({
+    type: 'transcript',
+    sessionKey: key,
+    transcript: { status: 'ready', messages },
+  })
+  const streamingRun: StoreEvent = { type: 'run', run: run('running', 'The draft is') }
+  const streaming: StoreEvent[] = [
+    ...opened,
+    transcript([
+      message('ask', 'user', 'How is the launch note going?', 1_000),
+      fromBot('e1', 'Can you check the draft length?', 2_000),
+    ]),
+    streamingRun,
+  ]
+
+  it('streams the reply inside the exchange row and keeps it there when the turn ends', () => {
+    const running = streaming.reduce(applyPush, initialState)
+    const during = selectTimeline(running, 3_000)
+    expect(outside(during)).toEqual([])
+    const liveRow = during.find((item) => item.kind === 'exchange')
+    if (liveRow?.kind !== 'exchange') throw new Error('no live exchange row')
+    expect(liveRow.key).toBe('exchange-ex-live')
+    expect(liveRow.lines.map((line) => line.text)).toEqual(['Can you check the draft length?'])
+    expect(liveRow.live).toMatchObject({
+      sender: 'Writing',
+      run: { draft: 'The draft is' },
+      work: [{ work: { steps: [{ id: 'step-read' }] } }],
+    })
+
+    const done = [
+      {
+        type: 'message',
+        sessionKey: key,
+        message: message('a1', 'assistant', 'The draft is four pages.', 2_900, { exchange: live }),
+      },
+      { type: 'run', run: run('done', 'The draft is four pages.') },
+    ] satisfies StoreEvent[]
+    const after = selectTimeline(done.reduce(applyPush, running), 3_000)
+    expect(outside(after)).toEqual([])
+    const row = after.find((item) => item.kind === 'exchange')
+    if (row?.kind !== 'exchange') throw new Error('no exchange row')
+    expect(row.key).toBe(liveRow.key)
+    expect(row.live).toBeNull()
+    expect(row.lines.map((line) => [line.text, line.work.length])).toEqual([
+      ['Can you check the draft length?', 0],
+      ['The draft is four pages.', 1],
+    ])
+    expect(row.lines[1]?.work[0]?.work).toMatchObject({
+      state: 'done',
+      steps: [{ id: 'step-read' }],
+    })
+    expect(after.flatMap((item) => (item.kind === 'bubble' ? [item.message.id] : []))).toEqual([
+      'ask',
+    ])
+  })
+
+  it('folds an older exchange into one row with the turn work inside', () => {
+    const older = { id: 'ex-older', bots: ['research', 'writing'] }
+    const events: StoreEvent[] = [
+      { type: 'index', index },
+      { type: 'select-agent', agentId: 'writing' },
+      {
+        type: 'transcript',
+        sessionKey: key,
+        transcript: {
+          status: 'ready',
+          messages: [
+            fromBot('o1', 'Is the outline ready?', 1_000, older),
+            message('tool-1', 'tool', '', 1_100, {
+              tool: { tool: 'read', title: 'Read outline.md', input: '{}', output: 'ok' },
+            }),
+            message('o2', 'assistant', 'Yes, five sections.', 1_200, { exchange: older }),
+          ],
+        },
+      },
+    ]
+    const items = selectTimeline(events.reduce(applyPush, initialState), 3_000)
+    expect(outside(items)).toEqual([])
+    const row = items.find((item) => item.kind === 'exchange')
+    if (row?.kind !== 'exchange') throw new Error('no exchange row')
+    expect(row.live).toBeNull()
+    expect(row.lines.map((line) => line.work.length)).toEqual([0, 1])
+  })
+
+  it('leaves a running turn that does not answer an exchange as it is', () => {
+    const events: StoreEvent[] = [
+      ...opened,
+      transcript([
+        fromBot('e1', 'Can you check the draft length?', 1_000),
+        message('a0', 'assistant', 'Four pages.', 1_500, { exchange: live }),
+        message('ask', 'user', 'How is the launch note going?', 2_000),
+      ]),
+      streamingRun,
+    ]
+    const items = selectTimeline(events.reduce(applyPush, initialState), 3_000)
+    const row = items.find((item) => item.kind === 'exchange')
+    expect(row).toMatchObject({ live: null })
+    expect(items.at(-1)).toMatchObject({ kind: 'streaming-run' })
   })
 })
 
