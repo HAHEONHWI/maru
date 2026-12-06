@@ -256,6 +256,7 @@ async function boot(script: Script): Promise<World> {
     dataDir,
     home,
     port: 0,
+    env: {},
     platform: "linux",
     stderr: () => undefined,
     loadProvider: () => Promise.resolve({ provider: provider(script, routerPrompts, systems), account: account() }),
