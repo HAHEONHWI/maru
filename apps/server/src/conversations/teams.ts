@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Conversation, Params, TeamMember } from "@chaeyn/maru-protocol";
 import { readBot, readConversation } from "../bots/bots.js";
 import { appendEvent, withTransaction } from "../db/database.js";
-import { text } from "../db/rows.js";
+import { text, textOrNull } from "../db/rows.js";
 import { dropConversation } from "./drop.js";
 import { MethodError } from "../protocol/errors.js";
 
@@ -51,6 +51,71 @@ export function namedMembers(text: string, members: readonly TeamRosterMember[])
     }
   }
   return found;
+}
+
+export interface TeamDelivery {
+  readonly conversationId: string;
+  readonly text: string;
+  readonly replyTo: string | undefined;
+}
+
+export type SendRoute =
+  | { readonly kind: "direct"; readonly conversationId: string }
+  | { readonly kind: "team"; readonly team: string; readonly replyToMember: boolean; readonly deliveries: readonly TeamDelivery[] };
+
+export function sendRoute(db: DatabaseSync, conversationId: string, kind: string, body: string, replyTo: string | undefined): SendRoute {
+  if (kind !== "team") return { kind: "direct", conversationId };
+  const roster = teamRoster(db, conversationId);
+  const quoted = replyTo === undefined ? null : quotedRow(db, replyTo);
+  const author = quoted === null ? null : memberOf(db, quoted.conversationId, roster);
+  const named = namedMembers(body, roster);
+  const members = author === null ? named : [author, ...named.filter((botId) => botId !== author)];
+  if (members.length === 0) return { kind: "direct", conversationId };
+  const deliveries = members.map((botId) => {
+    const main = mainConversationOf(db, botId);
+    if (botId === author || quoted === null) {
+      return { conversationId: main, text: body, replyTo: botId === author ? replyTo : undefined };
+    }
+    return { conversationId: main, text: `${quoteLines(quoted)}${body}`, replyTo: undefined };
+  });
+  return { kind: "team", team: conversationId, replyToMember: author !== null, deliveries };
+}
+
+interface QuotedRow {
+  readonly conversationId: string;
+  readonly text: string;
+  readonly author: string | null;
+}
+
+function quotedRow(db: DatabaseSync, messageId: string): QuotedRow | null {
+  const row = db
+    .prepare(
+      `SELECT messages.conversation_id AS conversation_id, messages.text AS text, bots.name AS author
+       FROM messages LEFT JOIN bots ON bots.id = messages.author_bot_id
+       WHERE messages.id = ?`,
+    )
+    .get(messageId);
+  if (row === undefined) return null;
+  return { conversationId: text(row, "conversation_id"), text: textOrNull(row, "text") ?? "", author: textOrNull(row, "author") };
+}
+
+function memberOf(db: DatabaseSync, conversationId: string, roster: readonly TeamRosterMember[]): string | null {
+  const row = db.prepare("SELECT bot_id FROM conversations WHERE id = ? AND kind = 'main'").get(conversationId);
+  if (row === undefined) return null;
+  const botId = text(row, "bot_id");
+  return roster.some((member) => member.id === botId) ? botId : null;
+}
+
+function mainConversationOf(db: DatabaseSync, botId: string): string {
+  const row = db.prepare("SELECT id FROM conversations WHERE bot_id = ? AND kind = 'main'").get(botId);
+  if (row === undefined) throw new MethodError("not_found", `no conversation for ${botId}`);
+  return text(row, "id");
+}
+
+function quoteLines(quoted: QuotedRow): string {
+  const head = quoted.author === null ? "" : `${quoted.author} wrote:\n`;
+  const lines = `${head}${quoted.text}`.split("\n").map((line) => (line.length > 0 ? `> ${line}` : ">"));
+  return `${lines.join("\n")}\n\n`;
 }
 
 export function teamRoster(db: DatabaseSync, conversationId: string): TeamRosterMember[] {
