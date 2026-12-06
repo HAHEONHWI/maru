@@ -469,7 +469,7 @@ describe("automatic placement from real data", () => {
 });
 
 describe("controls and the watcher", () => {
-  it("fails a Claude Worker that stops on an API error and tells the person which one", async () => {
+  it("fails a Claude Worker that stops on an API error and tells only its owner bot which one", async () => {
     const world = await bootTmuxWorld();
     const bin = (world.runEnv["PATH"] ?? "").split(delimiter)[0] ?? "";
     writeFileSync(join(bin, "claude"), API_ERROR_SCRIPT, { mode: 0o755 });
@@ -482,19 +482,18 @@ describe("controls and the watcher", () => {
       capabilities: ["rerun"],
       seen: false,
     });
-    const notice = workerNotice(world.services.db, "wrk-api");
-    expect(notice?.kind).toBe("failed");
-    expect(notice?.text).toContain("API Error: Can't reach the API server (EAI_AGAIN)");
+    expect(workerNotice(world.services.db, "wrk-api")).toBeNull();
+    expect(workerWakes(world)).toEqual(["Worker wrk-api failed. Hello API Error: Can't reach the API server (EAI_AGAIN)"]);
     expect(await checkWorker(world.services, "wrk-api")).toEqual(failed);
   }, 60_000);
 
-  it("words the notice of a stale Worker", async () => {
+  it("sends the person no notice for a stale Worker", async () => {
     const world = await bootTmuxWorld();
     await record(world, "wrk-quiet", "claude");
     await callMethod(world.daemon.socketPath, "worker.update", { id: "wrk-quiet", key: "stale-1", status: "stale" });
-    const notice = workerNotice(world.services.db, "wrk-quiet");
-    expect(notice?.kind).toBe("worker");
-    expect(notice?.text).toContain("no progress");
+    expect(workerNotice(world.services.db, "wrk-quiet")).toBeNull();
+    const notices = world.services.db.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'worker-notice'").get()?.["n"];
+    expect(notices).toBe(0);
   }, 60_000);
 
   it("answers Claude Code's trust question for the Worker's folder and keeps it running", async () => {
@@ -820,4 +819,11 @@ async function refusal(attempt: () => Promise<unknown>): Promise<{ code: string;
     throw error;
   }
   throw new Error("expected a refusal");
+}
+
+function workerWakes(world: TmuxWorld): string[] {
+  return world.services.db
+    .prepare("SELECT prompt FROM turns WHERE trigger = 'worker' ORDER BY rowid")
+    .all()
+    .map((row) => String(row["prompt"]));
 }

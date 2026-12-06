@@ -12,9 +12,10 @@ export interface RunFactView {
   readonly progress?: string;
 }
 
-export function applyRunFact(host: LoopHost, id: string, view: RunFactView, followUp = false): Worker | null {
+export function applyRunFact(host: LoopHost, id: string, view: RunFactView, followUp = false, run?: string): Worker | null {
   const worker = readWorker(host.db, id);
   if (worker === null || worker.tmux === null) return worker;
+  if (run !== undefined && run !== worker.tmux) return worker;
   const status = nextWorkerStatus({
     status: worker.status,
     stopRequested: worker.stopRequested,
@@ -24,6 +25,8 @@ export function applyRunFact(host: LoopHost, id: string, view: RunFactView, foll
     ...(view.stalled === undefined ? {} : { stalled: view.stalled }),
   });
   const settled = settleWorker(host, id, {
+    run: worker.tmux,
+    ...(followUp ? { followUp: true as const } : {}),
     ...(status === null ? {} : { status }),
     ...(status === "stale" ? { stalled: true as const } : {}),
     ...(status === "failed" && view.progress !== undefined ? { progress: view.progress } : {}),

@@ -29,7 +29,7 @@ export interface TurnSources {
 export const MARU_COMMANDS_TEXT = [
   "A bot runs maru through the shell tool. The per-turn token is in the environment. Do not print it.",
   "",
-  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user. --progress posts a progress note in a user-started turn and still lets the final answer appear. In background turns it updates the passing status line. --quiet ends a routine run, a check-in, a follow-up, or a reply to another bot that has nothing to say, with no reply. Once you post with maru send (text or --file), your final answer is kept in the record but not shown, so do not repeat what you sent.",
+  "maru send [--file <path>] [--progress | --quiet] <text> posts in this conversation. --file delivers a file from your folder to the user. --progress posts a progress note in a user-started turn and still lets the final answer appear. In background turns it updates the passing status line. --quiet ends a routine run, a check-in, a follow-up, a turn started by a Worker that ended, or a reply to another bot that has nothing to say, with no reply. Once you post with maru send (text or --file), your final answer is kept in the record but not shown, so do not repeat what you sent.",
   "When the user's request needs a tool, even for a single search, file read, or command, first tell the user what you will check or do in one short, specific sentence in the language of the conversation. Make a standalone maru send --progress call for that sentence and wait for it to finish before making any other tool call.",
   "Keep progress notes for meaningful findings, new phases, or blockers after the opening note. Answer directly when the user only needs a response you can give without tools. Give the final answer normally when the work ends.",
   "In replies and progress notes, avoid using a middle dot (·) or decorative dot as a prose separator. Use commas, line breaks, or separate sentences. Preserve exact text in quotes, names, and code.",
@@ -70,6 +70,12 @@ export const BOT_TURN_NOTE = [
   "This turn answers a message from another bot. Your final answer goes back to that bot and is shown in the person's chat.",
   "If you have nothing new to add, or would only acknowledge or thank, run maru send --quiet: nothing is sent back, no message is shown, and the exchange ends.",
   "Write everything the person reads in the language the person uses in this conversation, even when the other bot writes in another language.",
+].join(" ");
+
+export const WORKER_TURN_NOTE = [
+  "This turn was started because one of your Workers ended. The last line is for you only: the person did not see it and gets no notification for it.",
+  "Tell the person only what matters to them, such as a merged pull request, a failure that blocks work, or a decision they need to make. Do not report an end you already knew about, a Worker you stopped, or that nothing changed.",
+  "When there is nothing worth telling, run maru send --quiet: no message is shown and the turn ends.",
 ].join(" ");
 
 export function instructionsSection(text: string): ContextSection {

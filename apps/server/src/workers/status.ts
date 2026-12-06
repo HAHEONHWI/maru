@@ -33,7 +33,9 @@ function targetStatus(facts: WorkerFacts): WorkerStatus | null {
   if (facts.run === "failed") return facts.stopRequested ? "cancelled" : "failed";
   if (EXITED.has(facts.run)) return facts.stopRequested ? "cancelled" : "done";
   if (facts.run !== "running") return null;
-  if (facts.turnEnded && (facts.status === "running" || facts.status === "queued" || facts.status === "stale")) return "done";
+  if (facts.turnEnded && (facts.status === "running" || facts.status === "queued" || facts.status === "stale")) {
+    return facts.stopRequested ? "cancelled" : "done";
+  }
   if (facts.status === "queued") return "running";
   return null;
 }

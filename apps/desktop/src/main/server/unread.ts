@@ -1,7 +1,12 @@
 import type { EventFrame, MethodName, Params, Result } from '@chaeyn/maru-protocol'
 import { mainSessionKey, type Message } from '../../shared/assistant'
 import type { NotificationSettings } from '../../shared/notifications'
-import { gateNotice, type NoticeKind, type ShownNotice } from '../assistant/notices'
+import {
+  gateNotice,
+  workerEndNotice,
+  type NoticeKind,
+  type ShownNotice,
+} from '../assistant/notices'
 import type { ServerRoster } from './client'
 import { conversationSessionKey } from './roster'
 
@@ -66,6 +71,7 @@ export function createServerUnread(deps: ServerUnreadDeps): ServerUnread {
   }
 
   const notify = (data: NoticeFrame['data']) => {
+    if (workerEndNotice(data)) return
     if (deps.owns && !deps.owns(data.bot)) return
     const conversation = deps.roster().conversations.find((entry) => entry.id === data.conversation)
     const sessionKey =

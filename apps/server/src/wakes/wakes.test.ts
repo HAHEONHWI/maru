@@ -8,7 +8,8 @@ import { migrate, openDatabase } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { PairingCodes } from "../devices/pairing.js";
-import { sendConversation, type LoopHost } from "../loop/engine.js";
+import { WORKER_TURN_NOTE } from "../loop/context.js";
+import { sendConversation, startTurn, type LoopHost } from "../loop/engine.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { Hub } from "../protocol/hub.js";
@@ -237,6 +238,35 @@ describe("check-ins", () => {
     const turn = must(db.prepare("SELECT id, status FROM turns WHERE trigger = 'wake'").get());
     expect(text(turn, "status")).toBe("done");
     expect(countOf(db, "SELECT count(*) AS n FROM messages WHERE kind = 'assistant'")).toBe(0);
+    expect(countOf(db, "SELECT count(*) AS n FROM events WHERE type = 'notice'")).toBe(0);
+    expect(unreadOf(db, conversationId)).toBe(before);
+  });
+});
+
+describe("a turn woken by a Worker that ended", () => {
+  it("tells the bot the person did not see the line and ends a quiet reply with no row and no unread", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const clock = mutableClock(Date.parse(NOW));
+    const systems: string[] = [];
+    const host: LoopHost = hostAt(db, clock, (request) => ({
+      async *[Symbol.asyncIterator]() {
+        systems.push(request.system ?? "");
+        const turnId = text(must(db.prepare("SELECT id FROM turns WHERE trigger = 'worker'").get()), "id");
+        await postConversation(
+          { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() },
+          { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
+          { id: "quiet-worker", text: "", key: "quiet-worker-key", post: "quiet", conversation: conversationId },
+        );
+        yield* [] as ModelEvent[];
+      },
+    }));
+    const before = unreadOf(db, conversationId);
+    startTurn(host, { conversationId, trigger: "worker", prompt: "Worker wrk-1 done. Build" });
+    await settleAll(db);
+    expect(text(must(db.prepare("SELECT status FROM turns WHERE trigger = 'worker'").get()), "status")).toBe("done");
+    expect(systems).toEqual([expect.stringContaining(WORKER_TURN_NOTE)]);
+    expect(countOf(db, "SELECT count(*) AS n FROM messages")).toBe(0);
     expect(countOf(db, "SELECT count(*) AS n FROM events WHERE type = 'notice'")).toBe(0);
     expect(unreadOf(db, conversationId)).toBe(before);
   });

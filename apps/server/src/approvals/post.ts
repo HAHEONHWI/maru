@@ -206,7 +206,7 @@ function quiet(
     throw new MethodError("conflict", "that message id belongs to another conversation");
   }
   const trigger = triggerOf(services, caller.turnId);
-  if (trigger === "routine" || trigger === "wake" || trigger === "bot") {
+  if (trigger === "routine" || trigger === "wake" || trigger === "bot" || trigger === "worker") {
     hushRoutineTurn(services, caller.turnId);
     return { message: null };
   }

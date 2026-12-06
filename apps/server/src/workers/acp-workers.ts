@@ -133,7 +133,7 @@ export function steerAcpWorker(host: WorkerHost, caller: Caller, params: Params<
   track(host, worker.id, live, live.agent.steer(params.text));
   const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run: "running", turnEnded: false, followUp: true });
   if (status === null) return;
-  settleWorker(host, worker.id, { status });
+  settleWorker(host, worker.id, { status, followUp: true });
   host.hub.flush();
 }
 
@@ -281,6 +281,8 @@ function track(host: WorkerHost, id: string, live: LiveAcp, turn: Promise<AcpTur
 function turnEnded(host: WorkerHost, id: string, live: LiveAcp): void {
   live.turns -= 1;
   if (live.closing) return;
+  const current = liveMap(host.db).get(id);
+  if (current !== undefined && current !== live) return;
   storeLive(host, id, live, live.agent.rows, false);
   if (live.turns > 0 || live.stopping) return;
   try {
@@ -306,8 +308,13 @@ function turnFailed(live: LiveAcp, error: unknown): void {
 
 function onExit(host: WorkerHost, id: string, live: LiveAcp, code: number | null): void {
   if (live.closing) return;
-  if (liveMap(host.db).get(id) === live) liveMap(host.db).delete(id);
+  const current = liveMap(host.db).get(id);
+  if (current === live) liveMap(host.db).delete(id);
   storeLive(host, id, live, live.agent.rows, true);
+  if (current !== undefined && current !== live) {
+    host.hub.flush();
+    return;
+  }
   cancelWorkerStream(host.db, id, host.now().toISOString());
   host.hub.flush();
   try {
