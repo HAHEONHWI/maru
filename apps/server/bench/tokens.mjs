@@ -16,6 +16,7 @@ const serverDir = path.resolve(here, "..");
 const bin = path.join(serverDir, "dist/cli/bin.js");
 
 export const CACHE_MIN_TOKENS = 1024;
+export const OPENAI_CACHE_STEP = 128;
 export const CACHE_LOOKBACK_BLOCKS = 20;
 export const CACHE_WRITE_PRICE = 1.25;
 export const CACHE_READ_PRICE = 0.1;
@@ -95,7 +96,30 @@ function resultText(content) {
   return typeof content === "string" ? content : JSON.stringify(content ?? "");
 }
 
+function responsesMessages(input) {
+  const messages = [];
+  for (const item of input) {
+    if (item.type === "function_call") {
+      messages.push({ role: "assistant", blocks: [{ kind: "tool_use", text: `${item.name ?? ""} ${item.arguments ?? ""}`, mark: false }] });
+    } else if (item.type === "function_call_output") {
+      messages.push({ role: "user", blocks: [{ kind: "tool_result", text: resultText(item.output), mark: false }] });
+    } else if (item.type === "reasoning") {
+      messages.push({ role: "assistant", blocks: [{ kind: "text", text: JSON.stringify(item), mark: false }] });
+    } else {
+      const content = typeof item.content === "string" ? [{ text: item.content }] : (item.content ?? []);
+      const blocks = content.map((block) => ({ kind: "text", text: block.text ?? JSON.stringify(block), mark: false }));
+      messages.push({ role: item.role ?? "user", blocks });
+    }
+  }
+  return messages;
+}
+
 export function normalize(body) {
+  if (Array.isArray(body.input)) {
+    const tools = (body.tools ?? []).map((tool) => ({ text: JSON.stringify(tool), mark: false }));
+    const system = typeof body.instructions === "string" && body.instructions.length > 0 ? [{ text: body.instructions, mark: false }] : [];
+    return { model: String(body.model ?? ""), tools, system, messages: responsesMessages(body.input) };
+  }
   const tools = (body.tools ?? []).map((tool) => ({ text: JSON.stringify(withoutCacheControl(tool)), mark: marked(tool) }));
   const system = [];
   const messages = [];
@@ -149,11 +173,12 @@ export function requestBlocks(body) {
 export function createCache() {
   const stored = new Set();
   return {
-    account(body, store = true) {
+    account(body, store = true, step = 1) {
       const blocks = requestBlocks(body);
       const marks = blocks.some((block) => block.mark);
       const hash = createHash("sha256");
       hash.update(String(body.model ?? ""));
+      hash.update(`\0${String(body.prompt_cache_key ?? "")}`);
       const prefixes = [];
       const sums = [];
       let running = 0;
@@ -176,7 +201,7 @@ export function createCache() {
           }
         }
       });
-      const read = hit >= 0 && sums[hit] >= CACHE_MIN_TOKENS ? sums[hit] : 0;
+      const read = hit >= 0 && sums[hit] >= CACHE_MIN_TOKENS ? Math.floor(sums[hit] / step) * step : 0;
       const through = lastMark >= 0 ? sums[lastMark] : 0;
       const write = marks && through > read && through >= CACHE_MIN_TOKENS ? through - read : 0;
       blocks.forEach((block, index) => {
@@ -372,6 +397,51 @@ function chatReply(body, step, usage, serial) {
   return `${frames.map((data) => `data: ${JSON.stringify(data)}\n\n`).join("")}data: [DONE]\n\n`;
 }
 
+function responsesReply(body, step, usage, serial) {
+  const id = `resp_tokens_${String(serial)}`;
+  const items = [];
+  if (step.text.length > 0) {
+    items.push({ type: "message", id: `msg_${String(serial)}`, role: "assistant", status: "completed", content: [{ type: "output_text", text: step.text, annotations: [] }] });
+  }
+  (step.calls ?? []).forEach((call, index) => {
+    items.push({
+      type: "function_call",
+      id: `fc_${String(serial)}_${String(index)}`,
+      call_id: `call_${String(serial)}_${String(index)}`,
+      name: toolName(body, call.name),
+      arguments: JSON.stringify(call.input),
+      status: "completed",
+    });
+  });
+  const frames = [["response.created", { type: "response.created", response: { id, status: "in_progress", output: [] } }]];
+  items.forEach((item, index) => {
+    frames.push(["response.output_item.added", { type: "response.output_item.added", output_index: index, item }]);
+    if (item.type === "message") {
+      frames.push(["response.output_text.delta", { type: "response.output_text.delta", output_index: index, item_id: item.id, content_index: 0, delta: step.text }]);
+    }
+    frames.push(["response.output_item.done", { type: "response.output_item.done", output_index: index, item }]);
+  });
+  frames.push([
+    "response.completed",
+    {
+      type: "response.completed",
+      response: {
+        id,
+        status: "completed",
+        output: items,
+        usage: {
+          input_tokens: usage.total,
+          input_tokens_details: { cached_tokens: usage.read },
+          output_tokens: outputTokens(step),
+          output_tokens_details: { reasoning_tokens: 0 },
+          total_tokens: usage.total + outputTokens(step),
+        },
+      },
+    },
+  ]);
+  return sse(frames);
+}
+
 const LEFT_OUT = /\[Lines (\d+) to (\d+) of \d+ are left out\. To read them, call read with path (result:[\w-]+) and offset (\d+)\. One call shows up to (\d+) of these lines\.\]/g;
 const MAX_FIND_READS = 20;
 
@@ -417,7 +487,8 @@ export async function startRecordingModel(dumpDir = null) {
       return;
     }
     const chat = url.startsWith("/v1/chat/completions");
-    if (req.method === "POST" && (chat || url.startsWith("/v1/messages"))) {
+    const responses = url.startsWith("/v1/responses");
+    if (req.method === "POST" && (chat || responses || url.startsWith("/v1/messages"))) {
       const chunks = [];
       req.on("data", (chunk) => {
         chunks.push(chunk);
@@ -434,7 +505,7 @@ export async function startRecordingModel(dumpDir = null) {
           const planned = plan[0];
           step = planned?.find === undefined ? (plan.shift() ?? { text: "Done." }) : findStep(body, planned);
           if (step.reached !== undefined) plan.shift();
-          usage = cache.account(body);
+          usage = cache.account(body, true, responses ? OPENAI_CACHE_STEP : 1);
           turnRequests.push({ body, counted: usage, output: outputTokens(step), ...(step.reached === undefined ? {} : { reached: step.reached }) });
         } else if (kind === "suggestion") {
           usage = cache.account(body, false);
@@ -447,7 +518,9 @@ export async function startRecordingModel(dumpDir = null) {
           writeFileSync(path.join(dumpDir, name), `${JSON.stringify(body, null, 2)}\n`);
         }
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-        res.end(chat ? chatReply(body, step, usage, serial) : messagesReply(body, step, usage, serial));
+        res.end(
+          chat ? chatReply(body, step, usage, serial) : responses ? responsesReply(body, step, usage, serial) : messagesReply(body, step, usage, serial),
+        );
       });
       return;
     }
@@ -867,6 +940,15 @@ export const WIRES = [
     account: { kind: "api-key", provider: "openai-compatible" },
   },
   {
+    id: "responses",
+    label: "responses (an OpenAI API key account)",
+    flattened: false,
+    reports: "request",
+    cacheWrite: false,
+    model: "fake-model",
+    account: { kind: "api-key", provider: "openai" },
+  },
+  {
     id: "subscription",
     label: "Claude subscription (a live Claude Code session)",
     flattened: true,
@@ -1185,7 +1267,7 @@ export function renderMarkdown(report) {
     ...report.wires.flatMap((wire) => renderWire(wire, report.runs)),
     `Billed input counts a cache write as ${String(CACHE_WRITE_PRICE)} and a cache read as ${String(CACHE_READ_PRICE)} of an input token. The fake model keeps a cache by the provider's rules. With \`cache_control\` marks in the request, a prefix is stored at each mark when it has ${String(CACHE_MIN_TOKENS)} tokens or more, and a request reads the longest stored prefix that ends within ${String(CACHE_LOOKBACK_BLOCKS)} blocks before one of its marks. With no marks, the longest prefix of ${String(CACHE_MIN_TOKENS)} tokens or more that an earlier request also began with is read, and nothing is charged for a write. No entry expires during a run.`,
     "",
-    "Provider-reported rows sum the usage that the server stored for each turn, read back through `conversation.read`. The fake model fills the usage fields of each wire from its own cache model, so they equal the bench's count when every report reaches the database unchanged. The Claude Agent SDK and a live Claude session report once per turn and the HTTP wires once per request. Chat completions has no cache write field. A live Claude Code session also asks the model for a suggestion of the person's next message after a turn; those requests are not part of the turn, the adapter leaves them out of the turn's usage, and they get rows of their own (counted as cache reads only, with nothing stored). † The first turn makes more than one request and a turn's stored usage is a sum, so this hit is from the 2nd turn on; the bench's own count for the same turns is the same.",
+    "Provider-reported rows sum the usage that the server stored for each turn, read back through `conversation.read`. The fake model fills the usage fields of each wire from its own cache model, so they equal the bench's count when every report reaches the database unchanged. The Claude Agent SDK and a live Claude session report once per turn and the HTTP wires once per request. Chat completions and responses have no cache write field, and a responses cache read is rounded down to a multiple of 128 tokens, as OpenAI reports it. A live Claude Code session also asks the model for a suggestion of the person's next message after a turn; those requests are not part of the turn, the adapter leaves them out of the turn's usage, and they get rows of their own (counted as cache reads only, with nothing stored). † The first turn makes more than one request and a turn's stored usage is a sum, so this hit is from the 2nd turn on; the bench's own count for the same turns is the same.",
     "",
     "Engine session files are Claude Code session files (`projects/<folder>/<id>.jsonl`) anywhere in the bench's temporary home folder. The data folder row counts those in an account's `engines/claude-sdk-home/<account>/projects/` that the scenario wrote and that are still there when it ends. A file anywhere else fails the run.",
     ...(report.wires.some((wire) => wire.scenarios.some((scenario) => scenario.result.found !== null && scenario.result.found !== undefined))
@@ -1230,7 +1312,7 @@ export function renderCompare(before, after) {
   return `${lines.join("\n")}\n`;
 }
 
-const USAGE = "Use --runs <n>, --json <file>, --scenario <id,...>, --wire <agent,chat,subscription>, --dump <dir>, --compare <before.json>";
+const USAGE = "Use --runs <n>, --json <file>, --scenario <id,...>, --wire <agent,chat,responses,subscription>, --dump <dir>, --compare <before.json>";
 
 function parseArgs(argv) {
   const options = { runs: 3, json: null, scenario: null, wire: null, dump: null, compare: null };
