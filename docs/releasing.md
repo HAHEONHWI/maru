@@ -247,13 +247,15 @@ that serves that version.
 1. Open the release pull request. In GitHub go to Actions, then release-please, then Run
    workflow, and leave the version empty. Empty means today's date in Asia/Seoul with `N`
    one past today's last stable release (`node scripts/release-version.mjs --next
-   --latest <tag>` prints it). A value (`YYYYMMDD.N.0`) overrides it. Either is passed as
-   `release-as`. Until #1453 is fixed, release-please ignores that input in manifest mode
-   and opens a PR bumped by commit type: merge a commit with a `Release-As: YYYYMMDD.N.0`
-   footer first, then run the workflow. The run refuses a value that is not
-   a date version or is not newer than the latest stable release. It closes any release
-   pull request that is still open, opens a fresh one with the chosen version and the
-   `CHANGELOG.md` entry, and rewrites that entry's heading to the short form. From a
+   --latest <tag>` prints it). A value (`YYYYMMDD.N.0`) overrides it. The run refuses a
+   value that is not a date version or is not newer than the latest stable release. It
+   closes any release pull request that is still open, then opens a fresh one with the
+   release-please CLI (`release-please release-pr --release-as <version>`), which applies
+   the version in manifest mode; the action's `release-as` input does not. No
+   `Release-As:` commit is needed. The run then reads `.release-please-manifest.json` on
+   the release branch (`release-version.mjs --check-manifest <version>`): when it names
+   another version, the run closes that pull request and fails. Otherwise it rewrites the
+   `CHANGELOG.md` heading to the short form. From a
    terminal: `gh workflow run release-please.yml`. Merges to `main` do not open or
    refresh a release pull request. Run it on the day the release ships: the date is the
    day the pull request was opened.
@@ -261,7 +263,9 @@ that serves that version.
    release `YYYYMMDD.N`, updates `CHANGELOG.md`,
    and keeps the desktop, server, and memory-import versions on the same number.
    The merge changes `.release-please-manifest.json`, and that file is the only path
-   that starts the workflow on a push, so the tag and the `desktop-build` dispatch still follow the merge.
+   that starts the workflow on a push. On a push the workflow runs
+   `release-please-action` only to tag and release, never to open a pull request, so the
+   tag and the `desktop-build` dispatch still follow the merge.
 3. Check `desktop-build`. It must be green, signed, and notarized. A missing Apple
    secret fails the job.
 4. Set `minSupported` when an older install must update before it can be used.
