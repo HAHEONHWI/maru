@@ -48,6 +48,7 @@ export function buildRequest(wire: Wire, request: ModelRequest): BuiltRequest {
   if (tools !== undefined && tools.length > 0) body.tools = tools;
   const effort = effortOf(request);
   if (effort !== null) body.reasoning = { effort };
+  if (request.cacheKey !== undefined) body.prompt_cache_key = request.cacheKey;
   return { path: WIRE_PATH.responses, body };
 }
 

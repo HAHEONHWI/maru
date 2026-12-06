@@ -9,6 +9,16 @@ const OLD_3 = "old-image-3";
 const NEW = "new-image-4";
 const WIRES = ["messages", "responses", "chat-completions"] as const satisfies readonly Wire[];
 
+describe("prompt_cache_key", () => {
+  it("is sent only on the responses wire, and only when the request has a cache key", () => {
+    const keyed: ModelRequest = { ...request([{ role: "user", text: "hi" }]), cacheKey: "k".repeat(32) };
+    expect(buildRequest("responses", keyed).body.prompt_cache_key).toBe("k".repeat(32));
+    expect(buildRequest("messages", keyed).body).not.toHaveProperty("prompt_cache_key");
+    expect(buildRequest("chat-completions", keyed).body).not.toHaveProperty("prompt_cache_key");
+    expect(buildRequest("responses", request([{ role: "user", text: "hi" }])).body).not.toHaveProperty("prompt_cache_key");
+  });
+});
+
 describe("replayed images", () => {
   it("sends one image for the new turn and names the three older images", () => {
     for (const wire of WIRES) {

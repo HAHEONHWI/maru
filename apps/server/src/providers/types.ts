@@ -71,6 +71,7 @@ export type ModelRequest = {
   readonly maxTokens?: number;
   readonly signal?: AbortSignal;
   readonly effort?: string;
+  readonly cacheKey?: string;
 };
 
 export type FetchLike = typeof fetch;
