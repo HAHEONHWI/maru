@@ -41,7 +41,7 @@ import {
   resolveBotComputer,
   useBotComputerStore,
 } from './botComputerModel'
-import { WorkerPane } from './WorkerPane'
+import { WorkerPane, type TeamWorkersContext } from './WorkerPane'
 import { WorkerDock } from './WorkerRows'
 import {
   chatWorkers,
@@ -331,13 +331,21 @@ function hasFiles(event: DragEvent): boolean {
   return Array.from(event.dataTransfer.types).includes('Files')
 }
 
-function SubagentChip({ count, agentId }: { count: number; agentId: string }) {
+function SubagentChip({
+  count,
+  agentId,
+  teamId,
+}: {
+  count: number
+  agentId: string
+  teamId?: string
+}) {
   useT()
   return (
     <button
       type="button"
       className="subagent-chip"
-      onClick={() => botComputerStore.open(agentId, 'preview', { kind: 'workers' })}
+      onClick={() => botComputerStore.open(agentId, 'preview', { kind: 'workers' }, teamId)}
     >
       <Icon name="subagents" size={14} />
       {subagentCountLabel(count)}
@@ -460,39 +468,97 @@ export function Conversation({
   const messages = transcript?.status === 'ready' ? transcript.messages : null
   const sessionReactions = openKey ? state.reactions[openKey] : undefined
   const agentId = agent?.id ?? null
-  const jobsSnapshot = useJobs(agentId, openKey)
+  const teamId = isGroup ? (activeGroup?.id ?? null) : null
+  const jobsTeam = useMemo(
+    () => (teamId && activeGroup ? { teamId, memberIds: activeGroup.memberIds } : null),
+    [teamId, activeGroup],
+  )
+  const jobsSnapshot = useJobs(agentId, openKey, jobsTeam)
   const { listing: runsListing } = useRuns()
   const workers = useMemo(
     () => (jobsSnapshot?.workers ?? []).map((worker) => settleWorker(worker, runsListing)),
     [jobsSnapshot, runsListing],
   )
+  const teamMemberDisplayNames = useMemo(
+    () => Object.fromEntries(groupMembers.map((member) => [member.id, member.displayName])),
+    [groupMembers],
+  )
+  const teamWorkersContext = useMemo<TeamWorkersContext | null>(
+    () =>
+      teamId && activeGroup
+        ? {
+            id: teamId,
+            name: activeGroup.name,
+            memberIds: activeGroup.memberIds,
+            memberNames: teamMemberDisplayNames,
+            sessionKeys: new Set(chatKeys),
+          }
+        : null,
+    [teamId, activeGroup, teamMemberDisplayNames, chatKeys],
+  )
+  const teamWorkerScope = useMemo(
+    () =>
+      teamWorkersContext
+        ? { teamId: teamWorkersContext.id, sessionKeys: teamWorkersContext.sessionKeys }
+        : null,
+    [teamWorkersContext],
+  )
   const items = useMemo(() => {
     const timeline = selectTimeline(state, now)
-    return placeWorkerStarts(timeline, workers, openKey)
+    return placeWorkerStarts(timeline, workers, openKey, teamWorkerScope)
     // eslint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
-  }, [state, now, workers, openKey, t])
+  }, [state, now, workers, openKey, teamWorkerScope, t])
   const computerStore = useBotComputerStore()
-  const dock = workerDock(
-    workers,
-    now,
-    (agentId && computerStore.seenWorkerEnds[agentId]) || new Set(),
-  )
+  const seenWorkerEnds = useMemo<ReadonlySet<string>>(() => {
+    if (teamId && activeGroup) {
+      const merged = new Set<string>()
+      for (const memberId of activeGroup.memberIds) {
+        const set = computerStore.seenWorkerEnds[memberId]
+        if (set) for (const key of set) merged.add(key)
+      }
+      return merged
+    }
+    return (agentId && computerStore.seenWorkerEnds[agentId]) || new Set<string>()
+  }, [teamId, activeGroup, agentId, computerStore.seenWorkerEnds])
+  const dock = workerDock(workers, now, seenWorkerEnds, teamWorkerScope)
   const markDockSeen = () => {
     if (!agentId || dock.kind === 'hidden') return
-    const local = dock.finished.filter((worker) => worker.seen === undefined)
-    botComputerStore.markWorkersSeen(agentId, local.map(workerEndKey))
+    const localByOwner = new Map<string, string[]>()
     for (const worker of dock.finished) {
-      if (worker.seen === false) void workersApi?.dismiss({ agentId, workerId: worker.id })
+      const ownerId = worker.agentId ?? agentId
+      if (worker.seen === undefined) {
+        const keys = localByOwner.get(ownerId) ?? []
+        keys.push(workerEndKey(worker))
+        localByOwner.set(ownerId, keys)
+      } else if (worker.seen === false) {
+        void workersApi?.dismiss({ agentId: ownerId, workerId: worker.id })
+      }
+    }
+    for (const [ownerId, keys] of localByOwner) {
+      botComputerStore.markWorkersSeen(ownerId, keys)
     }
   }
   const dockListsSubagents =
     dock.kind === 'live' && dock.running.some((worker) => worker.kind === 'subagent')
-  const computerView = agent && computerStore.view?.agentId === agent.id ? computerStore.view : null
+  const computerView = teamId
+    ? computerStore.view?.teamId === teamId
+      ? computerStore.view
+      : null
+    : agent && !computerStore.view?.teamId && computerStore.view?.agentId === agent.id
+      ? computerStore.view
+      : null
+  const computerAgent = useMemo(() => {
+    if (!agent) return null
+    if (!teamId || !computerView) return agent
+    return (
+      state.index.agents.find((candidate) => candidate.id === computerView.agentId) ?? agent
+    )
+  }, [agent, teamId, computerView, state.index.agents])
   const computer = useMemo(
     () =>
-      agent && computerView
+      computerAgent && computerView
         ? resolveBotComputer({
-            agent,
+            agent: computerAgent,
             runs: Object.values(state.runs),
             messages,
             workers,
@@ -500,7 +566,7 @@ export function Conversation({
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
-    [agent, computerView, state.runs, messages, workers, t],
+    [computerAgent, computerView, state.runs, messages, workers, t],
   )
   const computerNow = useNow(computer?.live ?? false, 1000)
   const paneWorkers = useMemo(() => chatWorkers(workers).reverse(), [workers])
@@ -513,13 +579,24 @@ export function Conversation({
   }, [messages, running, connected, isGroup, teamRegenerable?.messageId])
 
   useEffect(() => {
-    if (jobsSnapshot) botComputerStore.reportWorkers(jobsSnapshot.agentId, workers)
-  }, [jobsSnapshot, workers])
+    if (!jobsSnapshot) return
+    if (teamId && activeGroup) {
+      for (const memberId of activeGroup.memberIds) {
+        botComputerStore.reportWorkers(
+          memberId,
+          workers.filter((worker) => worker.agentId === memberId),
+        )
+      }
+      return
+    }
+    botComputerStore.reportWorkers(jobsSnapshot.agentId, workers)
+  }, [jobsSnapshot, workers, teamId, activeGroup])
 
   useEffect(() => {
+    if (teamId) return () => botComputerStore.leaveTeam(teamId)
     if (!agentId) return
     return () => botComputerStore.leave(agentId)
-  }, [agentId])
+  }, [agentId, teamId])
 
   const actions = useMemo<MessageActions | null>(() => {
     if (!openKey) return null
@@ -745,10 +822,22 @@ export function Conversation({
               />
             )}
             {agent && (
-              <WorkerDock key={agent.id} agentId={agent.id} dock={dock} onSeen={markDockSeen} />
+              <WorkerDock
+                key={teamId ? `team:${teamId}` : agent.id}
+                agentId={agent.id}
+                teamId={teamId ?? undefined}
+                showOwner={isGroup}
+                memberNames={isGroup ? teamMemberDisplayNames : undefined}
+                dock={dock}
+                onSeen={markDockSeen}
+              />
             )}
             {agent && runningSubagents > 0 && !dockListsSubagents && (
-              <SubagentChip count={runningSubagents} agentId={agent.id} />
+              <SubagentChip
+                count={runningSubagents}
+                agentId={agent.id}
+                teamId={teamId ?? undefined}
+              />
             )}
             {openKey && running && waitingOnTerminal(messages) && <TerminalWaitNotice />}
             {openKey && !(running && waitingOnTerminal(messages)) && (
@@ -798,13 +887,34 @@ export function Conversation({
         </div>
       ) : null}
       {agent && !showChild && slot?.kind === 'workers' ? (
-        <WorkerPane agentId={agent.id} workers={paneWorkers} workerId={slot.workerId} />
+        <WorkerPane
+          agentId={agent.id}
+          workers={paneWorkers}
+          workerId={slot.workerId}
+          team={teamWorkersContext}
+        />
       ) : null}
       {agent && !showChild && slot?.kind === 'computer' && computer ? (
-        <BotComputerPreview computer={computer} agentId={agent.id} now={computerNow} />
+        <BotComputerPreview
+          computer={computer}
+          agentId={
+            computer.source === 'worker'
+              ? (computer.worker.agentId ?? agent.id)
+              : (computerAgent?.id ?? agent.id)
+          }
+          now={computerNow}
+        />
       ) : null}
       {agent && computer && computerView?.level === 'takeover' ? (
-        <BotComputerTakeover computer={computer} agentId={agent.id} now={computerNow} />
+        <BotComputerTakeover
+          computer={computer}
+          agentId={
+            computer.source === 'worker'
+              ? (computer.worker.agentId ?? agent.id)
+              : (computerAgent?.id ?? agent.id)
+          }
+          now={computerNow}
+        />
       ) : null}
     </main>
   )

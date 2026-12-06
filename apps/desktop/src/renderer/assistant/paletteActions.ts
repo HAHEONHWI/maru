@@ -356,9 +356,11 @@ export function registerBuiltinPaletteActions(): void {
     keywords: ['worker', 'subagent', 'jobs'],
     disabled: (ctx) => selectCurrentAgent(ctx.store.getState()) === null,
     run: (ctx) => {
-      const agent = selectCurrentAgent(ctx.store.getState())
+      const state = ctx.store.getState()
+      const agent = selectCurrentAgent(state)
       if (!agent) return
-      botComputerStore.open(agent.id, 'preview', { kind: 'workers' })
+      const teamId = state.view?.kind === 'group' ? state.view.groupId : undefined
+      botComputerStore.open(agent.id, 'preview', { kind: 'workers' }, teamId)
     },
   })
   registerPaletteAction({

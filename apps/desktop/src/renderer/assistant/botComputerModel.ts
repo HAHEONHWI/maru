@@ -29,6 +29,7 @@ export type BotComputerFocus =
 
 export type BotComputerView = {
   readonly agentId: string
+  readonly teamId?: string
   readonly level: BotComputerLevel
   readonly focus: BotComputerFocus
 }
@@ -214,11 +215,24 @@ export const botComputerStore = {
     return () => listeners.delete(listener)
   },
   reportWorkers(agentId: string, workers: readonly WorkerView[]): void {
-    if (state.workers[agentId] === workers) return
+    const prev = state.workers[agentId]
+    if (
+      prev === workers ||
+      (prev !== undefined &&
+        prev.length === workers.length &&
+        prev.every((worker, index) => worker === workers[index]))
+    ) {
+      return
+    }
     set({ ...state, workers: { ...state.workers, [agentId]: workers } })
   },
-  open(agentId: string, level: BotComputerLevel, focus: BotComputerFocus = COMPUTER): void {
-    set({ ...state, view: { agentId, level, focus } })
+  open(
+    agentId: string,
+    level: BotComputerLevel,
+    focus: BotComputerFocus = COMPUTER,
+    teamId?: string,
+  ): void {
+    set({ ...state, view: { agentId, ...(teamId ? { teamId } : {}), level, focus } })
   },
   markWorkersSeen(agentId: string, keys: readonly string[]): void {
     const seen = state.seenWorkerEnds[agentId] ?? new Set<string>()
@@ -227,7 +241,7 @@ export const botComputerStore = {
     set({ ...state, seenWorkerEnds: { ...state.seenWorkerEnds, [agentId]: next } })
   },
   togglePreview(agentId: string): void {
-    const open = state.view?.agentId === agentId
+    const open = !state.view?.teamId && state.view?.agentId === agentId
     set({ ...state, view: open ? null : { agentId, level: 'preview', focus: COMPUTER } })
   },
   exitTakeover(): void {
@@ -238,12 +252,17 @@ export const botComputerStore = {
     if (state.view) set({ ...state, view: null })
   },
   leave(agentId: string): void {
-    if (state.view?.agentId !== agentId && !(agentId in state.workers)) return
+    const matchesView = !state.view?.teamId && state.view?.agentId === agentId
+    if (!matchesView && !(agentId in state.workers)) return
     set({
       ...state,
-      view: state.view?.agentId === agentId ? null : state.view,
+      view: matchesView ? null : state.view,
       workers: Object.fromEntries(Object.entries(state.workers).filter(([id]) => id !== agentId)),
     })
+  },
+  leaveTeam(teamId: string): void {
+    if (state.view?.teamId !== teamId) return
+    set({ ...state, view: null })
   },
   reset(): void {
     set(EMPTY)
