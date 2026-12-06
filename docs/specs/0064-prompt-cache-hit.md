@@ -1,7 +1,7 @@
 # 0064. Prompt cache hit of a bot turn
 
 - Status: accepted
-- Issue: #1498
+- Issue: #1498, #1518
 - Related: specs [0027](0027-maru-server.md)·[0062](0062-long-term-memory.md)·[0063](0063-token-use.md), reports [2026-12-tokens](../perf/2026-12-tokens.md)·[2026-12-cache-hit](../perf/2026-12-cache-hit.md)
 
 ## Goal
@@ -14,7 +14,7 @@ A request can read from the cache only the tokens that an earlier request alread
 
 The ceiling of a request is therefore 1 − (new tokens / input tokens). The report gives the ceiling next to the hit. A hit below the ceiling is a loss the server causes. A ceiling below 99% is a property of the conversation: `long` adds about 170 new tokens to requests of about 9,000, so its ceiling is about 98%.
 
-This spec removes the losses the server causes, except the one that costs more to remove than it loses (tool results of earlier turns, below):
+This spec removes the losses the server causes:
 
 | Loss | Where | Size on `origin/main` at `7d85eb5a` |
 | --- | --- | --- |
@@ -27,11 +27,10 @@ This spec removes the losses the server causes, except the one that costs more t
 | In | Out |
 | --- | --- |
 | The hit from the second request on, and the ceiling, in `npm run bench:tokens` | A provider's tokenizer or a paid API call in the bench |
-| Scenarios of 20 turns or more | Changing what a tool returns in the turn that runs it |
-| The Claude subscription path (a live Claude Code session) in the bench | Changing how a live session is kept (spec 0027) |
-| One Claude Agent SDK session per conversation | A new screen for token use |
-| | A longer cache lifetime (the 1 hour cache) |
-| | Keeping tool results of earlier turns whole to save the cache (measured and rejected, below) |
+| Scenarios of 20 turns or more, plus `middle` (reading a middle line of a large report on demand) | Changing how a live session is kept (spec 0027) |
+| The Claude subscription path (a live Claude Code session) in the bench | A new screen for token use |
+| One Claude Agent SDK session per conversation | A longer cache lifetime (the 1 hour cache) |
+| First-entry shortening for tool results over 16,000 characters, with `read` on `result:<id>` for omitted lines | Keeping tool results whole while the cache is warm (5-minute rule, measured and rejected, below) |
 | A shorter commands text, with the rare commands read from `skill:maru` | Removing a command |
 | Input, cache read, cache write, and output of every provider report, stored per turn | Cost in money for accounts that do not report it |
 
@@ -47,6 +46,7 @@ This spec removes the losses the server causes, except the one that costs more t
 - **The Claude subscription wire.** The daemon runs the real Claude Code adapter (`providers/agent/pool.ts`) with the engine's API address set to the fake model. The account is a Claude subscription account in every way the server can see. The only difference from a real sign-in is the credential header, which is not part of the cached prefix.
 - **What the provider reported.** The fake model answers with the usage fields of its wire, filled from its own cache model. The bench reads the stored per-turn records (below) and prints them next to its own count. The two must agree. On a real run the same records hold the provider's real counts.
 - **Engine session files.** After each scenario, the bench looks for Claude Code session files anywhere in its temporary home folder. It counts those that the scenario kept in an account's engine folder in the data folder, and fails when one is anywhere else.
+- **Quality check (`middle`).** A 3-turn scenario where turn 1 reads the 600-line report and needs line 300. The fake model answers only once a tool result it was sent holds that line; until then it follows the omitted-lines guide line to call `read` on `result:<id>`. The bench fails if the needed line never reaches the model before its reply in any run.
 
 ### Per-turn usage records
 
@@ -79,27 +79,30 @@ Rules:
 - Any other turn starts a new session from the stored history: an edit, a deletion, compaction, another account, folder, model, or system prompt, a restart of the daemon, or a session file that is gone. The engine records a session's system prompt and sends that record again on resume, so a resumed session would keep an old prompt after the facts or the SOUL change. When the engine reports that the session does not exist, `streamSdk` starts a new session in the same call, with no failed attempt.
 - A turn takes its session out of the registry while it runs and puts it back only when it ends with an answer. Two turns of one conversation that overlap, such as a routine run beside a person's turn, never share a session: the second starts its own, and the one that ends last is kept. A failed or stopped turn, or one in which the engine compacted the session itself, leaves no session behind.
 - The engine reports the cost of a resumed session as a running total over the whole session, so the spend of a turn is the difference to the total the session reported before.
-- A session is resumed only within 5 minutes of its last request. After that the provider's cache has expired, and a new session from the stored history sends less, because earlier tool results are in the short form of spec 0063.
-- A resumed session holds earlier tool results in full, as a live Claude session does. The engine ran the tools itself, so the results are in its session and never in the history that the server sends.
+- A session is resumed only within 5 minutes of its last request, after which the provider's cache has expired.
+- A resumed session and a live Claude session receive the same first-entry tool result form as the HTTP wires, because `runAgentTool` applies `sentResult` when a tool finishes. When a new session starts from stored history, `toContents` produces the same form.
 - A turn with no conversation (a one-off call) keeps no session, as today.
 - Session files are in the account's engine folder inside the data folder (`engines/claude-sdk-home/<account>/projects/`). The server deletes a session's file when it starts a new session for that conversation, when the session is dropped, when the conversation is closed or deleted, when the next SDK turn finds the session idle for over 5 minutes, and when the daemon starts. Workers keep their own sessions in the same folder, so the server gives each session it starts an id that ends in a fixed group of digits, and the cleanup at daemon start deletes only those.
 
-### Tool results of earlier turns
+### Tool results: first-entry form (#1518)
 
-No change. A result over 4,000 characters is sent in full in its own turn and in the short form of spec 0063 once the turn has ended.
-
-On the HTTP wires this change of form misses the cache once per turn that used a tool, for everything after the result. A rule that removed the miss was built and measured: a result kept its whole form until a cold start, a turn that began more than 5 minutes after the message before it, when the cache has expired anyway. chaeyn rejected it on 2026-12-06, because cost comes before the hit:
+Under spec 0063, a result over 4,000 characters was sent whole in its running turn and shortened once the turn ended. On the HTTP wires that change of form rewrote the cached prefix once per turn that used a tool. A 5-minute rule (keep results whole until a cold start) removed the miss but raised billed input on the chat completions wire by 17.9% (`tools`) and 33.7% (`tools-24`), and was rejected:
 
 | Scenario, chat completions wire | Rule | Input, all requests | Hit from the 2nd request | Billed input |
 | --- | --- | ---: | ---: | ---: |
-| `tools` | Short when the turn ends (kept) | 143,424 | 76.4% | 49,103 |
-| `tools` | Short after a cold start (rejected) | 283,894 | 90.5% | 57,872 (+17.9%) |
-| `tools-24` | Short when the turn ends (kept) | 420,964 | 89.6% | 86,484 |
-| `tools-24` | Short after a cold start (rejected) | 800,177 | 95.8% | 115,601 (+33.7%) |
+| `tools` | Short when the turn ends (spec 0063) | 143,424 | 76.4% | 49,103 |
+| `tools` | Short after a cold start (5-minute rule, rejected) | 283,894 | 90.5% | 57,872 (+17.9%) |
+| `tools-24` | Short when the turn ends (spec 0063) | 420,964 | 89.6% | 86,484 |
+| `tools-24` | Short after a cold start (5-minute rule, rejected) | 800,177 | 95.8% | 115,601 (+33.7%) |
 
-The whole results nearly double the input. The cache serves them at one tenth of the price, but those reads cost more than the misses that the rule removes. So on the chat completions wire the hit of a conversation with tools stays below its ceiling by the short results that are sent again, and the report gives the size.
+Issue #1518 replaces the running-turn vs earlier-turn split with a single **first-entry form**:
 
-Also rejected: shortening a result when it is first sent. The model would get 3,800 characters of a file it just asked to read and would need more calls to answer.
+- **Decided once (`sentResult`).** Every tool result enters the prompt in its final form from the first request that sees it, on both HTTP wires (`toContents` in `apps/server/src/loop/context.ts`) and agent wires (`runAgentTool` in `apps/server/src/providers/agent/turn.ts`). The `runningTurn` split is removed, so a tool result never changes form on later turns and never invalidates the cached prefix.
+- **Cap and layout (`SENT_RESULT_CHARS = 16_000`).** Results up to 16,000 characters are sent whole. Longer results keep leading lines up to 12,000 characters (3/4 of the cap) and trailing lines up to 3,200 characters (1/5 of the cap), splitting lines longer than 1,000 characters without splitting UTF-16 surrogate pairs. Between head and tail, one guide line names the omitted 1-based line range, the path `result:<message-id>`, the 0-based `offset`, and how many of those lines fit in one `read` call under the cap.
+- **On-demand read (`result:<id>`).** The full redacted result stays stored in SQLite (`messages.data.result`). The `read` tool recognizes `result:<id>` (matching `/^result:([A-Za-z0-9-]{1,64})$/`), reads the stored result scoped to `kind = 'step'`, the calling `conversation_id`, and `author_bot_id`, and returns the requested line slice (`resultPart`). Reading up to the guide line's count stays within 16,000 characters and is not shortened again.
+- **Compaction.** `compact.ts` counts each step's token size using `sentResult`, matching what the model receives.
+
+Candidate caps 4,000 / 8,000 / 12,000 / 16,000 were measured against `origin/main` (#1513) and the 5-minute rule across all 3 wires × 7 scenarios. The decision rule picked the largest cap whose billed input was at or below `origin/main` and whose cache hit from the 2nd request was at or above the 5-minute rule in every cell. All four caps passed every cell; 16,000 was chosen as the largest passing cap, and it also used the fewest extra requests on `middle` (6 requests, vs 7 / 8 / 13 for 12,000 / 8,000 / 4,000). Full tables are in [2026-12-tokens.md](../perf/2026-12-tokens.md#follow-up-first-entry-tool-results-1518).
 
 ### Commands text
 
@@ -117,12 +120,12 @@ After each turn, a live Claude session asks the model for a guess of the person'
 
 ## Security & approvals
 
-`turn_usage` holds counts only. A Claude Agent SDK session file holds conversation text that the database already holds, in the same data folder with the same file modes, and is deleted with the session. The bench uses a temporary folder and a fake key, and refuses a folder inside the user's data folder. No approval path changes.
+`turn_usage` holds counts only. A Claude Agent SDK session file holds conversation text that the database already holds, in the same data folder with the same file modes, and is deleted with the session. `read` on `result:<id>` only reads rows with `kind = 'step'` in the calling bot's own conversation and returns the already-redacted stored result; cross-conversation, cross-bot, non-step, and malformed paths return `No such file`. The bench uses a temporary folder and a fake key, and refuses a folder inside the user's data folder. No approval path changes.
 
 ## Test plan
 
-- Unit: each wire's usage conversion, including a provider that reports no cache counts. `turn_usage` rows and the per-turn sum in `conversation.read`. The SDK session: a second turn sends only new messages, and an edited history, an idle session, and a forgotten session start again. The commands text names every command family. A live Claude session is opened with prompt suggestions off.
-- `npm run bench:tokens`, median of 3 runs, before and after, every wire and scenario, in the report, the issue, and the pull requests. The stored counts equal the bench's counts.
+- Unit: each wire's usage conversion, including a provider that reports no cache counts. `turn_usage` rows and the per-turn sum in `conversation.read`. The SDK session: a second turn sends only new messages, and an edited history, an idle session, and a forgotten session start again. `sentResult` and `resultPart` (cap, idempotency, surrogate pairs, chunk recovery), same first-entry form across running and later turns in `toContents`/`contextFor`, `runAgentTool` storing full text while returning `sentResult`, `read` on `result:<id>` including cross-bot and non-step isolation. The commands text names every command family. A live Claude session is opened with prompt suggestions off.
+- `npm run bench:tokens`, median of 3 runs, before and after, every wire and scenario (including `middle`), in the report, the issue, and the pull requests. The stored counts equal the bench's counts, and the needed line reaches the model before its reply in every run.
 - `npm run check`.
 
 ## Open questions
