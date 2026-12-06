@@ -1676,6 +1676,7 @@ export type FakeAssistantOptions = {
   longRoutines?: boolean
   olderPaging?: boolean
   teamThread?: boolean
+  teamCrowd?: boolean
   serverBot?: boolean
   server?: MaruServerStatus
   workSteps?: boolean
@@ -2118,6 +2119,23 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         },
       ],
     })
+    if (options.teamCrowd === true) {
+      const desk = runs.find((run) => run.runId === 'fake-run-group-desk')
+      if (desk) Object.assign(desk, { progress: null, draft: '', steps: [] })
+      const member = (agentId: string, draft: string): Run => ({
+        runId: `fake-run-crowd-${agentId}`,
+        sessionKey: `agent:${agentId}:main`,
+        agentId,
+        state: 'running',
+        startedAt: groupStartedAt,
+        endedAt: null,
+        progress: null,
+        draft,
+        error: null,
+        steps: [],
+      })
+      runs.push(member('research', ''), member('writing', 'Here is a first pass at the copy.'))
+    }
     const launchDesk = launchDeskFixture()
     serverTeams.push(launchDesk.team)
     sessions.push({ ...toSession(launchDesk.session, true), unreadCount: 2 })
