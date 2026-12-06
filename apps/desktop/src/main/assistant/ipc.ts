@@ -122,6 +122,7 @@ export function startAssistant(
   const workers = createServerWorkers({
     call: (method, params) => server.call(method, params),
     connected: () => server.view().status.kind === 'connected',
+    roster: () => server.roster(),
     serverUrl: () => server.target()?.url ?? null,
     headers,
     log: warn,

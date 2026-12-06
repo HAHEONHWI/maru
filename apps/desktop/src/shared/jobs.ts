@@ -19,6 +19,8 @@ export type {
 } from '@chaeyn/maru-jobs'
 
 export type WorkerView = BaseWorkerView & {
+  readonly conversationId?: string
+  readonly teamId?: string
   readonly deviceId?: string
   readonly deviceName?: string
   readonly placement?: string
@@ -35,6 +37,8 @@ export type JobView = WorkerView
 export type WorkersListInput = {
   readonly agentId: string
   readonly sessionKey?: string
+  readonly teamId?: string
+  readonly memberIds?: readonly string[]
 }
 
 export type WorkersGap =
@@ -48,6 +52,7 @@ export type WorkersGap =
 export type WorkersSnapshot = {
   readonly agentId: string
   readonly sessionKey: string | null
+  readonly teamId?: string | null
   readonly workers: readonly WorkerView[]
   readonly gaps: readonly WorkersGap[]
   readonly fetchedAt: number

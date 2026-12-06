@@ -30,10 +30,12 @@ import {
   type ServerWorkerTerminals,
   type WorkerTerminalSink,
 } from './worker-terminal'
+import { MaruServerCallError, type ServerRoster } from './client'
 
 export type ServerWorkersDeps = {
   call<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>>
   connected(): boolean
+  roster?: () => ServerRoster
   serverUrl?: () => string | null
   headers?: (url: string) => Record<string, string> | undefined
   log?: (message: string) => void
@@ -42,13 +44,16 @@ export type ServerWorkersDeps = {
 
 type Target = { agentId: string; workerId: string }
 
+export type WorkersWatchTarget = {
+  readonly agentId: string
+  readonly sessionKey: string | null
+  readonly teamId?: string | null
+  readonly memberIds?: readonly string[]
+}
+
 export type ServerWorkers = {
-  snapshot(agentId: string, sessionKey: string | null): WorkersSnapshot
-  watch(
-    agentId: string,
-    sessionKey: string | null,
-    listener: (snapshot: WorkersSnapshot) => void,
-  ): () => void
+  snapshot(target: WorkersWatchTarget): WorkersSnapshot
+  watch(target: WorkersWatchTarget, listener: (snapshot: WorkersSnapshot) => void): () => void
   apply(frame: EventFrame): void
   resume(): void
   start(input: WorkersStartInput): Promise<WorkersStartResult>
@@ -124,7 +129,11 @@ function mapCapabilities(worker: Worker): WorkerCapability[] {
   return mapped
 }
 
-export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Device>): WorkerView {
+export function toWorkerView(
+  worker: Worker,
+  devices?: ReadonlyMap<string, Device>,
+  teamsByConversation?: ReadonlyMap<string, string>,
+): WorkerView {
   const live = !ENDED.has(worker.status)
   const line = live ? (worker.activity ?? worker.progress) : (worker.progress ?? worker.activity)
   const cloud = worker.kind === 'cloud-agent' || worker.kind === 'ci' || worker.kind === 'pr'
@@ -133,6 +142,7 @@ export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Devic
   const whereKind = cloud ? 'cloud' : device?.kind === 'ssh' ? 'node' : 'unknown'
   const whereLabel = deviceName ?? 'Maru Server'
   const terminal = hasLiveTerminal(worker)
+  const teamId = teamsByConversation?.get(worker.conversation)
   return {
     version: 1,
     id: worker.id,
@@ -148,6 +158,8 @@ export function toWorkerView(worker: Worker, devices?: ReadonlyMap<string, Devic
     ...(worker.links ? { links: worker.links } : {}),
     ...(terminal && worker.tmux ? { attach: { kind: 'tmux' as const, target: worker.tmux } } : {}),
     ...(terminal ? { serverTerminal: true } : {}),
+    conversationId: worker.conversation,
+    ...(teamId ? { teamId } : {}),
     ...(worker.device ? { deviceId: worker.device } : {}),
     ...(deviceName ? { deviceName } : {}),
     ...(worker.placement ? { placement: worker.placement } : {}),
@@ -221,36 +233,94 @@ function engineOptionsFromAccounts(accounts: readonly Account[]): WorkerEngineOp
   })
 }
 
+function teamsByConversationOf(roster: ServerRoster | undefined): Map<string, string> {
+  const map = new Map<string, string>()
+  if (!roster) return map
+  for (const conversation of roster.conversations) {
+    if (conversation.kind === 'team') {
+      map.set(conversation.id, conversation.id)
+      for (const seat of conversation.seats ?? []) {
+        map.set(seat.conversation, conversation.id)
+      }
+    } else if (conversation.kind === 'seat' && conversation.team) {
+      map.set(conversation.id, conversation.team)
+    }
+  }
+  return map
+}
+
+type WatchEntry = {
+  readonly agentId: string
+  readonly sessionKey: string | null
+  readonly teamId: string | null
+  readonly memberIds: readonly string[]
+  readonly listener: (snapshot: WorkersSnapshot) => void
+}
+
 export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
   const newId = deps.newId ?? randomUUID
   const rows = new Map<string, Worker>()
   const devices = new Map<string, Device>()
   const loaded = new Set<string>()
   const loading = new Map<string, number>()
+  const teamLoaded = new Set<string>()
+  const teamLoading = new Map<string, number>()
   let devicesLoaded = false
   let devicesLoading = false
   let tickets = 0
-  const listeners = new Map<string, Set<(snapshot: WorkersSnapshot) => void>>()
-  const watched = new Map<(snapshot: WorkersSnapshot) => void, string | null>()
+  const watchers = new Set<WatchEntry>()
 
-  const snapshot = (agentId: string, sessionKey: string | null): WorkersSnapshot => ({
-    agentId,
-    sessionKey,
-    workers: [...rows.values()]
-      .filter((worker) => worker.bot === agentId)
-      .map((worker) => toWorkerView(worker, devices)),
-    gaps: [],
-    fetchedAt: Date.now(),
-  })
+  const membersFor = (target: WorkersWatchTarget): readonly string[] => {
+    if (!target.teamId) return [target.agentId]
+    const list =
+      target.memberIds && target.memberIds.length > 0 ? target.memberIds : [target.agentId]
+    return [...new Set(list)]
+  }
+
+  const snapshot = (target: WorkersWatchTarget): WorkersSnapshot => {
+    const teamId = target.teamId ?? null
+    const allowed = new Set(membersFor(target))
+    const teams = teamsByConversationOf(deps.roster?.())
+    return {
+      agentId: target.agentId,
+      sessionKey: target.sessionKey,
+      ...(teamId ? { teamId } : {}),
+      workers: [...rows.values()]
+        .filter((worker) => allowed.has(worker.bot))
+        .map((worker) => toWorkerView(worker, devices, teams)),
+      gaps: [],
+      fetchedAt: Date.now(),
+    }
+  }
+
+  const emitBots = (bots: ReadonlySet<string>) => {
+    for (const entry of watchers) {
+      if (entry.teamId === null) {
+        if (bots.has(entry.agentId)) entry.listener(snapshot(entry))
+      } else if (entry.memberIds.some((id) => bots.has(id))) {
+        entry.listener(snapshot(entry))
+      }
+    }
+  }
 
   const emit = (bot: string) => {
-    for (const listener of listeners.get(bot) ?? []) {
-      listener(snapshot(bot, watched.get(listener) ?? null))
+    emitBots(new Set([bot]))
+  }
+
+  const emitTeam = (teamId: string, bots: ReadonlySet<string>) => {
+    for (const entry of watchers) {
+      if (entry.teamId === teamId) {
+        entry.listener(snapshot(entry))
+      } else if (entry.teamId === null && bots.has(entry.agentId)) {
+        entry.listener(snapshot(entry))
+      } else if (entry.teamId !== null && entry.memberIds.some((id) => bots.has(id))) {
+        entry.listener(snapshot(entry))
+      }
     }
   }
 
   const emitAll = () => {
-    for (const bot of listeners.keys()) emit(bot)
+    for (const entry of watchers) entry.listener(snapshot(entry))
   }
 
   const refreshDevices = async (): Promise<void> => {
@@ -287,6 +357,43 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
       (error: unknown) => {
         if (loading.get(bot) === ticket) loading.delete(bot)
         deps.log?.(`worker.list for ${bot} failed: ${errorText(error)}`)
+      },
+    )
+  }
+
+  const loadTeam = (teamId: string, memberIds: readonly string[]) => {
+    if (!deps.connected()) return
+    if (!devicesLoaded && !devicesLoading) void refreshDevices()
+    tickets += 1
+    const ticket = tickets
+    teamLoading.set(teamId, ticket)
+    deps.call('worker.list', { team: teamId }).then(
+      (result) => {
+        if (teamLoading.get(teamId) !== ticket) return
+        teamLoading.delete(teamId)
+        const bots = new Set([...memberIds, ...result.workers.map((worker) => worker.bot)])
+        for (const [id, worker] of rows) if (bots.has(worker.bot)) rows.delete(id)
+        for (const worker of result.workers) rows.set(worker.id, worker)
+        teamLoaded.add(teamId)
+        for (const bot of bots) loaded.add(bot)
+        emitTeam(teamId, bots)
+      },
+      (error: unknown) => {
+        if (teamLoading.get(teamId) !== ticket) return
+        teamLoading.delete(teamId)
+        if (
+          error instanceof MaruServerCallError &&
+          (error.code === 'invalid_params' || error.code === 'not_found')
+        ) {
+          for (const bot of memberIds) {
+            if (!loaded.has(bot) && !loading.has(bot)) load(bot)
+          }
+          if (memberIds.every((bot) => loaded.has(bot))) {
+            emitTeam(teamId, new Set(memberIds))
+          }
+          return
+        }
+        deps.log?.(`worker.list for team ${teamId} failed: ${errorText(error)}`)
       },
     )
   }
@@ -339,24 +446,49 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
 
   const resume = () => {
     loaded.clear()
+    teamLoaded.clear()
     devicesLoaded = false
-    if (listeners.size > 0) void refreshDevices()
-    for (const bot of listeners.keys()) load(bot)
+    if (watchers.size > 0) void refreshDevices()
+    const teams = new Map<string, readonly string[]>()
+    const bots = new Set<string>()
+    for (const entry of watchers) {
+      if (entry.teamId) {
+        if (!teams.has(entry.teamId)) teams.set(entry.teamId, entry.memberIds)
+      } else {
+        bots.add(entry.agentId)
+      }
+    }
+    for (const [teamId, memberIds] of teams) loadTeam(teamId, memberIds)
+    for (const bot of bots) load(bot)
   }
 
   return {
     snapshot,
-    watch(agentId, sessionKey, listener) {
-      const set = listeners.get(agentId) ?? new Set()
-      set.add(listener)
-      listeners.set(agentId, set)
-      watched.set(listener, sessionKey)
-      if (loaded.has(agentId)) listener(snapshot(agentId, sessionKey))
-      else if (!loading.has(agentId)) load(agentId)
+    watch(target, listener) {
+      const teamId = target.teamId ?? null
+      const memberIds = membersFor(target)
+      const entry: WatchEntry = {
+        agentId: target.agentId,
+        sessionKey: target.sessionKey,
+        teamId,
+        memberIds,
+        listener,
+      }
+      watchers.add(entry)
+      if (teamId) {
+        if (teamLoaded.has(teamId) || memberIds.every((bot) => loaded.has(bot))) {
+          listener(snapshot(entry))
+        }
+        if (!teamLoaded.has(teamId) && !teamLoading.has(teamId)) {
+          loadTeam(teamId, memberIds)
+        }
+      } else if (loaded.has(target.agentId)) {
+        listener(snapshot(entry))
+      } else if (!loading.has(target.agentId)) {
+        load(target.agentId)
+      }
       return () => {
-        set.delete(listener)
-        watched.delete(listener)
-        if (set.size === 0) listeners.delete(agentId)
+        watchers.delete(entry)
       }
     },
     apply(frame) {
@@ -369,6 +501,7 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
       else if (frame.event === 'bot' && frame.data.change === 'delete') {
         for (const [id, worker] of rows) if (worker.bot === frame.data.id) rows.delete(id)
         loaded.delete(frame.data.id)
+        emit(frame.data.id)
       }
     },
     resume,
