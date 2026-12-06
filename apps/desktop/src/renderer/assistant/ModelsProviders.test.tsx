@@ -2,7 +2,13 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi, AssistantIndex } from '../../shared/assistant'
+import {
+  buildSubscriptionsSnapshot,
+  type ServerAccountEntry,
+  type SubscriptionsApi,
+} from '../../shared/subscriptions'
 import { clearUsageRings } from '../../shared/usage-ring-cache'
+import { publishUsage } from '../usage/feed'
 import { AssistantContext } from './context'
 import { createFakeSubscriptions } from './fakeSubscriptions'
 import { ModelsProviders } from './ModelsProviders'
@@ -101,6 +107,7 @@ describe('Models providers', () => {
   afterEach(() => {
     cleanup()
     clearUsageRings()
+    publishUsage({ agents: [], checkedAt: '' })
   })
 
   it('names a single account by provider and qualifies duplicates', async () => {
@@ -300,5 +307,113 @@ describe('Models providers', () => {
     expect(screen.getByLabelText('Base URL')).toBeTruthy()
     expect(screen.getByLabelText('API key')).toBeTruthy()
     expect(screen.queryByLabelText(/label/i)).toBeNull()
+  })
+
+  it('shows each Claude account email and usage windows on Models rows', async () => {
+    const future = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
+    const entries: ServerAccountEntry[] = [
+      {
+        serverId: 'local',
+        deviceName: 'This Mac',
+        identity: 'alice@example.com',
+        account: {
+          kind: 'subscription',
+          id: 'claude',
+          label: 'Claude',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+          usage: {
+            windows: [
+              { id: 'five-hour', label: '5-hour limit', usedPercent: 32, resetsAt: future },
+              { id: 'seven-day', label: 'Weekly limit', usedPercent: 14, resetsAt: future },
+            ],
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      },
+      {
+        serverId: 'local',
+        deviceName: 'This Mac',
+        identity: 'bob@example.com',
+        account: {
+          kind: 'subscription',
+          id: 'claude-2',
+          label: 'Claude',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        },
+      },
+      {
+        serverId: 'local',
+        deviceName: 'This Mac',
+        identity: 'person@example.com',
+        account: {
+          kind: 'subscription',
+          id: 'primary',
+          label: 'Antigravity',
+          engine: 'antigravity',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        },
+      },
+    ]
+    const snap = buildSubscriptionsSnapshot(
+      [{ serverId: 'local', deviceName: 'This Mac', url: 'ws://127.0.0.1:4777', connected: true }],
+      entries,
+    )
+    const api: SubscriptionsApi = {
+      snapshot: async () => snap,
+      onChange: () => () => undefined,
+      signIn: async () => ({ ok: true }),
+      signOut: async () => ({ ok: true }),
+      test: async () => ({ ok: true }),
+      add: async () => ({ ok: true }),
+      cancel: async () => ({ ok: true }),
+      submitCode: async () => ({ ok: true }),
+      submitKey: async () => ({ ok: true }),
+      check: async () => ({ ok: true }),
+      rename: async () => ({ ok: true }),
+    }
+    publishUsage({
+      checkedAt: new Date().toISOString(),
+      agents: [
+        {
+          agent: 'antigravity',
+          device: 'This Mac',
+          account: 'person@example.com',
+          plan: null,
+          limits: [{ name: 'Gemini', usedPercent: 25, resetsAt: future, window: 300 }],
+          unknown: null,
+          checkedAt: new Date().toISOString(),
+        },
+      ],
+    })
+    await mount(api)
+    const aliceRow = row(
+      (await screen.findByText('Subscription · alice@example.com')).textContent ?? '',
+    )
+    const bobRow = row('Subscription · bob@example.com')
+    const agyRow = row('Antigravity')
+    expect(within(aliceRow).getByText('32%')).toBeTruthy()
+    expect(within(bobRow).getByText('Signed in as bob@example.com')).toBeTruthy()
+    expect(within(agyRow).getByText('Signed in as person@example.com')).toBeTruthy()
+
+    await openMenu(aliceRow, 'Claude actions')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Usage' }))
+    const claudeUsage = await within(aliceRow).findByRole('list', { name: 'Usage for Claude' })
+    expect(claudeUsage.textContent).toContain('5-hour limit')
+    expect(claudeUsage.textContent).toContain('32% used')
+    expect(claudeUsage.textContent).toContain('Weekly limit')
+
+    await openMenu(agyRow, 'Antigravity actions')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Usage' }))
+    const agyUsage = await within(agyRow).findByRole('list', { name: 'Usage for Antigravity' })
+    expect(agyUsage.textContent).toContain('Gemini')
+    expect(agyUsage.textContent).toContain('25% used')
   })
 })

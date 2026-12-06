@@ -16,6 +16,7 @@ import {
   shortProviderName,
   signInTarget,
   takenAccountIds,
+  usageWindowsForGroup,
   type ConnectItem,
   type RowMeter,
 } from '../../shared/provider-rows'
@@ -31,7 +32,7 @@ import {
   type SubscriptionsSnapshot,
 } from '../../shared/subscriptions'
 import { forgetUsageRing, usageRingFor } from '../../shared/usage-ring-cache'
-import { reloadUsageFeed } from '../usage/feed'
+import { reloadUsageFeed, useUsageFeed } from '../usage/feed'
 import { useT } from '../i18n'
 import { useAssistant, usePortalContainer } from './context'
 import { formatUsageWindow } from './format'
@@ -269,7 +270,8 @@ function UsageRing({ used }: { used: number | null }) {
 function UsageList({ group, title }: { group: SubscriptionAccountGroup; title: string }) {
   const t = useT()
   const [now] = useState(() => Date.now())
-  const windows = group.devices.flatMap((device) => device.usageWindows)
+  const usageFeed = useUsageFeed()
+  const windows = usageWindowsForGroup(group, usageFeed, now)
   return (
     <ul className="models-usage" aria-label={t('models.usage.listFor', { name: title })}>
       {windows.length === 0 ? <li>{t('models.usage.noneYet')}</li> : null}

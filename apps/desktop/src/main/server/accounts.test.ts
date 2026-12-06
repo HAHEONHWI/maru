@@ -549,4 +549,61 @@ describe('Claude sign-in when the CLI is not installed', () => {
       service.stop()
     }
   })
+
+  it('carries account identity from Maru Server onto Claude entries and status labels', async () => {
+    const accounts = [
+      {
+        kind: 'subscription' as const,
+        id: 'claude',
+        label: 'Claude',
+        engine: 'claude' as const,
+        status: 'signed-in' as const,
+        skipUntil: null,
+        error: null,
+        identity: 'alice@example.com',
+      },
+      {
+        kind: 'subscription' as const,
+        id: 'claude-2',
+        label: 'Claude',
+        engine: 'claude' as const,
+        status: 'signed-in' as const,
+        skipUntil: null,
+        error: null,
+        identity: 'bob@example.com',
+      },
+    ]
+    const source: ServerAccountSource = {
+      serverId: 'mac',
+      url: () => 'ws://127.0.0.1:4777',
+      isConnected: () => true,
+      call: ((method: string) => {
+        if (method === 'account.list') return Promise.resolve({ accounts })
+        if (method === 'device.list') {
+          return Promise.resolve({
+            devices: [{ id: 'primary', name: 'This Mac', kind: 'primary', revoked: false }],
+          })
+        }
+        if (method === 'agent.list') return Promise.resolve({ agents: [] })
+        return Promise.resolve({})
+      }) as ServerAccountSource['call'],
+      onEvent: () => () => undefined,
+      onStatusChange: () => () => undefined,
+    }
+    const service = createServerAccountsService({ sources: [source], platform: 'darwin' })
+    try {
+      await vi.waitFor(() => expect(service.snapshot().accounts).toHaveLength(2))
+      expect(
+        service
+          .snapshot()
+          .accounts.map((group) => [group.identity, group.statusLabel])
+          .sort(),
+      ).toEqual([
+        ['alice@example.com', 'Signed in as alice@example.com'],
+        ['bob@example.com', 'Signed in as bob@example.com'],
+      ])
+    } finally {
+      service.stop()
+    }
+  })
 })

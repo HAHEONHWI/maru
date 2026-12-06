@@ -386,6 +386,9 @@ export function createServerAccountsService(
         url,
         connected: state.source.isConnected(),
       })
+      const claudeAccounts = [...state.accounts.values()].filter(
+        (account) => account.kind === 'subscription' && account.engine === 'claude',
+      ).length
       for (const account of state.accounts.values()) {
         if (account.kind === 'subscription' && isAgentStorageEngine(account.engine)) continue
         const cliEngine =
@@ -394,12 +397,20 @@ export function createServerAccountsService(
             : account.kind === 'chatgpt'
               ? 'codex'
               : null
+        const cliAgent =
+          cliEngine !== null && state.primaryId !== null ? agentOf(state, cliEngine) : null
+        const identity =
+          account.identity ??
+          (account.kind === 'subscription' && account.engine === 'claude' && claudeAccounts === 1
+            ? cliAgent?.identity
+            : undefined)
         entries.push({
           serverId: state.source.serverId,
           deviceName,
           account,
+          ...(identity ? { identity } : {}),
           ...(cliEngine !== null && state.primaryId !== null
-            ? { cli: engineCliState(cliEngine, agentOf(state, cliEngine)) }
+            ? { cli: engineCliState(cliEngine, cliAgent) }
             : {}),
         })
       }

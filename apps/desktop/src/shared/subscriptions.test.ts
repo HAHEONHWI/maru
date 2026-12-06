@@ -709,3 +709,42 @@ describe('engineCliState', () => {
     expect(engineCliState('grok', null).installCommand).toBeNull()
   })
 })
+
+describe('Claude signed-in identity', () => {
+  it('shows Signed in as email for a signed-in Claude account and keeps Signed out when signed out', () => {
+    const grouped = groupSubscriptions([
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        identity: 'alice@example.com',
+        account: {
+          kind: 'subscription',
+          id: 'claude',
+          label: 'Claude',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        },
+      },
+      {
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        identity: 'bob@example.com',
+        account: {
+          kind: 'subscription',
+          id: 'claude-2',
+          label: 'Claude',
+          engine: 'claude',
+          status: 'signed-out',
+          skipUntil: null,
+          error: null,
+        },
+      },
+    ])
+    const alice = grouped.find((group) => group.identity === 'alice@example.com')
+    const bob = grouped.find((group) => group.identity === 'bob@example.com')
+    expect(alice?.statusLabel).toBe('Signed in as alice@example.com')
+    expect(bob?.statusLabel).toBe('Signed out')
+  })
+})
