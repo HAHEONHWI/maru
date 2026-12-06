@@ -63,6 +63,7 @@ export type TimelineItem =
       message: Message
       delivery: Delivery
       speakerAgentId?: string
+      continued?: true
     }
   | { kind: 'system-line'; key: string; message: Message; modelChange?: true | ModelChange }
   | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
@@ -95,6 +96,21 @@ export type TimelineItem =
   | BriefingFeedItem
 
 const STAMP_GAP_MS = 60 * 60 * 1000
+
+const RUN_GAP_MS = 5 * 60 * 1000
+
+function continuesRun(
+  previous: TimelineItem | undefined,
+  message: Message,
+  speakerAgentId: string,
+) {
+  return (
+    previous?.kind === 'bubble' &&
+    previous.speakerAgentId === speakerAgentId &&
+    previous.message.senderName === message.senderName &&
+    message.timestamp - previous.message.timestamp <= RUN_GAP_MS
+  )
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -1178,12 +1194,16 @@ export function buildGroupTimeline(input: {
     } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.connect) {
       items.push({ kind: 'connect-card', key, message, card: message.connect })
     } else if (visible.kind === 'bubble') {
+      const continued =
+        visible.speakerAgentId !== undefined &&
+        continuesRun(items.at(-1), visible.message, visible.speakerAgentId)
       items.push({
         kind: 'bubble',
         key,
         message: visible.message,
         delivery: visible.delivery,
         ...(visible.speakerAgentId ? { speakerAgentId: visible.speakerAgentId } : {}),
+        ...(continued ? { continued: true } : {}),
       })
     } else if (visible.kind === 'system-line') {
       items.push({ kind: 'system-line', key, message })

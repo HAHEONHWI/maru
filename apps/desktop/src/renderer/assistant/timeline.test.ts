@@ -5,6 +5,7 @@ import {
   buildTimeline,
   firstUnreadId,
   isRunWritingText,
+  type TimelineEntry,
   type TimelineItem,
   type Work,
 } from './timeline'
@@ -1559,5 +1560,91 @@ describe('team seat cards', () => {
     ])
     const card = items.find((item) => item.kind === 'choice-card')
     expect(card?.kind === 'choice-card' && card.keys).toBe(true)
+  })
+
+  describe('speaker runs in a team chat', () => {
+    const post = (id: string, speaker: string | null, timestamp: number, senderName?: string) => ({
+      message: {
+        ...message(id, speaker ? 'assistant' : 'user', timestamp),
+        ...(senderName ? { senderName } : {}),
+      },
+      delivery: { state: 'delivered' } as const,
+      source: 'direct' as const,
+      speakerAgentId: speaker,
+      sessionKey: `agent:${speaker ?? 'owner'}:seat-desk`,
+    })
+    const continuedIds = (entries: TimelineEntry[]) =>
+      buildTimeline({
+        entries,
+        firstUnreadId: null,
+        runs: [],
+        draft: null,
+        subagents: [],
+        now,
+        group: { coordinatorId: 'chief' },
+      }).flatMap((item) => (item.kind === 'bubble' && item.continued ? [item.message.id] : []))
+
+    it('continues a run of messages from one speaker', () => {
+      expect(
+        continuedIds([
+          post('a1', 'ada', at(15, 9, 0)),
+          post('a2', 'ada', at(15, 9, 1)),
+          post('a3', 'ada', at(15, 9, 2)),
+        ]),
+      ).toEqual(['a2', 'a3'])
+    })
+
+    it('breaks the run when the speaker changes', () => {
+      expect(
+        continuedIds([
+          post('a1', 'ada', at(15, 9, 0)),
+          post('b1', 'bo', at(15, 9, 1)),
+          post('a2', 'ada', at(15, 9, 2)),
+          post('a3', 'ada', at(15, 9, 3)),
+        ]),
+      ).toEqual(['a3'])
+    })
+
+    it('breaks the run when the sender name changes', () => {
+      expect(
+        continuedIds([
+          post('a1', 'ada', at(15, 9, 0), 'Ada'),
+          post('a2', 'ada', at(15, 9, 1), 'Ada Two'),
+        ]),
+      ).toEqual([])
+    })
+
+    it('breaks the run on a user message or system row in between', () => {
+      const system = {
+        message: message('sys', 'system', at(15, 9, 1)),
+        delivery: { state: 'delivered' } as const,
+      }
+      expect(
+        continuedIds([
+          post('a1', 'ada', at(15, 9, 0)),
+          post('u1', null, at(15, 9, 1)),
+          post('a2', 'ada', at(15, 9, 2)),
+        ]),
+      ).toEqual([])
+      expect(
+        continuedIds([post('a1', 'ada', at(15, 9, 0)), system, post('a2', 'ada', at(15, 9, 2))]),
+      ).toEqual([])
+    })
+
+    it('breaks the run after a gap of more than five minutes', () => {
+      expect(
+        continuedIds([
+          post('a1', 'ada', at(15, 9, 0)),
+          post('a2', 'ada', at(15, 9, 5)),
+          post('a3', 'ada', at(15, 9, 11)),
+        ]),
+      ).toEqual(['a2'])
+    })
+
+    it('leaves earlier bubbles unchanged when a message joins the run', () => {
+      const first = [post('a1', 'ada', at(15, 9, 0)), post('a2', 'ada', at(15, 9, 1))]
+      expect(continuedIds(first)).toEqual(['a2'])
+      expect(continuedIds([...first, post('a3', 'ada', at(15, 9, 2))])).toEqual(['a2', 'a3'])
+    })
   })
 })

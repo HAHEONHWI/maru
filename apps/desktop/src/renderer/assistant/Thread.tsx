@@ -312,6 +312,7 @@ const Item = memo(function Item({
           active={active}
           onActivate={onActivate}
           speakerAgentId={'speakerAgentId' in item ? item.speakerAgentId : undefined}
+          continued={item.continued}
         />
       )
     case 'work':
