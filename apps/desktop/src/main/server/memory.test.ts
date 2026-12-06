@@ -163,4 +163,44 @@ describe('server bot memory', () => {
     expect(saved).toMatchObject({ ok: false, code: 'conflict', file: { content: 'Likes coffee.' } })
     expect(server.profile().text).toBe('Likes coffee.')
   })
+
+  it('reads, writes, and detects conflicts on memory/superseded.md through bot.files.*', async () => {
+    const { server, api, sent } = await setup()
+    const missing = await api.read('chief', 'memory/superseded.md')
+    expect(missing).toMatchObject({ name: 'memory/superseded.md', missing: true, hash: null })
+
+    const created = await api.save({
+      agentId: 'chief',
+      name: 'memory/superseded.md',
+      content: '- Old host is box-1 (as of 2026-01-01) (superseded 2026-12-01)\n',
+      expectedHash: null,
+    })
+    if (!created.ok) throw new Error(created.code)
+    expect(sent('bot.files.write').at(-1)?.params).toMatchObject({
+      bot: 'chief',
+      path: 'memory/superseded.md',
+    })
+
+    server.writeBotFile(
+      'chief',
+      'memory/superseded.md',
+      '- Old host is box-1 (as of 2026-01-01) (superseded 2026-12-01)\n- Server retired item (superseded 2026-12-02)\n',
+    )
+
+    const stale = await api.save({
+      agentId: 'chief',
+      name: 'memory/superseded.md',
+      content: '',
+      expectedHash: created.file.hash,
+    })
+    expect(stale).toMatchObject({
+      ok: false,
+      code: 'conflict',
+      file: {
+        name: 'memory/superseded.md',
+        content:
+          '- Old host is box-1 (as of 2026-01-01) (superseded 2026-12-01)\n- Server retired item (superseded 2026-12-02)\n',
+      },
+    })
+  })
 })

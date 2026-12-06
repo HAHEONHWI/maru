@@ -15,6 +15,7 @@ export type MemoryType =
 export const MEMORY_TURN_BUDGET_CHARS = 20_000
 export const MEMORY_PROFILE_SOFT_CAP_CHARS = 4_000
 export const MEMORY_FACTS_SOFT_CAP_CHARS = 12_000
+export const MEMORY_RECALL_ROOM_CHARS = 600
 export const MEMORY_BUDGET_WARN_RATIO = 0.8
 
 export const MEMORY_CANONICAL = {
@@ -26,6 +27,7 @@ export const MEMORY_CANONICAL = {
 export const MEMORY_TARGET = {
   profile: 'memory/profile.md',
   facts: 'memory/facts.md',
+  superseded: 'memory/superseded.md',
   history: 'memory/history.log',
   sitesDir: 'memory/sites',
   episodicDir: 'memory/episodic',
