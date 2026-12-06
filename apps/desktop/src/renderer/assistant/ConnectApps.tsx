@@ -806,7 +806,13 @@ function AppDetail({
           ) : null}
         </>
       )}
-      <ConnectAppManage api={api} connectors={linkedConnectors} focus={focus} disabled={offline} />
+      <ConnectAppManage
+        api={api}
+        connectors={linkedConnectors}
+        parts={plugin.parts}
+        focus={focus}
+        disabled={offline}
+      />
       <section className="connect-apps-section" aria-label={t('connectors.apps.includes')}>
         <h3 className="connect-apps-heading">{t('connectors.apps.includes')}</h3>
         {includes.length === 0 ? (

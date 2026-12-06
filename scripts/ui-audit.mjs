@@ -3816,10 +3816,20 @@ export async function enterState(action, arg, mac) {
       delete globalThis.__maruConnectPace;
     }
     if (arg === "permissions") {
-      await wait(
-        () => document.querySelector(".connect-apps-section[aria-label='Permissions']"),
+      const toggle = await wait(
+        () => document.querySelector(".connect-apps-section[aria-label='Permissions'] > .connect-fold-toggle"),
         "permissions",
       );
+      toggle.click();
+      const each = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-apps-section[aria-label='Permissions'] .connect-fold-toggle")].find(
+            (button) => button.textContent.trim() === "Each tool",
+          ),
+        "Each tool",
+      );
+      each.click();
+      await wait(() => document.querySelector("select[aria-label='Rule for create page']"), "tool rules");
     }
     if (arg === "account-error") {
       const list = await wait(

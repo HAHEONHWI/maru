@@ -357,6 +357,34 @@ const CATALOG: ServerCatalogPlugin[] = [
   }),
 ]
 
+const ICLOUD_TOOLS = (
+  [
+    ['icloud_mail_list_mailboxes', 'read', 'List mailboxes.'],
+    ['icloud_mail_list_messages', 'read', 'List messages in a mailbox.'],
+    ['icloud_mail_get_message', 'read', 'Read one message.'],
+    ['icloud_mail_mark', 'write', 'Mark a message read, unread, or flagged.'],
+    ['icloud_mail_move', 'write', 'Move a message to another mailbox.'],
+    ['icloud_mail_delete', 'irreversible', 'Delete a message.'],
+    ['icloud_mail_create_draft', 'write', 'Save a draft.'],
+    ['icloud_mail_send', 'send', 'Send a message.'],
+    ['icloud_calendar_list_calendars', 'read', 'List calendars.'],
+    ['icloud_calendar_list_events', 'read', 'List the events of a day or range.'],
+    ['icloud_calendar_get_event', 'read', 'Read one event.'],
+    ['icloud_calendar_create_event', 'write', 'Add an event.'],
+    ['icloud_calendar_update_event', 'write', 'Change an event.'],
+    ['icloud_calendar_delete_event', 'irreversible', 'Delete an event.'],
+    ['icloud_reminders_list_lists', 'read', 'List reminder lists.'],
+    ['icloud_reminders_list', 'read', 'List reminders.'],
+    ['icloud_reminders_create', 'write', 'Add a reminder.'],
+    ['icloud_reminders_complete', 'write', 'Complete a reminder.'],
+    ['icloud_contacts_search', 'read', 'Search contacts.'],
+    ['icloud_contacts_get', 'read', 'Read one contact.'],
+    ['icloud_contacts_create', 'write', 'Add a contact.'],
+    ['icloud_contacts_update', 'write', 'Change a contact.'],
+    ['icloud_contacts_delete', 'irreversible', 'Delete a contact.'],
+  ] as const
+).map(([name, effect, description]) => tool(name, effect, description))
+
 const FAKE_IPHONE_ACCESS =
   'The iPhone on Test Mac is ready by USB. Wi-Fi is not set up yet, so it works only by cable. Keep it plugged into Test Mac and test the connection again.'
 
@@ -561,6 +589,9 @@ export function createFakeConnectors(options: { demo?: boolean } = {}): ServerCo
                     id,
                     isDefault: connector.connections.length === 0,
                     ...(connector.id === 'icloud-mac' ? { detail: FAKE_MAC_ACCESS } : {}),
+                    ...(connector.id === 'icloud-mac' || connector.id === 'icloud'
+                      ? { tools: ICLOUD_TOOLS }
+                      : {}),
                     ...(connector.id === 'iphone' ? { detail: FAKE_IPHONE_ACCESS } : {}),
                   }),
                 ],

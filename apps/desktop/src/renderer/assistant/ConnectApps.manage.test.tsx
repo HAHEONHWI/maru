@@ -142,20 +142,28 @@ describe('Connect apps, managing an app', () => {
     })
   })
 
-  it('groups tools by effect and saves a rule change at once', async () => {
+  it('folds the tools under one summary and saves a rule change at once', async () => {
     const api = mount()
     await openApp('Notes')
     const permissions = await screen.findByRole('region', { name: 'Permissions' })
-    expect(within(permissions).getByRole('region', { name: 'Notes Read' })).toBeTruthy()
-    expect(within(permissions).getByRole('region', { name: 'Notes Irreversible' })).toBeTruthy()
+    const toggle = within(permissions).getByRole('button', { name: /^Permissions/ })
+    expect(toggle.textContent).toContain('1 Read, 1 Write, 1 Send, 1 Irreversible')
+    expect(within(permissions).queryByRole('combobox')).toBeNull()
+    fireEvent.click(toggle)
+    const read = within(permissions).getByRole('combobox', {
+      name: 'Rule for every Read tool in Notes',
+    })
+    expect((read as HTMLSelectElement).value).toBe('read')
+    expect(within(permissions).getByText('Irreversible · 1 tool')).toBeTruthy()
+    expect(within(permissions).queryByRole('combobox', { name: 'Rule for create page' })).toBeNull()
+    fireEvent.click(within(permissions).getByRole('button', { name: 'Each tool' }))
     const rule = within(permissions).getByRole('combobox', { name: 'Rule for create page' })
     expect((rule as HTMLSelectElement).value).toBe('write')
     await act(async () => {
       fireEvent.change(rule, { target: { value: 'send' } })
     })
-    await waitFor(() =>
-      expect(within(permissions).getByRole('region', { name: 'Notes Send' })).toBeTruthy(),
-    )
+    await waitFor(() => expect(within(permissions).getByText('Send · 2 tools')).toBeTruthy())
+    expect(within(permissions).queryByText(/^Write ·/)).toBeNull()
     const notes = (await snapshotOf(api)).find((connector) => connector.id === 'notes')
     const tool = notes?.connections[0]?.tools.find((item) => item.name === 'create_page')
     expect(tool).toMatchObject({ effect: 'send', chosen: true })
