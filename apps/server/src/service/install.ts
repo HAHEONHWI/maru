@@ -1,8 +1,10 @@
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { closeSync, openSync } from "node:fs";
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DaemonError, errorCode } from "../daemon/errors.js";
-import { DIRECTORY_MODE } from "../daemon/paths.js";
+import { DIRECTORY_MODE, LOG_DIRNAME } from "../daemon/paths.js";
 import { redact, runCommand, type CommandRunner } from "../secrets/command.js";
 import { KEY_BYTES } from "../secrets/format.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
@@ -11,6 +13,11 @@ import { servicePath, type PathCapture } from "./login-path.js";
 
 export const SYSTEMD_UNIT = "maru.service";
 export const LAUNCHD_LABEL = "com.maru.server";
+export const SERVICE_RESTART_LOG = "service-restart.log";
+const RESTART_DELAY_SECONDS = 2;
+const BOOTSTRAP_TRIES = 10;
+
+export type DetachedRun = (script: string, logPath: string) => void;
 
 export interface InstallServiceOptions {
   readonly platform: NodeJS.Platform;
@@ -24,6 +31,7 @@ export interface InstallServiceOptions {
   readonly run?: CommandRunner;
   readonly capturePath?: PathCapture;
   readonly shippedHelpers?: readonly string[];
+  readonly detach?: DetachedRun;
 }
 
 export interface InstallResult {
@@ -42,7 +50,7 @@ export async function installService(options: InstallServiceOptions): Promise<In
   const env = options.env ?? process.env;
   const run = options.run ?? runCommand;
   if (options.platform === "linux") return installSystemd(options, env, run, await servicePath(env, options.capturePath));
-  if (options.platform === "darwin") return installLaunchd(options, run, uid, await servicePath(env, options.capturePath));
+  if (options.platform === "darwin") return installLaunchd(options, env, run, uid, await servicePath(env, options.capturePath));
   throw new DaemonError(
     "refused",
     `maru service install does not support ${options.platform}. Run maru serve and maru unlock. Maru does not write a plain-text key file.`,
@@ -125,6 +133,7 @@ async function enableSystemd(run: CommandRunner): Promise<void> {
 
 async function installLaunchd(
   options: InstallServiceOptions,
+  env: NodeJS.ProcessEnv,
   run: CommandRunner,
   uid: number,
   path: string,
@@ -145,14 +154,25 @@ async function installLaunchd(
   await chmod(unitPath, 0o644);
 
   const domain = `gui/${String(uid)}`;
-  await run("launchctl", ["bootout", `${domain}/${LAUNCHD_LABEL}`]);
-  const bootstrap = await run("launchctl", ["bootstrap", domain, unitPath]);
-  if (bootstrap.status !== 0) {
-    throw new DaemonError("refused", failed("launchctl bootstrap", bootstrap.stderr));
-  }
-  const enable = await run("launchctl", ["enable", `${domain}/${LAUNCHD_LABEL}`]);
-  if (enable.status !== 0) {
-    throw new DaemonError("refused", failed("launchctl enable", enable.stderr));
+  const inside = env.XPC_SERVICE_NAME === LAUNCHD_LABEL;
+  let restart: string;
+  if (inside) {
+    const logDir = join(options.dataDir, LOG_DIRNAME);
+    await mkdir(logDir, { recursive: true, mode: DIRECTORY_MODE });
+    const logPath = join(logDir, SERVICE_RESTART_LOG);
+    (options.detach ?? detachedRun)(launchdRestartScript(domain, unitPath), logPath);
+    restart = `restart: this runs inside ${LAUNCHD_LABEL}, so a separate process reloads it in ${String(RESTART_DELAY_SECONDS)} seconds (log: ${logPath})`;
+  } else {
+    await run("launchctl", ["bootout", `${domain}/${LAUNCHD_LABEL}`]);
+    const bootstrap = await run("launchctl", ["bootstrap", domain, unitPath]);
+    if (bootstrap.status !== 0) {
+      throw new DaemonError("refused", failed("launchctl bootstrap", bootstrap.stderr));
+    }
+    const enable = await run("launchctl", ["enable", `${domain}/${LAUNCHD_LABEL}`]);
+    if (enable.status !== 0) {
+      throw new DaemonError("refused", failed("launchctl enable", enable.stderr));
+    }
+    restart = `enable: launchctl bootstrap ${domain} ${unitPath}`;
   }
   return {
     unitPath,
@@ -162,11 +182,42 @@ async function installLaunchd(
       `helper app: ${helper.bundlePath} (${helper.kind === "shipped" ? "Developer ID, from Maru.app" : "ad hoc, built on this Mac: a node upgrade makes macOS ask again"})`,
       `PATH: ${path}`,
       options.join === undefined ? `sealing key: Keychain item ${CREDENTIAL_NAME}` : "sealing key: none, a joined device stores no secrets",
-      `enable: launchctl bootstrap ${domain} ${unitPath}`,
+      restart,
       ...(helper.replacedAdHoc ? ["switched to the Developer ID helper from Maru.app: macOS may ask for each permission once more, then later node upgrades keep the grants"] : []),
       ...(moved ? ["moved from plain node to Maru Server.app: macOS may ask for each permission once more, now under the Maru name"] : []),
     ].join("\n"),
   };
+}
+
+export function launchdRestartScript(domain: string, unitPath: string): string {
+  const job = shellQuote(`${domain}/${LAUNCHD_LABEL}`);
+  return [
+    "set -u",
+    `sleep ${String(RESTART_DELAY_SECONDS)}`,
+    `launchctl bootout ${job}`,
+    "n=0",
+    `until launchctl bootstrap ${shellQuote(domain)} ${shellQuote(unitPath)}; do`,
+    "  n=$((n + 1))",
+    `  if [ "$n" -ge ${String(BOOTSTRAP_TRIES)} ]; then exit 1; fi`,
+    "  sleep 1",
+    "done",
+    `launchctl enable ${job}`,
+  ].join("\n");
+}
+
+function detachedRun(script: string, logPath: string): void {
+  const log = openSync(logPath, "a", 0o600);
+  try {
+    const child = spawn("/bin/sh", ["-c", script], { detached: true, stdio: ["ignore", log, log] });
+    child.on("error", () => undefined);
+    child.unref();
+  } finally {
+    closeSync(log);
+  }
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
 async function encryptKey(run: CommandRunner, dest: string): Promise<void> {
