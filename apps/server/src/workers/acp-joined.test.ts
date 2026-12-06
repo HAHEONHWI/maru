@@ -4,13 +4,16 @@ import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
+import { run } from "../cli/run.js";
 import { runEnvOf } from "../daemon/run-env.js";
 import { tempHome } from "../daemon/temp-home.test-util.js";
 import { FAKE_ACP_AGENT } from "../engines/acp-fake.test-util.js";
+import { putEnvSetting } from "../envsettings/env-settings.js";
 import { deviceAsks } from "../join/ask.js";
 import { startJoinedDaemon, type JoinedDaemon } from "../join/daemon.js";
 import { roomyReading } from "../test/capacity.test-util.js";
 import { systemPath } from "../test/system-path.test-util.js";
+import { filesHolding } from "../test/files-holding.test-util.js";
 import { bootTmuxWorld, closeTmuxWorlds, until, type TmuxWorld } from "./tmux-world.test-util.js";
 
 const RESTART_PROGRESS = "Maru Server restarted, so the worker's agent process ended";
@@ -69,6 +72,7 @@ async function pairJoined(world: TmuxWorld): Promise<Joined> {
     ACP_FAKE_MARK: marks,
     ACP_FAKE_HOLD: hold,
     ACP_FAKE_PERMISSION: "1",
+    ACP_FAKE_ENV: "TEST_TOKEN",
   });
   const issued = await callMethod(world.daemon.socketPath, "device.add", { name: "test-box", kind: "joined", key: randomUUID() });
   if (issued.kind === "ssh") throw new Error("expected a pairing code");
@@ -145,6 +149,31 @@ function dropLink(world: TmuxWorld): void {
 }
 
 describe("an ACP Worker on a joined device", () => {
+  it("lends an env setting named with --env to the agent there and writes it to no file on either side", async () => {
+    const value = "test-lent-canary-5f2a-90bd";
+    const world = await bootTmuxWorld();
+    const unlocked = await run(["unlock"], { env: { MARU_HOME: world.dataDir }, home: world.home, stdinText: "passphrase-canary-3c8e-14a6", platform: "linux" });
+    expect(unlocked.exitCode).toBe(0);
+    await putEnvSetting(world.services.db, world.services.secrets, "TEST_TOKEN", "bot-1", value, new Date().toISOString());
+    const joined = await pairJoined(world);
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-joined-env",
+      title: "Lent far",
+      kind: "local-agent",
+      prompt: "say hello",
+      bot: "bot-1",
+      engine: "grok",
+      folder: joined.work,
+      device: joined.device,
+      env: ["TEST_TOKEN"],
+    });
+    await until(() => mark(joined.marks, "env"), (seen) => seen !== null, "the agent on the joined device to read its environment");
+    expect(mark(joined.marks, "env")).toBe(value);
+    expect(await transcriptText(world, "wrk-joined-env")).not.toContain(value);
+    expect(JSON.stringify(world.services.db.prepare("SELECT * FROM workers").all())).not.toContain(value);
+    expect([...filesHolding(world.dataDir, value), ...filesHolding(joined.dataDir, value)]).toEqual([]);
+  }, 60_000);
+
   it("runs Grok there, keeps the turn across a dropped link, and steers and stops from the primary", async () => {
     const world = await bootTmuxWorld();
     const joined = await pairJoined(world);

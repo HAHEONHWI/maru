@@ -18,6 +18,7 @@ import { rowChanges } from "../engines/rows.js";
 import type { TranscriptRow } from "../engines/transcript.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { lentNamesOf, readLent } from "../envsettings/env-settings.js";
 import { requireWorkerDevice, startAcpOnJoined, type WorkerDevice } from "./joined.js";
 import { redactStoredText } from "../tools/redact.js";
 import type { WorkerHost, WorkerPlace } from "./launch.js";
@@ -75,7 +76,8 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
     ...(place.reason === undefined ? {} : { placement: place.reason }),
   };
   if (device.kind === "joined") return launchJoinedAcp(host, worker, place, device, entry, base);
-  const env = await workerEnv(host, entry);
+  const lent = await readLent(host.db, host.secrets, lentNamesOf(host.db, worker.id));
+  const env = await workerEnv(host, entry, lent);
   const ssh = device.kind === "ssh";
   const folder = ssh ? place.folder : expandHome(place.folder, homeOf(host));
   const missing = ssh ? null : await missingEngine(entry, env);
@@ -86,7 +88,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   try {
     const run = worker.model === undefined ? null : resolveWorkerRun(host.db, worker.model, worker.bot);
     const transport =
-      device.kind === "ssh" ? await openSshAcpTransport(sshTarget(host, worker, device, entry, place.folder, env)) : undefined;
+      device.kind === "ssh" ? await openSshAcpTransport(sshTarget(host, worker, device, entry, place.folder, env, lent)) : undefined;
     agent = await startAcpWorker(entry, {
       folder,
       prompt: worker.prompt,
@@ -215,7 +217,8 @@ async function launchJoinedAcp(
 ): Promise<Worker> {
   const problem = worker.model === undefined ? agentProblem(host.db, device, worker.engine) : NO_MODEL_ON_JOINED;
   if (problem !== null) return settleFailed(host, worker.id, base, problem);
-  const env = await workerEnv(host, entry);
+  const lent = await readLent(host.db, host.secrets, lentNamesOf(host.db, worker.id));
+  const env = await workerEnv(host, entry, lent);
   const authMethod = engineAuthMethod(host.db, entry, device.id);
   const started = await startAcpOnJoined(host.db, device, {
     worker: worker.id,
@@ -223,7 +226,7 @@ async function launchJoinedAcp(
     folder: place.folder,
     prompt: worker.prompt,
     mode: modeOf(host.db, worker.bot),
-    env: remoteEnvOf(entry, env),
+    env: remoteEnvOf(entry, env, lent),
     ...(authMethod === undefined ? {} : { authMethod }),
   });
   if (started.state === "running") {
@@ -409,8 +412,8 @@ async function missingEngine(entry: AcpEngineEntry, env: NodeJS.ProcessEnv): Pro
   return located.found ? null : notInstalledText(engine, located.checked, PROGRESS_MAX);
 }
 
-async function workerEnv(host: WorkerHost, entry: AcpEngineEntry): Promise<NodeJS.ProcessEnv> {
-  return { ...host.runEnv, ...(await engineTokenEnv(host.secrets, entry)) };
+async function workerEnv(host: WorkerHost, entry: AcpEngineEntry, lent: Readonly<Record<string, string>>): Promise<NodeJS.ProcessEnv> {
+  return { ...host.runEnv, ...lent, ...(await engineTokenEnv(host.secrets, entry)) };
 }
 
 function modeOf(_db: DatabaseSync, _botId: string): PermissionMode {
@@ -456,6 +459,7 @@ function sshTarget(
   entry: AcpEngineEntry,
   folder: string,
   env: NodeJS.ProcessEnv,
+  lent: Readonly<Record<string, string>>,
 ): Parameters<typeof openSshAcpTransport>[0] {
   return {
     host: device.sshAlias,
@@ -463,7 +467,7 @@ function sshTarget(
     socketDir: join(host.dataDir, "ssh"),
     folder,
     command: entry.command,
-    remoteEnv: remoteEnvOf(entry, env),
+    remoteEnv: remoteEnvOf(entry, env, lent),
     localEnv: host.runEnv,
     label: entry.label,
     window: acpRelayWindow(worker.id),
@@ -473,8 +477,8 @@ function sshTarget(
   };
 }
 
-function remoteEnvOf(entry: AcpEngineEntry, env: NodeJS.ProcessEnv): Record<string, string> {
-  const remote: Record<string, string> = {};
+function remoteEnvOf(entry: AcpEngineEntry, env: NodeJS.ProcessEnv, lent: Readonly<Record<string, string>>): Record<string, string> {
+  const remote: Record<string, string> = { ...lent };
   for (const [name, value] of Object.entries(entry.env ?? {})) remote[name] = value;
   const token = entry.signIn.tokenEnv;
   if (token === null) return remote;

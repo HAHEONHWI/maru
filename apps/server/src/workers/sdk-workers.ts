@@ -14,6 +14,7 @@ import { CLAUDE_SDK_ENGINE, claudeMainRoute, claudeWorkerRoute, isSdkWorkerEngin
 import { CLAUDE_ENGINE } from "../engines/claude.js";
 import { sdkConfigDir, sdkRunEnv, startSdkWorker, SdkUnavailable, type AskTool, type SdkApi } from "../engines/claude-sdk.js";
 import { workerEngineName } from "../engines/followers.js";
+import { lentNamesOf, readLent } from "../envsettings/env-settings.js";
 import { requireWorkerDevice } from "./joined.js";
 import { MethodError } from "../protocol/errors.js";
 import { isHttpAccount } from "../providers/index.js";
@@ -116,7 +117,9 @@ export async function launchSdkWorker(host: WorkerHost, worker: Worker, place: W
   const cut = worker.status === "stale" || worker.status === "failed" || worker.progress === ACP_RESTART_PROGRESS;
   const earlier = cut ? lastSdkSession(host.db, worker) : null;
   const config = sdkConfigDir(known.id);
+  const lent = await readLent(host.db, host.secrets, lentNamesOf(host.db, worker.id));
   const env = sdkRunEnv(host.runEnv, key, {
+    ...lent,
     ...CLAUDE_ENGINE.env,
     ...(config === null ? {} : { CLAUDE_CONFIG_DIR: config }),
     ...(known.baseUrl === null ? {} : { ANTHROPIC_BASE_URL: known.baseUrl.replace(/\/v1\/?$/, "") }),

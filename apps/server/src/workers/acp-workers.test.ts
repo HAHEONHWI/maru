@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Message, Worker } from "@chaeyn/maru-protocol";
 import { agentProblem } from "../agents/agents.js";
+import { putEnvSetting } from "../envsettings/env-settings.js";
+import { filesHolding } from "../test/files-holding.test-util.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { watchAcpProgress } from "./acp-workers.js";
@@ -170,4 +172,25 @@ describe("GitHub Copilot Workers over ACP", () => {
     expect(result.exitCode).toBe(0);
     await settled(world, "wrk-cli", (worker) => worker.status === "done", "the CLI worker to finish its turn");
   }, 30_000);
+
+  it("lends an env setting named with --env to the agent process and keeps it out of rows, transcripts, logs, and files", async () => {
+    const value = "test-lent-canary-41d7-9e02";
+    const world = await bootCopilotWorld(true, "hang", "copilot", { ACP_FAKE_ENV: "TEST_TOKEN" });
+    expect((await run(["unlock"], { ...world.cli, stdinText: "passphrase-canary-5e1b-a7c4" })).exitCode).toBe(0);
+    await putEnvSetting(world.services.db, world.services.secrets, "TEST_TOKEN", "bot-1", value, new Date().toISOString());
+    const result = await run(
+      ["worker", "start", "--bot", "bot-1", "--title", "Lent", "--kind", "local-agent", "--prompt", "TOOL please", "--engine", "copilot", "--folder", world.work, "--id", "wrk-env", "--env", "TEST_TOKEN"],
+      world.cli,
+    );
+    expect(result.exitCode).toBe(0);
+    await until(() => mark(world, "env"), (seen) => seen !== null, "the agent to read its environment");
+    expect(mark(world, "env")).toBe(value);
+    const done = await settled(world, "wrk-env", (worker) => worker.status === "done", "the turn to end");
+    const rows = await until(() => transcript(world, "wrk-env"), (messages) => messages.length === 4, "the transcript rows");
+    expect(JSON.stringify([done, rows, result.stdout, result.stderr, world.logs, world.frames])).not.toContain(value);
+    for (const table of ["workers", "events", "messages"]) {
+      expect(JSON.stringify(world.services.db.prepare(`SELECT * FROM ${table}`).all())).not.toContain(value);
+    }
+    expect(filesHolding(world.dataDir, value)).toEqual([]);
+  }, 60_000);
 });

@@ -4,6 +4,7 @@ import { callMethod } from "../cli/client.js";
 import { apiError, assistantText, init, success, tick, toolResult, toolUse } from "../engines/claude-sdk-fake.test-util.js";
 import { until } from "./copilot-world.test-util.js";
 import { readSpend } from "../accounts/spend.js";
+import { putEnvSetting } from "../envsettings/env-settings.js";
 import { routeClaudeWorker } from "./sdk-workers.js";
 import { bootSdkWorld, closeSdkWorlds, readWorker, startSdk, type SdkWorld } from "./sdk-world.test-util.js";
 
@@ -51,6 +52,19 @@ describe("Claude Workers on the Agent SDK for an API-key bot", () => {
     const stopped = await settled(world, "wrk-sdk", (status) => status === "cancelled", "the stop");
     expect(stopped.capabilities).toEqual(["rerun"]);
     expect(world.sdk.last.interrupts).toBe(1);
+  }, 30_000);
+
+  it("lends an env setting named with --env to the SDK process and keeps it out of rows and logs", async () => {
+    const value = "test-lent-canary-c05e-7d18";
+    const world = await bootSdkWorld();
+    await putEnvSetting(world.services.db, world.services.secrets, "TEST_TOKEN", "bot-1", value, new Date().toISOString());
+    const started = await startSdk(world, "wrk-sdk-env", "publish it", { env: ["TEST_TOKEN"] });
+    expect(started).toMatchObject({ engine: "claude-sdk", status: "running" });
+    expect(world.sdk.last.options.env["TEST_TOKEN"]).toBe(value);
+    world.sdk.last.push(init(), assistantText("published"), success("published"));
+    const done = await settled(world, "wrk-sdk-env", (status) => status === "done", "the turn");
+    expect(JSON.stringify([done, await transcript(world, "wrk-sdk-env"), world.logs])).not.toContain(value);
+    expect(JSON.stringify(world.services.db.prepare("SELECT * FROM workers").all())).not.toContain(value);
   }, 30_000);
 
   it("adds tokens and the change in cumulative cost to the account's spend", async () => {
