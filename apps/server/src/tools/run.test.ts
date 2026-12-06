@@ -281,6 +281,47 @@ describe("runTool", () => {
     const missing = await callTool(fixture, "read", { path: "missing.txt" });
     expect(missing).toMatchObject({ status: "failed", text: "No such file" });
 
+    const stored = insertStep(fixture, "read", { path: "report.md" }, "alpha\nbeta\ngamma\ndelta");
+    const slice = await callTool(fixture, "read", { path: `result:${stored.messageId}`, offset: 1, limit: 2 });
+    expect(slice).toMatchObject({ status: "done", text: "beta\ngamma" });
+
+    const missingResult = await callTool(fixture, "read", { path: "result:missing-step" });
+    expect(missingResult).toMatchObject({ status: "failed", text: "No such file" });
+
+    const otherBot = createBot(fixture.db, { id: "bot-2", name: "Other" }, NOW);
+    const otherConv = listBots(fixture.db).conversations.find((item) => item.bot === otherBot.id);
+    if (otherConv === undefined) throw new Error("no other conversation");
+    const otherStepId = randomUUID();
+    insertMessage(fixture.db, {
+      id: otherStepId,
+      conversationId: otherConv.id,
+      kind: "step",
+      authorBotId: otherBot.id,
+      turnId: null,
+      text: "other",
+      data: { tool: "read", status: "done", summary: "other", narration: null, callId: "c-other", arguments: "{}", batch: "b-other", result: "secret-from-other-bot" },
+      createdAt: NOW,
+      unread: false,
+    });
+    const crossBot = await callTool(fixture, "read", { path: `result:${otherStepId}`, offset: 0, limit: 10 });
+    expect(crossBot).toMatchObject({ status: "failed", text: "No such file" });
+    expect(crossBot.text).not.toContain("secret-from-other-bot");
+
+    const userMsgId = randomUUID();
+    insertMessage(fixture.db, {
+      id: userMsgId,
+      conversationId: fixture.conversationId,
+      kind: "user",
+      authorBotId: null,
+      turnId: null,
+      text: "private user text",
+      data: { result: "not-a-step" },
+      createdAt: NOW,
+      unread: false,
+    });
+    const nonStep = await callTool(fixture, "read", { path: `result:${userMsgId}`, offset: 0, limit: 10 });
+    expect(nonStep).toMatchObject({ status: "failed", text: "No such file" });
+
     writeFileSync(join(fixture.folder, "binary.txt"), Buffer.from("hello\0visible-nul-tail"));
     const binary = await callTool(fixture, "read", { path: "binary.txt" });
     expect(binary).toMatchObject({ status: "failed", text: "Not a text file" });

@@ -3,6 +3,7 @@ import type { Message } from "@chaeyn/maru-protocol";
 import type { StoredMessage } from "../conversations/messages.js";
 import { fitBudget, noteWithUnread } from "../bots/budget.js";
 import { activeText } from "../memory/items.js";
+import { sentResult } from "./sent-result.js";
 
 export interface ContextSection {
   readonly id: string;
@@ -161,26 +162,9 @@ function skillLine(description: string): string {
   return `${headOf(flat, SKILL_LINE_CHARS - 1).trimEnd()}…`;
 }
 
-export const EARLIER_RESULT_CHARS = 4_000;
-const EARLIER_RESULT_HEAD = 3_000;
-const EARLIER_RESULT_TAIL = 800;
-
-export function earlierResult(text: string): string {
-  if (text.length <= EARLIER_RESULT_CHARS) return text;
-  const head = headOf(text, EARLIER_RESULT_HEAD);
-  const tail = tailOf(text, EARLIER_RESULT_TAIL);
-  const left = text.length - head.length - tail.length;
-  return `${head}\n[${String(left)} characters of this earlier result are left out here. Run the tool again if you need them.]\n${tail}`;
-}
-
 function headOf(text: string, length: number): string {
   const last = text.charCodeAt(length - 1);
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? length - 1 : length);
-}
-
-function tailOf(text: string, length: number): string {
-  const first = text.charCodeAt(text.length - length);
-  return text.slice(first >= 0xdc00 && first <= 0xdfff ? text.length - length + 1 : text.length - length);
 }
 
 export const REACTIONS_HEADER = "[reactions]";
@@ -244,7 +228,7 @@ function headed(id: string, title: string, text: string): ContextSection {
   return { id, text: `# ${title}\n${text}` };
 }
 
-export function toContents(stored: readonly StoredMessage[], runningTurn?: string): ModelContent[] {
+export function toContents(stored: readonly StoredMessage[]): ModelContent[] {
   const rows = stored.filter((row) => row.message.kind !== "assistant" || row.message.post === "reply");
   const out: ModelContent[] = [];
   const byId = new Map(stored.map((row) => [row.message.id, row.message] as const));
@@ -261,7 +245,7 @@ export function toContents(stored: readonly StoredMessage[], runningTurn?: strin
         group.push(next);
         index += 1;
       }
-      pushSteps(out, group, runningTurn);
+      pushSteps(out, group);
       continue;
     }
     pushRow(out, row, byId);
@@ -284,13 +268,13 @@ export function contextFor(
     routinePrompt !== null &&
     routinePrompt.length > 0
   ) {
-    return [...toContents(rows, turn.id), { role: "user", text: routinePrompt }];
+    return [...toContents(rows), { role: "user", text: routinePrompt }];
   }
   const replayPrompt =
     turn.trigger === "routine" || (turn.trigger === "retry" && routinePrompt !== null && routinePrompt.length > 0);
-  if (!replayPrompt) return toContents(rows, turn.id);
+  if (!replayPrompt) return toContents(rows);
   const own = rows.filter((row) => row.message.turn === turn.id);
-  return [{ role: "user", text: routinePrompt ?? "" }, ...toContents(own, turn.id)];
+  return [{ role: "user", text: routinePrompt ?? "" }, ...toContents(own)];
 }
 
 export const QUOTE_LIMIT = 1000;
@@ -330,7 +314,7 @@ function withQuote(quoted: Message, body: string): string {
   return `Replying to ${who}:\n${lines.join("\n")}\n\n${body}`;
 }
 
-function pushSteps(out: ModelContent[], group: readonly StoredMessage[], runningTurn: string | undefined): void {
+function pushSteps(out: ModelContent[], group: readonly StoredMessage[]): void {
   const first = group[0];
   if (first === undefined) return;
   const calls: ToolCall[] = [];
@@ -350,8 +334,7 @@ function pushSteps(out: ModelContent[], group: readonly StoredMessage[], running
   for (const row of group) {
     const step = row.step;
     if (step === null) continue;
-    const result = step.result ?? "";
-    out.push({ role: "tool", callId: step.callId, text: runningTurn === undefined || row.message.turn === runningTurn ? result : earlierResult(result) });
+    out.push({ role: "tool", callId: step.callId, text: sentResult(step.result ?? "", row.message.id) });
   }
 }
 

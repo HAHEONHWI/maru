@@ -13,7 +13,8 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { redactStoredText } from "../tools/redact.js";
-import { earlierResult, toContents } from "./context.js";
+import { toContents } from "./context.js";
+import { sentResult } from "./sent-result.js";
 import { estimateTokens } from "./tokens.js";
 
 const WINDOW_FRACTION = 0.85;
@@ -73,7 +74,7 @@ export async function compactTurn(request: CompactRequest): Promise<boolean> {
   const window = contextWindow(request.db, request.account, request.model);
   if (request.reason === "near-window") {
     if (window === null) return false;
-    const used = countedTokens(request.extraTokens, stored.text, live, request.turnId);
+    const used = countedTokens(request.extraTokens, stored.text, live);
     if (used < window * WINDOW_FRACTION) return false;
   }
   const fold = rowsToFold(request.reason, live, request.turnId, window, request.extraTokens + estimateTokens(stored.text));
@@ -175,7 +176,7 @@ function rowsToFold(
   if (window === null) return [];
   let protectedTokens = 0;
   for (const row of live) {
-    if (row.message.turn === turnId) protectedTokens += rowTokens(row, turnId);
+    if (row.message.turn === turnId) protectedTokens += rowTokens(row);
   }
   const budget = Math.floor(window * WINDOW_FRACTION) - SUMMARY_RESERVE_TOKENS - prefixTokens - protectedTokens;
   let used = 0;
@@ -183,7 +184,7 @@ function rowsToFold(
   for (let index = open.length - 1; index >= 0; index -= 1) {
     const row = open[index];
     if (row === undefined) break;
-    const next = used + rowTokens(row, turnId);
+    const next = used + rowTokens(row);
     if (next > budget) break;
     used = next;
     kept += 1;
@@ -224,13 +225,13 @@ function contextWindow(db: DatabaseSync, account: string, model: string): number
   return integerOrNull(row, "context_size");
 }
 
-function countedTokens(extraTokens: number, summary: string, rows: readonly StoredMessage[], turnId: string): number {
+function countedTokens(extraTokens: number, summary: string, rows: readonly StoredMessage[]): number {
   let total = extraTokens + estimateTokens(summary);
-  for (const row of rows) total += rowTokens(row, turnId);
+  for (const row of rows) total += rowTokens(row);
   return total;
 }
 
-function rowTokens(row: StoredMessage, turnId: string): number {
+function rowTokens(row: StoredMessage): number {
   const message = row.message;
   switch (message.kind) {
     case "user":
@@ -241,11 +242,10 @@ function rowTokens(row: StoredMessage, turnId: string): number {
     case "connect":
       return estimateTokens(message.text);
     case "step": {
-      const result = row.step?.result ?? "";
       return (
         estimateTokens(message.summary) +
         estimateTokens(row.step?.narration ?? "") +
-        estimateTokens(message.turn === turnId ? result : earlierResult(result))
+        estimateTokens(sentResult(row.step?.result ?? "", message.id))
       );
     }
     default: {
