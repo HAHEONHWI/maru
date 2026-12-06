@@ -6,9 +6,11 @@ import {
   isArtifactMediaId,
   resolveArtifactFile,
   type ArtifactBytesResult,
+  type ArtifactDocTextResult,
   type ArtifactTextResult,
 } from '../shared/artifacts'
-import { FILE_PREVIEW_PDF_MAX_BYTES } from '../shared/file-preview'
+import { DocTextError, documentText } from '../../../server/src/doc-text/index.js'
+import { FILE_PREVIEW_OFFICE_MAX_BYTES, FILE_PREVIEW_READ_MAX_BYTES } from '../shared/file-preview'
 import { registerArtifactFolderSave, type ArtifactFolderSaveDeps } from './artifactFolderSave'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -19,6 +21,7 @@ export type ArtifactIpcDeps = {
   resolve: (mediaId: string) => Promise<string | null | { error: string }>
   readFile?: (path: string) => Promise<Uint8Array>
   sizeOf?: (path: string) => Promise<number>
+  docText?: (bytes: Uint8Array) => string
   chooseSavePath?: ArtifactFolderSaveDeps['chooseSavePath']
   writeFile?: ArtifactFolderSaveDeps['writeFile']
 }
@@ -43,6 +46,7 @@ export function registerArtifactIpc({
   resolve,
   readFile: read = readFile,
   sizeOf = async (path) => (await stat(path)).size,
+  docText = (bytes) => documentText(bytes).text,
   chooseSavePath,
   writeFile,
 }: ArtifactIpcDeps): () => void {
@@ -82,8 +86,8 @@ export function registerArtifactIpc({
       if (!isArtifactMediaId(raw)) return { ok: false, error: 'Unknown file.' }
       const max =
         typeof rawMax === 'number' && Number.isFinite(rawMax) && rawMax > 0
-          ? Math.min(Math.floor(rawMax), FILE_PREVIEW_PDF_MAX_BYTES)
-          : FILE_PREVIEW_PDF_MAX_BYTES
+          ? Math.min(Math.floor(rawMax), FILE_PREVIEW_READ_MAX_BYTES)
+          : FILE_PREVIEW_READ_MAX_BYTES
       const located = await resolveArtifactFile(resolve, raw)
       if (!('path' in located)) return { ok: false, error: located.error }
       const tooLarge: ArtifactBytesResult = {
@@ -101,6 +105,35 @@ export function registerArtifactIpc({
     },
   )
 
+  ipc.handle(
+    ARTIFACT_IPC_CHANNELS.readDocText,
+    async (event, raw: unknown): Promise<ArtifactDocTextResult> => {
+      if (!fromAppWindow(getWindow, event.sender)) return { ok: false, error: 'Not allowed.' }
+      if (!isArtifactMediaId(raw)) return { ok: false, error: 'Unknown file.' }
+      const located = await resolveArtifactFile(resolve, raw)
+      if (!('path' in located)) return { ok: false, error: located.error }
+      const tooLarge: ArtifactDocTextResult = {
+        ok: false,
+        error: 'This file is too large to preview.',
+        tooLarge: true,
+      }
+      try {
+        if ((await sizeOf(located.path)) > FILE_PREVIEW_OFFICE_MAX_BYTES) return tooLarge
+        const bytes = new Uint8Array(await read(located.path))
+        if (bytes.byteLength > FILE_PREVIEW_OFFICE_MAX_BYTES) return tooLarge
+        return { ok: true, text: docText(bytes) }
+      } catch (error) {
+        if (error instanceof DocTextError) {
+          return {
+            ok: false,
+            error: `${error.message.charAt(0).toUpperCase()}${error.message.slice(1)}.`,
+          }
+        }
+        return { ok: false, error: 'The text could not be read.' }
+      }
+    },
+  )
+
   const stopSave = registerArtifactFolderSave({
     ipc,
     getWindow,
@@ -113,6 +146,7 @@ export function registerArtifactIpc({
   return () => {
     ipc.removeHandler(ARTIFACT_IPC_CHANNELS.readText)
     ipc.removeHandler(ARTIFACT_IPC_CHANNELS.readBytes)
+    ipc.removeHandler(ARTIFACT_IPC_CHANNELS.readDocText)
     stopSave()
   }
 }

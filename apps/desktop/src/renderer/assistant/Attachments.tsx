@@ -16,7 +16,7 @@ import {
   parseServerMediaRef,
   PREVIEW_MAX_EDGE,
 } from '../../shared/local-files'
-import { openDocumentTab, openFilePreview } from '../artifacts/commands'
+import { openDocumentTab } from '../artifacts/commands'
 import { openArtifactVersion, openUrlInPane } from '../workspace/workspaceStore'
 import { recordArtifactOrigin, useArtifactOriginKey } from './artifactOrigins'
 import { artifactZipName, saveArtifactDownload } from './saveArtifact'
@@ -28,7 +28,6 @@ import {
   THUMB_DISPLAY_EDGE,
   thumbSourceEdge,
   fileKindOf,
-  filePreviewTargetOf,
   isPreviewable,
   localPathOf,
   previewImagesOf,
@@ -40,29 +39,13 @@ import {
 import { formatBytes } from './format'
 import { Icon, type IconName } from './icons'
 import { ImageActionMenu } from './ImageActionMenu'
-import { openFile } from './openFile'
+import { openAttachment } from './openAttachment'
 import { imageOpenTarget, openImageTarget, revealLocalImage, saveImageAs } from './imageActions'
 import { ImageLightbox } from './ImageLightbox'
 import { useT, type MessageKey } from '../i18n'
 import { Hint, IconButton } from './ui'
 import { ThreadContext } from './thread-context'
 import { useImageCopy } from './useImageCopy'
-
-async function openAttachment(attachment: AttachmentInfo): Promise<void> {
-  const target = filePreviewTargetOf(attachment)
-  if (target) {
-    openFilePreview(target)
-    return
-  }
-  const localPath = localPathOf(attachment)
-  if (localPath && window.maru?.localFiles) {
-    await openFile(localPath, attachment.name)
-    return
-  }
-  if (attachment.url && isHttpUrl(attachment.url) && window.maru?.browser) {
-    await window.maru.browser.openExternal(attachment.url)
-  }
-}
 
 async function revealAttachment(attachment: AttachmentInfo): Promise<void> {
   const localPath = localPathOf(attachment)

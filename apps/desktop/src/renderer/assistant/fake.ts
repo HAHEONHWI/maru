@@ -684,6 +684,12 @@ function seedTranscripts(): Record<string, Message[]> {
               size: 48,
               ref: 'media://inbound/notes---fake.txt',
             },
+            {
+              name: 'quarterly-plan.docx',
+              mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+              size: 48_213,
+              ref: `media://${'f6'.repeat(32)}`,
+            },
           ],
         },
       ),

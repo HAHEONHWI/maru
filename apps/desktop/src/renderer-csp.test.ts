@@ -21,4 +21,10 @@ describe('renderer CSP for attachment previews', () => {
     expect(connectSrc).not.toContain('https:')
     expect(connectSrc).not.toContain('http:')
   })
+  it('plays audio and video only from blob URLs the renderer made from media store bytes', () => {
+    const policy = /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/.exec(html)?.[1] ?? ''
+    expect(directive(policy, 'media-src')).toEqual(['blob:'])
+    expect(directive(policy, 'script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"])
+    expect(directive(policy, 'default-src')).toEqual(["'self'"])
+  })
 })

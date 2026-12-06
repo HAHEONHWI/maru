@@ -34,6 +34,7 @@ export const ARTIFACT_TEXT_MAX_BYTES = 5 * 1024 * 1024
 export const ARTIFACT_IPC_CHANNELS = {
   readText: 'artifacts:read-text',
   readBytes: 'artifacts:read-bytes',
+  readDocText: 'artifacts:read-doc-text',
   saveFolder: 'artifacts:save-folder',
 } as const
 
@@ -42,12 +43,16 @@ export type ArtifactTextResult = { ok: true; text: string } | { ok: false; error
 export type ArtifactBytesResult =
   { ok: true; bytes: Uint8Array } | { ok: false; error: string; tooLarge?: true }
 
+export type ArtifactDocTextResult =
+  { ok: true; text: string } | { ok: false; error: string; tooLarge?: true }
+
 export type ArtifactSaveFolderResult =
   { ok: true } | { ok: false; skipped: true } | { ok: false; error: string }
 
 export type ArtifactApi = {
   readText(mediaId: string): Promise<ArtifactTextResult>
   readBytes(mediaId: string, maxBytes: number): Promise<ArtifactBytesResult>
+  readDocText?(mediaId: string): Promise<ArtifactDocTextResult>
   saveFolder(mediaId: string, name: string): Promise<ArtifactSaveFolderResult>
 }
 

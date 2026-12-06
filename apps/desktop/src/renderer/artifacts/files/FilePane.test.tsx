@@ -11,19 +11,23 @@ function target(name: string, mimeType: string, size = 10): FilePreviewTarget {
   return { mediaId: 'cd'.repeat(32), name, mimeType, size }
 }
 
-function bridge(bytes: string | null) {
+function bridge(
+  bytes: string | null,
+  docText?: { ok: true; text: string } | { ok: false; error: string; tooLarge?: true },
+) {
   const readBytes = vi.fn(async () =>
     bytes === null
       ? { ok: false as const, error: 'The server is offline.' }
       : { ok: true as const, bytes: encoder.encode(bytes) },
   )
+  const readDocText = vi.fn(async () => docText ?? { ok: false as const, error: 'No text.' })
   const open = vi.fn(async () => ({ ok: true as const }))
   const save = vi.fn(async () => ({ ok: true as const }))
   Object.defineProperty(window, 'maru', {
     configurable: true,
-    value: { artifacts: { readBytes }, localFiles: { open, save, reveal: vi.fn() } },
+    value: { artifacts: { readBytes, readDocText }, localFiles: { open, save, reveal: vi.fn() } },
   })
-  return { readBytes, open, save }
+  return { readBytes, readDocText, open, save }
 }
 
 function show(file: FilePreviewTarget) {
@@ -34,8 +38,20 @@ function show(file: FilePreviewTarget) {
   )
 }
 
+const objectUrls = { made: [] as Blob[], revoked: [] as string[] }
+
+URL.createObjectURL = (blob: Blob) => {
+  objectUrls.made.push(blob)
+  return `blob:test/${String(objectUrls.made.length)}`
+}
+URL.revokeObjectURL = (url: string) => {
+  objectUrls.revoked.push(url)
+}
+
 afterEach(() => {
   cleanup()
+  objectUrls.made.length = 0
+  objectUrls.revoked.length = 0
   Reflect.deleteProperty(window, 'maru')
 })
 
@@ -94,5 +110,62 @@ describe('FilePane', () => {
     expect(
       await screen.findByText('This file could not be shown. The server is offline.'),
     ).toBeTruthy()
+  })
+
+  it('shows the text the server reads from an office file, with the layout note', async () => {
+    const { readBytes, readDocText } = bridge('', {
+      ok: true,
+      text: 'Quarterly plan\nOwner: Test Person',
+    })
+    show(target('plan.docx', ''))
+    expect(await screen.findByText(/Quarterly plan/)).toBeTruthy()
+    expect(screen.getByText('Text only. Layout, images, and formatting are not kept.')).toBeTruthy()
+    expect(readDocText).toHaveBeenCalledWith('cd'.repeat(32))
+    expect(readBytes).not.toHaveBeenCalled()
+    expect(screen.getByText('Document text · 10 B')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Copy text' })).toBeTruthy()
+  })
+
+  it('says when an office file has no text, and why extraction failed', async () => {
+    bridge('', { ok: true, text: '  \n' })
+    show(target('scan.hwp', ''))
+    expect(await screen.findByText('No text was found in this file.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Copy text' })).toBeNull()
+    cleanup()
+    bridge('', { ok: false, error: 'This zip is not an HWPX, DOCX, XLSX, or PPTX document.' })
+    show(target('broken.pptx', ''))
+    expect(
+      await screen.findByText(
+        'This file could not be shown. This zip is not an HWPX, DOCX, XLSX, or PPTX document.',
+      ),
+    ).toBeTruthy()
+  })
+
+  it('plays audio and video from a blob of the media store bytes', async () => {
+    const { readBytes } = bridge('RIFF')
+    const { container, unmount } = show(target('note.wav', 'audio/wav'))
+    expect(await screen.findByLabelText('Audio: note.wav')).toBeTruthy()
+    const audio = container.querySelector('audio')
+    expect(audio?.hasAttribute('controls')).toBe(true)
+    expect(audio?.getAttribute('src')).toBe('blob:test/1')
+    expect(objectUrls.made[0]?.type).toBe('audio/wav')
+    expect(readBytes).toHaveBeenCalledWith('cd'.repeat(32), 256 * 1024 * 1024)
+    unmount()
+    expect(objectUrls.revoked).toContain('blob:test/1')
+
+    bridge('webm')
+    const video = show(target('clip.webm', 'video/webm'))
+    const element = (await screen.findByLabelText('Video: clip.webm')) as HTMLVideoElement
+    expect(element.tagName).toBe('VIDEO')
+    fireEvent.error(element)
+    expect(await screen.findByText('This file cannot be played here.')).toBeTruthy()
+    video.unmount()
+  })
+
+  it('shows an image from a blob of the media store bytes', async () => {
+    bridge('BM')
+    const { container } = show(target('chart.png', 'image/png'))
+    await screen.findByRole('img', { name: 'chart.png' })
+    expect(container.querySelector('img')?.getAttribute('src')).toMatch(/^blob:test\//)
   })
 })
