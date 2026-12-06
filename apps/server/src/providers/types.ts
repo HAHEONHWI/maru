@@ -4,6 +4,8 @@ import type { ModelEvent, Stop, ToolCall, Usage, Wire } from "./reduce.js";
 
 export type { ModelEvent, Stop, ToolCall, Usage, Wire };
 
+export const PROMPT_CACHE_MS = 5 * 60_000;
+
 export type HttpAccount = {
   readonly id: string;
   readonly provider: "anthropic" | "openai" | "google" | "xai" | "openrouter" | "openai-compatible";

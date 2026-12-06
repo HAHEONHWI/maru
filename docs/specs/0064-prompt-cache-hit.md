@@ -73,12 +73,14 @@ Blocks gain nothing. The engine puts its environment message, which carries the 
 
 Rules:
 
-- The server keeps in memory, per conversation and bot, the session id and a digest of each message it sent. A turn whose history extends what was sent resumes the session with the new messages only.
-- Any other turn starts a new session from the stored history: an edit, a deletion, compaction, another account or folder, a restart of the daemon, or a session file that is gone. When the engine reports that the session does not exist, `streamSdk` starts a new session in the same call, with no failed attempt.
+- The server keeps in memory, per conversation and bot, the session id, a digest of each message it sent, the account, the folder, the model, a digest of the system prompt, the cost total the engine last reported, and the time of the last request. A turn whose history extends what was sent resumes the session with the new messages only.
+- Any other turn starts a new session from the stored history: an edit, a deletion, compaction, another account, folder, model, or system prompt, a restart of the daemon, or a session file that is gone. The engine records a session's system prompt and sends that record again on resume, so a resumed session would keep an old prompt after the facts or the SOUL change. When the engine reports that the session does not exist, `streamSdk` starts a new session in the same call, with no failed attempt.
+- A turn takes its session out of the registry while it runs and puts it back only when it ends with an answer. Two turns of one conversation that overlap, such as a routine run beside a person's turn, never share a session: the second starts its own, and the one that ends last is kept. A failed or stopped turn, or one in which the engine compacted the session itself, leaves no session behind.
+- The engine reports the cost of a resumed session as a running total over the whole session, so the spend of a turn is the difference to the total the session reported before.
 - A session is resumed only within 5 minutes of its last request. After that the provider's cache has expired, and a new session from the stored history sends less, because earlier tool results take the short form (below).
 - A resumed session holds earlier tool results in full, as a live Claude session does. This is the same form that the rule below sends on the other wires while the cache is warm.
 - A turn with no conversation (a one-off call) keeps no session, as today.
-- Session files are in the account's engine folder inside the data folder (`engines/claude-sdk-home/<account>/projects/`). The server deletes a session's file when it starts a new session for that conversation, when the conversation is closed or deleted, and when the daemon starts.
+- Session files are in the account's engine folder inside the data folder (`engines/claude-sdk-home/<account>/projects/`). The server deletes a session's file when it starts a new session for that conversation, when the session is dropped, when the conversation is closed or deleted, when the next SDK turn finds the session idle for over 5 minutes, and when the daemon starts. Workers keep their own sessions in the same folder, so the server gives each session it starts an id that ends in a fixed group of digits, and the cleanup at daemon start deletes only those.
 
 ### Tool results of earlier turns
 

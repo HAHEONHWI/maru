@@ -3,6 +3,7 @@ import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadSdk, sdkConfigDir, sdkRunEnv, type SdkApi, type SdkContentBlock, type SdkQuery, type SdkUserInput } from "../../engines/claude-sdk.js";
+import { costDelta } from "../../accounts/spend.js";
 import { outcomeOf, scrubSecrets, type SdkMessage, type SdkUsage } from "../../engines/claude-sdk-events.js";
 import { CLAUDE_ENGINE, CLAUDE_SESSION_OPTIONS } from "../../engines/claude.js";
 import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
@@ -11,12 +12,14 @@ import { Cancelled, type AgentAccount, type AgentToolCall, type AgentToolResult,
 import { API_STATUS } from "./api-status.js";
 import { AgentError, STEP_LIMIT_FAILURE } from "./error.js";
 import { field, Peer, RpcError, text } from "./jsonrpc.js";
-import { closeServer, listen, scriptPath } from "./pool.js";
+import { agentLog, closeServer, listen, scriptPath } from "./pool.js";
 import { promptBlocks } from "./prompt.js";
+import { claimSession, dropSession, freshPlan, keepSession, planSessionId, sdkTurn, type SessionPlan } from "./sdk-sessions.js";
 
 const SOCKET_MODE = 0o600;
 const DIR_MODE = 0o700;
 const CALLS_AFTER_LIMIT = 2;
+const MISSING_SESSION = "No conversation found with session ID";
 
 export type SdkChatRuntime = { readonly sdk?: SdkApi; readonly env?: NodeJS.ProcessEnv };
 
@@ -95,47 +98,83 @@ export async function* streamSdk(
   });
   await listen(bridge, socket);
   await chmod(socket, SOCKET_MODE);
+  const cwd = callOptions?.cwd ?? tmpdir();
+  const conversation = callOptions?.conversation;
+  const turn = conversation === undefined ? null : sdkTurn(conversation, account.id, cwd, request);
+  let plan = turn === null ? null : await claimSession(turn, Date.now());
   let release: () => void = () => undefined;
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const query = sdk.query({
-    prompt: promptInput(request, released),
-    options: {
-      cwd: callOptions?.cwd ?? tmpdir(),
-      env: runtime.env === undefined ? sdkTurnEnv(account, process.env) : sdkTurnEnv(account, runtime.env),
-      ...(request.model.length === 0 ? {} : { model: request.model }),
-      permissionMode: "default",
-      mcpServers: {
-        [CLAUDE_ENGINE.mcpServerName]: { type: "stdio", command: process.execPath, args: [scriptPath("mcp-stdio")], env: { MARU_MCP_SOCKET: socket } },
+  const start = (current: SessionPlan | null): SdkQuery => {
+    if (conversation !== undefined && current !== null) {
+      agentLog("info", "claude sdk session", {
+        conversation: conversation.id,
+        bot: conversation.bot,
+        session: planSessionId(current),
+        ...(current.kind === "resume" ? { resumeFrom: current.from } : { fresh: current.reason }),
+      });
+    }
+    return sdk.query({
+      prompt: promptInput(request, released, current?.kind === "resume" ? current.from : 0),
+      options: {
+        cwd,
+        env: runtime.env === undefined ? sdkTurnEnv(account, process.env) : sdkTurnEnv(account, runtime.env),
+        ...(request.model.length === 0 ? {} : { model: request.model }),
+        permissionMode: "default",
+        mcpServers: {
+          [CLAUDE_ENGINE.mcpServerName]: { type: "stdio", command: process.execPath, args: [scriptPath("mcp-stdio")], env: { MARU_MCP_SOCKET: socket } },
+        },
+        tools: CLAUDE_SESSION_OPTIONS.tools,
+        allowedTools: CLAUDE_SESSION_OPTIONS.allowedTools,
+        settingSources: CLAUDE_SESSION_OPTIONS.settingSources,
+        strictMcpConfig: CLAUDE_SESSION_OPTIONS.strictMcpConfig,
+        ...sessionOptions(current),
+        includePartialMessages: false,
+        ...(request.system === undefined || request.system.length === 0 ? {} : { systemPrompt: request.system }),
       },
-      tools: CLAUDE_SESSION_OPTIONS.tools,
-      allowedTools: CLAUDE_SESSION_OPTIONS.allowedTools,
-      settingSources: CLAUDE_SESSION_OPTIONS.settingSources,
-      strictMcpConfig: CLAUDE_SESSION_OPTIONS.strictMcpConfig,
-      persistSession: CLAUDE_SESSION_OPTIONS.persistSession,
-      includePartialMessages: false,
-      ...(request.system === undefined || request.system.length === 0 ? {} : { systemPrompt: request.system }),
-    },
-  });
-  state.query = query;
+    });
+  };
+  state.query = start(plan);
   const onAbort = (): void => {
-    void query.interrupt().catch(() => undefined);
+    void state.query?.interrupt().catch(() => undefined);
     release();
-    query.close();
+    state.query?.close();
   };
   signal?.addEventListener("abort", onAbort, { once: true });
   if (aborted()) onAbort();
+  const run = { answered: false, compacted: false, cost: 0 };
+  const spend = (usage: SdkUsage): void => {
+    run.cost = usage.costUsd;
+    callOptions?.onSpend?.({ ...usage, costUsd: costDelta(plan?.kind === "resume" ? plan.session.cost : null, usage.costUsd) });
+  };
   const task = (async (): Promise<void> => {
     try {
-      for await (const message of query) {
-        const handled = handle(message, state, queue, secrets, callOptions?.onSpend);
-        if (handled !== null) {
-          if (handled.kind === "error") failure = handled.error;
-          else queue.push(handled.done);
-          query.close();
+      for (;;) {
+        const query = state.query;
+        if (query === undefined) break;
+        let missing = false;
+        for await (const message of query) {
+          if (plan?.kind === "resume" && isMissingSession(message)) {
+            missing = true;
+            query.close();
+            break;
+          }
+          if (message.type === "system" && field(message, "subtype") === "compact_boundary") run.compacted = true;
+          const handled = handle(message, state, queue, secrets, spend);
+          if (handled !== null) {
+            if (handled.kind === "error") failure = handled.error;
+            else {
+              run.answered = true;
+              queue.push(handled.done);
+            }
+            query.close();
+          }
+          poke();
         }
-        poke();
+        if (!missing || aborted()) break;
+        plan = freshPlan("session file missing");
+        state.query = start(plan);
       }
     } catch (error) {
       failure = new AgentError(scrubSecrets(error instanceof Error ? error.message : "the Claude Agent SDK stopped", secrets), null, null, undefined, "claude");
@@ -159,8 +198,12 @@ export async function* streamSdk(
   } finally {
     signal?.removeEventListener("abort", onAbort);
     release();
-    query.close();
+    state.query.close();
     await task;
+    if (turn !== null && plan !== null) {
+      if (run.answered && !run.compacted && !aborted()) await keepSession(turn, planSessionId(plan), run.cost, Date.now());
+      else await dropSession(planSessionId(plan));
+    }
     for (const connection of open) connection.destroy();
     await closeServer(bridge);
     await rm(dir, { recursive: true, force: true });
@@ -215,10 +258,22 @@ function stopOf(message: SdkMessage): Stop {
   return "end";
 }
 
-function promptInput(request: ModelRequest, hold: Promise<void>): string | AsyncIterable<SdkUserInput> {
+function sessionOptions(plan: SessionPlan | null): { readonly persistSession: boolean; readonly resume?: string; readonly sessionId?: string } {
+  if (plan === null) return { persistSession: CLAUDE_SESSION_OPTIONS.persistSession };
+  if (plan.kind === "resume") return { persistSession: true, resume: plan.session.id };
+  return { persistSession: true, sessionId: plan.id };
+}
+
+function isMissingSession(message: SdkMessage): boolean {
+  if (message.type !== "result") return false;
+  const errors = field(message, "errors");
+  return Array.isArray(errors) && errors.some((error) => typeof error === "string" && error.startsWith(MISSING_SESSION));
+}
+
+function promptInput(request: ModelRequest, hold: Promise<void>, from: number): string | AsyncIterable<SdkUserInput> {
   const { system: _system, ...bare } = request;
   void _system;
-  const blocks = promptBlocks(bare, true);
+  const blocks = promptBlocks(bare, true, from);
   if (!blocks.some((block) => block.type === "image")) {
     return blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n\n");
   }

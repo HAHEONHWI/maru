@@ -18,7 +18,7 @@ import {
 } from "../../engines/resolve.js";
 import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
-import type { AgentToolCall, AgentToolResult, ContentBlock, ModelContent, ModelRequest, Usage } from "../types.js";
+import { PROMPT_CACHE_MS, type AgentToolCall, type AgentToolResult, type ContentBlock, type ModelContent, type ModelRequest, type Usage } from "../types.js";
 import { AUTH_REQUIRED, isAgentAuthError } from "./classify.js";
 import { deltaFrom, digest, messagePrint } from "./delta.js";
 import { CHAT_ENGINES, type AfterReply, type ChatEngine } from "./engines.js";
@@ -52,7 +52,7 @@ export function setAgentWritingBeatMs(next: number | null): void {
   writingBeatMs = next;
 }
 
-export const LIVE_IDLE_MS = 5 * 60_000;
+export const LIVE_IDLE_MS = PROMPT_CACHE_MS;
 export const MAX_LIVE = 6;
 
 const CALLS_AFTER_LIMIT = 2;
@@ -71,6 +71,10 @@ let log: AgentLog = quiet;
 
 export function setAgentLog(next: AgentLog | null): void {
   log = next ?? quiet;
+}
+
+export function agentLog(level: "info" | "error", event: string, fields: AgentLogFields): void {
+  log(level, event, fields);
 }
 
 export type AgentTurn = {

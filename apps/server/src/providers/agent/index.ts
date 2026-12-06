@@ -20,11 +20,13 @@ import { classifyAgent } from "./classify.js";
 import { isSdkAccount, streamSdk } from "./sdk.js";
 import { CHAT_ENGINES } from "./engines.js";
 import { AgentError, STEP_LIMIT_FAILURE, fromEngine } from "./error.js";
-import { LIVE_IDLE_MS, MAX_LIVE, listAgentModels, readAgentSignIn, runAgentSession, type AgentCommand, type AgentSession } from "./pool.js";
+import { LIVE_IDLE_MS, MAX_LIVE, closeAgentConversations as closeLiveConversations, listAgentModels, readAgentSignIn, runAgentSession, type AgentCommand, type AgentSession } from "./pool.js";
+import { forgetSdkSessions } from "./sdk-sessions.js";
 
 export { classifyAgent };
 export { CHAT_ENGINES, chatEngineName, type ChatEngine } from "./engines.js";
-export { closeAgentConversations, closeAgentProcess, closeAgentProcesses, permissionChoice, setAgentLog } from "./pool.js";
+export { closeAgentProcess, closeAgentProcesses, permissionChoice, setAgentLog } from "./pool.js";
+export { removeStaleSdkSessions } from "./sdk-sessions.js";
 
 export type AgentProviderOptions = {
   readonly command?: readonly string[];
@@ -112,6 +114,10 @@ async function agentCommand(runtime: AgentRuntime, account: AgentAccount): Promi
     cwd: tmpdir(),
     idleMs: runtime.idleMs,
   };
+}
+
+export async function closeAgentConversations(match: { readonly conversation?: string; readonly bot?: string }, reason: string): Promise<void> {
+  await Promise.all([closeLiveConversations(match, reason), forgetSdkSessions(match)]);
 }
 
 export const agentProvider = createAgentProvider();

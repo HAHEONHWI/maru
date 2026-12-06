@@ -1,0 +1,141 @@
+import { randomUUID } from "node:crypto";
+import { readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { sdkHomeRoot } from "../../engines/claude-sdk.js";
+import { PROMPT_CACHE_MS, type ModelContent, type ModelRequest } from "../types.js";
+import { deltaFrom, digest, messagePrint } from "./delta.js";
+import type { AgentConversation } from "./pool.js";
+
+const TURN_SESSION_SUFFIX = "6d6172757475";
+
+export type SdkTurn = {
+  readonly key: string;
+  readonly account: string;
+  readonly cwd: string;
+  readonly model: string;
+  readonly system: string;
+  readonly messages: readonly ModelContent[];
+};
+
+export type SdkSession = {
+  readonly id: string;
+  readonly sent: readonly string[];
+  readonly account: string;
+  readonly cwd: string;
+  readonly model: string;
+  readonly system: string;
+  readonly cost: number;
+  readonly lastUsedAt: number;
+};
+
+export type SessionPlan =
+  | { readonly kind: "resume"; readonly session: SdkSession; readonly from: number }
+  | { readonly kind: "fresh"; readonly id: string; readonly reason: string };
+
+const sessions = new Map<string, SdkSession>();
+
+export function sdkTurn(conversation: AgentConversation, account: string, cwd: string, request: ModelRequest): SdkTurn {
+  return {
+    key: `${conversation.id}\0${conversation.bot}`,
+    account,
+    cwd,
+    model: request.model,
+    system: digest(request.system ?? ""),
+    messages: request.messages,
+  };
+}
+
+export async function claimSession(turn: SdkTurn, now: number): Promise<SessionPlan> {
+  const known = sessions.get(turn.key);
+  sessions.delete(turn.key);
+  await removeIdle(now);
+  const decision = resumeFrom(known, turn, now);
+  if (known !== undefined && decision.from !== null) return { kind: "resume", session: known, from: decision.from };
+  if (known !== undefined) await dropSession(known.id);
+  return { kind: "fresh", id: newSessionId(), reason: decision.reason };
+}
+
+export function freshPlan(reason: string): SessionPlan {
+  return { kind: "fresh", id: newSessionId(), reason };
+}
+
+export function planSessionId(plan: SessionPlan): string {
+  return plan.kind === "resume" ? plan.session.id : plan.id;
+}
+
+export async function keepSession(turn: SdkTurn, id: string, cost: number, now: number): Promise<void> {
+  const replaced = sessions.get(turn.key);
+  sessions.set(turn.key, {
+    id,
+    sent: turn.messages.map(messagePrint),
+    account: turn.account,
+    cwd: turn.cwd,
+    model: turn.model,
+    system: turn.system,
+    cost,
+    lastUsedAt: now,
+  });
+  if (replaced !== undefined && replaced.id !== id) await dropSession(replaced.id);
+}
+
+export function dropSession(id: string): Promise<void> {
+  return removeFiles((name) => name === id || name === `${id}.jsonl`);
+}
+
+export async function forgetSdkSessions(match: { readonly conversation?: string; readonly bot?: string }): Promise<void> {
+  for (const [key, session] of [...sessions]) {
+    const [conversation, bot] = key.split("\0");
+    if (match.conversation !== undefined && conversation !== match.conversation) continue;
+    if (match.bot !== undefined && bot !== match.bot) continue;
+    sessions.delete(key);
+    await dropSession(session.id);
+  }
+}
+
+export async function removeStaleSdkSessions(): Promise<void> {
+  await removeFiles((name) => name.endsWith(TURN_SESSION_SUFFIX) || name.endsWith(`${TURN_SESSION_SUFFIX}.jsonl`));
+}
+
+function resumeFrom(
+  known: SdkSession | undefined,
+  turn: SdkTurn,
+  now: number,
+): { readonly from: number; readonly reason: "" } | { readonly from: null; readonly reason: string } {
+  if (known === undefined) return { from: null, reason: "first turn" };
+  if (known.account !== turn.account) return { from: null, reason: "account changed" };
+  if (known.cwd !== turn.cwd) return { from: null, reason: "folder changed" };
+  if (known.model !== turn.model) return { from: null, reason: "model changed" };
+  if (known.system !== turn.system) return { from: null, reason: "system prompt changed" };
+  if (now - known.lastUsedAt > PROMPT_CACHE_MS) return { from: null, reason: "idle" };
+  const from = deltaFrom(known.sent, turn.messages);
+  if (from === null) return { from: null, reason: "history changed" };
+  return { from, reason: "" };
+}
+
+async function removeIdle(now: number): Promise<void> {
+  for (const [key, session] of [...sessions]) {
+    if (now - session.lastUsedAt <= PROMPT_CACHE_MS) continue;
+    sessions.delete(key);
+    await dropSession(session.id);
+  }
+}
+
+function newSessionId(): string {
+  return `${randomUUID().slice(0, 24)}${TURN_SESSION_SUFFIX}`;
+}
+
+async function removeFiles(match: (name: string) => boolean): Promise<void> {
+  const root = sdkHomeRoot();
+  if (root === null) return;
+  for (const account of await names(root)) {
+    const projects = join(root, account, "projects");
+    for (const project of await names(projects)) {
+      const folder = join(projects, project);
+      for (const name of (await names(folder)).filter(match)) await rm(join(folder, name), { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
+function names(folder: string): Promise<string[]> {
+  return readdir(folder).catch(() => []);
+}
