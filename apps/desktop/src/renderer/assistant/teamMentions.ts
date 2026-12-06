@@ -304,3 +304,46 @@ export function snapCaretOutOfMention(ranges: readonly MentionRange[], caret: nu
   if (!hit) return caret
   return caret - hit.start < hit.end - caret ? hit.start : hit.end
 }
+
+export type WordDirection = 'backward' | 'forward'
+
+function mentionAtWord(
+  text: string,
+  ranges: readonly MentionRange[],
+  direction: WordDirection,
+  caret: number,
+): MentionRange | undefined {
+  let at = caret
+  if (direction === 'backward') {
+    while (at > 0 && !NAME_CHAR.test(text[at - 1] ?? '')) at -= 1
+    return ranges.find((range) => range.start < at && at <= range.end)
+  }
+  while (at < text.length && !NAME_CHAR.test(text[at] ?? '')) at += 1
+  return ranges.find((range) => range.start <= at && at < range.end)
+}
+
+export function mentionWordStep(
+  text: string,
+  ranges: readonly MentionRange[],
+  direction: WordDirection,
+  caret: number,
+): number | null {
+  const hit = mentionAtWord(text, ranges, direction, caret)
+  if (!hit) return null
+  return direction === 'backward' ? hit.start : hit.end
+}
+
+export function mentionWordDeletion(
+  text: string,
+  ranges: readonly MentionRange[],
+  direction: WordDirection,
+  caret: number,
+): MentionEdit | null {
+  const hit = mentionAtWord(text, ranges, direction, caret)
+  if (!hit) return null
+  const whole = withTrailingSpace(text, hit)
+  if (direction === 'forward') {
+    return { start: caret, end: caret === hit.start ? whole.end : hit.end, text: '' }
+  }
+  return { start: hit.start, end: caret === hit.end ? whole.end : caret, text: '' }
+}

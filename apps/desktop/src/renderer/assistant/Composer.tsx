@@ -35,6 +35,8 @@ import {
   mentionDeletion,
   mentionOptionId,
   mentionRanges,
+  mentionWordDeletion,
+  mentionWordStep,
   snapCaretOutOfMention,
   tokenizeTeamMentions,
 } from './teamMentions'
@@ -81,6 +83,13 @@ type Props = {
   onEditLast?(): void
   draftKey?: string | null
   mentionMembers?: readonly TeamMemberName[]
+}
+
+function isWordModifier(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+  if (event.metaKey) return false
+  return window.maru?.platform === 'darwin'
+    ? event.altKey && !event.ctrlKey
+    : event.ctrlKey && !event.altKey
 }
 
 export function Composer({
@@ -374,11 +383,19 @@ export function Composer({
   }
 
   const onMentionKey = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
-    if (!hasMentionPicker || event.ctrlKey || event.metaKey || event.altKey) return false
+    if (!hasMentionPicker) return false
     const element = event.currentTarget
     const { selectionStart, selectionEnd, value } = element
+    const plain = !event.ctrlKey && !event.metaKey && !event.altKey
+    const word = isWordModifier(event)
     if (event.key === 'Backspace' || event.key === 'Delete') {
-      const edit = mentionDeletion(value, rangesIn(value), event.key, selectionStart, selectionEnd)
+      const direction = event.key === 'Backspace' ? 'backward' : 'forward'
+      const edit =
+        plain || selectionStart !== selectionEnd
+          ? mentionDeletion(value, rangesIn(value), event.key, selectionStart, selectionEnd)
+          : word
+            ? mentionWordDeletion(value, rangesIn(value), direction, selectionStart)
+            : null
       if (!edit) return false
       event.preventDefault()
       applyComposerTextEdit(element, edit)
@@ -387,16 +404,34 @@ export function Composer({
       resize()
       return true
     }
-    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.shiftKey) {
-      if (selectionStart !== selectionEnd) return false
-      const caret = mentionCaretStep(rangesIn(value), event.key, selectionStart)
-      if (caret === null) return false
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return false
+    const direction = event.key === 'ArrowLeft' ? 'backward' : 'forward'
+    if (word && event.shiftKey) {
+      const backward = element.selectionDirection === 'backward'
+      const anchor = backward ? selectionEnd : selectionStart
+      const focus = backward ? selectionStart : selectionEnd
+      const target = mentionWordStep(value, rangesIn(value), direction, focus)
+      if (target === null) return false
       event.preventDefault()
-      element.setSelectionRange(caret, caret)
+      element.setSelectionRange(
+        Math.min(anchor, target),
+        Math.max(anchor, target),
+        target < anchor ? 'backward' : 'forward',
+      )
       syncSelection(element)
       return true
     }
-    return false
+    if (event.shiftKey || selectionStart !== selectionEnd) return false
+    const caret = plain
+      ? mentionCaretStep(rangesIn(value), event.key, selectionStart)
+      : word
+        ? mentionWordStep(value, rangesIn(value), direction, selectionStart)
+        : null
+    if (caret === null) return false
+    event.preventDefault()
+    element.setSelectionRange(caret, caret)
+    syncSelection(element)
+    return true
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
