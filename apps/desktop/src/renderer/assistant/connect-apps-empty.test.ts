@@ -16,6 +16,7 @@ function plugin(id: string, category: ServerCatalogPlugin['category']): ServerCa
     website: '',
     description: id,
     recommended: true,
+    parts: [],
     skills: [],
     connectors: [],
   }

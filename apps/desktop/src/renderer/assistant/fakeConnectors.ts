@@ -204,6 +204,7 @@ function catalogPlugin(
     website: '',
     description: summary,
     recommended: false,
+    parts: [],
     skills: [],
     connectors: [],
     ...change,
@@ -311,6 +312,12 @@ const CATALOG: ServerCatalogPlugin[] = [
     description:
       'Read iCloud Mail, read and change Calendar events and Reminders, and search Contacts.',
     website: 'https://example.com/icloud',
+    parts: [
+      { id: 'mail', title: 'Mail', icon: 'icloud-mail' },
+      { id: 'calendar', title: 'Calendar', icon: 'icloud-calendar' },
+      { id: 'reminders', title: 'Reminders', icon: 'icloud-reminders' },
+      { id: 'contacts', title: 'Contacts', icon: 'icloud-contacts' },
+    ],
     connectors: [
       {
         id: 'icloud',

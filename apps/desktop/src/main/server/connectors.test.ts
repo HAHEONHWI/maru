@@ -230,7 +230,7 @@ describe('server connectors service', () => {
     const client = openClient()
     await pair(server, client)
     const catalog = await client.connectors.catalog('mail')
-    expect(catalog).toEqual({ ok: true, plugins: [workspace] })
+    expect(catalog).toEqual({ ok: true, plugins: [{ ...workspace, parts: [] }] })
     const connected = await client.connectors.connect({
       connector: 'mail',
       label: 'school',

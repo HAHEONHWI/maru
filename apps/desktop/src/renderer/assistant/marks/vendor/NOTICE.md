@@ -13,12 +13,13 @@ on a light tile. No file loads an image from the network.
 - `apps/flow.svg` is the app icon from the header logo on Flow's own site (flow.team), read 2026-11-26. Path data is unmodified. The wordmark is left out and the viewBox is cropped to the icon. Used only to identify Flow.
 - `apps/notion.svg` is the public-domain `File:Notion-logo.svg` on Wikimedia Commons, from Notion's published mark. Geometry unmodified.
 - GitHub and Cloudflare stay on Simple Icons. Those vendors do not license the logo file for redistribution.
+- `apps/icloud.svg`, `apps/apple.svg`, and `apps/google.svg` are Simple Icons marks in their published brand colour. Apple does not license its app icons for redistribution, so iCloud's parts (Mail, Calendar, Reminders, Contacts), iPhone, and Mac show the Apple mark, and a Google product with no logo file shows the Google mark.
 
 ## Simple Icons
 
 [Simple Icons](https://github.com/simple-icons/simple-icons) is CC0-1.0.
 
-- 16.38.1: Claude, Cursor (`provider/grok-build.svg`, the Grok Build mark), Google Gemini, GitHub Copilot, OpenRouter, Google, GitHub, and Cloudflare.
+- 16.38.1: Claude, Cursor (`provider/grok-build.svg`, the Grok Build mark), Google Gemini, GitHub Copilot, OpenRouter, Google, GitHub, Cloudflare, iCloud, and Apple.
 - 15.22.0: OpenAI. Later Simple Icons releases dropped this icon. The CC0 dedication on 15.22.0 still applies.
 
 ## Lobe Icons
