@@ -450,6 +450,7 @@ export const STATES = [
     enter: ["team", "button[aria-label='Design review, 3 bots']"],
   },
   { id: "team-tagged-thread", scenario: "team", enter: ["team-tagged"] },
+  { id: "team-seat-approval-and-ask", scenario: "team", enter: ["team-seat"] },
   {
     id: "team-answered-line",
     scenario: "team",
@@ -2017,6 +2018,21 @@ export async function enterState(action, arg, mac) {
           : null;
       }, "team transcript");
     });
+  }
+  if (action === "team-seat") {
+    const button = await wait(
+      () => document.querySelector("button[aria-label='Release desk, 2 bots']"),
+      "Release desk team",
+    );
+    button.click();
+    return wait(() => {
+      const text = document.querySelector(".thread-scroll")?.textContent || "";
+      return text.includes("Which PR should go first?") &&
+        text.includes("The page builds.") &&
+        document.querySelector(".composer-dock .approval-dock")?.textContent?.includes("npm run build:launch-page")
+        ? true
+        : null;
+    }, "team seat thread with an approval and an ask card");
   }
   if (action === "team-tagged") {
     const button = await wait(

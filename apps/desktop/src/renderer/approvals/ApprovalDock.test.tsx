@@ -45,7 +45,7 @@ describe('ApprovalDock', () => {
         request('ap-2', 'agent:other:main', 'make build'),
       ],
     })
-    render(<ApprovalDock sessionKey="agent:scout:main" botName="Scout" />)
+    render(<ApprovalDock sessionKeys={['agent:scout:main']} botName="Scout" />)
 
     expect(await screen.findByText('Scout is waiting for your approval')).toBeTruthy()
     expect(screen.getByText('npm test')).toBeTruthy()
@@ -55,12 +55,33 @@ describe('ApprovalDock', () => {
     await vi.waitFor(() => expect(resolve).toHaveBeenCalledWith('ap-1', 'allow-once'))
   })
 
+  it('shows a request raised in a team member seat in the team chat, under that member', async () => {
+    stub({
+      state: 'connected',
+      pending: [
+        { ...request('ap-1', 'agent:ada:seat-team-1', 'npm test'), agentId: 'ada' },
+        request('ap-2', 'agent:ada:main', 'make build'),
+      ],
+    })
+    render(
+      <ApprovalDock
+        sessionKeys={['agent:lead:group-team-1', 'agent:ada:seat-team-1']}
+        botName="Lead"
+        botNames={{ ada: 'Ada' }}
+      />,
+    )
+
+    expect(await screen.findByText('Ada is waiting for your approval')).toBeTruthy()
+    expect(screen.getByText('npm test')).toBeTruthy()
+    expect(screen.queryByText('make build')).toBeNull()
+  })
+
   it('asks twice before approving a command that looks destructive', async () => {
     const resolve = stub({
       state: 'connected',
       pending: [request('ap-1', 'agent:scout:main', 'rm -rf build')],
     })
-    render(<ApprovalDock sessionKey="agent:scout:main" botName={null} />)
+    render(<ApprovalDock sessionKeys={['agent:scout:main']} botName={null} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Approve once' }))
     expect(resolve).not.toHaveBeenCalled()
@@ -70,13 +91,15 @@ describe('ApprovalDock', () => {
 
   it('keeps the buttons off while Maru Server is offline, and draws nothing with no request', async () => {
     stub({ state: 'offline', pending: [request('ap-1', 'agent:scout:main', 'npm test')] })
-    const { unmount } = render(<ApprovalDock sessionKey="agent:scout:main" botName="Scout" />)
+    const { unmount } = render(<ApprovalDock sessionKeys={['agent:scout:main']} botName="Scout" />)
     const deny = await screen.findByRole('button', { name: 'Deny' })
     expect((deny as HTMLButtonElement).disabled).toBe(true)
     unmount()
 
     stub({ state: 'connected', pending: [] })
-    const { container } = render(<ApprovalDock sessionKey="agent:scout:main" botName="Scout" />)
+    const { container } = render(
+      <ApprovalDock sessionKeys={['agent:scout:main']} botName="Scout" />,
+    )
     await Promise.resolve()
     expect(container.firstChild).toBeNull()
   })

@@ -23,6 +23,7 @@ import { readMachineId } from '@chaeyn/maru-runner'
 import { WebSocket, type RawData } from 'ws'
 import type { MaruServerMoved, MaruServerRefusal, MaruServerStatus } from '../../shared/connection'
 import { backoffDelay } from '../connection/backoff'
+import { withSeatConversations } from './roster'
 
 export type ServerRoster = {
   readonly bots: readonly Bot[]
@@ -150,7 +151,7 @@ export function connectMaruServer(options: MaruServerClientOptions): MaruServerC
 
   const roster = (): ServerRoster => ({
     bots: [...bots.values()],
-    conversations: [...conversations.values()],
+    conversations: withSeatConversations([...conversations.values()]),
   })
 
   const currentSocket = (): WebSocket | null =>

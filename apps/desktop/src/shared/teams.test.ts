@@ -3,6 +3,9 @@ import type { Message } from './assistant'
 import {
   mergeTeamThread,
   namedMembers,
+  teamChatKeys,
+  teamMemberKeys,
+  type ServerTeam,
   parseSaveTeamInput,
   teamSessionKey,
   teamTurnIds,
@@ -175,5 +178,51 @@ describe('teamSessionKey', () => {
     expect(teamSessionKey('scout', 'agent:lead:group-desk')).toBe(
       'agent:scout:group-agent:lead:group-desk',
     )
+  })
+})
+
+describe('team seats', () => {
+  const seatTeam: ServerTeam = {
+    id: 'desk',
+    name: 'Desk',
+    sessionKey: teamSessionKey('lead', 'desk'),
+    coordinatorId: 'lead',
+    memberIds: ['lead', 'scout'],
+    createdAt: 0,
+    updatedAt: 0,
+    backend: 'maru-server',
+    seatKeys: { scout: 'agent:scout:seat-desk' },
+  }
+
+  it('draws a member answer from its seat and leaves the seat copy of the post out', () => {
+    const tag = { conversation: 'desk', post: 't1', turn: 'turn-1' }
+    const thread = mergeTeamThread({
+      team: seatTeam,
+      members: ROSTER,
+      teamMessages: [row('t1', 'user', '@scout status?', 1000)],
+      memberMessages: {
+        scout: [
+          { ...row('s1', 'user', '@scout status?', 1001), team: tag },
+          { ...row('s2', 'assistant', 'On track.', 2000), team: tag },
+          row('s3', 'assistant', 'Which file?', 3000),
+        ],
+      },
+      memberKeys: seatTeam.seatKeys,
+    })
+    expect(
+      thread.map((entry) => [entry.message.id, entry.speakerAgentId, entry.sessionKey]),
+    ).toEqual([
+      ['t1', null, seatTeam.sessionKey],
+      ['s2', 'scout', 'agent:scout:seat-desk'],
+      ['s3', 'scout', 'agent:scout:seat-desk'],
+    ])
+  })
+
+  it('lists the team and its seats as the chat keys, and never a member main', () => {
+    expect(teamChatKeys(seatTeam)).toEqual([seatTeam.sessionKey, 'agent:scout:seat-desk'])
+    expect(teamMemberKeys(seatTeam)).toEqual(['agent:scout:seat-desk'])
+    const { seatKeys: _seatKeys, ...older } = seatTeam
+    expect(teamChatKeys(older)).toEqual([seatTeam.sessionKey])
+    expect(teamMemberKeys(older)).toEqual(['agent:lead:main', 'agent:scout:main'])
   })
 })

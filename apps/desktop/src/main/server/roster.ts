@@ -6,8 +6,32 @@ import {
   type Session,
 } from '../../shared/assistant'
 import type { MaruServerStatus } from '../../shared/connection'
-import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
+import type { Conversation } from '@chaeyn/maru-protocol'
+import { SERVER_TEAM, seatSessionKey, teamSessionKey, type ServerTeam } from '../../shared/teams'
 import type { ServerRoster } from './client'
+
+export function withSeatConversations(conversations: readonly Conversation[]): Conversation[] {
+  const seats: Conversation[] = []
+  for (const team of conversations) {
+    if (team.kind !== 'team') continue
+    for (const seat of team.seats ?? []) {
+      seats.push({
+        id: seat.conversation,
+        bot: seat.bot,
+        kind: 'seat',
+        team: team.id,
+        title: null,
+        model: null,
+        effort: null,
+        permission: null,
+        lastSeq: 0,
+        readSeq: 0,
+        unread: 0,
+      })
+    }
+  }
+  return seats.length === 0 ? [...conversations] : [...conversations, ...seats]
+}
 
 export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
   const unread = new Map<string, number>()
@@ -33,16 +57,20 @@ export function conversationSessionKey(conversation: {
   id: string
   bot: string
   kind: string
+  team?: string
 }): string | null {
   if (conversation.kind === 'main') return mainSessionKey(conversation.bot)
   if (conversation.kind === 'team') return teamSessionKey(conversation.bot, conversation.id)
+  if (conversation.kind === 'seat' && conversation.team) {
+    return seatSessionKey(conversation.bot, conversation.team)
+  }
   return null
 }
 
 export function serverSessions({ bots, conversations }: ServerRoster): Session[] {
   return conversations.flatMap((conversation) => {
     const bot = bots.find((candidate) => candidate.id === conversation.bot)
-    const key = conversationSessionKey(conversation)
+    const key = conversation.kind === 'seat' ? null : conversationSessionKey(conversation)
     if (!bot || !key) return []
     return [
       {
@@ -72,6 +100,13 @@ export function serverTeams({ bots, conversations }: ServerRoster): ServerTeam[]
       ...members.map((member) => member.bot).filter((id) => id !== conversation.bot),
     ].filter((id) => known.has(id))
     const at = Date.parse(conversation.lastAt ?? '') || 0
+    const seatKeys = conversation.seats
+      ? Object.fromEntries(
+          conversation.seats
+            .filter((seat) => known.has(seat.bot))
+            .map((seat) => [seat.bot, seatSessionKey(seat.bot, conversation.id)]),
+        )
+      : undefined
     return [
       {
         id: conversation.id,
@@ -82,6 +117,7 @@ export function serverTeams({ bots, conversations }: ServerRoster): ServerTeam[]
         createdAt: at,
         updatedAt: at,
         backend: SERVER_TEAM,
+        ...(seatKeys ? { seatKeys } : {}),
       },
     ]
   })

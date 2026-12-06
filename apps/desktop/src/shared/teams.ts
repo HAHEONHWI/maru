@@ -4,7 +4,10 @@ import { buildTeamSessionKey, parseTeamSessionKey, type BotTeam } from './teamMo
 
 export const SERVER_TEAM = 'maru-server'
 
-export type ServerTeam = BotTeam & { backend: typeof SERVER_TEAM }
+export type ServerTeam = BotTeam & {
+  backend: typeof SERVER_TEAM
+  seatKeys?: Record<string, string>
+}
 
 export type TeamRosterMember = { id: string; name: string }
 
@@ -19,6 +22,43 @@ export type TeamResult = { ok: true } | { ok: false; error: string }
 
 export function isServerTeam(group: BotTeam | null | undefined): group is ServerTeam {
   return group?.backend === SERVER_TEAM
+}
+
+const SEAT_KEY_RE = /^agent:([^:]+):seat-(.+)$/
+
+export function seatSessionKey(agentId: string, team: string): string {
+  return `agent:${agentId}:seat-${team}`
+}
+
+export function parseSeatSessionKey(sessionKey: string): { agentId: string; team: string } | null {
+  const match = SEAT_KEY_RE.exec(sessionKey)
+  if (!match?.[1] || !match[2]) return null
+  return { agentId: match[1], team: match[2] }
+}
+
+export function hasSeats(
+  team: BotTeam | null | undefined,
+): team is ServerTeam & { seatKeys: Record<string, string> } {
+  return isServerTeam(team) && team.seatKeys !== undefined
+}
+
+export function teamMemberKey(team: BotTeam | null | undefined, agentId: string): string | null {
+  if (hasSeats(team)) return team.seatKeys[agentId] ?? null
+  return mainSessionKey(agentId)
+}
+
+export function teamMemberKeys(team: BotTeam | null | undefined): string[] {
+  if (!team) return []
+  return team.memberIds.flatMap((agentId) => {
+    const key = teamMemberKey(team, agentId)
+    return key ? [key] : []
+  })
+}
+
+export function teamChatKeys(team: BotTeam | null | undefined): string[] {
+  if (!team) return []
+  if (!hasSeats(team)) return [team.sessionKey]
+  return [team.sessionKey, ...Object.values(team.seatKeys)]
 }
 
 export function teamSessionKey(leader: string, conversation: string): string {
@@ -104,6 +144,7 @@ export function mergeTeamThread(input: {
   members: readonly TeamRosterMember[]
   teamMessages: readonly Message[]
   memberMessages: Readonly<Record<string, readonly Message[]>>
+  memberKeys?: Readonly<Record<string, string>>
 }): TeamThreadEntry[] {
   const { team } = input
   const roster = input.members.filter((member) => team.memberIds.includes(member.id))
@@ -121,7 +162,8 @@ export function mergeTeamThread(input: {
   }
   const posts: { text: string; timestamp: number; postId: string }[] = []
   for (const agentId of team.memberIds) {
-    const sessionKey = mainSessionKey(agentId)
+    const seat = input.memberKeys?.[agentId]
+    const sessionKey = seat ?? mainSessionKey(agentId)
     let postId: string | null = null
     for (const message of input.memberMessages[agentId] ?? []) {
       if (message.team) {
@@ -133,6 +175,18 @@ export function mergeTeamThread(input: {
           source: 'direct',
           sessionKey,
           postId: message.team.post,
+          rank: 2,
+          seq: seq++,
+        })
+        continue
+      }
+      if (seat) {
+        if (message.role === 'user' || !visibleReply(message)) continue
+        rows.push({
+          message,
+          speakerAgentId: agentId,
+          source: 'direct',
+          sessionKey,
           rank: 2,
           seq: seq++,
         })

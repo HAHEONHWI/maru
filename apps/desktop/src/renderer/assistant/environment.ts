@@ -121,6 +121,13 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
   ])
   const botAppearance = createFakeBotAppearanceApi()
   botAppearanceStore.use(botAppearance)
+  if (query.get('fakeTeam') === '1') {
+    const [{ setFakeApprovals }, { fakeSeatApprovals }] = await Promise.all([
+      import('../approvals/approvalsSource'),
+      import('./fakeApprovals'),
+    ])
+    setFakeApprovals(fakeSeatApprovals())
+  }
   const fakeLayout = query.get('fakeLayout')
   if (fakeLayout === 'saved-tabs') {
     const { getDocumentsMemory } = await import('../artifacts/client')

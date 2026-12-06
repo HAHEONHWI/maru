@@ -811,6 +811,43 @@ function seedTranscripts(): Record<string, Message[]> {
   }
 }
 
+export const RELEASE_DESK_SEAT = 'agent:trends:seat-conv-release-desk'
+
+function releaseDeskFixture(): {
+  team: ServerTeam
+  session: SessionSeed
+  transcripts: Record<string, Message[]>
+} {
+  const id = 'conv-release-desk'
+  const team: ServerTeam = {
+    id,
+    name: 'Release desk',
+    coordinatorId: 'chief',
+    memberIds: ['chief', 'trends'],
+    sessionKey: teamSessionKey('chief', id),
+    createdAt: at(1, 9, 0),
+    updatedAt: at(0, 12, 6),
+    backend: SERVER_TEAM,
+    seatKeys: { trends: RELEASE_DESK_SEAT },
+  }
+  const question = '@Trends build the launch page and tell me which PR goes first.'
+  const post = msg('user', question, at(0, 12, 0))
+  const tag = { conversation: id, post: post.id, turn: 'turn-release-seat' }
+  const choice = choiceCard('release-seat', at(0, 12, 5), null, 'Which PR should go first?')
+  return {
+    team,
+    session: [team.sessionKey, team.name, choice.text, at(0, 12, 5)],
+    transcripts: {
+      [team.sessionKey]: [post],
+      [RELEASE_DESK_SEAT]: [
+        msg('user', question, at(0, 12, 0), { team: tag }),
+        msg('assistant', 'The page builds. Two PRs are ready.', at(0, 12, 4), { team: tag }),
+        { ...choice, team: tag },
+      ],
+    },
+  }
+}
+
 function launchDeskFixture(): {
   team: ServerTeam
   session: SessionSeed
@@ -2079,6 +2116,10 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     serverTeams.push(launchDesk.team)
     sessions.push({ ...toSession(launchDesk.session, true), unreadCount: 2 })
     Object.assign(transcripts, launchDesk.transcripts)
+    const releaseDesk = releaseDeskFixture()
+    serverTeams.push(releaseDesk.team)
+    sessions.push(toSession(releaseDesk.session, true))
+    Object.assign(transcripts, releaseDesk.transcripts)
   }
   if (!empty && options.workSteps === true) {
     const fixture = workStepsFixture(Date.now())

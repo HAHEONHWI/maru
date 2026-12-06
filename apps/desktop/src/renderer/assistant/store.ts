@@ -44,7 +44,7 @@ import {
   readDirectTeamMarker,
   stripTeamPreamble,
 } from '../../shared/teamRouting'
-import { isTeamSessionKey, parseTeamSessionKey } from '../../shared/teamModel'
+import { isTeamSessionKey, parseTeamSessionKey, type BotTeam } from '../../shared/teamModel'
 import { shownModelRef } from '../../shared/chat-default'
 import { botAppearanceStore } from './botAppearance'
 import { showToast } from './toasts'
@@ -58,8 +58,11 @@ import {
   subscribeBotTeams,
 } from './teams'
 import {
+  hasSeats,
   isServerTeam,
   mergeTeamThread,
+  teamMemberKey,
+  teamMemberKeys,
   teamTurnIds,
   withoutTeamTurns,
   type SaveTeamInput,
@@ -75,7 +78,7 @@ import { modelName, PERMISSION_COPY } from '../../shared/session-settings'
 import { t } from '../i18n'
 import type { MediaUploadApi } from '../../shared/media-upload'
 import { isImageFile, type UploadedFile } from './attachmentModel'
-import { lastPrompt, promptFor, quoteMarkdown, truncateAt } from './messages'
+import { lastPrompt, messageTargets, promptFor, quoteMarkdown, truncateAt } from './messages'
 import { applyQueueAction } from './messageQueueModel'
 import {
   createLocalReactionStore,
@@ -398,7 +401,7 @@ function reconcileOutbox(
     .map((message) => message.text)
   for (const outboxKey of Object.keys(next)) {
     const team = getBotTeamBySessionKey(outboxKey)
-    if (!isServerTeam(team) || !team.memberIds.some((id) => mainSessionKey(id) === sessionKey)) {
+    if (!isServerTeam(team) || !teamMemberKeys(team).includes(sessionKey)) {
       continue
     }
     next = dropMatchedOutbox(next, outboxKey, fresh)
@@ -1093,6 +1096,61 @@ export function selectQueue(state: AssistantState, sessionKey: string | null): Q
   return sessionKey ? (state.queues[sessionKey] ?? NO_QUEUE) : NO_QUEUE
 }
 
+export type KeyedQueueItem = { sessionKey: string; item: QueuedMessage }
+
+export function selectKeyedQueue(
+  state: AssistantState,
+  sessionKeys: readonly string[],
+): KeyedQueueItem[] {
+  return sessionKeys.flatMap((sessionKey) =>
+    selectQueue(state, sessionKey).map((item) => ({ sessionKey, item })),
+  )
+}
+
+export function keyedQueueAction(
+  entries: readonly KeyedQueueItem[],
+  action: QueueAction,
+): { sessionKey: string; action: QueueAction } | null {
+  const entry = entries.find((candidate) => candidate.item.turnId === action.turnId)
+  if (!entry) return null
+  if (action.kind !== 'move') return { sessionKey: entry.sessionKey, action }
+  const before = entries.slice(0, action.index).filter((candidate) => candidate !== entry)
+  const index = before.filter((candidate) => candidate.sessionKey === entry.sessionKey).length
+  return { sessionKey: entry.sessionKey, action: { ...action, index } }
+}
+
+export function selectRowSessionKeys(
+  transcripts: AssistantState['transcripts'],
+  sessionKeys: readonly string[],
+): ReadonlyMap<string, string> {
+  const keys = new Map<string, string>()
+  for (const sessionKey of sessionKeys) {
+    const transcript = transcripts[sessionKey]
+    if (transcript?.status !== 'ready') continue
+    for (const message of transcript.messages) keys.set(message.id, sessionKey)
+  }
+  return keys
+}
+
+export function selectTeamRegenerable(
+  state: AssistantState,
+  team: BotTeam | null | undefined,
+  running: boolean,
+): { messageId: string; sessionKey: string } | null {
+  if (running || !hasSeats(team)) return null
+  let best: { messageId: string; sessionKey: string; at: number } | null = null
+  for (const sessionKey of Object.values(team.seatKeys)) {
+    const transcript = state.transcripts[sessionKey]
+    if (transcript?.status !== 'ready') continue
+    const reply = messageTargets(transcript.messages, false).regenerable
+    const message = reply ? transcript.messages.find((candidate) => candidate.id === reply) : null
+    if (message && (!best || message.timestamp > best.at)) {
+      best = { messageId: message.id, sessionKey, at: message.timestamp }
+    }
+  }
+  return best ? { messageId: best.messageId, sessionKey: best.sessionKey } : null
+}
+
 export function selectWorking(state: AssistantState, sessionKey: string | null): boolean {
   if (!sessionKey) return false
   return Object.values(state.runs).some(
@@ -1156,30 +1214,23 @@ export function selectTranscript(state: AssistantState): Transcript | null {
   return key ? (state.transcripts[key] ?? null) : null
 }
 
-function runsForGroup(
-  state: AssistantState,
-  sessionKey: string,
-  memberIds: readonly string[] | undefined,
-): Run[] {
+function runsForGroup(state: AssistantState, sessionKey: string, team: BotTeam | undefined): Run[] {
   const sessionRuns = selectSessionRuns(state, sessionKey)
-  if (!memberIds || memberIds.length === 0) return sessionRuns
-  const members = new Set(memberIds)
+  const memberKeys = new Set(teamMemberKeys(team))
+  if (memberKeys.size === 0) return sessionRuns
   const seen = new Set(sessionRuns.map((run) => run.runId))
-  const extra = Object.values(state.runs).filter((run) => {
-    if (run.state !== 'running' || seen.has(run.runId)) return false
-    const agentId = run.agentId || agentIdFromKey(run.sessionKey)
-    return !!agentId && members.has(agentId) && run.sessionKey === mainSessionKey(agentId)
-  })
+  const extra = Object.values(state.runs).filter(
+    (run) => run.state === 'running' && !seen.has(run.runId) && memberKeys.has(run.sessionKey),
+  )
   return extra.length === 0 ? sessionRuns : [...sessionRuns, ...extra]
 }
 
 function subagentsForGroup(
   state: AssistantState,
   sessionKey: string,
-  memberIds: readonly string[] | undefined,
+  team: BotTeam | undefined,
 ): Subagent[] {
-  const parents = new Set([sessionKey])
-  for (const memberId of memberIds ?? []) parents.add(mainSessionKey(memberId))
+  const parents = new Set([sessionKey, ...teamMemberKeys(team)])
   return Object.values(state.subagents)
     .filter((subagent) => parents.has(subagent.parentSessionKey))
     .sort((a, b) => a.startedAt - b.startedAt)
@@ -1200,7 +1251,8 @@ function groupTimelineFor(
   const memberMessages: Record<string, readonly Message[]> = {}
   const includeOrphanReplies = new Set<string>()
   for (const memberId of memberIds ?? []) {
-    const memberKey = mainSessionKey(memberId)
+    const memberKey = teamMemberKey(storedGroup, memberId)
+    if (!memberKey) continue
     const transcript = state.transcripts[memberKey]
     if (transcript?.status === 'ready') memberMessages[memberId] = transcript.messages
     if (!state.memberMarkerSearch[memberKey]) includeOrphanReplies.add(memberId)
@@ -1211,6 +1263,7 @@ function groupTimelineFor(
         members: state.index.agents.map((agent) => ({ id: agent.id, name: agent.name })),
         teamMessages: groupMessages,
         memberMessages,
+        ...(hasSeats(storedGroup) ? { memberKeys: storedGroup.seatKeys } : {}),
       })
     : mergeLocalTeamThread({
         group: {
@@ -1238,9 +1291,9 @@ function groupTimelineFor(
       selectQueue(state, sessionKey),
     ),
     firstUnreadId: unreadId,
-    runs: runsForGroup(state, sessionKey, memberIds),
+    runs: runsForGroup(state, sessionKey, storedGroup),
     draft: selectActiveRun(state, sessionKey),
-    subagents: subagentsForGroup(state, sessionKey, memberIds),
+    subagents: subagentsForGroup(state, sessionKey, storedGroup),
     now,
     group: thread,
   })
@@ -1344,10 +1397,10 @@ export type AssistantStore = {
   upload: MediaUploadApi['upload']
   cancelUpload(upload: string): void
   resend(sessionKey: string, messageId: string): Promise<void>
-  regenerate(messageId: string): Promise<void>
+  regenerate(messageId: string, sessionKey?: string): Promise<void>
   retryLastTurn(): Promise<void>
   retryTurn(turnId: string): Promise<void>
-  react(messageId: string, emoji: string): Promise<void>
+  react(messageId: string, emoji: string, sessionKey?: string): Promise<void>
   controls(target: ControlsTarget): Promise<ControlsView>
   patchSession(
     sessionKey: string,
@@ -1595,9 +1648,7 @@ export function createAssistantStore(
 
   function openGroupMemberKeys(current: AssistantState): string[] {
     if (current.view?.kind !== 'group') return []
-    const group = getBotTeam(current.view.groupId)
-    if (!group) return []
-    return group.memberIds.map(mainSessionKey)
+    return teamMemberKeys(getBotTeam(current.view.groupId))
   }
 
   const memberReadSeq = new Map<string, number>()
@@ -1952,8 +2003,8 @@ export function createAssistantStore(
       dispatch({ type: 'outbox-settled', sessionKey, messageId, delivery: { state: 'sending' } })
       await deliver(sessionKey, messageId, () => Promise.resolve(input))
     },
-    async regenerate(messageId) {
-      const sessionKey = openSessionKey(state)
+    async regenerate(messageId, target) {
+      const sessionKey = target ?? openSessionKey(state)
       const transcript = sessionKey ? state.transcripts[sessionKey] : undefined
       if (!sessionKey || transcript?.status !== 'ready') return
       const prompt = promptFor(transcript.messages, messageId)
@@ -1977,15 +2028,15 @@ export function createAssistantStore(
       })
     },
     async retryTurn(turnId) {
-      const sessionKey = openSessionKey(state)
+      const sessionKey = state.runs[turnId]?.sessionKey ?? openSessionKey(state)
       if (!sessionKey || !api.retryTurn) return
       const result = await api
         .retryTurn(sessionKey, turnId)
         .catch((error: unknown): SendResult => ({ ok: false, error: errorText(error) }))
       if (!result.ok) showToast(t('chat.store.retryFailed', { error: result.error }))
     },
-    async react(messageId, emoji) {
-      const sessionKey = openSessionKey(state)
+    async react(messageId, emoji, target) {
+      const sessionKey = target ?? openSessionKey(state)
       if (!sessionKey) return
       const current = state.reactions[sessionKey]?.[messageId] ?? []
       const { views, remove } = toggleReaction(current, emoji)
