@@ -181,8 +181,6 @@
   --shadow-md: var(--shadow-popup), 0 0 0 1px var(--border);
   --ink-dark: #111111;
   --ink-light: #ffffff;
-  --accent: var(--ink-light);
-  --on-accent: var(--ink-dark);
   --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
   --text-selection-fill: color-mix(in srgb, var(--accent) 30%, transparent);
@@ -251,6 +249,8 @@
 
 :root,
 :root[data-theme='dark'] {
+  --accent: var(--ink-light);
+  --on-accent: var(--ink-dark);
   color-scheme: dark;
 
   --neutral-0: #1f1f1f;

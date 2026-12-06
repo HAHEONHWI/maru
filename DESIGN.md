@@ -507,6 +507,8 @@ Group titles use the colour solid, icons use it at `--group-icon-mix` (70%), and
 | `--opacity-specular-quaternary` | `1%` | `6%` |
 | `--opacity-text-accent-quaternary` | `15%` | `17%` |
 | `--opacity-text-danger-quaternary` | `15%` | `17%` |
+| `--accent` | `var(--ink-light)` | `var(--ink-dark)` |
+| `--on-accent` | `var(--ink-dark)` | `var(--ink-light)` |
 | `--accent-text` | `color-mix(in srgb, var(--accent) 55%, #ffffff)` | `color-mix(in srgb, var(--accent) 50%, #000000)` |
 | `--chat-link-text` | `var(--accent-text)` | `oklch(from var(--accent) 0.53 c h)` |
 | `--syntax-keyword` | `#c792ea` | `#8b3fc4` |
@@ -708,8 +710,6 @@ Group titles use the colour solid, icons use it at `--group-icon-mix` (70%), and
 | `--shadow-md` | `var(--shadow-popup), 0 0 0 1px var(--border)` |
 | `--ink-dark` | `#111111` |
 | `--ink-light` | `#ffffff` |
-| `--accent` | `var(--ink-light)` (light theme: `var(--ink-dark)`) |
-| `--on-accent` | `var(--ink-dark)` (light theme: `var(--ink-light)`) |
 | `--accent-line` | `color-mix(in srgb, var(--accent) 55%, transparent)` |
 | `--accent-soft` | `color-mix(in srgb, var(--accent) 20%, transparent)` |
 | `--text-selection-fill` | `color-mix(in srgb, var(--accent) 30%, transparent)` |
