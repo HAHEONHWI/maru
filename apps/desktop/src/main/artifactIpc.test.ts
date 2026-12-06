@@ -8,6 +8,7 @@ import {
   ARTIFACT_TEXT_MAX_BYTES,
   type ArtifactTextResult,
 } from '../shared/artifacts'
+import { documentText } from '../../../server/src/doc-text/index.js'
 import { registerArtifactIpc } from './artifactIpc'
 
 type Handler = (event: { sender: { getType(): string } }, ...args: unknown[]) => unknown
@@ -148,7 +149,13 @@ describe('artifact read-bytes', () => {
     sizeOf?: (path: string) => Promise<number>,
   ): Promise<unknown> {
     const { ipc, handlers } = fakeIpc()
-    registerArtifactIpc({ ipc, getWindow: () => null, resolve, ...(sizeOf ? { sizeOf } : {}) })
+    registerArtifactIpc({
+      ipc,
+      getWindow: () => null,
+      resolve,
+      docText: async (bytes) => documentText(bytes).text,
+      ...(sizeOf ? { sizeOf } : {}),
+    })
     return handlers.get(ARTIFACT_IPC_CHANNELS.readDocText)?.({ sender }, id)
   }
 
