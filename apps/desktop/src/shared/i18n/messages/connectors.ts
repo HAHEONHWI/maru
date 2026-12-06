@@ -177,8 +177,11 @@ export const connectors = defineMessages(
     'connectors.apps.categories': 'Categories',
     'connectors.apps.allowOnMac': 'Allow on this Mac',
     'connectors.apps.allowIcloudOn': 'Allow iCloud on {name}',
-    'connectors.apps.howToConnect': 'How to connect',
-    'connectors.apps.appPassword': 'App-specific password',
+    'connectors.apps.usePassword': 'Use an app-specific password instead',
+    'connectors.apps.useMac': 'Use this Mac instead',
+    'connectors.apps.howToGet': 'How do I get this?',
+    'connectors.apps.help.icloudPassword':
+      'Sign in at appleid.apple.com, open Sign-In and Security, then App-Specific Passwords, and make one for Maru. Never type your Apple ID password here.',
     'connectors.apps.macNote':
       'Uses iCloud on {name} through macOS, with no password. macOS asks once for Calendar, Reminders, Contacts, and Mail. Works while {name} is on and Maru is running there.',
     'connectors.apps.passwordNote': 'Works when the Mac is off.',
@@ -393,8 +396,11 @@ export const connectors = defineMessages(
     'connectors.apps.categories': '카테고리',
     'connectors.apps.allowOnMac': '이 Mac에서 허용',
     'connectors.apps.allowIcloudOn': '{name}에서 iCloud 허용',
-    'connectors.apps.howToConnect': '연결 방법',
-    'connectors.apps.appPassword': '앱 암호',
+    'connectors.apps.usePassword': '앱 암호로 연결하기',
+    'connectors.apps.useMac': '이 Mac으로 연결하기',
+    'connectors.apps.howToGet': '어디서 만드나요?',
+    'connectors.apps.help.icloudPassword':
+      'appleid.apple.com에 로그인해 로그인 및 보안 > 앱 암호에서 Maru용 암호를 만드세요. Apple ID 암호는 여기에 입력하지 마세요.',
     'connectors.apps.macNote':
       '암호 없이 macOS를 통해 {name}의 iCloud를 사용해요. macOS가 캘린더, 미리 알림, 연락처, 메일 접근을 한 번 물어봐요. {name}이(가) 켜져 있고 Maru가 실행 중일 때 동작해요.',
     'connectors.apps.passwordNote': 'Mac이 꺼져 있어도 동작해요.',

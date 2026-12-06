@@ -23,7 +23,7 @@ export function ConnectAppCard({
         <AppMark id={plugin.icon} />
         <span className="connect-app-copy">
           <span className="connect-app-name">{plugin.title}</span>
-          <span className="connect-app-line">{cardLine(plugin.description)}</span>
+          <span className="connect-app-line">{cardLine(plugin.summary)}</span>
         </span>
       </button>
       {onConnect ? (

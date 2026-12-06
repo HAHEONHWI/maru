@@ -49,7 +49,9 @@ describe('Connect apps, iPhone', () => {
   it('connects the iPhone on this Mac with one button and shows what iph doctor reported', async () => {
     const connects = mount()
     await openIphone()
-    expect(screen.queryByRole('radiogroup', { name: 'How to connect' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Use an app-specific password instead' }),
+    ).toBeNull()
     expect(screen.queryByLabelText('Computer the iPhone plugs into')).toBeNull()
     expect(screen.getByText(/Plug the iPhone into Test Mac by USB once and tap Trust/)).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Connect the iPhone on Test Mac' }))

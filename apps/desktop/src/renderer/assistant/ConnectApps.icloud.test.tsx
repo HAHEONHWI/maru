@@ -47,14 +47,29 @@ async function openICloud() {
 }
 
 describe('Connect apps, iCloud on a Mac', () => {
-  it('makes This Mac the first and chosen way, with one button and no password', async () => {
+  it('preselects This Mac with one button, no password, and the rest folded', async () => {
     const { connects } = mount()
     await openICloud()
-    const ways = await screen.findByRole('radiogroup', { name: 'How to connect' })
-    const radios = within(ways).getAllByRole('radio')
-    expect(radios.map((item) => item.textContent)).toEqual(['This Mac', 'App-specific password'])
-    expect(radios[0]?.getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    expect(screen.getByText('iCloud Mail, Calendar, Reminders, and Contacts.')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Use an app-specific password instead' }),
+    ).toBeTruthy()
     expect(screen.queryByLabelText('App-specific password', { selector: 'input' })).toBeNull()
+    const includes = screen.getByRole('region', { name: 'Includes' })
+    const shown = within(includes).getByRole('button', { name: /^Includes/ })
+    expect(shown.getAttribute('aria-expanded')).toBe('false')
+    expect(shown.textContent).toContain('Mail, Calendar, Reminders, Contacts')
+    expect(within(includes).queryByRole('listitem')).toBeNull()
+    const information = screen.getByRole('region', { name: 'Information' })
+    expect(within(information).getByRole('button').getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/search Contacts\.$/)).toBeNull()
+    fireEvent.click(shown)
+    expect(
+      within(includes)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent?.trim()),
+    ).toEqual(['Mail', 'Calendar', 'Reminders', 'Contacts'])
     fireEvent.click(screen.getByRole('button', { name: 'Allow iCloud on Test Mac' }))
     await waitFor(() => expect(connects).toHaveLength(1))
     expect(connects[0]).toEqual({
@@ -70,11 +85,18 @@ describe('Connect apps, iCloud on a Mac', () => {
     )
   })
 
-  it('keeps the app-specific password as the second way, which works when the Mac is off', async () => {
+  it('keeps the app-specific password as the other way, with its help folded by the field', async () => {
     const { connects } = mount()
     await openICloud()
-    fireEvent.click(await screen.findByRole('radio', { name: 'App-specific password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use an app-specific password instead' }))
     expect(screen.getByText('Works when the Mac is off.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Use this Mac instead' })).toBeTruthy()
+    expect(screen.queryByText(/App-Specific Passwords, and make one/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'How do I get this?' }))
+    expect(screen.getByText(/open Sign-In and Security, then App-Specific Passwords/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'appleid.apple.com' }).getAttribute('href')).toBe(
+      'https://appleid.apple.com',
+    )
     fireEvent.change(screen.getByLabelText('Apple ID email'), {
       target: { value: 'test@example.com' },
     })
@@ -92,8 +114,12 @@ describe('Connect apps, iCloud on a Mac', () => {
     mount()
     await openICloud()
     expect(await screen.findByLabelText('Apple ID email')).toBeTruthy()
-    expect(screen.queryByRole('radiogroup', { name: 'How to connect' })).toBeNull()
+    expect(
+      screen.queryByRole('button', { name: 'Use an app-specific password instead' }),
+    ).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Use this Mac instead' })).toBeNull()
     expect(screen.queryByText('Works when the Mac is off.')).toBeNull()
+    expect(screen.getByRole('button', { name: 'How do I get this?' })).toBeTruthy()
   })
 
   it('folds permissions by part and moves every tool of one effect in a part at once', async () => {
@@ -103,6 +129,11 @@ describe('Connect apps, iCloud on a Mac', () => {
     const permissions = await screen.findByRole('region', { name: 'Permissions' })
     const toggle = within(permissions).getByRole('button', { name: /^Permissions/ })
     expect(toggle.textContent).toContain('10 Read, 9 Write, 1 Send, 3 Irreversible')
+    for (const name of ['Permissions', 'Includes', 'Information']) {
+      const section = screen.getByRole('region', { name })
+      expect(within(section).getAllByRole('button')[0]?.getAttribute('aria-expanded')).toBe('false')
+    }
+    expect(screen.queryByText(/through macOS, with no password/)).toBeNull()
     fireEvent.click(toggle)
     const parts = within(permissions)
       .getAllByRole('button')
