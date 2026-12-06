@@ -64,6 +64,7 @@ import { attachRecall } from "../memory/attach.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary, WORKER_TURN_NOTE } from "./context.js";
 import { quietAnswer } from "./quiet-answer.js";
+import { estimateTokens } from "./tokens.js";
 import { STEP_LIMIT_NOTE } from "./step-limit.js";
 import { writeTurnNotice } from "./notice.js";
 import {
@@ -1848,7 +1849,7 @@ function compactionRequest(
     ...(host.loadProvider === undefined ? {} : { loadProvider: host.loadProvider }),
     signal,
     reason,
-    extraChars: (systemFor(host, active.botId, lines) ?? "").length,
+    extraTokens: estimateTokens(systemFor(host, active.botId, lines) ?? ""),
     onFolded: (fold) => {
       inBackground(proposeFromHistory(host, active.botId, fold));
     },

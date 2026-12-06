@@ -64,6 +64,50 @@ describe("compaction", () => {
     });
   });
 
+  it("counts Korean text as one token per character, and English text as before", async () => {
+    for (const [text, folds] of [
+      ["가".repeat(1_800), 1],
+      ["h".repeat(1_800), 0],
+    ] as const) {
+      const db = open();
+      const { conversationId } = seedOne(db);
+      db.prepare(
+        `INSERT INTO models (account_id, model_id, name, effort_levels, context_size, fetched_at)
+         VALUES ('acct-1', 'model-a', 'Model A', '[]', 2000, ?)`,
+      ).run(NOW);
+      insertMessage(db, {
+        id: "old-long",
+        conversationId,
+        kind: "user",
+        authorBotId: null,
+        turnId: null,
+        text,
+        data: {},
+        createdAt: NOW,
+        unread: false,
+      });
+      const requests: ModelRequest[] = [];
+      const summaries = { n: 0 };
+      const provider: Provider = {
+        wire: "messages",
+        models: () => Promise.resolve({ models: [], builtIn: false }),
+        stream: (request) => {
+          requests.push(request);
+          if (!isSummary(request)) return answer("pong");
+          summaries.n += 1;
+          return summaryAnswer();
+        },
+        classify: () => failure("network", "stop", "failed"),
+      };
+      const sent = sendConversation(makeHost(db, provider), { conversation: conversationId, id: "msg-1", text: ASK });
+      await settle(db, sent.turn);
+      expect(summaries.n).toBe(folds);
+      const chat = requests.find((request) => !isSummary(request));
+      expect((chat?.system ?? "").includes(SUMMARY)).toBe(folds === 1);
+      expect(chat?.messages.length).toBe(folds === 1 ? 1 : 2);
+    }
+  });
+
   it("compacts once after context too long and retries the same model", async () => {
     const db = open();
     const { conversationId } = seedOne(db);

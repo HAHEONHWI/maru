@@ -13,7 +13,8 @@ import {
 } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { redactStoredText } from "../tools/redact.js";
-import { toContents } from "./context.js";
+import { earlierResult, toContents } from "./context.js";
+import { estimateTokens } from "./tokens.js";
 
 const WINDOW_FRACTION = 0.85;
 const SUMMARY_RESERVE_TOKENS = 256;
@@ -46,7 +47,7 @@ export interface CompactRequest {
   readonly loadProvider?: AccountLoader;
   readonly signal: AbortSignal;
   readonly reason: "near-window" | "too-long";
-  readonly extraChars: number;
+  readonly extraTokens: number;
   readonly effort?: string | null;
   readonly onFolded?: (fold: readonly StoredMessage[]) => void;
 }
@@ -72,10 +73,10 @@ export async function compactTurn(request: CompactRequest): Promise<boolean> {
   const window = contextWindow(request.db, request.account, request.model);
   if (request.reason === "near-window") {
     if (window === null) return false;
-    const used = tokens(countedChars(request.extraChars, stored.text, live));
+    const used = countedTokens(request.extraTokens, stored.text, live, request.turnId);
     if (used < window * WINDOW_FRACTION) return false;
   }
-  const fold = rowsToFold(request.reason, live, request.turnId, window, request.extraChars + stored.text.length);
+  const fold = rowsToFold(request.reason, live, request.turnId, window, request.extraTokens + estimateTokens(stored.text));
   if (fold.length === 0) return false;
   if (isAborted(request.signal)) throw new Cancelled();
   const summary = await summarize(request, stored.text, fold);
@@ -166,22 +167,22 @@ function rowsToFold(
   live: readonly StoredMessage[],
   turnId: string,
   window: number | null,
-  prefixChars: number,
+  prefixTokens: number,
 ): StoredMessage[] {
   const open = live.filter((row) => row.message.turn !== turnId);
   if (reason === "too-long") return open;
   if (window === null) return [];
-  let protectedChars = 0;
+  let protectedTokens = 0;
   for (const row of live) {
-    if (row.message.turn === turnId) protectedChars += textChars(row);
+    if (row.message.turn === turnId) protectedTokens += rowTokens(row, turnId);
   }
-  const budget = Math.floor(window * WINDOW_FRACTION) - SUMMARY_RESERVE_TOKENS - tokens(prefixChars + protectedChars);
+  const budget = Math.floor(window * WINDOW_FRACTION) - SUMMARY_RESERVE_TOKENS - prefixTokens - protectedTokens;
   let used = 0;
   let kept = 0;
   for (let index = open.length - 1; index >= 0; index -= 1) {
     const row = open[index];
     if (row === undefined) break;
-    const next = used + tokens(textChars(row));
+    const next = used + rowTokens(row, turnId);
     if (next > budget) break;
     used = next;
     kept += 1;
@@ -222,33 +223,35 @@ function contextWindow(db: DatabaseSync, account: string, model: string): number
   return integerOrNull(row, "context_size");
 }
 
-function countedChars(extraChars: number, summary: string, rows: readonly StoredMessage[]): number {
-  let chars = extraChars + summary.length;
-  for (const row of rows) chars += textChars(row);
-  return chars;
+function countedTokens(extraTokens: number, summary: string, rows: readonly StoredMessage[], turnId: string): number {
+  let total = extraTokens + estimateTokens(summary);
+  for (const row of rows) total += rowTokens(row, turnId);
+  return total;
 }
 
-function textChars(row: StoredMessage): number {
+function rowTokens(row: StoredMessage, turnId: string): number {
   const message = row.message;
   switch (message.kind) {
     case "user":
-      return message.text.length + (row.recall?.length ?? 0);
+      return estimateTokens(message.text) + estimateTokens(row.recall ?? "") + estimateTokens(row.reactions ?? "");
     case "assistant":
     case "event":
     case "card":
     case "connect":
-      return message.text.length;
-    case "step":
-      return message.summary.length + (row.step?.narration?.length ?? 0) + (row.step?.result?.length ?? 0);
+      return estimateTokens(message.text);
+    case "step": {
+      const result = row.step?.result ?? "";
+      return (
+        estimateTokens(message.summary) +
+        estimateTokens(row.step?.narration ?? "") +
+        estimateTokens(message.turn === turnId ? result : earlierResult(result))
+      );
+    }
     default: {
       const unreachable: never = message;
       throw new Error(`unhandled message ${JSON.stringify(unreachable)}`);
     }
   }
-}
-
-function tokens(chars: number): number {
-  return Math.ceil(chars / 4);
 }
 
 function isAborted(signal: AbortSignal): boolean {
