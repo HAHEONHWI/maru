@@ -1477,7 +1477,16 @@ describe('Workers in a team chat', () => {
       scout: [scoutRunning],
     })
 
-    render(<AssistantApp api={teamAssistant} workers={workers.api} />)
+    render(
+      <AssistantApp
+        api={teamAssistant}
+        workers={workers.api}
+        platform="darwin"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+      />,
+    )
     await screen.findByText('Chief 1:1 chat.')
 
     const sidebar = screen.getByRole('navigation', { name: 'Bots' })
