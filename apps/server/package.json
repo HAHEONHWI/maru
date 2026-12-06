@@ -26,6 +26,7 @@
     "typecheck": "bun check -p tsconfig.json",
     "lint": "oxlint --config .oxlintrc.json .",
     "test": "vitest run",
+    "eval:memory": "vitest run src/memory/eval",
     "build": "tsc -p tsconfig.build.json",
     "bench": "node bench/run.mjs",
     "bench:seed": "node bench/seed.mjs",
