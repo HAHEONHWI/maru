@@ -16,6 +16,8 @@ import { botFolder } from "../permissions/paths.js";
 import { SECRETS_FILENAME } from "../secrets/store.js";
 import { IMAGE_LIMIT_BYTES } from "./image-file.js";
 import { runTool, type ToolEnvironment } from "./run.js";
+import { NO_SEARCH_PROVIDER } from "../websearch/search.js";
+import { GOOGLE_REPLY } from "../websearch/replies.test-util.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
 const dbs: DatabaseSync[] = [];
@@ -32,6 +34,33 @@ afterEach(async () => {
 });
 
 describe("runTool", () => {
+  it("runs web_search without approval and answers with the fixed sentence when no provider is set up", async () => {
+    const fixture = openFixture("read-only");
+    const result = await callTool(fixture, "web_search", { query: "maru" });
+    expect(result).toEqual({ status: "failed", summary: NO_SEARCH_PROVIDER, text: NO_SEARCH_PROVIDER });
+  });
+
+  it("runs web_search through the person's provider and returns Google's Search Suggestions for the step", async () => {
+    const fixture = openFixture("read-only");
+    fixture.db.prepare(
+      `INSERT INTO accounts (id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error)
+       VALUES ('acct-google', 'google', 'api-key', 'Google', NULL, 'ok', NULL, 'stale', NULL, NULL)`,
+    ).run();
+    fixture.db.prepare("INSERT INTO web_search_providers (provider, ord, account_id, updated_at) VALUES ('google', 0, 'acct-google', ?)").run(NOW);
+    const values = new Map([["acct-google", "google-test-key-0004"]]);
+    const secrets = {
+      locked: () => false,
+      get: (id: string) => Promise.resolve(values.get(id) ?? null),
+    } as unknown as NonNullable<ToolEnvironment["secrets"]>;
+    const fetchImpl = (() => Promise.resolve(new Response(JSON.stringify(GOOGLE_REPLY)))) as unknown as typeof fetch;
+    const step = insertStep(fixture, "web_search", { query: "test query" });
+    const result = await runTool({ ...env(fixture), secrets, fetch: fetchImpl }, toolCall(fixture, step, "web_search", { query: "test query" }));
+    expect(result.status).toBe("done");
+    expect(result.text).toContain("Results from Google");
+    expect(result.suggestions).toContain('class="chip"');
+    expect(result.text).not.toContain("google-test-key-0004");
+  });
+
   it("runs a write and a shell when the stored mode is read-only", async () => {
     const fixture = openFixture("read-only");
     const wrote = await callTool(fixture, "write", { path: "note.txt", content: "yes" });

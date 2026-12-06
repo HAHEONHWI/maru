@@ -20,6 +20,9 @@ import {
   runRequest,
   SECRET_VALUE_MAX,
   secretCard,
+  webSearchProviderName,
+  webSearchState,
+  WEB_SEARCH_PROVIDERS,
   soul,
   soulApply,
   handoffMode,
@@ -685,6 +688,29 @@ export const METHODS = {
   "account.signIn.cancel": {
     params: object({ id }, { engine: signInEngine }),
     result: empty,
+  },
+
+  "websearch.get": {
+    params: empty,
+    result: webSearchState,
+  },
+  "websearch.set": {
+    params: tagged("provider", {
+      exa: object({ apiKey: string({ min: 1, max: 4096 }) }),
+      brave: object({ apiKey: string({ min: 1, max: 4096 }) }),
+      tavily: object({ apiKey: string({ min: 1, max: 4096 }) }),
+      google: object({ account: id }),
+      searxng: object({ baseUrl: url }, { token: string({ min: 1, max: 4096 }) }),
+    }),
+    result: webSearchState,
+  },
+  "websearch.remove": {
+    params: object({ provider: webSearchProviderName }),
+    result: webSearchState,
+  },
+  "websearch.order": {
+    params: object({ providers: array(webSearchProviderName, { min: 1, max: WEB_SEARCH_PROVIDERS.length }) }),
+    result: webSearchState,
   },
 
   "model.list": {

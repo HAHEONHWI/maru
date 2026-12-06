@@ -243,6 +243,38 @@ describe("secret card", () => {
     expect(world.outputs.join("\n")).toMatch(/PATH is reserved/);
   });
 
+  it("stores a web search key from account:exa/<id> only after one search, and keeps check off the card", async () => {
+    const refusedWorld = await boot(
+      ["--secret", "Exa API key", "--to", "account:exa/exa", "--check", "exa-key", "To search the web"],
+      undefined,
+      false,
+      refusingFetch(),
+    );
+    const refusedCard = await askedCard(refusedWorld);
+    expect(refusedCard.secret?.target).toBe("account:exa/exa");
+    expect(refusedCard.secret?.check).toBeUndefined();
+    const refused = await refusedWorld.a.call("secret.answer", { by: "save", message: refusedCard.id, key: randomUUID(), value: CANARY });
+    expect(refused.ok ? "" : refused.error.message).toMatch(/exa check failed: the key was refused \(HTTP 401\)\. Nothing was saved\./);
+    expect(JSON.stringify(refused)).not.toContain(CANARY);
+    expect(await refusedWorld.daemon.secrets.get("websearch:exa")).toBeNull();
+
+    const world = await boot(["--secret", "Exa API key", "--to", "account:exa/exa", "To search the web"], undefined, false, acceptingFetch());
+    const card = await askedCard(world);
+    const saved = ok<"secret.answer">(await world.a.call("secret.answer", { by: "save", message: card.id, key: randomUUID(), value: CANARY }));
+    expect(saved.outcome).toEqual({ by: "saved", last4: "cret" });
+    expect(await world.daemon.secrets.get("websearch:exa")).toBe(CANARY);
+    const state = ok<"websearch.get">(await world.a.call("websearch.get", {}));
+    expect(state.providers).toMatchObject([{ provider: "exa", ready: true, last4: "cret" }]);
+    expect(dumpDatabase(world.db)).not.toContain(CANARY);
+    expect(filesContaining(world.dataDir, CANARY)).toEqual([]);
+  });
+
+  it("refuses a check kind that does not match a web search target", async () => {
+    const world = await boot(["--secret", "Exa API key", "--to", "account:exa/exa", "--check", "brave-key", "To search the web"]);
+    await untilTurns(world.db, 1);
+    expect(world.outputs.join("\n")).toMatch(/account:exa\/exa is checked with --check exa-key/);
+  });
+
   it("checks the key before saving and shows the error on the card", async () => {
     const world = await boot(
       ["--secret", "Anthropic API key", "--to", "account:anthropic/acct-2", "--check", "anthropic-key", "To answer with Claude"],

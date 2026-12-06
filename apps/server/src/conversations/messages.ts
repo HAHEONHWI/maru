@@ -24,6 +24,7 @@ import {
   type Message,
   type Schema,
   type Turn,
+  WEB_SEARCH_SUGGESTIONS_MAX,
 } from "@chaeyn/maru-protocol";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
@@ -60,6 +61,7 @@ export interface StepData {
   readonly output?: readonly unknown[];
   readonly result?: string;
   readonly worker?: string;
+  readonly suggestions?: string;
 }
 
 export interface StoredMessage {
@@ -317,6 +319,7 @@ function toMessage(row: Row): Message {
         narration: step.narration,
         ...(step.worker === undefined ? {} : { worker: step.worker }),
         ...stepFields(step),
+        ...(step.suggestions === undefined ? {} : { suggestions: { html: step.suggestions } }),
       };
       break;
     }
@@ -417,6 +420,7 @@ function stepData(data: Readonly<Record<string, unknown>>): StepData {
   const output = arrayOrNull(data["output"]);
   const result = data["result"];
   const worker = stringOrNull(data["worker"]);
+  const suggestions = stringOrNull(data["suggestions"]);
   return {
     tool: stringField(data, "tool", "tool"),
     status: stepStatus,
@@ -429,6 +433,7 @@ function stepData(data: Readonly<Record<string, unknown>>): StepData {
     ...(output === null ? {} : { output }),
     ...(typeof result === "string" ? { result } : {}),
     ...(worker === null ? {} : { worker }),
+    ...(suggestions === null || suggestions.length === 0 || suggestions.length > WEB_SEARCH_SUGGESTIONS_MAX ? {} : { suggestions }),
   };
 }
 

@@ -81,6 +81,7 @@ import {
 } from "../loop/engine.js";
 import { noteAccountAdded, refreshModels } from "../models/refresh.js";
 import { answerSecret } from "../conversations/secret-card.js";
+import { orderWebSearch, readWebSearch, removeWebSearch, setWebSearch } from "../websearch/store.js";
 import { listModelAccounts } from "../models/store.js";
 import { Cancelled, safeMessage, type FetchLike } from "../providers/index.js";
 import { closeAgentConversations } from "../providers/agent/index.js";
@@ -396,6 +397,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "account.signIn.wait": (services, _caller, params) => signInWait(services, params),
   "account.signIn.key": (services, _caller, params) => signInWithKey(services, params),
   "account.signIn.cancel": (services, _caller, params) => signInCancel(services, params),
+  "websearch.get": ({ db, now }) => readWebSearch(db, now()),
+  "websearch.set": (services, _caller, params) => setWebSearch(services, params),
+  "websearch.remove": (services, _caller, params) => removeWebSearch(services, params.provider),
+  "websearch.order": ({ db, now }, _caller, params) => orderWebSearch(db, params.providers, now()),
   "model.list": ({ db, now }, _caller, params) => {
     const at = now();
     return atSeq(db, () => listModelAccounts(db, at, params.account));

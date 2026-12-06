@@ -37,7 +37,7 @@ secret: {
   label: string               // 1 to 80 characters
   reason: string              // 1 to 200 characters, one line
   target: string              // account:…, connector:…, device:…, or env:…, at most 300 characters
-  check?: "anthropic-key" | "openai-key" | "google-key" | "xai-key" | "openrouter-key"
+  check?: "anthropic-key" | "openai-key" | "google-key" | "xai-key" | "openrouter-key" | "exa-key" | "brave-key" | "tavily-key"
   expiresAt: string           // ten minutes after posting, like an approval
   outcome?: { by: "saved"; last4: string } | { by: "cancelled" } | { by: "expired" }
 }
@@ -59,6 +59,7 @@ Stored in account:anthropic/work
 | --- | --- |
 | `account:<id>` | Replaces the sealed key of that API key account |
 | `account:<provider>/<id>` | Adds an API key account with that provider, labelled with the card's label, or replaces the key when it exists. `openai-compatible` needs a base URL, so it is refused |
+| `account:exa/<id>`, `account:brave/<id>`, `account:tavily/<id>` | Stores that web search provider's key ([spec 0060](0060-web-search.md)), not a model account. The id is ignored: one key per provider. The key is always tested with one search first, and the card does not store `check`, so an app built before these kinds still reads the card |
 | `connector:<connector>/<label>:<field>` | Seals that secret field of the connection with that label and keeps its other fields. When no such connection exists and the field is the connector's only secret field, it adds the connection |
 | `device:<device>:<path>` | Writes the value to that file on the device with mode 0600. `<device>` is a device id or a unique name, and `primary` is the primary. `<path>` starts with `~/` or `/`, has no `..` part, names a file, and must be inside the home folder of the account that runs Maru on that device. Its folder must exist. Nothing else is created |
 | `env:<NAME>` | Seals an env setting and binds it to the asking bot, so that bot's Workers can name it with `--env` (ADR [0022](../adr/0022-sealed-env-settings.md)) |
@@ -75,7 +76,7 @@ The bot's next turn is told `Saved: <label> is stored in device:<device>:<path>.
 
 #### Checks
 
-`--check <kind>` names what the value must be. The kinds are `anthropic-key`, `openai-key`, `google-key`, `xai-key`, and `openrouter-key`. On Save, before anything is written, the server lists the provider's models with the value, the same call `account.test` makes for a stored key. A refusal keeps the card open and shows `<kind> check failed: <provider message>. Nothing was saved.`, with the value replaced by `••••` if the provider echoed it. A network failure shows the same way, and the person can press Save again. A check is independent of the target, so a CLI that reads an Anthropic key from a file on a device is checked too.
+`--check <kind>` names what the value must be. The kinds are `anthropic-key`, `openai-key`, `google-key`, `xai-key`, and `openrouter-key`, plus `exa-key`, `brave-key`, and `tavily-key`, which run one search with the value instead. A web search target takes only its own kind. On Save, before anything is written, the server lists the provider's models with the value, the same call `account.test` makes for a stored key. A refusal keeps the card open and shows `<kind> check failed: <provider message>. Nothing was saved.`, with the value replaced by `••••` if the provider echoed it. A network failure shows the same way, and the person can press Save again. A check is independent of the target, so a CLI that reads an Anthropic key from a file on a device is checked too.
 
 The server checks the target when the card is posted and again on Save, so a bot learns at once that a target is wrong, and a card whose target went away fails on Save with an error the person sees on the card.
 

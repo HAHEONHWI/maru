@@ -21,7 +21,9 @@ export const ASK_USAGE = `  ask --option <label>[=<description>] --option … <q
                                        connector:<connector>/<label>:<field>, device:<device>:<path>,
                                        env:<NAME>) and never shown to you. --check validates the
                                        value before saving: anthropic-key, openai-key, google-key,
-                                       xai-key, openrouter-key
+                                       xai-key, openrouter-key; a web search key
+                                       (account:exa/exa, account:brave/brave, account:tavily/tavily)
+                                       is always checked: exa-key, brave-key, tavily-key
 `;
 
 export type AskArgs = ChoiceRequest | RunRequest | SecretRequest;

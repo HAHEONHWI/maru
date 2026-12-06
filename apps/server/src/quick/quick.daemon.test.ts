@@ -107,7 +107,7 @@ describe("quick chat", () => {
     expect(system).not.toContain("maru worker start");
     expect(system).toContain("It is the only maru command that runs here.");
     const names = (request.tools ?? []).map((tool) => tool.name).sort();
-    expect(names).toEqual(["connector_call", "connector_search", "history", "read", "search", "shell"]);
+    expect(names).toEqual(["connector_call", "connector_search", "history", "read", "search", "shell", "web_search"]);
     const userLines = request.messages.filter((message) => message.role === "user").map((message) => ("text" in message ? message.text : ""));
     expect(userLines).toEqual(["What is open?"]);
     const mainRequest = await askMainCapture(world, "second main question");

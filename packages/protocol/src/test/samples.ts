@@ -14,6 +14,7 @@ import type {
   Conversation,
   Device,
   Machine,
+  WebSearchState,
   ClientPrefs,
   Hook,
   Message,
@@ -391,6 +392,14 @@ export const samplePrefs: ClientPrefs = {
   teams: [sampleGroup],
   groups: [sampleGroup],
   appearance: [{ bot: "bot-test", avatarId: "star", colorSlot: 3, displayName: "Ada" }],
+};
+
+export const sampleWebSearch: WebSearchState = {
+  providers: [
+    { provider: "exa", ready: true, month: 12, today: 2, free: 2500, dailyCap: null, last4: "abcd" },
+    { provider: "google", ready: true, month: 3, today: 1, free: 5000, dailyCap: 1500, account: "acct-key" },
+    { provider: "searxng", ready: true, month: 0, today: 0, free: null, dailyCap: null, baseUrl: "https://search.example.com" },
+  ],
 };
 
 export const sampleMachine: Machine = {
@@ -1283,6 +1292,18 @@ export const METHOD_SAMPLES: MethodSamples = {
   "account.signIn.cancel": { params: [{ id: "acct-claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "auggie" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }, { id: "dev-primary", engine: "cursor" }], result: [{}] },
   "model.list": { params: [{}, { account: "acct-key" }], result: [{ accounts: sampleModelLists }] },
   "model.refresh": { params: [{ key: "k-14" }, { key: "k-15", account: "acct-key" }], result: [{}] },
+  "websearch.get": { params: [{}], result: [sampleWebSearch, { providers: [] }] },
+  "websearch.set": {
+    params: [
+      { provider: "exa", apiKey: "test-key" },
+      { provider: "google", account: "acct-key" },
+      { provider: "searxng", baseUrl: "https://search.example.com" },
+      { provider: "searxng", baseUrl: "http://127.0.0.1:8080", token: "test-token" },
+    ],
+    result: [sampleWebSearch],
+  },
+  "websearch.remove": { params: [{ provider: "brave" }], result: [sampleWebSearch] },
+  "websearch.order": { params: [{ providers: ["google", "exa"] }], result: [sampleWebSearch] },
   "skill.list": {
     params: [{}],
     result: [

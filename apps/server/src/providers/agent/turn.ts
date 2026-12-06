@@ -64,6 +64,7 @@ export async function runAgentTool(input: {
     status: outcome.status,
     summary: clipText(redactStoredText(outcome.summary)),
     result: clipText(redactStoredText(outcome.text)),
+    ...(outcome.suggestions === undefined ? {} : { suggestions: outcome.suggestions }),
   };
   withTransaction(input.host.db, () => {
     updateStep(input.host.db, messageId, stored);

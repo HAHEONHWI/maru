@@ -43,7 +43,7 @@ The server enforces this. The prompt only explains it.
 
 | Path | Closed by |
 |---|---|
-| Tools | A quick turn is offered `read`, `search`, `history`, `connector_search`, `connector_call`, `shell`. `tools/run.ts` refuses any other tool, a `connector_call` whose effect is not `read` (a tool of unknown effect counts as `write`), and a `shell` command that is not exactly `maru doc text <file>` (no shell syntax). The refusal is the fixed sentence "Quick chat is read-only. To change anything, continue in the main chat." and the step is `denied`. No approval card is created. |
+| Tools | A quick turn is offered `read`, `search`, `history`, `web_search`, `connector_search`, `connector_call`, `shell`. `tools/run.ts` refuses any other tool, a `connector_call` whose effect is not `read` (a tool of unknown effect counts as `write`), and a `shell` command that is not exactly `maru doc text <file>` (no shell syntax). The refusal is the fixed sentence "Quick chat is read-only. To change anything, continue in the main chat." and the step is `denied`. No approval card is created. |
 | `maru` from a turn | `gateBot` refuses every protocol method for a bot turn whose conversation is a quick chat. `maru soul set`, `maru later`, routines, hooks, Workers, `maru bot message`, and settings all arrive as protocol methods. |
 | SOUL proposals from compaction | `compactTurn` returns `false` for a quick conversation, so nothing is folded and `proposeFromHistory` never runs. |
 | `history` | In a quick chat it searches the bot's main conversation, read only. The messages of a quick chat are not in the FTS index (the `messages_fts_*` triggers skip them), so the main chat's `history` cannot return them. |

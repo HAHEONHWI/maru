@@ -28,7 +28,12 @@ export function postSecret(
   if (params.secret === undefined) throw new MethodError("invalid_params", "maru ask --secret needs a label, a target, and a reason");
   const request = params.secret;
   if (request.reason.includes("\n")) throw new MethodError("invalid_params", "the reason is one line");
-  assertSecretTarget(services.db, parseSecretTarget(request.target));
+  const target = parseSecretTarget(request.target);
+  assertSecretTarget(services.db, target);
+  if (target.kind === "search" && request.check !== undefined && request.check !== `${target.provider}-key`) {
+    throw new MethodError("invalid_params", `${request.target} is checked with --check ${target.provider}-key`);
+  }
+  const check = target.kind === "search" ? undefined : request.check;
   withTransaction(services.db, () => {
     const existing = services.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
@@ -43,7 +48,7 @@ export function postSecret(
       reason: request.reason,
       target: request.target,
       expiresAt: new Date(Date.parse(now) + APPROVAL_TTL_MS).toISOString(),
-      ...(request.check === undefined ? {} : { check: request.check }),
+      ...(check === undefined ? {} : { check }),
     };
     insertMessage(services.db, {
       id: params.id,

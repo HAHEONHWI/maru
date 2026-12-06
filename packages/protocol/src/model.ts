@@ -342,7 +342,16 @@ export const envSettingName = string({
   message: "must be an upper-case environment variable name such as GH_TOKEN",
 });
 
-export const SECRET_CHECKS = ["anthropic-key", "openai-key", "google-key", "xai-key", "openrouter-key"] as const;
+export const SECRET_CHECKS = [
+  "anthropic-key",
+  "openai-key",
+  "google-key",
+  "xai-key",
+  "openrouter-key",
+  "exa-key",
+  "brave-key",
+  "tavily-key",
+] as const;
 export type SecretCheck = (typeof SECRET_CHECKS)[number];
 const secretCheckKind = oneOf(SECRET_CHECKS);
 
@@ -364,6 +373,32 @@ export const secretRequest = object(
   { check: secretCheckKind },
 );
 export type SecretRequest = Infer<typeof secretRequest>;
+
+export const WEB_SEARCH_PROVIDERS = ["exa", "brave", "tavily", "google", "searxng"] as const;
+export type WebSearchProviderName = (typeof WEB_SEARCH_PROVIDERS)[number];
+export const WEB_SEARCH_KEY_PROVIDERS = ["exa", "brave", "tavily"] as const;
+export type WebSearchKeyProvider = (typeof WEB_SEARCH_KEY_PROVIDERS)[number];
+export const webSearchProviderName = oneOf(WEB_SEARCH_PROVIDERS);
+
+export const webSearchProvider = object(
+  {
+    provider: webSearchProviderName,
+    ready: boolean,
+    month: count,
+    today: count,
+    free: nullable(count),
+    dailyCap: nullable(count),
+  },
+  { last4: string({ min: 0, max: 4 }), baseUrl: url, account: id },
+);
+export type WebSearchProvider = Infer<typeof webSearchProvider>;
+
+export const webSearchState = object({ providers: array(webSearchProvider, { max: WEB_SEARCH_PROVIDERS.length }) });
+export type WebSearchState = Infer<typeof webSearchState>;
+
+export const WEB_SEARCH_SUGGESTIONS_MAX = 65_536;
+export const webSearchSuggestions = object({ html: string({ min: 1, max: WEB_SEARCH_SUGGESTIONS_MAX }) });
+export type WebSearchSuggestions = Infer<typeof webSearchSuggestions>;
 
 export const exchange = object({
   id,
@@ -456,7 +491,7 @@ export const message = tagged("kind", {
       summary: text,
       narration: nullable(text),
     },
-    { worker: id, exchange, arguments: text, result: text },
+    { worker: id, exchange, arguments: text, result: text, suggestions: webSearchSuggestions },
   ),
   event: object({ ...messageCommon, type: label, text }, { exchange, handoff: handoffBrief, forUser: boolean, soul: soulEvent, route: handoffRoute }),
   card: object(

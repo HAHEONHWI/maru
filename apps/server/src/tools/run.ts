@@ -40,6 +40,7 @@ import { IMAGE_LIMIT_BYTES, imageContent, imageMediaType, imagePayload, sizeText
 import { searchHistory } from "./history.js";
 import { historyConversation, isQuickConversation, QUICK_REFUSAL, quickToolRefused } from "../quick/context.js";
 import { redactStoredText } from "./redact.js";
+import { runWebSearch } from "../websearch/search.js";
 
 const TEXT_LIMIT = 40_000;
 const SUMMARY_LIMIT = 200;
@@ -80,6 +81,7 @@ export type ToolAssessment =
 
 type Classified =
   | { readonly kind: "stored"; readonly outcome: ToolOutcome }
+  | { readonly kind: "web"; readonly args: Record<string, unknown> }
   | {
       readonly kind: "connector";
       readonly name: "connector_search" | "connector_call";
@@ -115,7 +117,7 @@ export async function assessInstalled(call: StoredToolCall): Promise<ToolAssessm
   const env = installedEnv;
   if (installedRunner === null || env === null || !runnerIs(installedRunner)) return null;
   const classified = await classify(env, call);
-  if (classified.kind === "stored") return { kind: "stored" };
+  if (classified.kind === "stored" || classified.kind === "web") return { kind: "stored" };
   if (classified.kind === "connector") {
     if (classified.decision === null) return { kind: "stored" };
     const tool = call.name.length > 0 ? call.name.slice(0, 200) : "connector_call";
@@ -158,6 +160,7 @@ export async function runTool(env: ToolEnvironment, call: StoredToolCall): Promi
 async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<ToolOutcome> {
   const classified = await classify(env, call);
   if (classified.kind === "stored") return classified.outcome;
+  if (classified.kind === "web") return runWebSearch(env, classified.args, call.signal);
   if (classified.kind === "connector") {
     if (classified.decision !== null) {
       const askWaived = call.granted === true && classified.decision === "ask";
@@ -215,6 +218,7 @@ async function classify(env: ToolEnvironment, call: StoredToolCall): Promise<Cla
     return { kind: "connector", name: connector, args, decision: null, summary: "", detail: "", binding: null, draft: null };
   }
   if (connector === "connector_call") return classifyConnectorCall(env, call, args);
+  if (call.name === "web_search") return { kind: "web", args };
   const parsed = parseAction(call.name, args);
   if (!parsed.ok) return storedOutcomeOf(outcome("failed", parsed.message, parsed.message));
 

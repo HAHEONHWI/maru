@@ -19,6 +19,7 @@ const BOT_READS: ReadonlySet<string> = new Set([
   "terminal.open",
   "account.list",
   "model.list",
+  "websearch.get",
   "connector.list",
   "plugin.catalog",
   "settings.get",
