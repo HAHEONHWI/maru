@@ -7,6 +7,7 @@ import { readPluginRecord } from "../plugins/install.js";
 import { readProtocolMessage, readProtocolTurn } from "../conversations/messages.js";
 import { listQueue } from "../conversations/queue.js";
 import { readReaction } from "../conversations/reactions.js";
+import { teamOfSeat } from "../conversations/teams.js";
 import { newestSeq, type StoredEvent } from "../db/database.js";
 import { readApproval } from "../approvals/store.js";
 import { readRoutine } from "../routines/routines.js";
@@ -65,7 +66,7 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
       return { event: "bot", seq: event.seq, data };
     }
     case "conversation": {
-      const conversation = readConversation(db, ref);
+      const conversation = readConversation(db, teamOfSeat(db, ref) ?? ref);
       return conversation === null ? null : { event: "conversation", seq: event.seq, data: conversation };
     }
     case "device": {
@@ -193,7 +194,7 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
         data: {
           kind,
           bot: bot.id,
-          conversation: message.team?.conversation ?? conversation.id,
+          conversation: message.team?.conversation ?? teamOfSeat(db, conversation.id) ?? conversation.id,
           seq: message.seq,
           title: bot.name,
           text: line.length > 0 ? line : kind === "failed" ? "the turn failed" : "",

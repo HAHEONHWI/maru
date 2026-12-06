@@ -16,6 +16,7 @@ import {
   type Schema,
   type TaskTierName,
   type TeamMember,
+  type TeamSeat,
 } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, jsonOrNull, text, textOrNull, type Row } from "../db/rows.js";
@@ -34,7 +35,7 @@ const NEWEST_SHOWN = `FROM messages WHERE conversation_id = conversations.id AND
   ORDER BY seq DESC LIMIT 1`;
 
 const CONVERSATION_COLUMNS = `id, bot_id, kind, title, model_override, effort, permission_mode,
-  read_through_seq, unread_count,
+  read_through_seq, unread_count, team_id,
   (SELECT coalesce(max(seq), 0) FROM messages WHERE conversation_id = conversations.id) AS last_seq,
   (SELECT created_at ${NEWEST_SHOWN}) AS last_at,
   (SELECT substr(coalesce(text, ''), 1, 1000) ${NEWEST_SHOWN}) AS preview`;
@@ -49,12 +50,13 @@ export function listBots(db: DatabaseSync): { bots: Bot[]; conversations: Conver
   const rows = db
     .prepare(
       `SELECT ${CONVERSATION_COLUMNS} FROM conversations
-       WHERE bot_id IN (SELECT id FROM bots WHERE archived_at IS NULL) AND kind != 'quick'
+       WHERE bot_id IN (SELECT id FROM bots WHERE archived_at IS NULL) AND kind NOT IN ('quick', 'seat')
        ORDER BY created_at, id`,
     )
     .all();
   const members = teamMembers(db);
-  const conversations = rows.map((row) => toConversation(row, members.get(text(row, "id"))));
+  const seats = teamSeats(db);
+  const conversations = rows.map((row) => toConversation(row, members.get(text(row, "id")), seats.get(text(row, "id"))));
   return { bots, conversations };
 }
 
@@ -66,8 +68,10 @@ export function readBot(db: DatabaseSync, id: string): Bot | null {
 export function readConversation(db: DatabaseSync, id: string): Conversation | null {
   const row = db.prepare(`SELECT ${CONVERSATION_COLUMNS} FROM conversations WHERE id = ?`).get(id);
   if (row === undefined) return null;
-  const members = text(row, "kind") === "team" ? teamMembers(db, id).get(id) : undefined;
-  return toConversation(row, members);
+  const team = text(row, "kind") === "team";
+  const members = team ? teamMembers(db, id).get(id) : undefined;
+  const seats = team ? teamSeats(db, id).get(id) : undefined;
+  return toConversation(row, members, seats);
 }
 
 export function createBot(db: DatabaseSync, params: Params<"bot.create">, now: string): Bot {
@@ -351,9 +355,29 @@ function teamMembers(db: DatabaseSync, conversationId?: string): Map<string, Tea
   return members;
 }
 
-function toConversation(row: Row, members: readonly TeamMember[] | undefined): Conversation {
+const TEAM_SEAT_SQL = `SELECT conversations.team_id AS team_id, conversations.bot_id AS bot_id, conversations.id AS id
+  FROM conversations
+  JOIN bots ON bots.id = conversations.bot_id
+  WHERE conversations.kind = 'seat' AND bots.archived_at IS NULL`;
+
+function teamSeats(db: DatabaseSync, conversationId?: string): Map<string, TeamSeat[]> {
+  const rows =
+    conversationId === undefined
+      ? db.prepare(`${TEAM_SEAT_SQL} ORDER BY conversations.team_id, conversations.bot_id`).all()
+      : db.prepare(`${TEAM_SEAT_SQL} AND conversations.team_id = ? ORDER BY conversations.bot_id`).all(conversationId);
+  const seats = new Map<string, TeamSeat[]>();
+  for (const row of rows) {
+    const team = text(row, "team_id");
+    const list = seats.get(team) ?? [];
+    list.push({ bot: text(row, "bot_id"), conversation: text(row, "id") });
+    seats.set(team, list);
+  }
+  return seats;
+}
+
+function toConversation(row: Row, members: readonly TeamMember[] | undefined, seats?: readonly TeamSeat[]): Conversation {
   const kind = text(row, "kind");
-  if (kind !== "main" && kind !== "briefing" && kind !== "team" && kind !== "worker" && kind !== "quick") {
+  if (kind !== "main" && kind !== "briefing" && kind !== "team" && kind !== "worker" && kind !== "quick" && kind !== "seat") {
     throw new Error(`unknown conversation kind ${kind}`);
   }
   const model = jsonOrNull(row, "model_override");
@@ -371,8 +395,12 @@ function toConversation(row: Row, members: readonly TeamMember[] | undefined): C
     lastAt: textOrNull(row, "last_at"),
     preview: previewOf(textOrNull(row, "preview")),
   };
+  if (kind === "seat") {
+    const team = textOrNull(row, "team_id");
+    return team === null ? conversation : { ...conversation, team };
+  }
   if (kind !== "team") return conversation;
-  return { ...conversation, members: members ?? [] };
+  return { ...conversation, members: members ?? [], seats: [...(seats ?? [])] };
 }
 
 function previewOf(value: string | null): string | null {

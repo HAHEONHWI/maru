@@ -171,8 +171,9 @@ describe("migrate from an empty file", () => {
         { version: 57, name: "device_requests" },
         { version: 58, name: "turn_team" },
         { version: 59, name: "web_search" },
+        { version: 60, name: "team_seat" },
       ]);
-      expect(SCHEMA_VERSION).toBe(59);
+      expect(SCHEMA_VERSION).toBe(60);
       expect(tableNames(db).has("web_search_providers")).toBe(true);
       expect(columnNames(db, "devices")).toEqual(expect.arrayContaining(["update_target", "machine_id", "device_requests"]));
       expect(columnNames(db, "agents")).toContain("identity");
@@ -407,6 +408,7 @@ describe("migrate from an empty file", () => {
         { version: 57, name: "device_requests" },
         { version: 58, name: "turn_team" },
         { version: 59, name: "web_search" },
+        { version: 60, name: "team_seat" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -571,6 +573,7 @@ describe("migrate from an empty file", () => {
         { version: 57, name: "device_requests" },
         { version: 58, name: "turn_team" },
         { version: 59, name: "web_search" },
+        { version: 60, name: "team_seat" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -763,6 +766,58 @@ describe("migrate from an empty file", () => {
         db.prepare(
           "INSERT INTO messages (id, conversation_id, seq, kind, text, created_at) VALUES (?, ?, ?, 'user', ?, ?)",
         ).run("msg-3", "missing", 1, "nope", "2026-01-01T00:00:03.000Z");
+      }).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("moves team-tagged turns out of a member's main into its seat and leaves older rows", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 59),
+      );
+      const at = "2026-01-01T00:00:00.000Z";
+      for (const bot of ["lead", "ada"]) db.prepare("INSERT INTO bots (id, name, created_at) VALUES (?, ?, ?)").run(bot, bot, at);
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES ('conv-ada', 'ada', 'main', ?)").run(at);
+      db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES ('conv-team', 'lead', 'team', ?)").run(at);
+      db.prepare("UPDATE conversations SET context_summary = 'old summary', summarized_through_seq = 4 WHERE id = 'conv-ada'").run();
+      const tag = JSON.stringify({ conversation: "conv-team", post: "post-1" });
+      const turn = db.prepare("INSERT INTO turns (id, conversation_id, trigger, status, started_at, team) VALUES (?, ?, 'user', 'done', ?, ?)");
+      turn.run("turn-own", "conv-ada", at, null);
+      turn.run("turn-team", "conv-ada", at, tag);
+      const message = db.prepare(
+        "INSERT INTO messages (id, conversation_id, seq, kind, text, turn_id, created_at) VALUES (?, 'conv-ada', ?, ?, ?, ?, ?)",
+      );
+      message.run("msg-own", 1, "user", "hi", "turn-own", at);
+      message.run("msg-own-answer", 2, "assistant", "hello", "turn-own", at);
+      message.run("msg-team", 3, "user", "@ada check", "turn-team", at);
+      message.run("msg-team-answer", 4, "assistant", "checked", "turn-team", at);
+      message.run("msg-later", 5, "user", "back to us", null, at);
+      migrate(db);
+      expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+      const seat = db.prepare("SELECT id, bot_id, team_id FROM conversations WHERE kind = 'seat'").all();
+      expect(seat).toHaveLength(1);
+      expect(seat[0]).toMatchObject({ bot_id: "ada", team_id: "conv-team" });
+      const seatId = String(seat[0]?.["id"]);
+      const rows = (conversation: string) =>
+        db.prepare("SELECT id, seq FROM messages WHERE conversation_id = ? ORDER BY seq").all(conversation).map((row) => row["id"]);
+      expect(rows("conv-ada")).toEqual(["msg-own", "msg-own-answer", "msg-later"]);
+      expect(rows(seatId)).toEqual(["msg-team", "msg-team-answer"]);
+      expect(db.prepare("SELECT conversation_id FROM turns WHERE id = 'turn-team'").get()).toEqual({ conversation_id: seatId });
+      expect(db.prepare("SELECT conversation_id FROM turns WHERE id = 'turn-own'").get()).toEqual({ conversation_id: "conv-ada" });
+      expect(db.prepare("SELECT context_summary, summarized_through_seq FROM conversations WHERE id = 'conv-ada'").get()).toEqual({
+        context_summary: null,
+        summarized_through_seq: null,
+      });
+      expect(() => {
+        db.prepare("INSERT INTO conversations (id, bot_id, kind, team_id, created_at) VALUES ('seat-2', 'ada', 'seat', 'conv-team', ?)").run(at);
+      }).toThrow();
+      expect(() => {
+        db.prepare("INSERT INTO conversations (id, bot_id, kind, created_at) VALUES ('seat-3', 'lead', 'seat', ?)").run(at);
       }).toThrow();
     } finally {
       db.close();

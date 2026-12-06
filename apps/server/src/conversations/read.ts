@@ -19,7 +19,6 @@ SET unread_count = (
       messages.kind = 'assistant'
       AND json_extract(messages.data, '$.exchange.id') IS NOT NULL
     )
-    AND NOT EXISTS (SELECT 1 FROM turns WHERE turns.id = messages.turn_id AND turns.team IS NOT NULL)
 )
 WHERE id = ?
 RETURNING unread_count

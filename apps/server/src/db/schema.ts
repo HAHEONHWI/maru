@@ -2,7 +2,7 @@ const SHIPPED_MESSAGE_KINDS = ["user", "assistant", "step", "event", "card", "pr
 export const MESSAGE_KINDS = [...SHIPPED_MESSAGE_KINDS, "connect"] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
 
-export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker", "quick"] as const;
+export const CONVERSATION_KINDS = ["main", "briefing", "team", "worker", "quick", "seat"] as const;
 export type ConversationKind = (typeof CONVERSATION_KINDS)[number];
 
 export const PERMISSION_MODES = ["read-only", "guarded", "workspace", "full"] as const;
@@ -1277,6 +1277,123 @@ BEGIN
 END;
 `;
 
+const SEAT_PAIRS = `
+SELECT DISTINCT member.bot_id AS bot_id, json_extract(turns.team, '$.conversation') AS team_id
+FROM turns
+JOIN conversations AS member ON member.id = turns.conversation_id AND member.kind = 'main'
+JOIN conversations AS team ON team.id = json_extract(turns.team, '$.conversation') AND team.kind = 'team'
+WHERE turns.team IS NOT NULL`;
+
+const SEAT_OF_TURN = `
+SELECT seat.id FROM turns AS moved
+JOIN conversations AS member ON member.id = moved.conversation_id AND member.kind = 'main'
+JOIN conversations AS seat
+  ON seat.kind = 'seat' AND seat.bot_id = member.bot_id AND seat.team_id = json_extract(moved.team, '$.conversation')
+WHERE moved.team IS NOT NULL`;
+
+const TEAM_SEAT_SQL = `
+CREATE TABLE conversations_seat (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL REFERENCES bots (id),
+  kind TEXT NOT NULL CHECK (kind IN ('main', 'briefing', 'team', 'worker', 'quick', 'seat')),
+  title TEXT,
+  model_override TEXT,
+  effort TEXT,
+  permission_mode TEXT CHECK (
+    permission_mode IS NULL OR permission_mode IN ('read-only', 'guarded', 'workspace', 'full')
+  ),
+  context_summary TEXT,
+  summarized_through_seq INTEGER CHECK (
+    summarized_through_seq IS NULL OR summarized_through_seq > 0
+  ),
+  read_through_seq INTEGER NOT NULL DEFAULT 0 CHECK (read_through_seq >= 0),
+  unread_count INTEGER NOT NULL DEFAULT 0 CHECK (unread_count >= 0),
+  created_at TEXT NOT NULL,
+  team_id TEXT REFERENCES conversations (id),
+  CHECK ((kind = 'seat') = (team_id IS NOT NULL))
+);
+
+INSERT INTO conversations_seat (
+  id, bot_id, kind, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+)
+SELECT
+  id, bot_id, kind, title, model_override, effort, permission_mode,
+  context_summary, summarized_through_seq, read_through_seq, unread_count, created_at
+FROM conversations;
+
+DROP TRIGGER messages_fts_insert;
+DROP TRIGGER messages_fts_delete;
+DROP TRIGGER messages_fts_update;
+
+DROP TABLE conversations;
+ALTER TABLE conversations_seat RENAME TO conversations;
+
+CREATE UNIQUE INDEX conversations_one_main
+  ON conversations (bot_id)
+  WHERE kind = 'main';
+
+CREATE UNIQUE INDEX conversations_one_briefing
+  ON conversations (bot_id)
+  WHERE kind = 'briefing';
+
+CREATE UNIQUE INDEX conversations_one_quick
+  ON conversations (bot_id)
+  WHERE kind = 'quick';
+
+CREATE UNIQUE INDEX conversations_one_seat
+  ON conversations (team_id, bot_id)
+  WHERE kind = 'seat';
+
+CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages
+WHEN (SELECT kind FROM conversations WHERE id = new.conversation_id) IS NOT 'quick'
+BEGIN
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_delete AFTER DELETE ON messages
+WHEN (SELECT kind FROM conversations WHERE id = old.conversation_id) IS NOT 'quick'
+BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+END;
+
+CREATE TRIGGER messages_fts_update AFTER UPDATE OF text ON messages
+WHEN (SELECT kind FROM conversations WHERE id = new.conversation_id) IS NOT 'quick'
+BEGIN
+  INSERT INTO messages_fts (messages_fts, rowid, text)
+  VALUES ('delete', old.rowid, coalesce(old.text, ''));
+  INSERT INTO messages_fts (rowid, text)
+  VALUES (new.rowid, coalesce(new.text, ''));
+END;
+
+INSERT INTO conversations (id, bot_id, kind, team_id, created_at)
+SELECT
+  lower(
+    hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' ||
+    substr('89ab', 1 + abs(random() % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6))
+  ),
+  pairs.bot_id, 'seat', pairs.team_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+FROM (${SEAT_PAIRS}) AS pairs;
+
+UPDATE conversations
+SET context_summary = NULL, summarized_through_seq = NULL
+WHERE kind = 'main' AND summarized_through_seq IS NOT NULL AND EXISTS (
+  SELECT 1 FROM messages JOIN turns ON turns.id = messages.turn_id
+  WHERE messages.conversation_id = conversations.id AND turns.team IS NOT NULL
+    AND messages.seq <= conversations.summarized_through_seq
+);
+
+UPDATE messages
+SET conversation_id = (${SEAT_OF_TURN} AND moved.id = messages.turn_id)
+WHERE turn_id IS NOT NULL AND EXISTS (${SEAT_OF_TURN} AND moved.id = messages.turn_id);
+
+UPDATE turns
+SET conversation_id = (${SEAT_OF_TURN} AND moved.id = turns.id)
+WHERE team IS NOT NULL AND EXISTS (${SEAT_OF_TURN} AND moved.id = turns.id);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1583,6 +1700,12 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
     version: 59,
     name: "web_search",
     sql: WEB_SEARCH_SQL,
+  },
+  {
+    version: 60,
+    name: "team_seat",
+    sql: TEAM_SEAT_SQL,
+    foreignKeys: "off",
   },
 ];
 

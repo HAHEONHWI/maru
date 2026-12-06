@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 export function dropConversation(db: DatabaseSync, id: string): void {
+  const seats = db.prepare("SELECT id FROM conversations WHERE kind = 'seat' AND team_id = ?").all(id);
+  for (const seat of seats) dropConversation(db, String(seat["id"]));
   db.prepare("UPDATE messages SET replaced_by = NULL WHERE conversation_id = ?").run(id);
   db.prepare(
     "UPDATE messages SET replaced_by = NULL WHERE replaced_by IN (SELECT id FROM messages WHERE conversation_id = ?)",
