@@ -10,7 +10,7 @@ import type { AssistantState, AssistantStore } from './store'
 import type { OlderStatus } from './olderHistory'
 import { isAtTrueBottom, PANE_SHOWN_EVENT } from './stickToBottom'
 import { Thread, type ThreadItem } from './Thread'
-import type { MessageActions } from './thread-context'
+import type { MentionTarget, MessageActions } from './thread-context'
 import { buildTimeline } from './timeline'
 import { UiProvider } from './ui'
 
@@ -113,6 +113,8 @@ type ThreadTestOptions = {
   onLoadOlder?: () => void
   pinLatestReplyActions?: boolean
   compactWorkTrace?: boolean
+  actions?: MessageActions
+  onOpenMention?: (target: MentionTarget) => void
 }
 
 function renderThread(
@@ -135,6 +137,8 @@ function renderThread(
           onLoadOlder={extra.onLoadOlder}
           pinLatestReplyActions={extra.pinLatestReplyActions}
           compactWorkTrace={extra.compactWorkTrace}
+          actions={extra.actions ?? null}
+          onOpenMention={extra.onOpenMention}
         />
       </UiProvider>
     </AssistantContext.Provider>
@@ -389,6 +393,55 @@ describe('Thread streaming focus', () => {
     expect(document.activeElement).not.toBe(reply)
     expect(document.activeElement).not.toBe(live)
     expect(document.querySelector('.message:focus')).toBeNull()
+  })
+})
+
+describe('Thread team replies', () => {
+  it('quotes the member who wrote a team reply, not the leader', () => {
+    const reply = vi.fn()
+    const actions: MessageActions = {
+      senderName: () => 'Lead',
+      reply,
+      edit: vi.fn(),
+      regenerate: vi.fn(),
+      react: vi.fn(),
+      targets: { editable: null, regenerable: null },
+      reactions: {},
+    }
+    const answer: ThreadItem = {
+      kind: 'bubble',
+      key: 'a1',
+      message: message('a1', 'assistant', 'Next is the review.'),
+      delivery: { state: 'delivered' },
+      speakerAgentId: 'architect',
+    }
+    renderThread(
+      [answer],
+      [
+        { id: 'lead', name: 'Lead' },
+        { id: 'architect', name: 'Architect' },
+      ],
+      { actions },
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Reply/ }))
+    expect(reply).toHaveBeenCalledWith(expect.objectContaining({ id: 'a1' }), 'Architect')
+  })
+
+  it('shows one line for a team turn in a main chat that opens the team', () => {
+    const openMention = vi.fn()
+    const team = { conversation: 'desk', post: 'p1', turn: 'turn-1' }
+    renderThread(
+      [
+        {
+          kind: 'system-line',
+          key: 'team-answer:p1',
+          message: { ...message('team-answer:p1', 'system', ''), teamAnswer: team },
+        },
+      ],
+      { onOpenMention: openMention },
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Answered in team' }))
+    expect(openMention).toHaveBeenCalledWith({ kind: 'team', id: 'desk' })
   })
 })
 

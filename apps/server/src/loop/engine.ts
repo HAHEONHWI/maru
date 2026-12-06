@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Attempt, ChainEntry, Params, Result } from "@chaeyn/maru-protocol";
+import type { Attempt, ChainEntry, Params, Result, TeamTag } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
 import { providerAccountFor, renewRejectedChatGpt } from "../accounts/accounts.js";
 import { recordSpend } from "../accounts/spend.js";
@@ -24,7 +24,7 @@ import {
 import { cancelWaiting, isWaitingOnTerminal } from "../exec/registry.js";
 import { applyOnce, clearTurnRead, listQueue, noteQueueMoved, noteTurnRead, requireQueued } from "../conversations/queue.js";
 import { userReactionLines } from "../conversations/reactions.js";
-import { namedMembers, teamRoster } from "../conversations/teams.js";
+import { sendRoute } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { hookNameOf, hookTurnPrompt } from "../hooks/turn.js";
@@ -276,27 +276,32 @@ const KEY_LIMIT = 256;
 export function sendConversation(host: LoopHost, params: Params<"conversation.send">): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
     const conversation = requireConversation(host.db, params.conversation);
-    const destinations = sendDestinations(host.db, params.conversation, conversation.kind, params.text);
+    const route = sendRoute(host.db, params.conversation, conversation.kind, params.text, params.replyTo);
     const existing = host.db.prepare("SELECT conversation_id, turn_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
-      const first = destinations[0];
-      if (first === undefined || text(existing, "conversation_id") !== first) {
+      const home = route.kind === "team" ? route.team : route.conversationId;
+      if (text(existing, "conversation_id") !== home) {
         throw new MethodError("conflict", "that message id belongs to another conversation");
       }
-      const turnId = textOrNull(existing, "turn_id");
+      const turnId = route.kind === "team" ? firstTeamTurn(host.db, params.id) : textOrNull(existing, "turn_id");
       if (turnId === null) throw new MethodError("conflict", "this message has no turn");
       return { messageId: params.id, turnId, launches: [] as string[], interrupted: [] as string[], answered: [] as string[], fresh: false };
     }
+    const deliveries: Delivery[] =
+      route.kind === "team"
+        ? route.deliveries.map((delivery) => ({ ...delivery, messageId: randomUUID(), team: { conversation: route.team, post: params.id } }))
+        : [{ conversationId: route.conversationId, text: params.text, replyTo: params.replyTo, messageId: params.id, team: null }];
+    if (route.kind === "team") storeTeamPost(host, params, route.team, route.replyToMember);
     const interrupted: string[] = [];
     const launches: string[] = [];
     const answered: string[] = [];
     let first: { messageId: string; turnId: string } | undefined;
-    for (const [index, conversationId] of destinations.entries()) {
-      const stored = storeUserSend(host, params, conversationId, index === 0 ? params.id : randomUUID());
+    for (const delivery of deliveries) {
+      const stored = storeUserSend(host, params, delivery);
       interrupted.push(...stored.interrupted);
       launches.push(...stored.launches);
-      if (stored.answered) answered.push(conversationId);
-      if (first === undefined) first = { messageId: stored.messageId, turnId: stored.turnId };
+      if (stored.answered) answered.push(delivery.conversationId);
+      if (first === undefined) first = { messageId: route.kind === "team" ? params.id : stored.messageId, turnId: stored.turnId };
     }
     if (first === undefined) throw new MethodError("not_found", "no conversation for the named bot");
     return { messageId: first.messageId, turnId: first.turnId, launches, interrupted, answered, fresh: true };
@@ -342,18 +347,28 @@ export function withdrawTurn(host: LoopHost, turnId: string): void {
   controller.abort();
 }
 
+interface Delivery {
+  readonly conversationId: string;
+  readonly messageId: string;
+  readonly text: string;
+  readonly replyTo: string | undefined;
+  readonly team: TeamTag | null;
+}
+
 function storeUserSend(
   host: LoopHost,
   params: Params<"conversation.send">,
-  conversationId: string,
-  messageId: string,
+  delivery: Delivery,
 ): { messageId: string; turnId: string; launches: string[]; interrupted: string[]; answered: boolean } {
-  if (params.replyTo !== undefined) requireReplyTarget(host.db, conversationId, params.replyTo);
+  const { conversationId, messageId } = delivery;
+  const { replyTo: _replyTo, ...rest } = params;
+  const sent = { ...rest, text: delivery.text, ...(delivery.replyTo === undefined ? {} : { replyTo: delivery.replyTo }) };
+  if (sent.replyTo !== undefined) requireReplyTarget(host.db, conversationId, sent.replyTo);
   const interrupted = params.interrupt === true ? interruptActive(host, conversationId) : [];
   const turnId = randomUUID();
   const answered = hasActiveWorkTurn(host.db, conversationId) && isWaitingOnTerminal(host.db, conversationId);
   const queued = !answered && hasActiveWorkTurn(host.db, conversationId);
-  insertTurn(host, turnId, conversationId, "user", queued, null, null);
+  insertTurn(host, turnId, conversationId, "user", queued, null, null, delivery.team === null ? null : JSON.stringify(delivery.team));
   if (answered) {
     host.db.prepare("UPDATE turns SET status = 'done', ended_at = ? WHERE id = ?").run(nowIso(host), turnId);
   }
@@ -363,33 +378,45 @@ function storeUserSend(
     kind: "user",
     authorBotId: null,
     turnId,
-    text: params.text,
+    text: sent.text,
     data: {
       attachments: bindAttachments(host.db, conversationId, params.attachments ?? []),
-      ...(params.replyTo === undefined ? {} : { replyTo: params.replyTo }),
+      ...(sent.replyTo === undefined ? {} : { replyTo: sent.replyTo }),
     },
     createdAt: nowIso(host),
     unread: false,
   });
   appendEvent(host.db, { type: "message", ref: messageId, createdAt: nowIso(host) });
-  answerOpenChoices(host.db, conversationId, params, nowIso(host));
+  answerOpenChoices(host.db, conversationId, sent, nowIso(host));
   appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
   if (queued) appendEvent(host.db, { type: "queue", ref: conversationId, createdAt: nowIso(host) });
-  recordCorrection(host.db, { conversationId, newTurnId: turnId, messageId, text: params.text, now: nowIso(host) });
+  recordCorrection(host.db, { conversationId, newTurnId: turnId, messageId, text: sent.text, now: nowIso(host) });
   return { messageId, turnId, launches: queued || answered ? [] : [turnId], interrupted, answered };
 }
 
-function sendDestinations(db: DatabaseSync, conversationId: string, kind: string, body: string): string[] {
-  if (kind !== "team") return [conversationId];
-  const named = namedMembers(body, teamRoster(db, conversationId));
-  if (named.length === 0) return [conversationId];
-  return named.map((botId) => mainConversation(db, botId));
+function storeTeamPost(host: LoopHost, params: Params<"conversation.send">, teamId: string, replyToMember: boolean): void {
+  if (params.replyTo !== undefined && !replyToMember) requireReplyTarget(host.db, teamId, params.replyTo);
+  insertMessage(host.db, {
+    id: params.id,
+    conversationId: teamId,
+    kind: "user",
+    authorBotId: null,
+    turnId: null,
+    text: params.text,
+    data: {
+      attachments: bindAttachments(host.db, teamId, params.attachments ?? []),
+      teamPost: true,
+      ...(params.replyTo === undefined ? {} : { replyTo: params.replyTo }),
+    },
+    createdAt: nowIso(host),
+    unread: false,
+  });
+  appendEvent(host.db, { type: "message", ref: params.id, createdAt: nowIso(host) });
 }
 
-function mainConversation(db: DatabaseSync, botId: string): string {
-  const row = db.prepare("SELECT id FROM conversations WHERE bot_id = ? AND kind = 'main'").get(botId);
-  if (row === undefined) throw new MethodError("not_found", `no conversation for ${botId}`);
-  return text(row, "id");
+function firstTeamTurn(db: DatabaseSync, postId: string): string | null {
+  const row = db.prepare("SELECT id FROM turns WHERE json_extract(team, '$.post') = ? ORDER BY rowid ASC LIMIT 1").get(postId);
+  return row === undefined ? null : text(row, "id");
 }
 
 function interruptActive(host: LoopHost, conversationId: string): string[] {
@@ -487,7 +514,7 @@ export function retryConversation(host: LoopHost, params: Params<"conversation.r
     requireConversation(host.db, params.conversation);
     const row = host.db
       .prepare(
-        `SELECT id, trigger, status, prompt, routine_id FROM turns
+        `SELECT id, trigger, status, prompt, routine_id, team FROM turns
          WHERE conversation_id = ? ORDER BY rowid DESC LIMIT 1`,
       )
       .get(params.conversation);
@@ -508,6 +535,7 @@ export function retryConversation(host: LoopHost, params: Params<"conversation.r
       queued,
       textOrNull(row, "routine_id"),
       text(row, "trigger") === "resume" ? null : textOrNull(row, "prompt"),
+      textOrNull(row, "team"),
     );
     appendEvent(host.db, { type: "turn", ref: turnId, createdAt: nowIso(host) });
     return { turnId, launch: !queued };
@@ -1551,14 +1579,15 @@ function insertTurn(
   queued: boolean,
   routineId: string | null,
   prompt: string | null,
+  team: string | null = null,
 ): void {
   host.db
     .prepare(
       `INSERT INTO turns (
-        id, conversation_id, trigger, status, started_at, ended_at, attempts, error, queued, routine_id, prompt
-      ) VALUES (?, ?, ?, 'running', ?, NULL, '[]', NULL, ?, ?, ?)`,
+        id, conversation_id, trigger, status, started_at, ended_at, attempts, error, queued, routine_id, prompt, team
+      ) VALUES (?, ?, ?, 'running', ?, NULL, '[]', NULL, ?, ?, ?, ?)`,
     )
-    .run(turnId, conversationId, trigger, nowIso(host), queued ? 1 : 0, routineId, prompt);
+    .run(turnId, conversationId, trigger, nowIso(host), queued ? 1 : 0, routineId, prompt, team);
 }
 
 function hasActiveWorkTurn(db: DatabaseSync, conversationId: string): boolean {

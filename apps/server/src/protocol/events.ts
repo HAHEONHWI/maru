@@ -193,7 +193,7 @@ export function renderEvent(db: DatabaseSync, event: StoredEvent, runs: RunsCont
         data: {
           kind,
           bot: bot.id,
-          conversation: conversation.id,
+          conversation: message.team?.conversation ?? conversation.id,
           seq: message.seq,
           title: bot.name,
           text: line.length > 0 ? line : kind === "failed" ? "the turn failed" : "",

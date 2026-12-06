@@ -100,7 +100,7 @@ function visibleReply(message: Message): boolean {
 }
 
 export function mergeTeamThread(input: {
-  team: Pick<BotTeam, 'sessionKey' | 'coordinatorId' | 'memberIds'>
+  team: Pick<BotTeam, 'id' | 'sessionKey' | 'coordinatorId' | 'memberIds'>
   members: readonly TeamRosterMember[]
   teamMessages: readonly Message[]
   memberMessages: Readonly<Record<string, readonly Message[]>>
@@ -124,6 +124,20 @@ export function mergeTeamThread(input: {
     const sessionKey = mainSessionKey(agentId)
     let postId: string | null = null
     for (const message of input.memberMessages[agentId] ?? []) {
+      if (message.team) {
+        if (message.role === 'user') postId = null
+        if (message.team.conversation !== team.id || !visibleReply(message)) continue
+        rows.push({
+          message,
+          speakerAgentId: agentId,
+          source: 'direct',
+          sessionKey,
+          postId: message.team.post,
+          rank: 2,
+          seq: seq++,
+        })
+        continue
+      }
       if (message.role === 'user') {
         postId = namedMembers(message.text, roster).includes(agentId) ? message.id : null
         if (!postId) continue
@@ -163,6 +177,37 @@ export function mergeTeamThread(input: {
   return rows
     .sort((a, b) => a.message.timestamp - b.message.timestamp || a.rank - b.rank || a.seq - b.seq)
     .map(({ rank: _rank, seq: _seq, ...entry }) => entry)
+}
+
+export function withoutTeamTurns(messages: readonly Message[]): Message[] {
+  const shown = new Set<string>()
+  const result: Message[] = []
+  for (const message of messages) {
+    const team = message.team
+    if (!team) {
+      result.push(message)
+      continue
+    }
+    if (shown.has(team.post)) continue
+    shown.add(team.post)
+    result.push({
+      id: `team-answer:${team.post}`,
+      role: 'system',
+      text: '',
+      timestamp: message.timestamp,
+      attachments: [],
+      error: false,
+      tool: null,
+      teamAnswer: team,
+    })
+  }
+  return result
+}
+
+export function teamTurnIds(messages: readonly Message[]): Set<string> {
+  const ids = new Set<string>()
+  for (const message of messages) if (message.team?.turn) ids.add(message.team.turn)
+  return ids
 }
 
 export function parseSaveTeamInput(raw: unknown): SaveTeamInput | null {

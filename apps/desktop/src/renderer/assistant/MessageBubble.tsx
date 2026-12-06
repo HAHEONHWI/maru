@@ -242,7 +242,7 @@ export const Bubble = memo(function Bubble({
     } else if (key === 'c') {
       if (event.shiftKey) copyPlain()
       else copyMarkdown()
-    } else if (key === 'r' && actions && delivered) actions.reply(message)
+    } else if (key === 'r' && actions && delivered) actions.reply(message, sender)
     else if (key === 'e' && actions && editable) actions.edit(message)
     else if (key === 'g' && actions && regenerable) actions.regenerate(message)
     else if (key === 'j' && message.replyTo) thread.jumpTo(message.replyTo.id)
@@ -275,7 +275,7 @@ export const Bubble = memo(function Bubble({
     })
 
   if (!compactSent && delivered && actions)
-    button('reply', t('chat.message.replyShortcut'), 'reply', () => actions.reply(message))
+    button('reply', t('chat.message.replyShortcut'), 'reply', () => actions.reply(message, sender))
   button(
     'copy',
     copied ? t('common.copied') : t('chat.message.copyShortcut'),

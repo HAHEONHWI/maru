@@ -21,6 +21,7 @@ import {
   handoffRoute,
   secretCard,
   soulEvent,
+  teamTag,
   type Message,
   type Schema,
   type Turn,
@@ -37,8 +38,9 @@ import { recountUnread } from "./read.js";
 
 export const PAGE_LIMIT = 50;
 
-const MESSAGE_COLUMNS =
-  "id, conversation_id, seq, kind, author_bot_id, text, data, turn_id, replaced_by, created_at";
+const MESSAGE_FIELDS = "id, conversation_id, seq, kind, author_bot_id, text, data, turn_id, replaced_by, created_at";
+
+const MESSAGE_COLUMNS = `${MESSAGE_FIELDS}, (SELECT team FROM turns WHERE turns.id = messages.turn_id) AS team`;
 
 const TURN_COLUMNS = `id, conversation_id, trigger, status, queued, status_text, started_at, ended_at,
   attempts, error, partial_message_id, partial_text`;
@@ -162,7 +164,7 @@ export function listStoredMessages(db: DatabaseSync, conversationId: string): St
   return db
     .prepare(
       `SELECT ${MESSAGE_COLUMNS} FROM messages
-       WHERE conversation_id = ? AND replaced_by IS NULL
+       WHERE conversation_id = ? AND replaced_by IS NULL AND json_extract(data, '$.teamPost') IS NULL
        ORDER BY seq ASC`,
     )
     .all(conversationId)
@@ -176,14 +178,14 @@ export interface ReadPage {
   readonly more: boolean;
 }
 
-export const CONVERSATION_PAGE_NEWEST_SQL = `SELECT ${MESSAGE_COLUMNS} FROM (
+export const CONVERSATION_PAGE_NEWEST_SQL = `SELECT ${MESSAGE_FIELDS}, team FROM (
   SELECT ${MESSAGE_COLUMNS} FROM messages
   WHERE conversation_id = ?${QUEUED_HIDDEN}
   ORDER BY seq DESC
   LIMIT ?
 ) ORDER BY seq ASC`;
 
-export const CONVERSATION_PAGE_BEFORE_SQL = `SELECT ${MESSAGE_COLUMNS} FROM (
+export const CONVERSATION_PAGE_BEFORE_SQL = `SELECT ${MESSAGE_FIELDS}, team FROM (
   SELECT ${MESSAGE_COLUMNS} FROM messages
   WHERE conversation_id = ? AND seq < ?${QUEUED_HIDDEN}
   ORDER BY seq DESC
@@ -367,7 +369,13 @@ function toMessage(row: Row): Message {
     default:
       throw new Error(`unknown message kind ${kind}`);
   }
-  return check(message, withExchange(value, data), "message");
+  return check(message, withTeam(withExchange(value, data), row, data), "message");
+}
+
+function withTeam(value: Message, row: Row, data: Readonly<Record<string, unknown>>): Message {
+  if (data["teamPost"] === true) return { ...value, team: { conversation: value.conversation, post: value.id } };
+  const stored = textOrNull(row, "team");
+  return stored === null ? value : { ...value, team: check(teamTag, JSON.parse(stored), "team") };
 }
 
 function stepFields(step: StepData): { arguments?: string; result?: string } {
