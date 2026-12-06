@@ -1,8 +1,10 @@
 import { SOUL_HEADINGS, SOUL_SECTIONS, type SoulChange } from '@chaeyn/maru-protocol'
+import { useState } from 'react'
 import type { SoulDecision } from '../../shared/soul'
 import { UpdateNeeded } from '../update/UpdateNeeded'
 import { useServerFeature } from '../update/useServerFeature'
 import { useT } from '../i18n'
+import { SoulDiffDialog } from './SoulDiffDialog'
 import { changeSoul, getSoulApi, useSoul } from './soulClient'
 
 export function SoulPanel({ bot }: { bot: string }) {
@@ -19,6 +21,7 @@ export function SoulPanel({ bot }: { bot: string }) {
 function SoulBody({ bot }: { bot: string }) {
   const t = useT()
   const { loaded, reload } = useSoul(bot)
+  const [viewing, setViewing] = useState<SoulChange | null>(null)
   if (loaded.state === 'loading')
     return <p className="bot-info-note">{t('sidebar.info.soulLoading')}</p>
   if (loaded.state === 'failed') {
@@ -76,36 +79,48 @@ function SoulBody({ bot }: { bot: string }) {
                   </time>
                 </span>
               </div>
-              {change.status === 'applied' && (
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() => void act(change, 'revert')}
-                >
-                  {t('sidebar.info.soulRevert')}
+              <span className="bot-info-soul-actions">
+                <button type="button" className="link-button" onClick={() => setViewing(change)}>
+                  {t('chat.soul.view')}
                 </button>
-              )}
-              {change.status === 'pending' && (
-                <span className="bot-info-soul-actions">
+                {change.status === 'applied' && (
                   <button
                     type="button"
                     className="link-button"
-                    onClick={() => void act(change, 'approve')}
+                    onClick={() => void act(change, 'revert')}
                   >
-                    {t('sidebar.info.soulApprove')}
+                    {t('sidebar.info.soulRevert')}
                   </button>
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => void act(change, 'deny')}
-                  >
-                    {t('sidebar.info.soulDeny')}
-                  </button>
-                </span>
-              )}
+                )}
+                {change.status === 'pending' && (
+                  <>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => void act(change, 'approve')}
+                    >
+                      {t('sidebar.info.soulApprove')}
+                    </button>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => void act(change, 'deny')}
+                    >
+                      {t('sidebar.info.soulDeny')}
+                    </button>
+                  </>
+                )}
+              </span>
             </li>
           ))}
         </ul>
+      )}
+      {viewing && (
+        <SoulDiffDialog
+          section={viewing.section}
+          change={viewing}
+          onClose={() => setViewing(null)}
+        />
       )}
     </div>
   )

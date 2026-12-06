@@ -18,7 +18,7 @@ const SECTIONS: Record<SoulSection, string> = {
   'in-scope': '- Deploys and incident notes\n- Weekly status report',
   'out-of-scope': '- School assignments\n- Personal mail',
   'ongoing-work': '- Status report every Friday at 5 pm',
-  'how-i-work': '- Short reports with links first\n- Ask before restarting a service',
+  'how-i-work': '- Short weekly reports with links first\n- Ask before restarting a service',
   outputs: '- work/reports/\n- Maru/Operations/ in the vault',
 }
 
@@ -55,7 +55,14 @@ export function createFakeSoulApi(): SoulApi {
   const sections = { ...SECTIONS }
   let changes: SoulChange[] = [
     change('soul-3', 'outputs', '- work/reports/', SECTIONS.outputs, 'bot', 'pending'),
-    change('soul-2', 'how-i-work', '- Short reports', SECTIONS['how-i-work'], 'bot', 'applied'),
+    change(
+      'soul-2',
+      'how-i-work',
+      '- Short weekly reports with links at the end\n- Ask before restarting a service',
+      SECTIONS['how-i-work'],
+      'bot',
+      'applied',
+    ),
     change('soul-1', 'role', '', SECTIONS.role, 'outside', 'applied'),
   ]
   sections.outputs = '- work/reports/'
