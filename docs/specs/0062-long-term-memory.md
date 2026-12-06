@@ -1,7 +1,7 @@
 # 0062. Long-term memory: items, capture, recall, and superseded items
 
-- Status: accepted (server part); the Settings → Memory item list is a follow-up PR of the same issue
-- Issue: #1485
+- Status: accepted
+- Issue: #1485, #1492
 - Related: specs [0004](0004-memory-and-profile.md)·[0018](0018-bot-first-conversations.md)·[0020](0020-memory-and-artifacts.md)·[0027](0027-maru-server.md)·[0052](0052-notes-vault.md)·[0055](0055-bot-soul-and-handoff.md), issue #1470 (seats)
 
 ## Goal
@@ -96,9 +96,16 @@ The `history` tool searches the same sources with the same ranking, plus this co
 
 The test set prints the characters of memory per turn for the old and the new loading.
 
-### Settings → Memory (follow-up PR)
+### Settings → Memory (#1492)
 
-The Facts tab lists items with their date, marks which are loaded, shows superseded items, and lets the person edit, retire, and restore one item. It reads and writes `memory/facts.md` and `memory/superseded.md` through `bot.files.*` with the item rules above. DESIGN.md and `npm run ui:audit` states are part of that PR.
+When the **Facts** type is chosen in Settings → Memory, the panel reads `memory/facts.md` and `memory/superseded.md` through `bot.files.*` (`expectedHash` / `baseModifiedAt` on every write) using the item rules above. No new protocol method is added.
+
+- **Facts card:** lists active items from `memory/facts.md` in file order, showing each item's text and "as of" date when present. When active text exceeds the 12 000-character Facts cap, items left out by the 11 400-character selection (`12 000 - 600` recall room) carry a quiet **Not in Facts** mark and a summary note explains that they stay recalled on demand.
+- **Per-item edit:** **Edit** opens an inline form for that item's text and optional `YYYY-MM-DD` date, replacing only that item's lines in `memory/facts.md` and leaving the rest byte for byte.
+- **Per-item retire:** **Retire** removes the item's lines from `memory/facts.md` and appends `- <text> (as of <date>) (superseded <today>)` to `memory/superseded.md`. Writes check `baseModifiedAt` on `memory/facts.md` first and then `memory/superseded.md`; if the second write conflicts or fails, `memory/facts.md` is rolled back, both files reload, and a conflict alert appears.
+- **Whole-file editor:** **Edit file** (or **View file** when read-only) keeps the existing raw Markdown preview/editor modal for `memory/facts.md`, alongside Refresh, Export, and Delete all.
+- **Superseded card:** lists items from `memory/superseded.md` together with any inline-superseded lines in `memory/facts.md`, showing each item's text, "as of" date, superseded date, and the item that replaced it when present. **Restore** moves a retired item back into `memory/facts.md` (without duplicating an active item with the same normalized words) and removes it from `memory/superseded.md` (or unmarks an inline-superseded line in `memory/facts.md`); if the second write conflicts or fails, the first write is rolled back, both files reload, and a conflict alert appears. `memory/superseded.md` has a **View file** action and no Delete all button because it is durable.
+- DESIGN.md describes the item list and `npm run ui:audit` covers the active item list, inline edit, over-budget items, the superseded list, and empty memory in light and dark themes and in English and Korean.
 
 ## Evaluation
 
