@@ -13,11 +13,13 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { flushSync } from 'react-dom'
-import type { Run, RunAttempt, RunFailure } from '../../shared/assistant'
+import type { Run, RunAttempt, RunFailure, RunStep } from '../../shared/assistant'
+import { resolveBotAppearance } from '../../shared/bot-appearance'
 import type { TeamMemberName } from '../../shared/teamRouting'
-import { useBotAccentStyle, useResolvedAppearance } from './botAppearance'
+import { useBotAccentStyle, useBotAppearanceMap, useResolvedAppearance } from './botAppearance'
 import { artifactVersionsOf } from './artifactVersions'
 import { AgentAvatar } from './Avatar'
+import { AvatarStack } from './AvatarStack'
 import { BriefingCard } from './BriefingCard'
 import { ChoiceCard } from './ChoiceCard'
 import { ConnectCard } from './ConnectCard'
@@ -44,7 +46,7 @@ import {
   type MessageActions,
   type ThreadServices,
 } from './thread-context'
-import type { ModelChange, TimelineItem, Work } from './timeline'
+import type { ModelChange, TimelineItem, TypingGroup, TypingRow } from './timeline'
 import {
   isAtTrueBottom,
   isPastJumpDistance,
@@ -116,17 +118,38 @@ function StreamingRun({ run, statusInWork }: { run: Run; statusInWork?: true }) 
   )
 }
 
-function TeamActivityRow({
-  agentId,
-  work,
-  progress,
-  writing = false,
-}: {
-  agentId: string
-  work?: Work | null
-  progress?: string | null
-  writing?: boolean
-}) {
+type RowActivity = {
+  steps: RunStep[]
+  hasWorkBody: boolean
+  dots: boolean
+  thinking: boolean
+  live: string | null
+  label: string
+}
+
+function rowActivity({ work, writing = false }: Pick<TypingRow, 'work' | 'writing'>): RowActivity {
+  const steps = work ? visibleSteps(work) : []
+  const hasWorkBody = Boolean(
+    work && (steps.length > 0 || work.subagents.length > 0 || work.progressNotes?.length),
+  )
+  const dots = writing && !work?.steps.some((step) => step.status === 'running')
+  const live = (work ? currentLiveStep(work) : null)?.label.trim() || null
+  const thinking = !dots && !hasWorkBody && !live
+  const label = live || t(thinking ? 'chat.thread.thinking' : 'chat.thread.working')
+  return { steps, hasWorkBody, dots, thinking, live, label }
+}
+
+function TypingDots() {
+  return (
+    <span className="typing-row-dots" aria-hidden="true">
+      <span className="typing-row-dot" />
+      <span className="typing-row-dot" />
+      <span className="typing-row-dot" />
+    </span>
+  )
+}
+
+function TeamActivityRow({ agentId, work, progress, writing }: Omit<TypingRow, 'kind' | 'key'>) {
   const t = useT()
   const agents = useAssistantSelector((state) => state.index.agents)
   const agent = agents.find((candidate) => candidate.id === agentId)
@@ -134,21 +157,12 @@ function TeamActivityRow({
   const accentStyle = useBotAccentStyle(agentId, agent?.name ?? agentId)
   const name = appearance.displayName || agentId
   const [expanded, setExpanded] = useState(false)
-  const liveStep = work ? currentLiveStep(work) : null
-  const steps = work ? visibleSteps(work) : []
-  const hasWorkBody = Boolean(
-    work && (steps.length > 0 || work.subagents.length > 0 || work.progressNotes?.length),
-  )
+  const { steps, hasWorkBody, dots, thinking, label } = rowActivity({ work, writing })
   const hasSubagents = Boolean(work && work.subagents.length > 0)
   const now = useNow(expanded && hasSubagents, 1000)
-  const showDots = writing && !work?.steps.some((step) => step.status === 'running')
-  const liveLabel = liveStep?.label.trim()
-  const thinking = !showDots && !hasWorkBody && !liveLabel
-  const stepLabel = liveLabel || t(thinking ? 'chat.thread.thinking' : 'chat.thread.working')
-  const accessibleName = t('chat.thread.activity', { name, step: stepLabel })
+  const accessibleName = t('chat.thread.activity', { name, step: label })
   const status = progress?.trim()
-  const showStatus =
-    status && status !== stepLabel && !steps.some((step) => step.status === 'running')
+  const showStatus = status && status !== label && !steps.some((step) => step.status === 'running')
   const canExpand = hasWorkBody || Boolean(showStatus)
 
   return (
@@ -161,15 +175,11 @@ function TeamActivityRow({
           disabled={!canExpand}
         >
           <AgentAvatar id={agentId} name={agent?.name ?? agentId} size="xs" />
-          {showDots ? (
-            <span className="typing-row-dots" aria-hidden="true">
-              <span className="typing-row-dot" />
-              <span className="typing-row-dot" />
-              <span className="typing-row-dot" />
-            </span>
+          {dots ? (
+            <TypingDots />
           ) : (
             <span className="typing-row-label" data-thinking={thinking || undefined}>
-              {stepLabel}
+              {label}
             </span>
           )}
         </Collapsible.Trigger>
@@ -181,6 +191,69 @@ function TeamActivityRow({
               {status}
             </p>
           )}
+        </Collapsible.Content>
+      </div>
+    </Collapsible.Root>
+  )
+}
+
+type GroupBot = { name: string; activity: RowActivity }
+
+function groupLabel(bots: readonly [GroupBot, GroupBot, ...GroupBot[]]): string {
+  const [first, second] = bots
+  if (bots.every(({ activity }) => activity.thinking)) {
+    return bots.length === 2
+      ? t('chat.thread.pairThinking', { first: first.name, second: second.name })
+      : t('chat.thread.groupThinking', { first: first.name, count: bots.length - 1 })
+  }
+  return first.activity.live ?? t('chat.thread.groupWorking', { count: bots.length })
+}
+
+function TeamActivityGroup({ rows }: { rows: TypingGroup['rows'] }) {
+  const t = useT()
+  const agents = useAssistantSelector((state) => state.index.agents)
+  const appearances = useBotAppearanceMap()
+  const [expanded, setExpanded] = useState(false)
+  const nameOf = (agentId: string) =>
+    agents.find((candidate) => candidate.id === agentId)?.name ?? agentId
+  const members = rows.map(({ agentId }) => ({ id: agentId, name: nameOf(agentId) }))
+  const bot = (row: TypingRow): GroupBot => ({
+    name:
+      resolveBotAppearance(row.agentId, nameOf(row.agentId), appearances[row.agentId])
+        .displayName || row.agentId,
+    activity: rowActivity(row),
+  })
+  const [first, second, ...rest] = rows
+  const bots: [GroupBot, GroupBot, ...GroupBot[]] = [bot(first), bot(second), ...rest.map(bot)]
+  const accessibleName = bots
+    .map(({ name, activity }) => t('chat.thread.activity', { name, step: activity.label }))
+    .join(', ')
+  const thinking = bots.every(({ activity }) => activity.thinking)
+
+  return (
+    <Collapsible.Root asChild open={expanded} onOpenChange={setExpanded}>
+      <div className="typing-group">
+        <Collapsible.Trigger
+          type="button"
+          className="typing-row-toggle"
+          aria-label={accessibleName}
+        >
+          <AvatarStack members={members} size="xs" max={4} />
+          {bots.some(({ activity }) => activity.dots) && <TypingDots />}
+          <span className="typing-row-label" data-thinking={thinking || undefined}>
+            {groupLabel(bots)}
+          </span>
+        </Collapsible.Trigger>
+        <Collapsible.Content className="typing-group-rows">
+          {rows.map((row) => (
+            <TeamActivityRow
+              key={row.key}
+              agentId={row.agentId}
+              work={row.work}
+              progress={row.progress}
+              writing={row.writing}
+            />
+          ))}
         </Collapsible.Content>
       </div>
     </Collapsible.Root>
@@ -336,6 +409,8 @@ const Item = memo(function Item({
           writing={item.writing}
         />
       )
+    case 'typing-group':
+      return <TeamActivityGroup rows={item.rows} />
     case 'run-error':
       return <RunErrorRow failure={item.failure} retry={item.retry} />
     case 'briefing-card':
@@ -382,6 +457,12 @@ function ModelChangeText({ change }: { change: ModelChange }) {
   )
 }
 
+function typingRows(item: ThreadItem): TypingRow[] {
+  if (item.kind === 'typing') return [item]
+  if (item.kind === 'typing-group') return item.rows
+  return []
+}
+
 function tailSignature(items: ThreadItem[]): string {
   const last = items.at(-1)
   const incoming = items.findLast((item) => incomingId(item) !== null)
@@ -399,12 +480,10 @@ function tailSignature(items: ThreadItem[]): string {
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
   const reply = last?.kind === 'handoff-card' ? last.message.text.length : 0
   const typing = items
-    .flatMap((item) =>
-      item.kind === 'typing'
-        ? [
-            `${item.key}:${item.work ? item.work.steps.length + item.work.subagents.length : 0}:${item.progress ?? ''}:${item.writing ? '1' : '0'}`,
-          ]
-        : [],
+    .flatMap(typingRows)
+    .map(
+      (row) =>
+        `${row.key}:${row.work ? row.work.steps.length + row.work.subagents.length : 0}:${row.progress ?? ''}:${row.writing ? '1' : '0'}`,
     )
     .join(',')
   return `${last?.key}:${draft}:${steps}:${card}:${reply}:${incoming?.key}:${typing}:${exchange}`
@@ -1220,7 +1299,7 @@ export function Thread({
     )
   }
 
-  const typing = rows.some((item) => item.kind === 'typing')
+  const typing = rows.some((item) => typingRows(item).length > 0)
   const cue = scrollCue(stick.unseen.length, stick.hasNew, typing)
   const showScrollButton = !stick.following && (pastJump || cue.count !== null || cue.dot)
   const showActivity = useMemo(

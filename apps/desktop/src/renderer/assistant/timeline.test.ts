@@ -89,19 +89,21 @@ const build = (
 const describeItem = (item: TimelineItem) =>
   item.kind === 'typing'
     ? `typing ${item.agentId}`
-    : item.kind === 'day-stamp'
-      ? `stamp ${item.label}`
-      : item.kind === 'bubble'
-        ? item.speakerAgentId
-          ? `bubble ${item.message.id} speaker:${item.speakerAgentId}`
-          : `bubble ${item.message.id}`
-        : item.kind === 'system-line'
-          ? `${item.kind} ${item.message.id}`
-          : item.kind === 'system-event'
-            ? `system-event ${item.event.label}`
-            : item.kind === 'no-reply'
-              ? 'no-reply'
-              : item.kind
+    : item.kind === 'typing-group'
+      ? `typing-group ${item.rows.map((row) => row.agentId).join(',')}`
+      : item.kind === 'day-stamp'
+        ? `stamp ${item.label}`
+        : item.kind === 'bubble'
+          ? item.speakerAgentId
+            ? `bubble ${item.message.id} speaker:${item.speakerAgentId}`
+            : `bubble ${item.message.id}`
+          : item.kind === 'system-line'
+            ? `${item.kind} ${item.message.id}`
+            : item.kind === 'system-event'
+              ? `system-event ${item.event.label}`
+              : item.kind === 'no-reply'
+                ? 'no-reply'
+                : item.kind
 
 const works = (items: TimelineItem[]): Work[] =>
   items.flatMap((item) => (item.kind === 'work' ? [item.work] : []))
@@ -511,6 +513,64 @@ describe('group timeline', () => {
     )
     expect(items.some((item) => item.kind === 'typing')).toBe(false)
     expect(items.map(describeItem)).toContain('bubble a1 speaker:chief')
+  })
+
+  describe('team activity with several working bots', () => {
+    const group = { coordinatorId: 'chief', coordinatorSessionKey: 'agent:chief:group-desk' }
+    const chief = run('r-chief', at(15, 10, 1), {
+      sessionKey: 'agent:chief:group-desk',
+      progress: 'Search notes',
+      steps: [step('search-1', 'Search notes')],
+    })
+    const member = (agentId: string, extra: Partial<Run> = {}) =>
+      run(`r-${agentId}`, at(15, 10, 2), { agentId, sessionKey: `agent:${agentId}:main`, ...extra })
+    const activity = (runs: Run[]) =>
+      build([message('u1', 'user', at(15, 10, 0))], null, { runs, group }).filter(
+        (item) => item.kind === 'typing' || item.kind === 'typing-group',
+      )
+
+    it('keeps a single working bot on its own row', () => {
+      expect(activity([member('research')]).map(describeItem)).toEqual(['typing research'])
+    })
+
+    it('wraps two working bots in one group, coordinator first, keeping each bot row', () => {
+      const items = activity([member('research', { draft: 'Here is what I found.' }), chief])
+      expect(items).toHaveLength(1)
+      expect(items[0]).toMatchObject({
+        kind: 'typing-group',
+        key: 'typing-group',
+        rows: [
+          {
+            kind: 'typing',
+            key: 'typing-chief',
+            agentId: 'chief',
+            progress: 'Search notes',
+            work: { steps: [{ id: 'search-1' }] },
+          },
+          { kind: 'typing', key: 'typing-research', agentId: 'research', writing: true },
+        ],
+      })
+      expect(items[0]?.kind === 'typing-group' && items[0].rows[0].writing).toBeUndefined()
+    })
+
+    it('keeps the same group while bots finish and falls back to one row for the last bot', () => {
+      const research = member('research')
+      const writing = member('writing')
+      const finished = (live: Run): Run => ({ ...live, state: 'done', endedAt: at(15, 10, 5) })
+      const keys = (items: TimelineItem[]) => items.map((item) => item.key)
+
+      const three = activity([writing, research, chief])
+      expect(three.map(describeItem)).toEqual(['typing-group chief,research,writing'])
+
+      const two = activity([writing, finished(research), chief])
+      expect(two.map(describeItem)).toEqual(['typing-group chief,writing'])
+      expect(keys(two)).toEqual(keys(three))
+
+      const one = activity([finished(writing), finished(research), chief])
+      expect(one.map(describeItem)).toEqual(['typing chief'])
+
+      expect(activity([finished(writing), finished(research), finished(chief)])).toEqual([])
+    })
   })
 
   it('keeps a routine notice, a system line, and a saved empty failure in time order', () => {

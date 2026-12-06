@@ -93,13 +93,16 @@ export function useBotAppearanceSync(enabled = true): void {
   }, [enabled])
 }
 
-export function useResolvedAppearance(agentId: string, agentName: string): ResolvedBotAppearance {
-  const map = useSyncExternalStore(
+export function useBotAppearanceMap(): BotAppearanceMap {
+  return useSyncExternalStore(
     botAppearanceStore.subscribe,
     botAppearanceStore.getMap,
     botAppearanceStore.getMap,
   )
-  return resolveBotAppearance(agentId, agentName, map[agentId])
+}
+
+export function useResolvedAppearance(agentId: string, agentName: string): ResolvedBotAppearance {
+  return resolveBotAppearance(agentId, agentName, useBotAppearanceMap()[agentId])
 }
 
 function contrastOn(hex: string): string {

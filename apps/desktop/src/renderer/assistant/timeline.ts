@@ -54,6 +54,21 @@ export type Work = {
 export type ModelChangeName = { name: string; provider?: string }
 export type ModelChange = { before?: ModelChangeName; after: ModelChangeName }
 
+export type TypingRow = {
+  kind: 'typing'
+  key: string
+  agentId: string
+  work?: Work | null
+  progress?: string | null
+  writing?: boolean
+}
+
+export type TypingGroup = {
+  kind: 'typing-group'
+  key: string
+  rows: [TypingRow, TypingRow, ...TypingRow[]]
+}
+
 export type TimelineItem =
   | { kind: 'day-stamp'; key: string; label: string }
   | { kind: 'new-divider'; key: string }
@@ -82,14 +97,8 @@ export type TimelineItem =
   | { kind: 'no-reply'; key: string; message: Message }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run; statusInWork?: true }
-  | {
-      kind: 'typing'
-      key: string
-      agentId: string
-      work?: Work | null
-      progress?: string | null
-      writing?: boolean
-    }
+  | TypingRow
+  | TypingGroup
   | { kind: 'run-error'; key: string; at: number; failure: RunFailure; retry: boolean }
   | { kind: 'handoff-card'; key: string; message: Message }
   | ExchangeItem
@@ -1094,7 +1103,7 @@ function typingRows(
     .filter((id) => id !== group.coordinatorId)
     .sort((a, b) => a.localeCompare(b))
   if (working.has(group.coordinatorId)) ordered.unshift(group.coordinatorId)
-  return ordered.map((agentId) => {
+  const rows = ordered.map((agentId): TypingRow => {
     const botRuns = agentRuns.get(agentId) ?? []
     const work = workForRuns(botRuns, subagents)
     const progress = progressForRuns(botRuns)
@@ -1108,6 +1117,9 @@ function typingRows(
       ...(writing ? { writing: true } : {}),
     }
   })
+  const [first, second, ...rest] = rows
+  if (!first || !second) return rows
+  return [{ kind: 'typing-group', key: 'typing-group', rows: [first, second, ...rest] }]
 }
 
 function afterNewestUser(

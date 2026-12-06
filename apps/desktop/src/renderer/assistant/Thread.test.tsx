@@ -749,6 +749,101 @@ describe('Thread team activity row', () => {
   })
 })
 
+describe('Thread team activity group', () => {
+  const crew = [
+    { id: 'chief', name: 'Chief' },
+    { id: 'research', name: 'Research' },
+    { id: 'writing', name: 'Writing' },
+  ]
+  const searchWork = {
+    state: 'running' as const,
+    startedAt: 1_000,
+    endedAt: null,
+    steps: [
+      {
+        id: 's1',
+        tool: 'web_search',
+        title: 'Search GPU pricing',
+        status: 'running' as const,
+        startedAt: 1_000,
+        endedAt: null,
+        input: '{"q":"gpu pricing"}',
+        output: null,
+      },
+    ],
+    subagents: [],
+  }
+  const row = (agentId: string, extra: { work?: typeof searchWork; writing?: boolean } = {}) =>
+    ({ kind: 'typing', key: `typing-${agentId}`, agentId, ...extra }) as const
+  const group = (
+    first: ReturnType<typeof row>,
+    second: ReturnType<typeof row>,
+    ...rest: ReturnType<typeof row>[]
+  ): ThreadItem => ({ kind: 'typing-group', key: 'typing-group', rows: [first, second, ...rest] })
+  const userBubble = bubble('u1', 'user', 'Please review the layout.')
+
+  it('collapses working bots into one toggle and expands to one row per bot', () => {
+    const { rerenderItems } = renderThread([userBubble, group(row('chief'), row('research'))], crew)
+    const toggle = screen.getByRole('button', {
+      name: 'Chief: Thinking…, Research: Thinking…',
+    })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.textContent).toBe('Chief and Research are thinking…')
+    expect(toggle.querySelectorAll('.avatar-stack .avatar')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: 'Research: Thinking…' })).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Chief: Thinking…' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Research: Thinking…' })).toBeTruthy()
+
+    rerenderItems([userBubble, group(row('chief'), row('research'), row('writing'))])
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle.textContent).toBe('Chief and 2 others are thinking…')
+    expect(screen.getByRole('button', { name: 'Writing: Thinking…' })).toBeTruthy()
+
+    rerenderItems([userBubble, group(row('chief'), row('writing'))])
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.queryByRole('button', { name: 'Research: Thinking…' })).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Chief: Thinking…' })).toBeNull()
+
+    fireEvent.click(toggle)
+    rerenderItems([userBubble, row('chief')])
+    expect(screen.getByRole('button', { name: 'Chief: Thinking…' })).toBeTruthy()
+    expect(document.querySelector('.typing-group')).toBeNull()
+
+    rerenderItems([userBubble, group(row('chief'), row('research'))])
+    expect(
+      screen
+        .getByRole('button', { name: 'Chief: Thinking…, Research: Thinking…' })
+        .getAttribute('aria-expanded'),
+    ).toBe('false')
+  })
+
+  it('shows the leader step, a bot count, and typing dots for mixed activity', () => {
+    const { rerenderItems } = renderThread(
+      [userBubble, group(row('chief', { work: searchWork }), row('research'))],
+      crew,
+    )
+    const toggle = screen.getByRole('button', {
+      name: 'Chief: Searching "gpu pricing", Research: Thinking…',
+    })
+    expect(toggle.textContent).toBe('Searching "gpu pricing"')
+    expect(toggle.querySelector('[data-thinking]')).toBeNull()
+    expect(toggle.querySelector('.typing-row-dots')).toBeNull()
+
+    rerenderItems([
+      userBubble,
+      group(row('chief'), row('research', { writing: true }), row('writing', { work: searchWork })),
+    ])
+    expect(toggle.querySelectorAll('.typing-row-dots .typing-row-dot')).toHaveLength(3)
+    expect(toggle.textContent).toBe('3 bots working')
+  })
+})
+
 describe('Thread live work line', () => {
   it.each([true, false])(
     'dismisses thinking once reply text starts streaming (work trace: %s)',
