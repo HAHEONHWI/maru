@@ -23,7 +23,7 @@ import {
 } from "../conversations/messages.js";
 import { cancelWaiting, isWaitingOnTerminal } from "../exec/registry.js";
 import { applyOnce, clearTurnRead, listQueue, noteQueueMoved, noteTurnRead, requireQueued } from "../conversations/queue.js";
-import { userReactionLines } from "../conversations/reactions.js";
+import { attachReactionLines, userReactionLines } from "../conversations/reactions.js";
 import { sendRoute } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
@@ -731,7 +731,8 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
     const active = loadActive(host, turnId);
     if (active === null) return;
     beginTurnToken({ turnId: active.id, botId: active.botId, conversationId: active.conversationId });
-    const lines = reactionLines(host, active);
+    const noted = reactionLines(host, active);
+    const lines = attachReactionLines(host.db, active.id, noted) ? [] : noted;
     if (active.trigger === "routine" && (active.prompt === null || active.prompt.length === 0)) {
       endTurn(host, turnId, { state: "error", message: "this routine has no prompt", entry: null, label: null });
       return;

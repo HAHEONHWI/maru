@@ -80,6 +80,16 @@ export function userReactionLines(db: DatabaseSync, conversationId: string, turn
     .map((row) => `The user reacted ${text(row, "emoji")} to message ${text(row, "message_id")}.`);
 }
 
+export function attachReactionLines(db: DatabaseSync, turnId: string, lines: readonly string[]): boolean {
+  const row = db
+    .prepare("SELECT id, json_type(data, '$.reactions') AS noted FROM messages WHERE turn_id = ? AND kind = 'user' ORDER BY seq DESC LIMIT 1")
+    .get(turnId);
+  if (row === undefined) return false;
+  if (lines.length === 0 || row["noted"] !== null) return true;
+  db.prepare("UPDATE messages SET data = json_set(data, '$.reactions', ?) WHERE id = ?").run(lines.join("\n"), text(row, "id"));
+  return true;
+}
+
 function applyReaction(db: DatabaseSync, caller: Caller, params: Params<"message.react">, now: string): void {
   const message = db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.message);
   if (message === undefined) throw new MethodError("not_found", `no message ${params.message}`);

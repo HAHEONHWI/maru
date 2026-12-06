@@ -154,6 +154,8 @@ export function skillsSection(skills: readonly { readonly name: string; readonly
   return { id: "skills", text: `# Skills\n${lines.join("\n")}` };
 }
 
+export const REACTIONS_HEADER = "[reactions]";
+
 export function summarySection(text: string): ContextSection {
   return headed("summary", "Earlier conversation", text);
 }
@@ -270,8 +272,10 @@ function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<stri
     case "user": {
       const quoted = message.replyTo === undefined ? undefined : byId.get(message.replyTo);
       const body = quoted === undefined ? message.text : withQuote(quoted, message.text);
+      const reactions = row.reactions ?? "";
       const recall = row.recall ?? "";
-      out.push({ role: "user", text: recall.length === 0 ? body : `${body}\n\n${recall}` });
+      const noted = reactions.length === 0 ? body : `${body}\n\n${REACTIONS_HEADER}\n${reactions}`;
+      out.push({ role: "user", text: recall.length === 0 ? noted : `${noted}\n\n${recall}` });
       return;
     }
     case "assistant":
