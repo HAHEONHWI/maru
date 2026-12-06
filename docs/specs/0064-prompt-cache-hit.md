@@ -59,13 +59,26 @@ Only counts are stored.
 
 ### One Claude Agent SDK session per conversation
 
-Decided by a prototype that ran 3 variants on the bench (one content block per message, one per turn, and a resumed session). The result and the reason for the choice are recorded here before the code lands.
+A turn resumes the SDK session of its conversation (`resume`, with `persistSession` on) and sends only the new messages. The engine then sends the earlier requests again byte for byte, with the tool calls and results in their own blocks, so the whole history is read from the cache.
 
-Whatever the variant, these rules hold:
+A prototype measured 3 variants on the bench, one run of each scenario repeated twice with equal counts. Cells are the hit from the second request on, then billed input.
 
-- The server keeps, per conversation and bot, what it sent last (a digest per message). A turn whose history extends what was sent sends only the new messages. Any other turn (an edit, a deletion, compaction, a restart of the daemon) starts again from the stored history.
-- A session is reused only within 5 minutes of its last request. After that the provider's cache has expired, and a new session from the stored history sends less.
-- Session files, if any, live under the account's engine folder in the data folder and are removed with the session.
+| Variant | chat | tools | long | memory |
+| --- | --- | --- | --- | --- |
+| Today: the history as one text block | 95.4%, 15,176 | 62.2%, 82,880 | 68.8%, 129,261 | 94.9%, 16,677 |
+| One content block per message, or per turn | 95.4%, 15,170 | 62.2%, 82,866 | 68.8%, 129,326 | 94.9%, 16,677 |
+| A resumed session | 99.7%, 12,895 | 90.5%, 67,167 | 98.1%, 40,409 | 99.5%, 14,790 |
+
+Blocks gain nothing. The engine puts its environment message, which carries the cache mark, after the first user message. That message moves every turn when the history is inside the first user message, so no cache entry ends at the history. A resumed session reaches the ceiling in every scenario. A process kept alive per conversation would reach the same ceiling with a pool to manage, so it is not built.
+
+Rules:
+
+- The server keeps in memory, per conversation and bot, the session id and a digest of each message it sent. A turn whose history extends what was sent resumes the session with the new messages only.
+- Any other turn starts a new session from the stored history: an edit, a deletion, compaction, another account or folder, a restart of the daemon, or a session file that is gone. When the engine reports that the session does not exist, `streamSdk` starts a new session in the same call, with no failed attempt.
+- A session is resumed only within 5 minutes of its last request. After that the provider's cache has expired, and a new session from the stored history sends less, because earlier tool results take the short form (below).
+- A resumed session holds earlier tool results in full, as a live Claude session does. This is the same form that the rule below sends on the other wires while the cache is warm.
+- A turn with no conversation (a one-off call) keeps no session, as today.
+- Session files are in the account's engine folder inside the data folder (`engines/claude-sdk-home/<account>/projects/`). The server deletes a session's file when it starts a new session for that conversation, when the conversation is closed or deleted, and when the daemon starts.
 
 ### Tool results of earlier turns
 
@@ -95,7 +108,7 @@ The quick chat text (`QUICK_COMMANDS_TEXT`) does not change.
 
 ## Security & approvals
 
-`turn_usage` holds counts only. A Claude Agent SDK session file, if the chosen variant writes one, holds conversation text that the database already holds, in the same data folder with the same file modes, and is deleted with the session. The bench uses a temporary folder and a fake key, and refuses a folder inside the user's data folder. No approval path changes.
+`turn_usage` holds counts only. A Claude Agent SDK session file holds conversation text that the database already holds, in the same data folder with the same file modes, and is deleted with the session. The bench uses a temporary folder and a fake key, and refuses a folder inside the user's data folder. No approval path changes.
 
 ## Test plan
 
@@ -105,5 +118,6 @@ The quick chat text (`QUICK_COMMANDS_TEXT`) does not change.
 
 ## Open questions
 
-1. Should a result take the short form after a fixed number of warm turns as well? It would lower billed input in long tool sessions and lower the hit once.
-2. Should the per-turn counts appear in the app?
+1. A resumed session sends thinking blocks of earlier turns again. The fake model writes none, so their effect on the hit is not measured.
+2. Should a result take the short form after a fixed number of warm turns as well? It would lower billed input in long tool sessions and lower the hit once.
+3. Should the per-turn counts appear in the app?
