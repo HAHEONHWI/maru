@@ -648,6 +648,38 @@ describe("agent wire", () => {
     expect(failed?.step?.result).toBe("the step limit was reached");
   });
 
+  it("stores the full tool result in the database and returns the shortened first-entry form", async () => {
+    const db = open();
+    const dataDir = mkdtempSync(join(tmpdir(), "maru-agent-result-"));
+    dirs.push(dataDir);
+    createBot(db, { id: "bot-1", name: "Bot" }, NOW);
+    const conversationId = listBots(db).conversations[0]?.id ?? "";
+    db.prepare(
+      `INSERT INTO turns (
+        id, conversation_id, trigger, status, started_at, ended_at, attempts, error, queued, routine_id, prompt
+      ) VALUES ('turn-1', ?, 'user', 'running', ?, NULL, '[]', NULL, 0, NULL, NULL)`,
+    ).run(conversationId, NOW);
+    const host = baseHost(db, dataDir);
+    const full = Array.from({ length: 400 }, (_unused, index) => `line ${String(index + 1)}: ${"x".repeat(80)}`).join("\n");
+    const result = await runAgentTool({
+      host,
+      botId: "bot-1",
+      conversationId,
+      turnId: "turn-1",
+      batch: "batch-1",
+      signal: new AbortController().signal,
+      limit: 5,
+      budget: { n: 0 },
+      call: { name: "read", arguments: { path: "report.md" }, callId: "c1", narration: "" },
+      execute: () => Promise.resolve({ status: "done", summary: "Read report.md", text: full }),
+    });
+    const stored = listStoredMessages(db, conversationId).find((row) => row.step?.callId === "c1");
+    expect(stored?.step?.result).toBe(full);
+    expect(result.isError).toBe(false);
+    expect(result.text.length).toBeLessThan(full.length);
+    expect(result.text).toContain(`path result:${stored?.message.id ?? ""}`);
+  });
+
   it("reads Claude without a sealing key and refuses Codex", async () => {
     const db = open();
     insertAccount(db, "acct-claude", "claude", "Claude");

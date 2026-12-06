@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { assertOutsideUserData, createCache, isPromptSuggestion, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, sessionFiles, summarize } from "./tokens.mjs";
+import { assertOutsideUserData, createCache, findStep, isPromptSuggestion, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, sessionFiles, summarize } from "./tokens.mjs";
 
 const SPEC_0063_SCENARIOS = "c905bfd40cb14ab4623a12dfc8774e0f1398c3133303d788fda5304ee1091c7b";
+const SPEC_0064_SCENARIOS = "d9df9239b3fa09bbc9ce0b3263971620368fad7bc272f6ae88841836c3055d13";
 
 function chat(system, turns) {
   const messages = [{ role: "system", content: system }];
@@ -64,6 +65,13 @@ describe("--compare", () => {
     expect(table).toContain("| chat | chat-24 | Ceiling from the 2nd request on | 95.0% | 99.0% |  |");
   });
 
+  it("shows the model requests, and whether the needed line reached the model where a scenario has one", () => {
+    const table = renderCompare(report({ requests: 3, found: true }), report({ requests: 5, found: false }));
+    expect(table).toContain("| chat | chat-24 | Model requests | 3 | 5 | +66.7% |");
+    expect(table).toContain("| chat | chat-24 | Needed line reached the model before the reply | yes | no |  |");
+    expect(renderCompare(report({ found: null }), report({ found: null }))).not.toContain("Needed line");
+  });
+
   it("leaves those rows out when the earlier report has no such measure", () => {
     const table = renderCompare(report({}), report({ hitFromSecond: 0.98, ceilingFromSecond: 0.99 }));
     expect(table).not.toContain("2nd request");
@@ -90,6 +98,69 @@ describe("the scenarios", () => {
     expect(tools24?.turns[0]?.steps).toBeUndefined();
     expect(memory20?.turns).toHaveLength(20);
     expect(memory20?.facts).toBe(150);
+  });
+
+  it("keep the seven conversations of spec 0064 unchanged and add the middle line case last", () => {
+    const digest = createHash("sha256").update(JSON.stringify(SCENARIOS.slice(0, 7))).digest("hex");
+    expect(digest).toBe(SPEC_0064_SCENARIOS);
+    const [middle] = pickById(SCENARIOS, "middle", "scenario");
+    expect(SCENARIOS.at(-1)).toBe(middle);
+    expect(middle?.turns[0]?.steps).toEqual([
+      { text: expect.any(String), calls: [{ name: "read", input: { path: "report.md" } }] },
+      { find: "300. The search team closed item 1299 ", text: expect.any(String) },
+    ]);
+  });
+});
+
+describe("a step that needs a line", () => {
+  const planned = { find: "line 300 ", text: "It is line 300." };
+  const hint = "[Lines 101 to 380 of 400 are left out. To read them, call read with path result:step-1 and offset 100. One call shows up to 120 of these lines.]";
+  const chatBody = (results, reads = []) => ({
+    model: "fake-model",
+    messages: [
+      { role: "user", content: "What is line 300?" },
+      { role: "assistant", content: "", tool_calls: [{ id: "c0", type: "function", function: { name: "read", arguments: "{\"path\":\"report.md\"}" } }] },
+      { role: "tool", tool_call_id: "c0", content: results[0] },
+      ...reads.flatMap((input, index) => [
+        { role: "assistant", content: "", tool_calls: [{ id: `c${String(index + 1)}`, type: "function", function: { name: "read", arguments: JSON.stringify(input) } }] },
+        { role: "tool", tool_call_id: `c${String(index + 1)}`, content: results[index + 1] ?? "" },
+      ]),
+    ],
+  });
+
+  it("answers once a tool result it was sent holds the line", () => {
+    expect(findStep(chatBody(["line 299 \nline 300 \nline 301 "]), planned)).toEqual({ text: "It is line 300.", reached: true });
+  });
+
+  it("makes the read that the left-out line describes, then goes on from where the last read ended", () => {
+    expect(findStep(chatBody([`head\n${hint}\ntail`]), planned)).toEqual({ text: "", calls: [{ name: "read", input: { path: "result:step-1", offset: 100, limit: 120 } }] });
+    const first = { path: "result:step-1", offset: 100, limit: 120 };
+    expect(findStep(chatBody([`head\n${hint}\ntail`, "line 101 "], [first]), planned)).toEqual({
+      text: "",
+      calls: [{ name: "read", input: { path: "result:step-1", offset: 220, limit: 120 } }],
+    });
+  });
+
+  it("reads the hint inside the content list of a Claude tool result", () => {
+    const body = {
+      model: "claude-sonnet-5-5",
+      messages: [
+        { role: "user", content: "What is line 300?" },
+        { role: "assistant", content: [{ type: "tool_use", id: "t0", name: "mcp__maru__read", input: { path: "report.md" } }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "t0", content: [{ type: "text", text: `head\n${hint}\ntail` }] }] },
+      ],
+    };
+    expect(findStep(body, planned).calls).toEqual([{ name: "read", input: { path: "result:step-1", offset: 100, limit: 120 } }]);
+  });
+
+  it("answers without the line when nothing is left out or every left-out line was read", () => {
+    expect(findStep(chatBody(["line 1 "]), planned)).toEqual({ text: "It is line 300.", reached: false });
+    const reads = [
+      { path: "result:step-1", offset: 100, limit: 120 },
+      { path: "result:step-1", offset: 220, limit: 120 },
+      { path: "result:step-1", offset: 340, limit: 120 },
+    ];
+    expect(findStep(chatBody([`head\n${hint}\ntail`, "a", "b", "c"], reads), planned)).toEqual({ text: "It is line 300.", reached: false });
   });
 });
 

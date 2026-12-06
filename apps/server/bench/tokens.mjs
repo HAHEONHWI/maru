@@ -372,6 +372,35 @@ function chatReply(body, step, usage, serial) {
   return `${frames.map((data) => `data: ${JSON.stringify(data)}\n\n`).join("")}data: [DONE]\n\n`;
 }
 
+const LEFT_OUT = /\[Lines (\d+) to (\d+) of \d+ are left out\. To read them, call read with path (result:[\w-]+) and offset (\d+)\. One call shows up to (\d+) of these lines\.\]/g;
+const MAX_FIND_READS = 20;
+
+function callInput(text) {
+  const space = text.indexOf(" ");
+  try {
+    return { name: text.slice(0, space), input: JSON.parse(text.slice(space + 1)) };
+  } catch {
+    return { name: text.slice(0, space), input: null };
+  }
+}
+
+export function findStep(body, planned) {
+  const blocks = normalize(body).messages.flatMap((message) => message.blocks);
+  const results = blocks.filter((block) => block.kind === "tool_result").map((block) => block.text);
+  if (results.some((text) => text.includes(planned.find))) return { text: planned.text, reached: true };
+  const hints = results.flatMap((text) => [...text.matchAll(LEFT_OUT)]);
+  const hint = hints.at(-1);
+  if (hint === undefined) return { text: planned.text, reached: false };
+  const [, , to, file, offset, fit] = hint;
+  const reads = blocks
+    .filter((block) => block.kind === "tool_use")
+    .map((block) => callInput(block.text).input)
+    .filter((input) => input?.path === file);
+  const next = reads.reduce((from, input) => Math.max(from, Number(input.offset ?? 0) + Number(input.limit ?? 0)), Number(offset));
+  if (next >= Number(to) || reads.length >= MAX_FIND_READS) return { text: planned.text, reached: false };
+  return { text: "", calls: [{ name: "read", input: { path: file, offset: next, limit: Number(fit) } }] };
+}
+
 export async function startRecordingModel(dumpDir = null) {
   const turnRequests = [];
   const suggestions = [];
@@ -402,9 +431,11 @@ export async function startRecordingModel(dumpDir = null) {
         let step = { text: "Noted." };
         let usage = { total: 0, fresh: 0, read: 0, write: 0 };
         if (kind === "turn") {
-          step = plan.shift() ?? { text: "Done." };
+          const planned = plan[0];
+          step = planned?.find === undefined ? (plan.shift() ?? { text: "Done." }) : findStep(body, planned);
+          if (step.reached !== undefined) plan.shift();
           usage = cache.account(body);
-          turnRequests.push({ body, counted: usage, output: outputTokens(step) });
+          turnRequests.push({ body, counted: usage, output: outputTokens(step), ...(step.reached === undefined ? {} : { reached: step.reached }) });
         } else if (kind === "suggestion") {
           usage = cache.account(body, false);
           suggestions.push({ body, counted: usage, output: outputTokens(step) });
@@ -756,6 +787,22 @@ export const SCENARIOS = [
       return { text: MEMORY_ASKS[index % MEMORY_ASKS.length](TOPICS[(review - 1) % TOPICS.length], review) };
     }),
   },
+  {
+    id: "middle",
+    label: "3 turns, the answer needs line 300 of the 600-line report",
+    facts: 20,
+    turns: [
+      {
+        text: "보고서 300번 항목은 어느 팀 건이었지?",
+        steps: [
+          { text: "보고서를 확인하겠습니다.", calls: [read("report.md")] },
+          { find: "300. The search team closed item 1299 ", text: "300번은 search 팀이 닫은 1299번 항목입니다." },
+        ],
+      },
+      { text: "Thanks. Who gets the note for it?" },
+      { text: "좋아, 고마워." },
+    ],
+  },
 ];
 
 async function turnDone(socketPath, conversation, turn) {
@@ -881,12 +928,12 @@ async function runScenario(context, wire, scenario, run) {
   await model.quiet(SETTLE_MS);
   const suggestions = model.drainSuggestions();
   const stored = await storedUsage(socketPath, conversation);
-  const own = summarize(
-    turns.flatMap((turn) => turn.requests),
-    wire.flattened,
-  );
+  const requests = turns.flatMap((turn) => turn.requests);
+  const own = summarize(requests, wire.flattened);
+  const finds = requests.filter((request) => request.reached !== undefined);
   return {
     ...own,
+    found: finds.length === 0 ? null : finds.every((request) => request.reached),
     suggestions: {
       requests: suggestions.length,
       input: suggestions.reduce((total, request) => total + request.counted.total, 0),
@@ -1033,6 +1080,7 @@ function medianOf(results) {
     hitFromSecond: pick((result) => result.hitFromSecond),
     ceilingFromSecond: pick((result) => result.ceilingFromSecond),
     systemChanges: pick((result) => result.systemChanges),
+    found: results.some((result) => result.found === null) ? null : results.every((result) => result.found),
     cacheReadTotal: Math.round(pick((result) => result.reported.counted.cacheRead)),
     cacheWriteTotal: Math.round(pick((result) => result.reported.counted.cacheWrite ?? 0)),
     parts: partsOf("parts"),
@@ -1074,6 +1122,7 @@ export function mismatchText(mismatch) {
 const percent = (value) => `${(value * 100).toFixed(1)}%`;
 const count = (value) => String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const reportedCount = (value) => (value === null ? "not reported" : count(value));
+const foundText = (found) => (found === null || found === undefined ? "" : found ? "yes" : "no");
 
 function renderWire(wire, runs) {
   const ids = wire.scenarios.map((scenario) => scenario.id);
@@ -1098,6 +1147,9 @@ function renderWire(wire, runs) {
     row("Billed input, all requests", (result) => count(result.billedTotal)),
     row("Billed input, median request", (result) => count(result.billedMedian)),
     row("System prompt changes", (result) => count(result.systemChanges)),
+    ...(wire.scenarios.some((scenario) => scenario.result.found !== null)
+      ? [row("Needed line reached the model before the reply, every run", (result) => foundText(result.found))]
+      : []),
     row("Cache read tokens, all requests", (result) => count(result.cacheReadTotal)),
     row("Cache write tokens, all requests", (result) => count(result.cacheWriteTotal)),
     row("Provider-reported input", (result) => reportedCount(result.reported.input)),
@@ -1136,6 +1188,12 @@ export function renderMarkdown(report) {
     "Provider-reported rows sum the usage that the server stored for each turn, read back through `conversation.read`. The fake model fills the usage fields of each wire from its own cache model, so they equal the bench's count when every report reaches the database unchanged. The Claude Agent SDK and a live Claude session report once per turn and the HTTP wires once per request. Chat completions has no cache write field. A live Claude Code session also asks the model for a suggestion of the person's next message after a turn; those requests are not part of the turn, the adapter leaves them out of the turn's usage, and they get rows of their own (counted as cache reads only, with nothing stored). † The first turn makes more than one request and a turn's stored usage is a sum, so this hit is from the 2nd turn on; the bench's own count for the same turns is the same.",
     "",
     "Engine session files are Claude Code session files (`projects/<folder>/<id>.jsonl`) anywhere in the bench's temporary home folder. The data folder row counts those in an account's `engines/claude-sdk-home/<account>/projects/` that the scenario wrote and that are still there when it ends. A file anywhere else fails the run.",
+    ...(report.wires.some((wire) => wire.scenarios.some((scenario) => scenario.result.found !== null && scenario.result.found !== undefined))
+      ? [
+          "",
+          "In a scenario with a needed line, the fake model answers only once a tool result it was sent holds that line. Until then it makes the next read that the left-out line of a shortened result describes. The needed line row says whether the line was in the request that got the reply, in every run. A run where it was not fails the bench. A fake model cannot judge an answer, so this shows only that the line reached the model and what the reads cost.",
+        ]
+      : []),
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -1156,6 +1214,7 @@ export function renderCompare(before, after) {
         if (read(was) === undefined || read(now) === undefined) return;
         lines.push(`| ${wire.id} | ${scenario.id} | ${label} | ${show(read(was))} | ${show(read(now))} | ${show === count ? change(read(was), read(now)) : ""} |`);
       };
+      add("Model requests", (result) => result.requests, count);
       add("Input tokens, all requests", (result) => result.inputTotal, count);
       add("Input tokens, median request", (result) => result.inputMedian, count);
       add("Input tokens, last request", (result) => result.inputLast, count);
@@ -1165,6 +1224,7 @@ export function renderCompare(before, after) {
       add("Cache hit from the 2nd request on", (result) => result.hitFromSecond, percent);
       add("Ceiling from the 2nd request on", (result) => result.ceilingFromSecond, percent);
       add("System prompt changes", (result) => result.systemChanges, count);
+      if (now.found !== null && now.found !== undefined) add("Needed line reached the model before the reply", (result) => result.found ?? undefined, foundText);
     }
   }
   return `${lines.join("\n")}\n`;
@@ -1251,6 +1311,11 @@ async function main() {
     );
     if (mismatches.length > 0) {
       process.stderr.write(`bench:tokens: the stored provider usage differs from the bench's count:\n${mismatches.map((line) => `  ${line}`).join("\n")}\n`);
+      process.exitCode = 1;
+    }
+    const missed = report.wires.flatMap((wire) => wire.scenarios.filter((scenario) => scenario.result.found === false).map((scenario) => `${wire.id} ${scenario.id}`));
+    if (missed.length > 0) {
+      process.stderr.write(`bench:tokens: the needed line never reached the model before its reply in some run:\n${missed.map((line) => `  ${line}`).join("\n")}\n`);
       process.exitCode = 1;
     }
     const stray = report.wires.flatMap((wire) => wire.scenarios.flatMap((scenario) => scenario.result.sessionFiles.elsewhere));

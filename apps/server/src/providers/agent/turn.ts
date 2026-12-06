@@ -5,6 +5,7 @@ import { appendEvent, withTransaction } from "../../db/database.js";
 import type { LoopHost, StoredToolCall, ToolOutcome } from "../../loop/engine.js";
 import { redactStoredText } from "../../tools/redact.js";
 import type { AgentToolCall, AgentToolResult } from "../types.js";
+import { sentResult } from "../../loop/sent-result.js";
 import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 
 export type ToolBudget = { n: number };
@@ -72,7 +73,7 @@ export async function runAgentTool(input: {
   });
   input.host.hub.flush();
   return {
-    text: stored.result ?? "",
+    text: sentResult(stored.result ?? "", messageId),
     isError: outcome.status !== "done",
     ...(outcome.content === undefined ? {} : { content: outcome.content }),
   };

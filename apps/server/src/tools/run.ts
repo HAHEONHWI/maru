@@ -15,6 +15,7 @@ import { text, textOrNull } from "../db/rows.js";
 import { callConnection, type McpClient } from "../connectors/connectors.js";
 import { driveApprovalNote, driveCallEffect, driveFileOf, driveItemOf, DRIVE_FOLDER, type DriveItem } from "../connectors/drive-sharing.js";
 import { runnerIs, setToolRunner, type StoredToolCall, type ToolOutcome } from "../loop/engine.js";
+import { RESULT_PATH, resultPart } from "../loop/sent-result.js";
 import type { FetchLike, ModelRequest } from "../providers/types.js";
 import { classifyCommand, commandReferencesFile } from "../permissions/command.js";
 import { runsFree } from "../permissions/free-command.js";
@@ -191,6 +192,10 @@ async function runCall(env: ToolEnvironment, call: StoredToolCall): Promise<Tool
   }
   if (classified.action.kind === "read" && isSkillPath(classified.action.path)) {
     return readSkillTool(env.dataDir, classified.action.path.slice("skill:".length), classified.action.offset, classified.action.limit);
+  }
+  const resultId = classified.action.kind === "read" ? RESULT_PATH.exec(classified.action.path)?.[1] : undefined;
+  if (classified.action.kind === "read" && resultId !== undefined) {
+    return readResultTool(env.db, call, resultId, classified.action.offset, classified.action.limit);
   }
   return perform(
     classified.folder,
@@ -460,6 +465,16 @@ function readSkillTool(dataDir: string, name: string, offset: number, limit: num
   const body = readSkill(dataDir, name);
   if (body === null) return outcome("failed", "No such skill", "No such skill");
   const text = textLines(body).slice(offset, offset + limit).join("\n");
+  return outcome("done", text, text);
+}
+
+function readResultTool(db: DatabaseSync, call: StoredToolCall, id: string, offset: number, limit: number): ToolOutcome {
+  const row = db
+    .prepare("SELECT json_extract(data, '$.result') AS result FROM messages WHERE id = ? AND conversation_id = ? AND author_bot_id = ? AND kind = 'step'")
+    .get(id, call.conversationId, call.botId);
+  const result = row === undefined ? null : textOrNull(row, "result");
+  if (result === null) return outcome("failed", "No such file", "No such file");
+  const text = resultPart(result, offset, limit);
   return outcome("done", text, text);
 }
 
