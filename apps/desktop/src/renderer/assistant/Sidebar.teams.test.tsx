@@ -147,6 +147,39 @@ describe('Sidebar groups', () => {
     ).toBe(true)
   })
 
+  it('shows team unread on the team row and personal unread on the bot row, apart', async () => {
+    seedDesk()
+    const index = makeIndex(['chief', 'research'])
+    const withUnread: AssistantIndex = {
+      ...index,
+      agents: index.agents.map((entry) =>
+        entry.id === 'research' ? { ...entry, unread: 1 } : entry,
+      ),
+      sessions: [
+        ...index.sessions.map((session) =>
+          session.agentId === 'research' ? { ...session, unread: true, unreadCount: 1 } : session,
+        ),
+        {
+          key: 'agent:chief:group-desk',
+          agentId: 'chief',
+          title: 'Desk',
+          preview: '',
+          updatedAt: 2,
+          unread: true,
+          unreadCount: 3,
+          readThrough: null,
+          running: false,
+          briefing: false,
+        },
+      ],
+    }
+    await renderSidebar(withUnread)
+    const team = screen.getByRole('button', { name: /^Desk,/ })
+    expect(within(team).getByLabelText('3 unread')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^research.*1 unread/ })).toBeTruthy()
+    expect(screen.queryByLabelText('4 unread')).toBeNull()
+  })
+
   it('renames and deletes a team through the row menu on the server', async () => {
     const updateTeam = vi.fn(async () => ({ ok: true as const }))
     const deleteTeam = vi.fn(async () => ({ ok: true as const }))

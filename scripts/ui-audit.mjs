@@ -451,6 +451,7 @@ export const STATES = [
     reveal: ".day-stamp:has(+ [data-team-answer])",
   },
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
+  { id: "sidebar-team-and-personal-unread", scenario: "team", enter: null },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
   { id: "sidebar-no-update", scenario: "default", enter: null },
   { id: "sidebar-update-ready", scenario: "update-ready", enter: null },
