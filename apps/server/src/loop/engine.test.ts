@@ -5,7 +5,7 @@ import type { EventFrame, Message } from "@chaeyn/maru-protocol";
 import { isPlainObject } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
 import { postConversation } from "../approvals/post.js";
-import { createBot, listBots } from "../bots/bots.js";
+import { createBot, deleteBot, listBots } from "../bots/bots.js";
 import { callMethod } from "../cli/client.js";
 import { unavailableMcpClient } from "../connectors/connectors.js";
 import { insertMessage, readConversationPage } from "../conversations/messages.js";
@@ -1043,6 +1043,116 @@ function cutOffTurn(db: DatabaseSync, conversationId: string, turnId: string, tr
     unread: false,
   });
 }
+
+describe("provider usage of a turn", () => {
+  it("stores each usage report of a turn and conversation.read sums them", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    setToolRunner(() => Promise.resolve({ status: "done", summary: "found it", text: "found a row" }));
+    let calls = 0;
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: () => {
+        calls += 1;
+        if (calls === 1) {
+          return events([
+            { type: "tool_call", call: { id: "call-1", name: "search", arguments: "{}" } },
+            { type: "usage", input: 9320, output: 12, cacheRead: 9000, cacheWrite: 300 },
+            done("tool_use"),
+          ]);
+        }
+        return events([
+          { type: "activity" },
+          { type: "text", text: "The answer" },
+          { type: "usage", input: 9400, output: 20, cacheRead: 9300, cacheWrite: 0 },
+          done("end"),
+        ]);
+      },
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "find it" });
+    await settle(db, sent.turn);
+    expect(turnState(db, sent.turn)).toBe("done");
+    const rows = db
+      .prepare("SELECT turn_id, seq, account_id, model, wire, input, cache_read, cache_write, output, created_at FROM turn_usage ORDER BY seq")
+      .all();
+    expect(rows).toEqual([
+      { turn_id: sent.turn, seq: 1, account_id: "acct-1", model: "model-a", wire: "messages", input: 9320, cache_read: 9000, cache_write: 300, output: 12, created_at: NOW },
+      { turn_id: sent.turn, seq: 2, account_id: "acct-1", model: "model-a", wire: "messages", input: 9400, cache_read: 9300, cache_write: 0, output: 20, created_at: NOW },
+    ]);
+    const turn = readConversationPage(db, { conversation: conversationId }).turns.find((item) => item.id === sent.turn);
+    expect(turn?.usage).toEqual({ input: 18720, cacheRead: 18300, cacheWrite: 300, output: 32, reports: 2 });
+  });
+
+  it("keeps the cache sums null only when no report carried them", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const reports: ModelEvent[][] = [
+      [{ type: "usage", input: 50, output: 5, cacheRead: null, cacheWrite: null }],
+      [
+        { type: "usage", input: 50, output: 5, cacheRead: null, cacheWrite: null },
+        { type: "usage", input: 70, output: 6, cacheRead: 40, cacheWrite: null },
+      ],
+      [],
+    ];
+    let turnIndex = 0;
+    let reportIndex = 0;
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: () => {
+        const usage = reports[turnIndex]?.[reportIndex];
+        reportIndex += 1;
+        const more = reportIndex < (reports[turnIndex]?.length ?? 0);
+        const step: ModelEvent[] = more
+          ? [{ type: "tool_call", call: { id: `call-${String(reportIndex)}`, name: "search", arguments: "{}" } }, done("tool_use")]
+          : [{ type: "text", text: "ok" }, done("end")];
+        return events(usage === undefined ? step : [usage, ...step]);
+      },
+    }));
+    setToolRunner(() => Promise.resolve({ status: "done", summary: "found", text: "found" }));
+    const turns: string[] = [];
+    for (const [index] of reports.entries()) {
+      turnIndex = index;
+      reportIndex = 0;
+      const sent = sendConversation(host, { conversation: conversationId, id: `msg-${String(index)}`, text: "go" });
+      await settle(db, sent.turn);
+      turns.push(sent.turn);
+    }
+    const page = readConversationPage(db, { conversation: conversationId });
+    expect(turns.map((id) => page.turns.find((item) => item.id === id)?.usage)).toEqual([
+      { input: 50, cacheRead: null, cacheWrite: null, output: 5, reports: 1 },
+      { input: 120, cacheRead: 40, cacheWrite: null, output: 11, reports: 2 },
+      null,
+    ]);
+  });
+
+  it("stores the counts the Anthropic wire reports, cached tokens included in the input", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const cachedHello = HELLO_SSE.replace(
+      '"usage":{"input_tokens":1,"output_tokens":1}',
+      '"usage":{"input_tokens":7,"cache_read_input_tokens":4000,"cache_creation_input_tokens":200,"output_tokens":1}',
+    );
+    const host = makeHost(db, null, () => Promise.resolve(new Response(cachedHello, { status: 200 })));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    const turn = readConversationPage(db, { conversation: conversationId }).turns.find((item) => item.id === sent.turn);
+    expect(turn?.usage).toEqual({ input: 4207, cacheRead: 4000, cacheWrite: 200, output: 1, reports: 1 });
+  });
+
+  it("removes a turn's usage with the bot", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    const host = makeHost(db, providerOf({
+      wire: "messages",
+      stream: () => events([{ type: "text", text: "ok" }, { type: "usage", input: 10, output: 1, cacheRead: 0, cacheWrite: 0 }, done("end")]),
+    }));
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, sent.turn);
+    expect(db.prepare("SELECT count(*) AS n FROM turn_usage").get()).toEqual({ n: 1 });
+    deleteBot(db, "bot-1", NOW);
+    expect(db.prepare("SELECT count(*) AS n FROM turn_usage").get()).toEqual({ n: 0 });
+  });
+});
 
 const HELLO_SSE = [
   'event: message_start',

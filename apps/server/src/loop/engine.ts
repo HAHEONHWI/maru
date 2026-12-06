@@ -25,6 +25,7 @@ import { cancelWaiting, isWaitingOnTerminal } from "../exec/registry.js";
 import { applyOnce, clearTurnRead, listQueue, noteQueueMoved, noteTurnRead, requireQueued } from "../conversations/queue.js";
 import { attachReactionLines, userReactionLines } from "../conversations/reactions.js";
 import { sendRoute } from "../conversations/teams.js";
+import { recordTurnUsage } from "../conversations/turn-usage.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
 import { hookNameOf, hookTurnPrompt } from "../hooks/turn.js";
@@ -988,6 +989,15 @@ async function collect(
         agent?.textTaken(draft);
       } else if (event.type === "tool_call") {
         collected.calls.push(event.call);
+      } else if (event.type === "usage") {
+        recordTurnUsage(host.db, {
+          turn: active.id,
+          account: account.id,
+          model: request.model,
+          wire: account.wire,
+          usage: event,
+          at: host.now().toISOString(),
+        });
       } else if (event.type === "done" && collected.done === null) {
         collected.done = event;
       }

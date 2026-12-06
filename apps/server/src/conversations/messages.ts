@@ -36,6 +36,7 @@ import { readHandoffBrief, readHandoffLink } from "./handoff-fields.js";
 import { runOf } from "./run-card.js";
 import { routedText, storedRoute } from "./route-state.js";
 import { recountUnread } from "./read.js";
+import { readTurnUsage } from "./turn-usage.js";
 
 export const PAGE_LIMIT = 50;
 
@@ -232,7 +233,7 @@ function turnsFor(db: DatabaseSync, conversationId: string, messages: readonly M
   const turns: Turn[] = [];
   for (const id of ids) {
     const item = readProtocolTurn(db, id);
-    if (item !== null) turns.push(item);
+    if (item !== null) turns.push({ ...item, usage: readTurnUsage(db, id) });
   }
   turns.sort((left, right) => {
     if (left.startedAt !== right.startedAt) return left.startedAt < right.startedAt ? -1 : 1;

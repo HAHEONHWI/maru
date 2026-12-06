@@ -1407,6 +1407,22 @@ CREATE INDEX reactions_actor_time ON reactions (actor, created_at);
 CREATE INDEX routine_runs_ended ON routine_runs (routine_id, ended_at);
 `;
 
+const TURN_USAGE_SQL = `
+CREATE TABLE turn_usage (
+  turn_id TEXT NOT NULL REFERENCES turns (id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL CHECK (seq > 0),
+  account_id TEXT NOT NULL,
+  model TEXT NOT NULL,
+  wire TEXT NOT NULL,
+  input INTEGER NOT NULL CHECK (input >= 0),
+  cache_read INTEGER CHECK (cache_read IS NULL OR cache_read >= 0),
+  cache_write INTEGER CHECK (cache_write IS NULL OR cache_write >= 0),
+  output INTEGER NOT NULL CHECK (output >= 0),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (turn_id, seq)
+);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1724,6 +1740,11 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
     version: 61,
     name: "hot_path_indexes",
     sql: HOT_PATH_INDEXES_SQL,
+  },
+  {
+    version: 62,
+    name: "turn_usage",
+    sql: TURN_USAGE_SQL,
   },
 ];
 

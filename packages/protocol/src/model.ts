@@ -540,6 +540,15 @@ export const attempt = object({
 });
 export type Attempt = Infer<typeof attempt>;
 
+export const turnUsage = object({
+  input: count,
+  cacheRead: nullable(count),
+  cacheWrite: nullable(count),
+  output: count,
+  reports: integer({ min: 1 }),
+});
+export type TurnUsage = Infer<typeof turnUsage>;
+
 export const turn = object(
   {
     id,
@@ -552,7 +561,7 @@ export const turn = object(
     startedAt: timestamp,
     endedAt: nullable(timestamp),
   },
-  { position: integer({ min: 1 }) },
+  { position: integer({ min: 1 }), usage: nullable(turnUsage) },
 );
 export type Turn = Infer<typeof turn>;
 
