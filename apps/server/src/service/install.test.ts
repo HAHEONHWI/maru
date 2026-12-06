@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,7 +9,7 @@ import { freePort, removeTempHomes, tempHome } from "../daemon/temp-home.test-ut
 import { run } from "../cli/run.js";
 import type { CommandResult, CommandRunner } from "../secrets/command.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
-import { installService, LAUNCHD_LABEL, SYSTEMD_UNIT, type InstallServiceOptions } from "./install.js";
+import { installService, launchdRestartScript, LAUNCHD_LABEL, SERVICE_RESTART_LOG, SYSTEMD_UNIT, type InstallServiceOptions } from "./install.js";
 import { loginShellPath, servicePath, SYSTEM_PATH } from "./login-path.js";
 
 const EXEC = "/usr/bin/node";
@@ -597,3 +598,98 @@ describe("maru service install on a joined device", () => {
     expect(calls.some((call) => call.command === "systemd-creds")).toBe(false);
   });
 });
+
+describe("maru service install run from inside its own service", () => {
+  it("hands the LaunchAgent reload to a separate process, so the installer is not killed before bootstrap", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const detached: { script: string; logPath: string }[] = [];
+    const installed = await installService({
+      ...(await mac(home, dataDir, recordingRunner(calls))),
+      env: { XPC_SERVICE_NAME: LAUNCHD_LABEL },
+      join: "https://maru.example.com",
+      detach: (script, logPath) => {
+        detached.push({ script, logPath });
+      },
+    });
+    const logPath = join(dataDir, "logs", SERVICE_RESTART_LOG);
+
+    expect(calls.some((call) => call.command === "launchctl")).toBe(false);
+    expect(detached).toEqual([{ script: launchdRestartScript("gui/501", installed.unitPath), logPath }]);
+    expect((await stat(join(dataDir, "logs"))).isDirectory()).toBe(true);
+    expect(installed.summary).toContain(`restart: this runs inside ${LAUNCHD_LABEL}`);
+    expect(installed.summary).toContain(logPath);
+    expect(installed.summary).not.toContain("enable: launchctl bootstrap");
+  });
+
+  it("keeps bootout, bootstrap and enable in this process when another launchd job runs it", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const detached: string[] = [];
+    await installService({
+      ...(await mac(home, dataDir, recordingRunner(calls))),
+      env: { XPC_SERVICE_NAME: "application.com.apple.Terminal" },
+      detach: (script) => {
+        detached.push(script);
+      },
+    });
+
+    expect(detached).toEqual([]);
+    expect(calls.filter((call) => call.command === "launchctl").map((call) => call.args[0])).toEqual(["bootout", "bootstrap", "enable"]);
+  });
+
+  it("the reload script waits, boots the job out, retries bootstrap until launchd lets go, then enables it", async () => {
+    const { home } = tempHome();
+    const bin = join(home, "fake-bin");
+    const record = join(home, "launchctl.log");
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, "sleep"), `#!/bin/sh\necho "sleep $*" >> '${record}'\n`, { mode: 0o755 });
+    await writeFile(
+      join(bin, "launchctl"),
+      [
+        "#!/bin/sh",
+        `echo "launchctl $*" >> '${record}'`,
+        `if [ "$1" = bootstrap ] && [ "$(grep -c '^launchctl bootstrap' '${record}')" -lt 3 ]; then exit 5; fi`,
+        "exit 0",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const plist = join(home, "Library", "LaunchAgents", "it's.plist");
+    const code = await runScript(launchdRestartScript("gui/501", plist), `${bin}:/usr/bin:/bin`);
+
+    expect(code).toBe(0);
+    expect((await readFile(record, "utf8")).trim().split("\n")).toEqual([
+      "sleep 2",
+      `launchctl bootout gui/501/${LAUNCHD_LABEL}`,
+      `launchctl bootstrap gui/501 ${plist}`,
+      "sleep 1",
+      `launchctl bootstrap gui/501 ${plist}`,
+      "sleep 1",
+      `launchctl bootstrap gui/501 ${plist}`,
+      `launchctl enable gui/501/${LAUNCHD_LABEL}`,
+    ]);
+  });
+
+  it("leaves a running systemd unit alone, because enable --now never stops it", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    await installService({
+      ...options(home, dataDir, recordingRunner(calls), { env: { INVOCATION_ID: "test-invocation" } }),
+      join: "https://maru.example.com",
+    });
+
+    expect(calls.map((call) => [call.command, ...call.args])).toEqual([
+      ["systemctl", "--user", "daemon-reload"],
+      ["systemctl", "--user", "enable", "--now", SYSTEMD_UNIT],
+    ]);
+  });
+});
+
+function runScript(script: string, path: string): Promise<number> {
+  return new Promise((done) => {
+    execFile("/bin/sh", ["-c", script], { env: { PATH: path } }, (error) => {
+      done(error === null ? 0 : typeof error.code === "number" ? error.code : 1);
+    });
+  });
+}
