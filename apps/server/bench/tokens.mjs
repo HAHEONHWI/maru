@@ -266,6 +266,10 @@ function toolName(body, name) {
   return name;
 }
 
+function outputTokens(step) {
+  return estimateTokens(step.text) + 1;
+}
+
 function messagesReply(body, step, usage, serial) {
   const frames = [
     [
@@ -313,7 +317,7 @@ function messagesReply(body, step, usage, serial) {
   const stop = (step.calls ?? []).length > 0 ? "tool_use" : "end_turn";
   frames.push([
     "message_delta",
-    { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: estimateTokens(step.text) + 1 } },
+    { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: outputTokens(step) } },
   ]);
   frames.push(["message_stop", { type: "message_stop" }]);
   return sse(frames);
@@ -354,7 +358,7 @@ function chatReply(body, step, usage, serial) {
     choices: [],
     usage: {
       prompt_tokens: usage.total,
-      completion_tokens: estimateTokens(step.text) + 1,
+      completion_tokens: outputTokens(step),
       prompt_tokens_details: { cached_tokens: usage.read },
     },
   });
@@ -389,7 +393,7 @@ export async function startRecordingModel(dumpDir = null) {
         if (isTurn) {
           step = plan.shift() ?? { text: "Done." };
           usage = cache.account(body);
-          turnRequests.push({ body, counted: usage });
+          turnRequests.push({ body, counted: usage, output: outputTokens(step) });
           if (dumpDir !== null) writeFileSync(path.join(dumpDir, `${String(serial).padStart(4, "0")}.json`), `${JSON.stringify(body, null, 2)}\n`);
         } else {
           background += 1;
@@ -414,10 +418,10 @@ export async function startRecordingModel(dumpDir = null) {
       plan = [...steps];
     },
     planLeft: () => plan.length,
-    take: () => {
-      const taken = turnRequests.splice(0, turnRequests.length);
+    drain: () => turnRequests.splice(0, turnRequests.length),
+    reset: () => {
+      turnRequests.splice(0, turnRequests.length);
       cache = createCache();
-      return taken;
     },
     backgroundCount: () => background,
     close: () =>
@@ -778,12 +782,16 @@ export const WIRES = [
     id: "agent",
     label: "Claude Agent SDK (an Anthropic API key account)",
     flattened: true,
+    reports: "turn",
+    cacheWrite: true,
     account: { kind: "api-key", provider: "anthropic" },
   },
   {
     id: "chat",
     label: "chat completions (an OpenAI-compatible account)",
     flattened: false,
+    reports: "request",
+    cacheWrite: false,
     account: { kind: "api-key", provider: "openai-compatible" },
   },
 ];
@@ -796,7 +804,8 @@ async function runScenario(context, wire, scenario, run) {
   const listed = await rpc(socketPath, "bot.list", {});
   const conversation = listed.conversations.find((item) => item.bot === bot)?.id;
   if (conversation === undefined) throw new Error(`no conversation for ${bot}`);
-  model.take();
+  model.reset();
+  const turns = [];
   let lastReply = null;
   for (const [index, turn] of scenario.turns.entries()) {
     if (turn.react === true) {
@@ -810,10 +819,71 @@ async function runScenario(context, wire, scenario, run) {
     const done = await turnDone(socketPath, conversation, sent.turn);
     if (done.row.state !== "done") throw new Error(`${scenario.id} turn ${String(index + 1)} ended ${String(done.row.state)}`);
     if (model.planLeft() !== 0) throw new Error(`${scenario.id} turn ${String(index + 1)} left ${String(model.planLeft())} planned steps unused`);
+    turns.push({ id: sent.turn, requests: model.drain() });
     const replies = done.page.messages.filter((message) => message.kind === "assistant");
     lastReply = replies.at(-1)?.id ?? lastReply;
   }
-  return summarize(model.take(), wire.flattened);
+  const stored = await storedUsage(socketPath, conversation);
+  const own = summarize(
+    turns.flatMap((turn) => turn.requests),
+    wire.flattened,
+  );
+  return { ...own, reported: reportedSummary(turns.map((turn) => ({ requests: turn.requests, stored: stored.get(turn.id) ?? null })), wire) };
+}
+
+async function storedUsage(socketPath, conversation) {
+  const usage = new Map();
+  let before;
+  for (;;) {
+    const page = await rpc(socketPath, "conversation.read", { conversation, limit: 500, ...(before === undefined ? {} : { before }) });
+    for (const turn of page.turns) usage.set(turn.id, turn.usage ?? null);
+    if (!page.more || page.messages.length === 0) return usage;
+    before = page.messages[0].seq;
+  }
+}
+
+const MEASURES = ["input", "cacheRead", "cacheWrite", "output", "reports"];
+
+function countedOf(requests, wire) {
+  const sum = (read) => requests.reduce((total, request) => total + read(request), 0);
+  return {
+    input: sum((request) => request.counted.total),
+    cacheRead: sum((request) => request.counted.read),
+    cacheWrite: wire.cacheWrite ? sum((request) => request.counted.write) : null,
+    output: sum((request) => request.output),
+    reports: wire.reports === "turn" ? 1 : requests.length,
+  };
+}
+
+export function reportedSummary(turns, wire) {
+  const mismatches = [];
+  const counted = turns.map((turn) => countedOf(turn.requests, wire));
+  turns.forEach((turn, index) => {
+    const stored = turn.stored ?? { input: 0, cacheRead: null, cacheWrite: null, output: 0, reports: 0 };
+    for (const measure of MEASURES) {
+      if (stored[measure] !== counted[index][measure]) {
+        mismatches.push({ turn: index + 1, measure, counted: counted[index][measure], reported: stored[measure] });
+      }
+    }
+  });
+  const total = (list, measure) => {
+    const values = list.map((item) => item?.[measure] ?? null);
+    return values.every((value) => value === null) ? null : values.reduce((sum, value) => sum + (value ?? 0), 0);
+  };
+  const stored = turns.map((turn) => turn.stored);
+  const later = (list) => list.slice(1);
+  const ratio = (list) => {
+    const input = total(later(list), "input") ?? 0;
+    return input === 0 ? 0 : (total(later(list), "cacheRead") ?? 0) / input;
+  };
+  return {
+    ...Object.fromEntries(MEASURES.map((measure) => [measure, total(stored, measure)])),
+    counted: Object.fromEntries(MEASURES.map((measure) => [measure, total(counted, measure)])),
+    hitFromSecond: ratio(stored),
+    countedHitFromSecond: ratio(counted),
+    fromSecondTurn: (turns[0]?.requests.length ?? 0) > 1,
+    mismatches,
+  };
 }
 
 export function summarize(requests, flattened) {
@@ -876,13 +946,38 @@ function medianOf(results) {
     hitFromSecond: pick((result) => result.hitFromSecond),
     ceilingFromSecond: pick((result) => result.ceilingFromSecond),
     systemChanges: pick((result) => result.systemChanges),
+    cacheReadTotal: Math.round(pick((result) => result.reported.counted.cacheRead)),
+    cacheWriteTotal: Math.round(pick((result) => result.reported.counted.cacheWrite ?? 0)),
     parts: partsOf("parts"),
     lastParts: partsOf("lastParts"),
+    reported: medianReported(results.map((result) => result.reported)),
   };
+}
+
+function medianReported(reports) {
+  const pick = (read) => {
+    const values = reports.map(read);
+    return values.some((value) => value === null) ? null : median(values);
+  };
+  return {
+    ...Object.fromEntries(MEASURES.map((measure) => [measure, pick((report) => report[measure])])),
+    counted: Object.fromEntries(MEASURES.map((measure) => [measure, pick((report) => report.counted[measure])])),
+    hitFromSecond: pick((report) => report.hitFromSecond),
+    countedHitFromSecond: pick((report) => report.countedHitFromSecond),
+    fromSecondTurn: reports.some((report) => report.fromSecondTurn),
+    mismatches: reports.flatMap((report, run) => report.mismatches.map((mismatch) => ({ run: run + 1, ...mismatch }))),
+  };
+}
+
+export function mismatchText(mismatch) {
+  const shown = (value) => (value === null ? "not reported" : count(value));
+  const by = mismatch.counted !== null && mismatch.reported !== null ? `, ${mismatch.reported >= mismatch.counted ? "+" : ""}${count(mismatch.reported - mismatch.counted)}` : "";
+  return `run ${String(mismatch.run)} turn ${String(mismatch.turn)} ${mismatch.measure}: provider ${shown(mismatch.reported)}, bench ${shown(mismatch.counted)}${by}`;
 }
 
 const percent = (value) => `${(value * 100).toFixed(1)}%`;
 const count = (value) => String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const reportedCount = (value) => (value === null ? "not reported" : count(value));
 
 function renderWire(wire, runs) {
   const ids = wire.scenarios.map((scenario) => scenario.id);
@@ -907,6 +1002,13 @@ function renderWire(wire, runs) {
     row("Billed input, all requests", (result) => count(result.billedTotal)),
     row("Billed input, median request", (result) => count(result.billedMedian)),
     row("System prompt changes", (result) => count(result.systemChanges)),
+    row("Cache read tokens, all requests", (result) => count(result.cacheReadTotal)),
+    row("Cache write tokens, all requests", (result) => count(result.cacheWriteTotal)),
+    row("Provider-reported input", (result) => reportedCount(result.reported.input)),
+    row("Provider-reported cache read", (result) => reportedCount(result.reported.cacheRead)),
+    row("Provider-reported cache write", (result) => reportedCount(result.reported.cacheWrite)),
+    row("Provider-reported hit from the 2nd request on", (result) => `${percent(result.reported.hitFromSecond)}${result.reported.fromSecondTurn ? " †" : ""}`),
+    row("Provider-reported equals the bench", (result) => (result.reported.mismatches.length === 0 ? "yes" : `no, ${String(result.reported.mismatches.length)} differences`)),
     "",
     ...head("Median request, by part"),
     ...shown.map(([key, label]) => row(label, (result) => count(result.parts[key]))),
@@ -929,6 +1031,8 @@ export function renderMarkdown(report) {
     "",
     ...report.wires.flatMap((wire) => renderWire(wire, report.runs)),
     `Billed input counts a cache write as ${String(CACHE_WRITE_PRICE)} and a cache read as ${String(CACHE_READ_PRICE)} of an input token. The fake model keeps a cache by the provider's rules. With \`cache_control\` marks in the request, a prefix is stored at each mark when it has ${String(CACHE_MIN_TOKENS)} tokens or more, and a request reads the longest stored prefix that ends within ${String(CACHE_LOOKBACK_BLOCKS)} blocks before one of its marks. With no marks, the longest prefix of ${String(CACHE_MIN_TOKENS)} tokens or more that an earlier request also began with is read, and nothing is charged for a write. No entry expires during a run.`,
+    "",
+    "Provider-reported rows sum the usage that the server stored for each turn, read back through `conversation.read`. The fake model fills the usage fields of each wire from its own cache model, so they equal the bench's count when every report reaches the database unchanged. The Claude Agent SDK and a live Claude session report once per turn and the HTTP wires once per request. Chat completions has no cache write field. † The first turn makes more than one request and a turn's stored usage is a sum, so this hit is from the 2nd turn on; the bench's own count for the same turns is the same.",
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -1038,12 +1142,19 @@ async function main() {
         for (let run = 0; run < options.runs; run += 1) {
           results.push(await runScenario({ socketPath, dataDir, model }, wire, scenario, run));
         }
-        measured.scenarios.push({ id: scenario.id, label: scenario.label, result: medianOf(results) });
+        measured.scenarios.push({ id: scenario.id, label: scenario.label, result: medianOf(results), runs: results });
       }
       report.wires.push(measured);
     }
     if (options.json !== null) writeFileSync(options.json, `${JSON.stringify(report, null, 2)}\n`);
     process.stdout.write(before === null ? renderMarkdown(report) : renderCompare(before, report));
+    const mismatches = report.wires.flatMap((wire) =>
+      wire.scenarios.flatMap((scenario) => scenario.result.reported.mismatches.map((mismatch) => `${wire.id} ${scenario.id} ${mismatchText(mismatch)}`)),
+    );
+    if (mismatches.length > 0) {
+      process.stderr.write(`bench:tokens: the stored provider usage differs from the bench's count:\n${mismatches.map((line) => `  ${line}`).join("\n")}\n`);
+      process.exitCode = 1;
+    }
   } finally {
     if (serve !== undefined) await stopServe(serve);
     await model.close();

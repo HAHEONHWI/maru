@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
-import { createCache, pickById, renderCompare, SCENARIOS, summarize } from "./tokens.mjs";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { assertOutsideUserData, createCache, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, summarize } from "./tokens.mjs";
 
 const SPEC_0063_SCENARIOS = "c905bfd40cb14ab4623a12dfc8774e0f1398c3133303d788fda5304ee1091c7b";
 
@@ -101,5 +102,71 @@ describe("--scenario and --wire", () => {
 
   it("refuse an unknown id", () => {
     expect(() => pickById(items, "chat,nope", "scenario")).toThrow("no scenario nope");
+  });
+});
+
+describe("the provider-reported counts", () => {
+  const request = (total, read, write, output) => ({ counted: { total, read, write }, output });
+  const chatWire = { reports: "request", cacheWrite: false };
+  const sdkWire = { reports: "turn", cacheWrite: true };
+
+  it("agree with the bench when every stored turn sum equals its requests", () => {
+    const summary = reportedSummary(
+      [
+        { requests: [request(6000, 0, 0, 5)], stored: { input: 6000, cacheRead: 0, cacheWrite: null, output: 5, reports: 1 } },
+        {
+          requests: [request(6100, 5900, 0, 3), request(6400, 6050, 0, 9)],
+          stored: { input: 12500, cacheRead: 11950, cacheWrite: null, output: 12, reports: 2 },
+        },
+      ],
+      chatWire,
+    );
+    expect(summary.mismatches).toEqual([]);
+    expect(summary).toMatchObject({ input: 18500, cacheRead: 11950, cacheWrite: null, output: 17, reports: 3, fromSecondTurn: false });
+    expect(summary.hitFromSecond).toBeCloseTo(11950 / 12500, 10);
+    expect(summary.countedHitFromSecond).toBeCloseTo(11950 / 12500, 10);
+  });
+
+  it("expect one report per turn on a wire that sums its requests", () => {
+    const turns = [{ requests: [request(6000, 0, 4000, 5), request(6200, 6000, 200, 4)], stored: { input: 12200, cacheRead: 6000, cacheWrite: 4200, output: 9, reports: 1 } }];
+    expect(reportedSummary(turns, sdkWire).mismatches).toEqual([]);
+    expect(reportedSummary(turns, sdkWire).fromSecondTurn).toBe(true);
+    expect(reportedSummary(turns, chatWire).mismatches).toEqual([
+      { turn: 1, measure: "cacheWrite", counted: null, reported: 4200 },
+      { turn: 1, measure: "reports", counted: 2, reported: 1 },
+    ]);
+  });
+
+  it("name each turn and measure that differs, and by how much", () => {
+    const summary = reportedSummary(
+      [
+        { requests: [request(6000, 0, 4000, 5)], stored: { input: 6012, cacheRead: 0, cacheWrite: 4000, output: 5, reports: 1 } },
+        { requests: [request(6100, 6000, 100, 3)], stored: null },
+      ],
+      sdkWire,
+    );
+    expect(summary.mismatches).toEqual([
+      { turn: 1, measure: "input", counted: 6000, reported: 6012 },
+      { turn: 2, measure: "input", counted: 6100, reported: 0 },
+      { turn: 2, measure: "cacheRead", counted: 6000, reported: null },
+      { turn: 2, measure: "cacheWrite", counted: 100, reported: null },
+      { turn: 2, measure: "output", counted: 3, reported: 0 },
+      { turn: 2, measure: "reports", counted: 1, reported: 0 },
+    ]);
+    expect(mismatchText({ run: 2, ...summary.mismatches[0] })).toBe("run 2 turn 1 input: provider 6,012, bench 6,000, +12");
+    expect(mismatchText({ run: 1, ...summary.mismatches[2] })).toBe("run 1 turn 2 cacheRead: provider not reported, bench 6,000");
+  });
+});
+
+describe("the bench data folder", () => {
+  it("is refused inside the user's data folder", () => {
+    vi.stubEnv("MARU_HOME", "/srv/person/.maru");
+    try {
+      expect(() => assertOutsideUserData("/srv/person/.maru/bench")).toThrow("inside the user's data folder");
+      expect(() => assertOutsideUserData("/srv/person/.maru")).toThrow("inside the user's data folder");
+      expect(() => assertOutsideUserData(path.join("/var/tmp", "maru-bench-tokens-home-x", "maru"))).not.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
