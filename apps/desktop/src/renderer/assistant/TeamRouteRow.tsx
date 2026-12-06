@@ -3,7 +3,7 @@ import type { TeamPostRole, TeamRoute, TeamRouteBackend } from '@chaeyn/maru-pro
 import { useContext, useState } from 'react'
 import { useT, type MessageKey } from '../i18n'
 import { useServerFeature } from '../update/useServerFeature'
-import { AgentAvatar } from './Avatar'
+import { AvatarStack } from './AvatarStack'
 import { useAssistant, useAssistantSelector, usePortalContainer } from './context'
 import { ThreadContext } from './thread-context'
 import { showToast } from './toasts'
@@ -66,9 +66,7 @@ export function TeamRouteRow({ post, route }: { post: string; route: TeamRoute }
           aria-label={t('chat.teamRoute.readBy', { names: done.map(nameOf).join(', ') })}
           title={t('chat.teamRoute.readBy', { names: done.map(nameOf).join(', ') })}
         >
-          {done.map((bot) => (
-            <AgentAvatar key={bot} id={bot} name={nameOf(bot)} size="xs" />
-          ))}
+          <AvatarStack members={done.map((bot) => ({ id: bot, name: nameOf(bot) }))} size="xs" />
         </span>
       )}
       {feature.kind === 'ready' && candidates.length > 0 && (

@@ -20,10 +20,6 @@
   align-items: center;
 }
 
-.team-route-receipts > * + * {
-  margin-inline-start: calc(var(--space-1) * -1);
-}
-
 .team-route .team-route-fix {
   font-size: inherit;
   font-weight: inherit;

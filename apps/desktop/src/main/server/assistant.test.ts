@@ -1062,3 +1062,15 @@ describe('Maru Server chat: failed turns', () => {
     })
   })
 })
+
+describe('team reroute', () => {
+  it('tells the person to update an older server that lacks team.reroute', async () => {
+    const server = await start()
+    server.withoutMethods.add('team.reroute')
+    const { chat } = await setup(server)
+    expect(await chat.rerouteTeamPost('post-1', 'scout')).toEqual({
+      ok: false,
+      error: 'This needs a newer Maru Server. Update Maru Server.',
+    })
+  })
+})
