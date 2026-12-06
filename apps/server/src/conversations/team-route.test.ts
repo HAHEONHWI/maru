@@ -10,7 +10,7 @@ import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { openDatabase } from "../db/database.js";
 import { int, text } from "../db/rows.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
-import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
+import type { ModelEvent, Provider, ProviderAccount, Stop } from "../providers/index.js";
 import { finish, setTeamRouters, TYPESAFE_SECRET, type JevAnswer, type JevClient, type TeamRouteInput } from "./team-route.js";
 
 interface Pick {
@@ -232,7 +232,7 @@ function fakeJev(script: Script, seen: TeamRouteInput[] | object[]): JevClient {
       (seen as object[]).push(state);
       expect(Object.keys(questions).sort()).toEqual(["answerer", "read_0", "read_1", "read_2", "work_0", "work_1", "work_2"]);
       const members = state["members"] as { key: string; name: string }[];
-      const pick = script.routes[String(state["post"])];
+      const pick = script.routes[state["post"] as string];
       if (pick === undefined || pick === "fail") return Promise.reject(new Error("no route"));
       const key = (bot: string | null): string => (bot === null ? "none" : (members.find((member) => member.name === NAMES[bot])?.key ?? "none"));
       const answers: Record<string, JevAnswer> = {
