@@ -326,7 +326,10 @@ export function createFakeJobs(
     gaps: [],
     workers: byAgent
       ? target.teamId && target.memberIds
-        ? rows.filter((worker) => worker.agentId !== undefined && target.memberIds!.includes(worker.agentId))
+        ? rows.filter(
+            (worker) =>
+              worker.agentId !== undefined && (target.memberIds?.includes(worker.agentId) ?? false),
+          )
         : rows.filter((worker) => worker.agentId === target.agentId)
       : rows,
   })

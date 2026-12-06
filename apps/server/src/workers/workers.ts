@@ -72,7 +72,7 @@ export function listWorkersFor(
   caller: Caller,
   bot: string | undefined,
   finishedBefore: string | undefined,
-  team?: string | undefined,
+  team?: string,
 ): { workers: Worker[] } {
   if (caller.kind === "bot") {
     if (team !== undefined) throw ownWorker();

@@ -1514,7 +1514,9 @@ describe('Workers in a team chat', () => {
       workerId: 'w-writer-done',
     })
 
-    fireEvent.click(dockButtons[0]!)
+    const firstDockButton = dockButtons[0]
+    if (!firstDockButton) throw new Error('expected first worker row')
+    fireEvent.click(firstDockButton)
     const detailPane = screen.getByRole('complementary', { name: 'Launch team Workers' })
     expect(botComputerStore.get().view).toEqual({
       agentId: 'writer',

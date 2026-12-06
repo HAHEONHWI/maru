@@ -417,8 +417,10 @@ describe('workerSections', () => {
         updatedAt: new Date(now - TEAM_FINISHED_WORKER_TTL_MS - 1_000).toISOString(),
       }),
     ]
-    expect(isTeamStartedWorker(workers[1]!, scope)).toBe(true)
-    expect(isTeamStartedWorker(workers[0]!, scope)).toBe(false)
+    const [member1on1, seatOlder] = workers
+    if (!member1on1 || !seatOlder) throw new Error('expected workers')
+    expect(isTeamStartedWorker(seatOlder, scope)).toBe(true)
+    expect(isTeamStartedWorker(member1on1, scope)).toBe(false)
 
     const sections = workerSections(workers, now, scope)
     expect(sections.running.map((w) => w.id)).toEqual([

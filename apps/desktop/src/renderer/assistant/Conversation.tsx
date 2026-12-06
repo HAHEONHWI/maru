@@ -550,9 +550,7 @@ export function Conversation({
   const computerAgent = useMemo(() => {
     if (!agent) return null
     if (!teamId || !computerView) return agent
-    return (
-      state.index.agents.find((candidate) => candidate.id === computerView.agentId) ?? agent
-    )
+    return state.index.agents.find((candidate) => candidate.id === computerView.agentId) ?? agent
   }, [agent, teamId, computerView, state.index.agents])
   const computer = useMemo(
     () =>

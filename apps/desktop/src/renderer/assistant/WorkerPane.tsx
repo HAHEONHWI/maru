@@ -772,7 +772,9 @@ function WorkerSectionList({
   const t = useT()
   const shown = (['running', 'finished'] as const).filter((key) => sections[key].length > 0)
   if (shown.length === 0) {
-    return <p className="worker-pane-empty">{t(team ? 'work.pane.emptyTeam' : 'work.pane.empty')}</p>
+    return (
+      <p className="worker-pane-empty">{t(team ? 'work.pane.emptyTeam' : 'work.pane.empty')}</p>
+    )
   }
   return shown.map((key) => (
     <section key={key} className="worker-section" aria-labelledby={`worker-section-${key}`}>
@@ -808,11 +810,7 @@ function MemberFilterChips({
   const activeMembers = team.memberIds.filter((id) => (counts.get(id) ?? 0) > 0)
   if (activeMembers.length < 2) return null
   return (
-    <div
-      className="worker-member-filters"
-      role="group"
-      aria-label={t('work.pane.filterByMember')}
-    >
+    <div className="worker-member-filters" role="group" aria-label={t('work.pane.filterByMember')}>
       <button
         type="button"
         className="worker-member-chip"

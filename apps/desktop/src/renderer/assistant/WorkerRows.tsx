@@ -162,7 +162,12 @@ export function WorkerList({
             showOwner={showOwner}
             ownerName={memberNames?.[ownerId]}
             onSelect={() =>
-              botComputerStore.open(ownerId, 'preview', { kind: 'worker', workerId: worker.id }, teamId)
+              botComputerStore.open(
+                ownerId,
+                'preview',
+                { kind: 'worker', workerId: worker.id },
+                teamId,
+              )
             }
           />
         )

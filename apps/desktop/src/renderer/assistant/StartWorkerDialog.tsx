@@ -140,7 +140,12 @@ function StartWorkerForm({
       return
     }
     onClose()
-    botComputerStore.open(ownerId, 'preview', { kind: 'worker', workerId: result.worker.id }, teamId)
+    botComputerStore.open(
+      ownerId,
+      'preview',
+      { kind: 'worker', workerId: result.worker.id },
+      teamId,
+    )
   }
 
   return (
