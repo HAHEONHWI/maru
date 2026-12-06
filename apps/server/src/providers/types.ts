@@ -1,8 +1,8 @@
 import type { AGENT_ENGINES, ModelInfo, UsageWindow } from "@chaeyn/maru-protocol";
 import type { SdkUsage } from "../engines/claude-sdk-events.js";
-import type { ModelEvent, Stop, ToolCall, Wire } from "./reduce.js";
+import type { ModelEvent, Stop, ToolCall, Usage, Wire } from "./reduce.js";
 
-export type { ModelEvent, Stop, ToolCall, Wire };
+export type { ModelEvent, Stop, ToolCall, Usage, Wire };
 
 export type HttpAccount = {
   readonly id: string;

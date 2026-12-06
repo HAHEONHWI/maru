@@ -52,7 +52,7 @@ describe("the API-key main model on the Agent SDK", () => {
     const events = await collect(streamSdk(REQUEST, ACCOUNT, { cwd: "/tmp" }, { sdk, env: { PATH: "/bin" } }));
     expect(events.map((event) => event.type)).toEqual(["text", "usage", "done"]);
     expect(events[0]).toEqual({ type: "text", text: "Hi there" });
-    expect(events[1]).toEqual({ type: "usage", input: 13, output: 5 });
+    expect(events[1]).toEqual({ type: "usage", input: 13, output: 5, cacheRead: 2, cacheWrite: 1 });
     expect(events[2]).toMatchObject({ type: "done", stop: "end" });
     expect(sdk.last.inputs).toEqual(["hello"]);
   });

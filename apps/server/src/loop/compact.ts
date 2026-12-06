@@ -137,6 +137,7 @@ async function readSummary(
         break;
       case "tool_call":
       case "usage":
+      case "activity":
         break;
       default: {
         const unreachable: never = event;
