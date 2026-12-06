@@ -214,16 +214,9 @@ describe('UsageSettings', () => {
     expect(guest.textContent).toContain('Not in Models')
     expect(guest.textContent).toContain('Device offline · read 2h ago')
     expect(guest.textContent).not.toContain('Resets in')
-    expect(within(group).getAllByRole('button', { name: 'Add to Models' })).toHaveLength(1)
+    expect(within(group).queryByRole('button', { name: 'Add to Models' })).toBeNull()
     const codex = screen.getByRole('button', { name: 'Codex usage' })
     expect(codex.textContent).toContain('home@example.com · Home server, Mac')
-  })
-
-  it('sends Add to Models to account settings', async () => {
-    const onManageAccounts = vi.fn()
-    renderUsage({ list: async () => ({ ok: true, list: seatsPreview(NOW) }) }, onManageAccounts)
-    fireEvent.click(await screen.findByRole('button', { name: 'Add to Models' }))
-    expect(onManageAccounts).toHaveBeenCalledTimes(1)
   })
 
   it('opens an agent with one card per account', async () => {

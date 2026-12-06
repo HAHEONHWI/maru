@@ -86,7 +86,7 @@ Full access needs the confirmation field (`confirm: "full-access"`) on `conversa
 
 - The composer shows the `error` or `reason` (for example a rejected credential or a timeout) instead of a silent empty list. A list with no `models` array is an error too.
 - The model menu in the composer and in Settings → Models opens even when the list failed, and shows the error or notice under its choices with **Retry**. Retry calls `model.refresh { key }`, so the server rebuilds its catalog instead of answering from cache.
-- Opening the composer's model menu reads `model.list` again in the background, so a model account added in Settings shows without switching chats.
+- Opening the composer's model menu reads `model.list` again in the background, and the composer also refreshes its model list when model accounts change or a `conversation.settings` patch fails, so an added account appears and a removed account disappears without switching chats. The picker lists only accounts present in `account.list` (keyed by account id) and ignores any model list whose account row does not exist.
 - Settings → Account → Model accounts reloads when the connection changes and shows a failed read with **Retry** instead of staying on "Loading…".
 
 ### Highest effort label

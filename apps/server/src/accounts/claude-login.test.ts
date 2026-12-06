@@ -374,6 +374,8 @@ describe("several Claude subscriptions", () => {
     expect(existsSync(join(folder, ".credentials.json"))).toBe(false);
     expect(readFileSync(join(folder, "projects", "history.jsonl"), "utf8")).toBe("{}\n");
     expect(readFileSync(join(fakeDir, "auth"), "utf8")).toBe("unauthenticated\n");
+    expect((await callMethod(daemon.socketPath, "account.list", {})).accounts.map((account) => account.id)).toEqual(["claude"]);
+    expect((await callMethod(daemon.socketPath, "model.list", {})).accounts.map((list) => list.account)).toEqual(["claude"]);
 
     const again = await callMethod(daemon.socketPath, "account.add", {
       kind: "subscription",

@@ -9,7 +9,7 @@ import { listAccounts } from "../accounts/accounts.js";
 import { setClaudeHomesRoot } from "../accounts/claude-homes.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
-import { CLI_FALLBACK_MS, listUsage, READ_EVERY_MS, tickUsage, usageChanged, type UsageServices } from "./list.js";
+import { CLI_FALLBACK_MS, listUsage, READ_EVERY_MS, tickUsage, usageAccountsChanged, usageChanged, type UsageServices } from "./list.js";
 import type { UsageDeps } from "./read.js";
 
 const START = Date.parse("2026-03-10T09:00:00.000Z");
@@ -478,6 +478,68 @@ describe("listUsage", () => {
       expect(claude[0]).toMatchObject({ name: "one@example.com" });
       expect(claude[0]?.unlisted).toBeUndefined();
       expect(claude[1]).toMatchObject({ account: "other@example.com", device: "mac", unlisted: true });
+    });
+
+    it("lists the default Claude account without a folder, merges its email across devices, and ignores a leftover folder with no row", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "maru-usage-"));
+      setClaudeHomesRoot(dir);
+      const readDirs: string[] = [];
+      const base = setup(
+        ["claude"],
+        { "/fake/claude auth status": JSON.stringify({ loggedIn: true, email: "default@example.com" }) },
+        {},
+        { claudeControl: () => Promise.resolve(claudeControl(15)) },
+      );
+      const primary = requirePrimary(base.services.db);
+      report(base.services.db, primary, "claude", true, "default@example.com");
+      addDevice(base.services.db, "dev-mac", "mac", "joined");
+      report(base.services.db, "dev-mac", "claude", true, "Default@Example.com");
+
+      mkdirSync(join(dir, "claude-accounts", "claude-old"), { recursive: true });
+      mkdirSync(join(dir, "claude-accounts", "claude-2"), { recursive: true });
+      mkdirSync(join(dir, "claude-accounts", "claude-3"), { recursive: true });
+      for (const [id, label] of [
+        ["claude", "Claude"],
+        ["claude-2", "Claude 2"],
+        ["claude-3", "Claude 3"],
+      ] as const) {
+        base.services.db
+          .prepare("INSERT INTO accounts (id, provider, kind, label, status, model_list_state) VALUES (?, 'claude', 'agent', ?, 'signed-in', 'fresh')")
+          .run(id, label);
+      }
+      const folderEmails: Readonly<Record<string, string>> = {
+        "claude-2": "two@example.com",
+        "claude-3": "three@example.com",
+      };
+      const folderUsed: Readonly<Record<string, number>> = {
+        "claude-2": 25,
+        "claude-3": 35,
+      };
+      const accountUsage = (env: NodeJS.ProcessEnv): UsageDeps => {
+        const id = (env["CLAUDE_CONFIG_DIR"] ?? "").split("/").pop() ?? "";
+        readDirs.push(id);
+        return {
+          ...base.services.usage,
+          exec: (_path, args) => Promise.resolve(args[0] === "auth" ? JSON.stringify({ loggedIn: true, email: folderEmails[id] }) : ""),
+          claudeControl: () => Promise.resolve(claudeControl(folderUsed[id] ?? 0)),
+        };
+      };
+      const asks = fakeAsks({ "dev-mac": { plan: "Max", limits: [limit(15)], unknown: null } });
+      const services = { ...base.services, accountUsage, asks };
+
+      const { agents } = await settled(services);
+      const claude = agents.filter((agent) => agent.agent === "claude");
+      expect(claude.map((agent) => agent.name)).toEqual(["Claude", "Claude 2", "Claude 3"]);
+      expect(claude.map((agent) => agent.account)).toEqual(["default@example.com", "two@example.com", "three@example.com"]);
+      expect(claude.map((agent) => agent.limits[0]?.usedPercent)).toEqual([15, 25, 35]);
+      expect(claude.some((agent) => agent.unlisted === true)).toBe(false);
+      expect([...(claude[0]?.devices ?? [])].sort()).toEqual(["mac", "primary"]);
+      expect(readDirs).not.toContain("claude-old");
+
+      base.services.db.prepare("DELETE FROM accounts WHERE id = 'claude-3'").run();
+      usageAccountsChanged(base.services.db);
+      const after = listUsage(services, {}).agents.filter((agent) => agent.agent === "claude");
+      expect(after.map((agent) => agent.name)).toEqual(["Claude", "Claude 2"]);
     });
   });
 

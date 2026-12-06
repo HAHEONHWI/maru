@@ -89,7 +89,7 @@ import { catalogPlugins, installPlugin, removePlugin } from "../plugins/install.
 import { readSettings, updateSettings } from "../settings/settings.js";
 import { backupStatus, setBackupSchedule, type DeviceOf } from "../backup/schedule.js";
 import { queryCollection } from "../documents/collections.js";
-import { listUsage, usageChanged } from "../usage/list.js";
+import { listUsage, usageAccountsChanged, usageChanged } from "../usage/list.js";
 import type { UsageDeps } from "../usage/read.js";
 import { backlinksFor, searchDocuments } from "../documents/search.js";
 import { documentImport } from "../documents/import/core.js";
@@ -386,10 +386,19 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "account.add": async (services, _caller, params) => {
     const account = await addAccount(services.db, services.secrets, params, services.now().toISOString(), services.fetch, services.runEnv);
     noteAccountAdded(services, account.id);
+    usageAccountsChanged(services.db);
     return account;
   },
-  "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
-  "account.rename": ({ db, now }, _caller, params) => renameAccount(db, params.id, params.label, now().toISOString()),
+  "account.remove": async ({ db, secrets, now }, _caller, params) => {
+    const result = await removeAccount(db, secrets, params.id, now().toISOString());
+    usageAccountsChanged(db);
+    return result;
+  },
+  "account.rename": ({ db, now }, _caller, params) => {
+    const account = renameAccount(db, params.id, params.label, now().toISOString());
+    usageAccountsChanged(db);
+    return account;
+  },
   "account.test": async (services, _caller, params) => {
     const result = await testAccount(services.db, services.secrets, services.fetch, params.id, services.now().toISOString(), services.log, services.runEnv);
     if (result.outcome === "ok") noteAccountAdded(services, params.id);
