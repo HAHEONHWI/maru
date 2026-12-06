@@ -96,6 +96,9 @@ describe("workers", () => {
       await refusal(() => callMethod(world.daemon.socketPath, "worker.list", { bot: "bot-2" }, undefined, envA)),
     ).toEqual({ code: "forbidden", message: "a bot can only use its own workers" });
     expect(
+      await refusal(() => callMethod(world.daemon.socketPath, "worker.list", { team: "team-1" }, undefined, envA)),
+    ).toEqual({ code: "forbidden", message: "a bot can only use its own workers" });
+    expect(
       await refusal(() =>
         callMethod(world.daemon.socketPath, "worker.steer", { id: "wrk-b", key: "k-steer-cross", text: "no" }, undefined, envA),
       ),
@@ -403,6 +406,122 @@ describe("workers", () => {
     expect(world.a.events.filter((event) => event.event === "notice").map((event) => event.data)).toEqual([
       expect.objectContaining({ kind: "input", text: "Worker wrk-ask needs-input. Ask" }),
     ]);
+  });
+
+  it("lists every member's Workers for a team and marks seat finishes seen on send", async () => {
+    const world = await boot("open");
+    const bot3 = ok<"bot.create">(await world.a.call("bot.create", { id: "bot-3", name: "Scout" }));
+    const botOutside = ok<"bot.create">(await world.a.call("bot.create", { id: "bot-4", name: "Solo" }));
+    const team = ok<"team.create">(
+      await world.a.call("team.create", {
+        id: "team-1",
+        title: "Launch team",
+        coordinator: "bot-1",
+        members: ["bot-1", "bot-2", bot3.id],
+      }),
+    );
+
+    ok<"worker.start">(
+      await world.a.call("worker.start", {
+        id: "wrk-lead",
+        bot: "bot-1",
+        conversation: team.id,
+        title: "Leader task",
+        kind: "cloud-agent",
+        prompt: "lead work",
+      }),
+    );
+    ok<"worker.start">(
+      await world.a.call("worker.start", {
+        id: "wrk-m2",
+        bot: "bot-2",
+        title: "Member two task",
+        kind: "cloud-agent",
+        prompt: "m2 work",
+      }),
+    );
+    ok<"worker.start">(
+      await world.a.call("worker.start", {
+        id: "wrk-m3",
+        bot: bot3.id,
+        title: "Member three task",
+        kind: "cloud-agent",
+        prompt: "m3 work",
+      }),
+    );
+    ok<"worker.start">(
+      await world.a.call("worker.start", {
+        id: "wrk-outside",
+        bot: botOutside.id,
+        title: "Outside task",
+        kind: "cloud-agent",
+        prompt: "outside work",
+      }),
+    );
+
+    const listed = ok<"worker.list">(await world.a.call("worker.list", { team: team.id }));
+    expect(listed.workers.map((worker) => worker.id).sort()).toEqual(["wrk-lead", "wrk-m2", "wrk-m3"]);
+
+    const cliListed = await run(["worker", "ls", "--team", team.id], {
+      env: { MARU_HOME: world.dataDir },
+      home: world.home,
+    });
+    expect(cliListed.exitCode).toBe(0);
+    expect(cliListed.stdout).toContain("wrk-lead");
+    expect(cliListed.stdout).toContain("wrk-m2");
+    expect(cliListed.stdout).toContain("wrk-m3");
+    expect(cliListed.stdout).not.toContain("wrk-outside");
+
+    expect(await refused(world.a.call("worker.list", { bot: "bot-1", team: team.id }))).toEqual({
+      code: "invalid_params",
+      message: "worker.list takes bot or team, not both",
+    });
+    expect(await refused(world.a.call("worker.list", { team: world.conversationA }))).toEqual({
+      code: "not_found",
+      message: `no team ${world.conversationA}`,
+    });
+    expect(await refused(world.a.call("worker.list", { team: "team-missing" }))).toEqual({
+      code: "not_found",
+      message: "no team team-missing",
+    });
+
+    ok<"worker.finish">(await world.a.call("worker.finish", { id: "wrk-m2", key: "k-m2-done", status: "done" }));
+    const futureCutoff = new Date(Date.now() + 60_000).toISOString();
+    const filtered = ok<"worker.list">(
+      await world.a.call("worker.list", { team: team.id, finishedBefore: futureCutoff }),
+    );
+    expect(filtered.workers.map((worker) => worker.id).sort()).toEqual(["wrk-lead", "wrk-m3"]);
+
+    const seatId = "seat-bot-2";
+    const nowIso = new Date().toISOString();
+    world.db
+      .prepare("INSERT INTO conversations (id, bot_id, kind, team_id, created_at) VALUES (?, 'bot-2', 'seat', ?, ?)")
+      .run(seatId, team.id, nowIso);
+    ok<"worker.start">(
+      await world.a.call("worker.start", {
+        id: "wrk-seat",
+        bot: "bot-2",
+        conversation: seatId,
+        title: "Seat task",
+        kind: "cloud-agent",
+        prompt: "seat work",
+        status: "done",
+      }),
+    );
+    expect(
+      ok<"worker.list">(await world.a.call("worker.list", { team: team.id })).workers.find(
+        (worker) => worker.id === "wrk-seat",
+      )?.seen,
+    ).toBe(false);
+    ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: team.id, id: "msg-team-seen", text: "status update" }),
+    );
+    await untilDone(world.db, latestTurn(world.db, team.id));
+    expect(
+      ok<"worker.list">(await world.a.call("worker.list", { team: team.id })).workers.find(
+        (worker) => worker.id === "wrk-seat",
+      )?.seen,
+    ).toBe(true);
   });
 });
 

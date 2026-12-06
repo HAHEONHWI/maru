@@ -72,10 +72,18 @@ export function listWorkersFor(
   caller: Caller,
   bot: string | undefined,
   finishedBefore: string | undefined,
+  team?: string | undefined,
 ): { workers: Worker[] } {
   if (caller.kind === "bot") {
+    if (team !== undefined) throw ownWorker();
     if (bot !== undefined && bot !== caller.botId) throw ownWorker();
     return { workers: listWorkers(db, caller.botId, finishedBefore) };
+  }
+  if (bot !== undefined && team !== undefined) {
+    throw new MethodError("invalid_params", "worker.list takes bot or team, not both");
+  }
+  if (team !== undefined) {
+    return { workers: listTeamWorkers(db, team, finishedBefore) };
   }
   if (bot === undefined) throw new MethodError("invalid_params", "worker.list needs a bot");
   return { workers: listWorkers(db, bot, finishedBefore) };
@@ -226,9 +234,10 @@ export function markConversationWorkersSeen(db: DatabaseSync, conversationId: st
     const rows = db
       .prepare(
         `SELECT id FROM workers
-         WHERE conversation_id = ? AND seen = 0 AND status IN ('done', 'failed', 'cancelled', 'stale')`,
+         WHERE (conversation_id = ? OR conversation_id IN (SELECT id FROM conversations WHERE kind = 'seat' AND team_id = ?))
+           AND seen = 0 AND status IN ('done', 'failed', 'cancelled', 'stale')`,
       )
-      .all(conversationId);
+      .all(conversationId, conversationId);
     for (const row of rows) {
       const id = text(row, "id");
       db.prepare("UPDATE workers SET seen = 1, updated_at = ? WHERE id = ?").run(now, id);
@@ -421,6 +430,25 @@ function beginWorkerTurn(host: LoopHost, start: Begun["start"]): void {
 function listWorkers(db: DatabaseSync, botId: string, finishedBefore: string | undefined): Worker[] {
   if (readBot(db, botId) === null) throw new MethodError("not_found", `no bot ${botId}`);
   const rows = db.prepare(`SELECT ${COLUMNS} FROM workers WHERE bot_id = ? ORDER BY updated_at DESC, id ASC`).all(botId);
+  return rows.map((row) => toWorker(row)).filter((worker) => listed(worker, finishedBefore));
+}
+
+function listTeamWorkers(db: DatabaseSync, teamId: string, finishedBefore: string | undefined): Worker[] {
+  const team = db.prepare("SELECT kind FROM conversations WHERE id = ?").get(teamId);
+  if (team === undefined || text(team, "kind") !== "team") throw new MethodError("not_found", `no team ${teamId}`);
+  const rows = db
+    .prepare(
+      `SELECT ${COLUMNS}
+       FROM workers
+       WHERE bot_id IN (
+         SELECT team_members.bot_id
+         FROM team_members
+         JOIN bots ON bots.id = team_members.bot_id
+         WHERE team_members.conversation_id = ? AND bots.archived_at IS NULL
+       )
+       ORDER BY updated_at DESC, id ASC`,
+    )
+    .all(teamId);
   return rows.map((row) => toWorker(row)).filter((worker) => listed(worker, finishedBefore));
 }
 

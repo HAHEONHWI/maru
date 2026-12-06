@@ -2858,7 +2858,19 @@ export class FakeMaruServer {
         return { ok: true, result: card }
       }
       case 'worker.list': {
-        const { bot } = request.params
+        const { bot, team } = request.params
+        if (bot !== undefined && team !== undefined) {
+          return fail('invalid_params', 'worker.list takes bot or team, not both')
+        }
+        if (team !== undefined) {
+          const conversation = this.#conversations.get(team)
+          if (conversation?.kind !== 'team') return fail('not_found', `no team ${team}`)
+          const members = new Set((conversation.members ?? []).map((member) => member.bot))
+          return {
+            ok: true,
+            result: { workers: this.workers().filter((row) => members.has(row.bot)) },
+          }
+        }
         if (bot === undefined) return fail('invalid_params', 'worker.list needs a bot')
         return { ok: true, result: { workers: this.workers().filter((row) => row.bot === bot) } }
       }
