@@ -1,5 +1,6 @@
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { Fragment, useEffect, useRef, useState } from 'react'
+import type { WebSearchProvider } from '@chaeyn/maru-protocol'
 import type {
   UsageAgentName,
   UsageAgentView,
@@ -11,6 +12,11 @@ import { providerMarkId } from '../assistant/provider-mark-paths'
 import { ProviderMark } from '../assistant/provider-marks'
 import { requestOpenSettings } from '../assistant/settingsNav'
 import { IconButton } from '../assistant/ui'
+import { useT } from '../i18n'
+import { useServerFeature } from '../update/useServerFeature'
+import { WEB_SEARCH_NAMES, WEB_SEARCH_WARN_AT, type WebSearchApi } from '../../shared/websearch'
+import { webSearchApi } from '../websearch/client'
+import { monthLine, todayLine, warningLine } from '../websearch/present'
 import { readFakeUsage, type UsageLoad } from './fixture'
 import {
   AGENT_LABEL,
@@ -205,8 +211,78 @@ export function UsageSettings({ source, now = Date.now, onManageAccounts }: Usag
               ))}
             </div>
           )}
+          <WebSearchUsage />
         </>
       )}
+    </section>
+  )
+}
+
+function WebSearchUsage() {
+  const feature = useServerFeature('websearch.get')
+  const api = feature.kind === 'ready' ? webSearchApi() : null
+  return api ? <WebSearchUsageBlock api={api} /> : null
+}
+
+function WebSearchUsageBlock({ api }: { api: WebSearchApi }) {
+  const t = useT()
+  const [providers, setProviders] = useState<readonly WebSearchProvider[]>([])
+  useEffect(() => {
+    let live = true
+    void api.get().then((result) => {
+      if (live && result.ok) setProviders(result.value.providers)
+    })
+    return () => {
+      live = false
+    }
+  }, [api])
+  if (providers.length === 0) return null
+  return (
+    <section className="usage-websearch" aria-label={t('websearch.usage.title')}>
+      <h3 className="usage-title">{t('websearch.usage.title')}</h3>
+      <div className="usage-body">
+        {providers.map((provider) => {
+          const name = WEB_SEARCH_NAMES[provider.provider]
+          const warning = warningLine(provider, t)
+          const limits = [
+            { text: monthLine(provider, t), used: provider.month, limit: provider.free },
+            { text: todayLine(provider, t), used: provider.today, limit: provider.dailyCap },
+          ]
+          return (
+            <div
+              key={provider.provider}
+              className="usage-websearch-row"
+              role="group"
+              aria-label={name}
+              data-provider={provider.provider}
+              data-warn={warning ? 'true' : undefined}
+            >
+              <span className="usage-name">{name}</span>
+              {limits.map(({ text, used, limit }) =>
+                text === null ? null : (
+                  <span key={text} className="usage-line">
+                    <span className="usage-device">{text}</span>
+                    {limit !== null && (
+                      <UsageMeter
+                        name={`${name}: ${text}`}
+                        percent={Math.min(100, Math.round((used / limit) * 100))}
+                        warn={used / limit >= WEB_SEARCH_WARN_AT}
+                        inline
+                      />
+                    )}
+                  </span>
+                ),
+              )}
+              {warning && (
+                <span className="status-line usage-websearch-warning">
+                  <span className="status-line-dot" aria-hidden="true" />
+                  <span>{warning}</span>
+                </span>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </section>
   )
 }

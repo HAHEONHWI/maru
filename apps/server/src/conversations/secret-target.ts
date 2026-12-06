@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { HTTP_PROVIDERS, parse, type Device, id as idSchema, slug as slugSchema } from "@chaeyn/maru-protocol";
+import { HTTP_PROVIDERS, WEB_SEARCH_KEY_PROVIDERS, type WebSearchKeyProvider, parse, type Device, id as idSchema, slug as slugSchema } from "@chaeyn/maru-protocol";
 import { addAccount, lockedError, readAccount, rethrowSeal } from "../accounts/accounts.js";
 import { appendEvent } from "../db/database.js";
 import { addConnection, findConnection, readConnector, sealConnectionSecret } from "../connectors/connectors.js";
@@ -13,11 +13,13 @@ import { deviceAsks } from "../join/ask.js";
 import { noteAccountAdded } from "../models/refresh.js";
 import type { Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
+import { saveSearchKey } from "../websearch/store.js";
 
 type HttpProvider = (typeof HTTP_PROVIDERS)[number];
 
 export type SecretTarget =
   | { readonly kind: "account"; readonly id: string; readonly provider: HttpProvider | null }
+  | { readonly kind: "search"; readonly provider: WebSearchKeyProvider }
   | { readonly kind: "connector"; readonly connector: string; readonly label: string; readonly field: string }
   | { readonly kind: "device"; readonly device: string; readonly path: string }
   | { readonly kind: "env"; readonly name: string };
@@ -42,8 +44,10 @@ function accountTarget(rest: string): SecretTarget {
   const id = slash === -1 ? rest : rest.slice(slash + 1);
   if (!parse(idSchema, id).ok) throw new MethodError("invalid_params", TARGET_FORMS);
   if (provider === null) return { kind: "account", id, provider: null };
+  const search = WEB_SEARCH_KEY_PROVIDERS.find((item) => item === provider);
+  if (search !== undefined) return { kind: "search", provider: search };
   if (!isHttpProvider(provider)) {
-    throw new MethodError("invalid_params", `unknown provider ${provider}; use one of ${HTTP_PROVIDERS.join(", ")}`);
+    throw new MethodError("invalid_params", `unknown provider ${provider}; use one of ${[...HTTP_PROVIDERS, ...WEB_SEARCH_KEY_PROVIDERS].join(", ")}`);
   }
   return { kind: "account", id, provider };
 }
@@ -97,7 +101,7 @@ export function assertSecretTarget(db: DatabaseSync, target: SecretTarget): void
     resolveDevice(db, target.device);
     return;
   }
-  if (target.kind === "env") return;
+  if (target.kind === "env" || target.kind === "search") return;
   if (target.kind === "account") {
     const existing = readAccount(db, target.id);
     if (existing !== null) {
@@ -138,6 +142,7 @@ export async function writeSecret(
   const now = services.now().toISOString();
   if (target.kind === "device") return writeDeviceFile(services, resolveDevice(services.db, target.device), target.path, value);
   if (target.kind === "env") return putEnvSetting(services.db, services.secrets, target.name, asker, value, now);
+  if (target.kind === "search") return saveSearchKey(services, target.provider, value);
   if (target.kind === "account") {
     const existing = readAccount(services.db, target.id);
     if (existing === null && target.provider !== null) {

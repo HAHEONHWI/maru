@@ -5,6 +5,7 @@ import type { QuickResult } from '../../shared/quick'
 import { useT } from '../i18n'
 import { UpdateNeeded } from '../update/UpdateNeeded'
 import { useServerFeature } from '../update/useServerFeature'
+import { SearchSuggestionsFrame } from '../websearch/SearchSuggestions'
 import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './botAppearance'
 import { hasOpenDialogOrMenu, isImeComposing, isPlainEscape } from './escapeStop'
@@ -92,10 +93,13 @@ function QuickStepRow({ message }: { message: Message }) {
     status: tool.status ?? 'done',
   })
   return (
-    <div className="quick-chat-step">
-      <Icon name={face.icon} size={13} />
-      <span className="quick-chat-step-label">{face.label}</span>
-    </div>
+    <>
+      <div className="quick-chat-step">
+        <Icon name={face.icon} size={13} />
+        <span className="quick-chat-step-label">{face.label}</span>
+      </div>
+      {tool.suggestions && <SearchSuggestionsFrame html={tool.suggestions.html} />}
+    </>
   )
 }
 

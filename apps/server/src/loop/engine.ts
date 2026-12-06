@@ -105,6 +105,7 @@ export interface ToolOutcome {
   readonly text: string;
   readonly connect?: ConnectIntent;
   readonly content?: readonly ContentBlock[];
+  readonly suggestions?: string;
 }
 
 export function unavailableTool(call: StoredToolCall): Promise<ToolOutcome> {
@@ -1187,6 +1188,7 @@ async function runTools(
       summary: clipText(redactStoredText(outcome.summary)),
       result: clipText(redactStoredText(outcome.text)),
       ...(extra === undefined ? {} : { extra }),
+      ...(outcome.suggestions === undefined ? {} : { suggestions: outcome.suggestions }),
     };
     withTransaction(host.db, () => {
       updateStep(host.db, step.id, next);

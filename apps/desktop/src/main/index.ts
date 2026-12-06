@@ -78,6 +78,8 @@ import { createVaultService } from './server/vault'
 import { registerVaultIpc } from './server/vault-ipc'
 import { createSoulService } from './server/soul'
 import { registerSoulIpc } from './server/soul-ipc'
+import { createWebSearchService } from './server/websearch'
+import { registerWebSearchIpc } from './server/websearch-ipc'
 import { createHandoffService } from './server/handoff'
 import { registerHandoffIpc } from './server/handoff-ipc'
 import { createQuickService } from './server/quick'
@@ -604,6 +606,10 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     service: createSoulService(maruServerAccountSource(maruServer)),
   })
+  const stopWebSearchIpc = registerWebSearchIpc({
+    ipc: ipcMain,
+    service: createWebSearchService(maruServerAccountSource(maruServer)),
+  })
   const stopHandoffIpc = registerHandoffIpc({
     ipc: ipcMain,
     service: createHandoffService(maruServerAccountSource(maruServer)),
@@ -625,6 +631,7 @@ async function runApp(): Promise<void> {
     quickService.stopService()
     stopVaultIpc()
     stopSoulIpc()
+    stopWebSearchIpc()
     stopHandoffIpc()
     stopTaskModelsIpc()
     taskModels.stop()

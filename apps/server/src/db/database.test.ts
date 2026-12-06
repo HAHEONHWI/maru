@@ -170,8 +170,10 @@ describe("migrate from an empty file", () => {
         { version: 56, name: "quick_conversation" },
         { version: 57, name: "device_requests" },
         { version: 58, name: "turn_team" },
+        { version: 59, name: "web_search" },
       ]);
-      expect(SCHEMA_VERSION).toBe(58);
+      expect(SCHEMA_VERSION).toBe(59);
+      expect(tableNames(db).has("web_search_providers")).toBe(true);
       expect(columnNames(db, "devices")).toEqual(expect.arrayContaining(["update_target", "machine_id", "device_requests"]));
       expect(columnNames(db, "agents")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
@@ -404,6 +406,7 @@ describe("migrate from an empty file", () => {
         { version: 56, name: "quick_conversation" },
         { version: 57, name: "device_requests" },
         { version: 58, name: "turn_team" },
+        { version: 59, name: "web_search" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -567,6 +570,7 @@ describe("migrate from an empty file", () => {
         { version: 56, name: "quick_conversation" },
         { version: 57, name: "device_requests" },
         { version: 58, name: "turn_team" },
+        { version: 59, name: "web_search" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

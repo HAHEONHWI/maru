@@ -48,6 +48,7 @@ import {
 import { seedBotTeams } from './teams'
 import { applyQueueAction } from './messageQueueModel'
 import { workStepsFixture } from './workStepsFixture'
+import { FAKE_SUGGESTIONS_HTML } from '../websearch/fakeSuggestions'
 import { usageLimitFixture } from './usageLimitFixture'
 import { demoAgents, demoFixture, demoTeams } from './fakeDemo'
 import { FAKE_HANDOFF_ROUTES, type FakeHandoffKind } from './handoffClient'
@@ -1645,6 +1646,7 @@ export type FakeAssistantOptions = {
   uuidBots?: boolean
   queued?: boolean
   terminalWait?: boolean
+  searchSuggestions?: boolean
   exchange?: FakeExchangeKind
 }
 
@@ -1735,6 +1737,26 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       msg('system', 'SOUL change waits for approval: Where my outputs live', at(0, 18, 5), {
         soul: { bot: 'chief', change: 'soul-3', section: 'outputs', status: 'pending' },
       }),
+    ]
+  }
+  if (!empty && options.searchSuggestions === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Is the lakeside lodge big enough for the offsite?', at(0, 18, 2)),
+      msg('tool', '', at(0, 18, 2), {
+        tool: {
+          tool: 'web_search',
+          title: 'lakeside lodge offsite capacity',
+          input: JSON.stringify({ query: 'lakeside lodge offsite capacity' }),
+          output: 'Google answered: the lodge seats 24 in its main hall.',
+          status: 'done',
+          suggestions: { html: FAKE_SUGGESTIONS_HTML },
+        },
+      }),
+      msg(
+        'assistant',
+        'Yes. The lodge seats 24 in its main hall, so the whole team fits ([example.com](https://example.com/lodge)).',
+        at(0, 18, 3),
+      ),
     ]
   }
   if (!empty && options.handoff) {

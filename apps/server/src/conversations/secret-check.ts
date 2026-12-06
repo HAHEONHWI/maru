@@ -1,8 +1,11 @@
 import type { SecretCheck } from "@chaeyn/maru-protocol";
 import { Cancelled, defaultBaseUrl, providerFor, wireForProvider, type FetchLike } from "../providers/index.js";
 import { MethodError } from "../protocol/errors.js";
+import { checkProvider } from "../websearch/check.js";
 
-const CHECK_PROVIDERS: Readonly<Record<SecretCheck, string>> = {
+const SEARCH_CHECKS = { "exa-key": "exa", "brave-key": "brave", "tavily-key": "tavily" } as const;
+
+const CHECK_PROVIDERS: Readonly<Record<Exclude<SecretCheck, keyof typeof SEARCH_CHECKS>, string>> = {
   "anthropic-key": "anthropic",
   "openai-key": "openai",
   "google-key": "google",
@@ -13,6 +16,10 @@ const CHECK_PROVIDERS: Readonly<Record<SecretCheck, string>> = {
 const MESSAGE_MAX = 300;
 
 export async function runSecretCheck(kind: SecretCheck, value: string, fetchImpl: FetchLike): Promise<void> {
+  if (kind === "exa-key" || kind === "brave-key" || kind === "tavily-key") {
+    await checkProvider(SEARCH_CHECKS[kind], { kind: "key", apiKey: value }, fetchImpl);
+    return;
+  }
   const providerName = CHECK_PROVIDERS[kind];
   const wire = wireForProvider(providerName);
   const baseUrl = defaultBaseUrl(providerName);

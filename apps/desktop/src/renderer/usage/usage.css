@@ -369,3 +369,38 @@
     scroll-margin-top: var(--space-6);
   }
 }
+
+.usage-websearch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-top: var(--space-3);
+}
+
+.usage-websearch-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
+.usage-websearch-row + .usage-websearch-row::before {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: var(--space-4);
+  border-block-start: var(--hairline) solid var(--border-secondary-translucent);
+  pointer-events: none;
+  content: '';
+}
+
+.usage-websearch-row .usage-line > .usage-device {
+  white-space: normal;
+}
+
+.status-line.usage-websearch-warning {
+  margin: 0;
+  font-size: var(--text-2xs);
+}

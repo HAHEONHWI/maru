@@ -16,6 +16,7 @@ import {
   type LiveStepSummary,
 } from './work'
 import { useT } from '../i18n'
+import { SearchSuggestions } from '../websearch/SearchSuggestions'
 
 const HEADLINE_MAX = 200
 
@@ -381,6 +382,7 @@ export function WorkTrace({
             <WorkBody work={work} now={now} onExpand={onExpand} groupSteps={compactLive} />
           </div>
         </Collapsible.Content>
+        <SearchSuggestions steps={work.steps} />
       </section>
     </Collapsible.Root>
   )

@@ -1,0 +1,10 @@
+.search-suggestions {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(var(--space-8) + var(--space-4) + 2 * var(--space-quarter));
+  margin-top: var(--space-2);
+  border: 0;
+  background: transparent;
+  color-scheme: inherit;
+}

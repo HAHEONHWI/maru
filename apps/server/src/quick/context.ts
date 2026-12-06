@@ -23,6 +23,7 @@ const QUICK_TOOL_NAMES: ReadonlySet<string> = new Set([
   "read",
   "search",
   "history",
+  "web_search",
   "connector_search",
   "connector_call",
   "shell",

@@ -711,6 +711,23 @@ CREATE TABLE env_settings (
 ALTER TABLE workers ADD COLUMN env TEXT CHECK (env IS NULL OR json_valid(env));
 `;
 
+const WEB_SEARCH_SQL = `
+CREATE TABLE web_search_providers (
+  provider TEXT PRIMARY KEY CHECK (provider IN ('exa', 'brave', 'tavily', 'google', 'searxng')),
+  ord INTEGER NOT NULL,
+  base_url TEXT,
+  account_id TEXT,
+  last4 TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE web_search_usage (
+  provider TEXT NOT NULL,
+  day TEXT NOT NULL,
+  count INTEGER NOT NULL CHECK (count >= 0),
+  PRIMARY KEY (provider, day)
+);
+`;
+
 const PINS_SQL = `
 CREATE TABLE pins (
   scope TEXT NOT NULL CHECK (scope IN ('workspace', 'bot')),
@@ -1561,6 +1578,11 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
     version: 58,
     name: "turn_team",
     sql: "ALTER TABLE turns ADD COLUMN team TEXT CHECK (team IS NULL OR json_valid(team));",
+  },
+  {
+    version: 59,
+    name: "web_search",
+    sql: WEB_SEARCH_SQL,
   },
 ];
 

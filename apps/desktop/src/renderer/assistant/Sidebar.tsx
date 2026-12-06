@@ -61,6 +61,7 @@ export type SettingsSection =
   | 'account'
   | 'memory'
   | 'notes'
+  | 'websearch'
   | 'workspaces'
   | 'devices'
   | 'import'

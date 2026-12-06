@@ -24,6 +24,7 @@ import { ConnectionSettings } from './ConnectionSettings'
 import type { ConnectionApi } from '../../shared/connection'
 import { MemorySettings } from './MemorySettings'
 import { NotesSettings } from '../notes/NotesSettings'
+import { WebSearchSettings } from '../websearch/WebSearchSettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
 import { DevicesSettings } from './DevicesSettings'
@@ -140,6 +141,12 @@ const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
         label: 'notes.settings.section',
         icon: 'folder',
         keywords: ['notes.settings.vault'],
+      },
+      {
+        id: 'websearch',
+        label: 'websearch.section',
+        icon: 'search',
+        keywords: ['websearch.providers'],
       },
     ],
   },
@@ -493,6 +500,9 @@ export function SettingsModal({
                     )}
                     {candidate.id === 'memory' && <MemorySettings initialAgentId={memoryAgentId} />}
                     {candidate.id === 'notes' && <NotesSettings />}
+                    {candidate.id === 'websearch' && (
+                      <WebSearchSettings onOpenModels={() => selectSection('account')} />
+                    )}
                     {candidate.id === 'workspaces' && <WorkspacesSettings />}
                     {candidate.id === 'devices' && (
                       <DevicesSettings

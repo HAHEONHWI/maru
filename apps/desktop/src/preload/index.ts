@@ -94,6 +94,7 @@ import {
 } from '../shared/task-models'
 import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
 import { SOUL_CHANNELS, type SoulApi } from '../shared/soul'
+import { WEBSEARCH_CHANNELS, type WebSearchApi } from '../shared/websearch'
 import { HANDOFF_CHANNELS, type HandoffApi } from '../shared/handoff'
 import { QUICK_CHANNELS, type QuickApi, type QuickEvent } from '../shared/quick'
 import {
@@ -320,6 +321,14 @@ const soul: SoulApi = {
   revert: (bot, change) => ipcRenderer.invoke(SOUL_CHANNELS.revert, bot, change),
   resolve: (bot, change, decision) =>
     ipcRenderer.invoke(SOUL_CHANNELS.resolve, bot, change, decision),
+}
+
+const websearch: WebSearchApi = {
+  get: () => ipcRenderer.invoke(WEBSEARCH_CHANNELS.get),
+  googleAccounts: () => ipcRenderer.invoke(WEBSEARCH_CHANNELS.googleAccounts),
+  set: (input) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.set, input),
+  remove: (provider) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.remove, provider),
+  order: (providers) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.order, providers),
 }
 
 const handoff: HandoffApi = {
@@ -659,6 +668,7 @@ const bridge: MaruBridge = {
   taskModels,
   vault,
   soul,
+  websearch,
   handoff,
   quick,
   serverDevices,
