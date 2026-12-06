@@ -507,8 +507,8 @@ export function Conversation({
       speakerAgentId: () => null,
       targets,
       reactions: sessionReactions ?? {},
-      reply(message) {
-        const reply = replyRef(message, senderName(message))
+      reply(message, sender) {
+        const reply = replyRef(message, sender ?? senderName(message))
         store.dispatch({ type: 'compose', intent: { kind: 'reply', sessionKey: openKey, reply } })
         composer.current?.focus()
       },

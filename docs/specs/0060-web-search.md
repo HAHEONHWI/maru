@@ -60,7 +60,7 @@ Providers are tried in the order the person sets; the first is the default. A pr
 
 ### Data
 
-Migration 58 adds:
+Migration 59 adds:
 
 ```sql
 web_search_providers (provider PRIMARY KEY, ord, base_url, account_id, last4, updated_at)
@@ -100,5 +100,5 @@ No key reaches the model, a transcript, a log, an argument list, an audit row, o
 ## Test plan
 
 - Server (`websearch/websearch.test.ts`): each provider's reply shape and request (key in a header, not the URL); fallback on 429 and on Tavily's 432; Google's daily cap skips the call; every provider failing; the fixed sentence with no provider; a refused key saves nothing; a good key shows only its last four; the secret checks; the `account:exa/<id>` card target; SearXNG with JSON off; Google without a Google account; order. The reply fixtures follow each provider's documented response, not live captures.
-- Protocol samples for the four methods; migration 58; Quick chat's tool list.
+- Protocol samples for the four methods; migration 59; Quick chat's tool list.
 - Desktop: the Web search section (missing feature, list, reorder, remove, refused key), the Usage block, and the suggestions frame; ui:audit states for each.

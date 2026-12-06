@@ -22,7 +22,7 @@ export function editMessage(
   if (row === undefined || text(row, "conversation_id") !== input.conversationId) {
     throw new MethodError("not_found", `no message ${input.messageId}`);
   }
-  if (text(row, "kind") !== "user" || textOrNull(row, "replaced_by") !== null) {
+  if (text(row, "kind") !== "user" || textOrNull(row, "replaced_by") !== null || dataOf(row)["teamPost"] === true) {
     throw new MethodError("conflict", "that message cannot be edited");
   }
   if (input.attachments === undefined) {

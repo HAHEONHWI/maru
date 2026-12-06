@@ -22,4 +22,4 @@ A search key looks like a model API key, and the secret card already stores keys
 
 - Searches cost the person nothing until their own provider's free amount runs out, and Maru warns before that from its own counts, which can drift from the provider's.
 - A person can have one key per provider, not several.
-- Migration 58 adds both tables. `websearch.*` methods are new features under spec 0048, so an older server shows the update notice instead of a raw error.
+- Migration 59 adds both tables. `websearch.*` methods are new features under spec 0048, so an older server shows the update notice instead of a raw error.

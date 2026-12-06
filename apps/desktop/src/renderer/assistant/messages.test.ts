@@ -160,6 +160,17 @@ describe('messageTargets', () => {
     })
   })
 
+  it('offers no edit on a team post that went to members', () => {
+    const post = {
+      ...message('p1', 'user'),
+      team: { conversation: 'desk', post: 'p1', turn: null },
+    }
+    expect(messageTargets([...messages.slice(0, 2), post], false)).toEqual({
+      editable: 'u1',
+      regenerable: 'a1',
+    })
+  })
+
   it('finds the question of a reply and truncates from a message', () => {
     expect(promptFor(messages, 'a2')?.id).toBe('u2')
     expect(promptFor(messages, 'a1')?.id).toBe('u1')

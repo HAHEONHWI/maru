@@ -1576,6 +1576,11 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
   },
   {
     version: 58,
+    name: "turn_team",
+    sql: "ALTER TABLE turns ADD COLUMN team TEXT CHECK (team IS NULL OR json_valid(team));",
+  },
+  {
+    version: 59,
     name: "web_search",
     sql: WEB_SEARCH_SQL,
   },

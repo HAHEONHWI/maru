@@ -406,6 +406,9 @@ export const exchange = object({
 });
 export type Exchange = Infer<typeof exchange>;
 
+export const teamTag = object({ conversation: id, post: id });
+export type TeamTag = Infer<typeof teamTag>;
+
 export const handoffBrief = object({ bot: id, name: label, conversation: id }, { brief: text });
 export type HandoffBrief = Infer<typeof handoffBrief>;
 
@@ -472,7 +475,7 @@ export const soulEvent = object({ bot: id, change: id, section: soulSection, sta
 export type SoulEvent = Infer<typeof soulEvent>;
 
 export const message = tagged("kind", {
-  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange }),
+  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange, team: teamTag }),
   assistant: object(
     {
       ...messageCommon,
@@ -481,7 +484,7 @@ export const message = tagged("kind", {
       attachments: array(attachment, { max: 20 }),
       model: nullable(chainEntry),
     },
-    { choice, exchange, run: runCard, secret: secretCard, routine: id, routineName: label },
+    { choice, exchange, team: teamTag, run: runCard, secret: secretCard, routine: id, routineName: label },
   ),
   step: object(
     {
@@ -491,12 +494,12 @@ export const message = tagged("kind", {
       summary: text,
       narration: nullable(text),
     },
-    { worker: id, exchange, arguments: text, result: text, suggestions: webSearchSuggestions },
+    { worker: id, exchange, team: teamTag, arguments: text, result: text, suggestions: webSearchSuggestions },
   ),
-  event: object({ ...messageCommon, type: label, text }, { exchange, handoff: handoffBrief, forUser: boolean, soul: soulEvent, route: handoffRoute }),
+  event: object({ ...messageCommon, type: label, text }, { exchange, team: teamTag, handoff: handoffBrief, forUser: boolean, soul: soulEvent, route: handoffRoute }),
   card: object(
     { ...messageCommon, text, routine: nullable(id) },
-    { routineName: label, error: object({ code: label, message: text }), exchange, link: handoffLink },
+    { routineName: label, error: object({ code: label, message: text }), exchange, team: teamTag, link: handoffLink },
   ),
   connect: object(
     {
@@ -508,7 +511,7 @@ export const message = tagged("kind", {
       reason: oneOf(CONNECT_REASONS),
       state: connectionState,
     },
-    { exchange },
+    { exchange, team: teamTag },
   ),
 }, object({ kind: string({ min: 1, max: 100 }), ...messageCommon }));
 export type Message = Infer<typeof message>;

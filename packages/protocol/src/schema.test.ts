@@ -86,6 +86,18 @@ describe("field rules", () => {
     expect(parse(message, { ...row, plugin: null, connector: null }).ok).toBe(true);
   });
 
+  it("takes a team tag on any message row, and a row without one from an older server", () => {
+    const row = { id: "m", conversation: "c", seq: 1, turn: "t", createdAt: "2026-01-02T03:04:05Z", replaced: false };
+    const team = { conversation: "team-1", post: "post-1" };
+    const reply = { ...row, kind: "assistant", text: "x", post: "reply", attachments: [], model: null };
+    const step = { ...row, kind: "step", tool: "read", status: "done", summary: "Read", narration: null };
+    for (const value of [{ ...row, kind: "user", text: "hi", attachments: [] }, reply, step]) {
+      expect(parse(message, value).ok).toBe(true);
+      expect(parse(message, { ...value, team }).ok).toBe(true);
+      expect(parse(message, { ...value, team: { conversation: "team-1" } }).ok).toBe(false);
+    }
+  });
+
   it("accepts a user row with or without replyTo and a conversation with an empty preview", () => {
     const row = { id: "m", conversation: "c", seq: 1, turn: null, createdAt: "2026-01-02T03:04:05Z", replaced: false };
     const user = { ...row, kind: "user", text: "hi", attachments: [] };

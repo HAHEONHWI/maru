@@ -24,6 +24,7 @@ import { t } from '../i18n'
 import type { MaruServerStatus } from '../../shared/connection'
 import { buildTeamSessionKey } from '../../shared/teamModel'
 import { withDirectTeamPreamble } from '../../shared/teamRouting'
+import { SERVER_TEAM, teamSessionKey, type ServerTeam } from '../../shared/teams'
 import {
   buildCronFromDraft,
   DEFAULT_ROUTINE_TZ,
@@ -806,13 +807,62 @@ function seedTranscripts(): Record<string, Message[]> {
       },
       msg('assistant', 'NO_REPLY', at(0, 21, 1), { id: 'fake-eve-a' }),
     ],
-    'agent:writing:main': writingExchange(),
+    'agent:writing:main': writingTranscript(),
+  }
+}
+
+function launchDeskFixture(): {
+  team: ServerTeam
+  session: SessionSeed
+  transcripts: Record<string, Message[]>
+} {
+  const id = 'conv-launch-desk'
+  const team: ServerTeam = {
+    id,
+    name: 'Launch desk',
+    coordinatorId: 'chief',
+    memberIds: ['chief', 'trends'],
+    sessionKey: teamSessionKey('chief', id),
+    createdAt: at(2, 14, 0),
+    updatedAt: at(0, 10, 2),
+    backend: SERVER_TEAM,
+  }
+  const question = '@Trends which short-form format should lead the launch?'
+  const post = msg('user', question, at(0, 10, 0))
+  const tag = { conversation: id, post: post.id, turn: 'turn-launch-format' }
+  const answer = 'Lead with a 30-second vertical explainer. It grew fastest three weeks in a row.'
+  return {
+    team,
+    session: [team.sessionKey, team.name, answer, at(0, 10, 2)],
+    transcripts: {
+      [team.sessionKey]: [
+        msg('user', 'Kickoff is Friday. What is still open?', at(0, 9, 50)),
+        msg(
+          'assistant',
+          'The launch note is drafted. The lead format is still open.',
+          at(0, 9, 51),
+        ),
+        post,
+      ],
+      'agent:trends:main': [
+        msg('user', '@Trends what moved in short-form video last week?', at(2, 15, 0)),
+        msg(
+          'assistant',
+          'Vertical explainers under 40 seconds grew fastest. Live replays slowed down.',
+          at(2, 15, 1),
+        ),
+        msg('user', question, at(0, 10, 0), { team: tag }),
+        msg('assistant', answer, at(0, 10, 2), { team: tag }),
+        msg('user', 'Move my Monday digest to 8 AM.', at(0, 11, 30)),
+        msg('assistant', 'Done. The digest now arrives on Mondays at **8:00**.', at(0, 11, 31)),
+      ],
+    },
   }
 }
 
 const writingExchangeId = { id: 'ex-writing', bots: ['research', 'writing'] }
 
-function writingExchange(): Message[] {
+function writingExchange(when: (minute: number) => number = (minute) => at(0, 15, minute)) {
   const fromResearch = (
     text: string,
     timestamp: number,
@@ -828,13 +878,29 @@ function writingExchange(): Message[] {
         sourceSessionKey: 'agent:research:main',
       },
     })
+  const thread = [
+    msg('user', 'How is the launch note going?', when(0)),
+    fromResearch('Can you check the draft length?', when(2)),
+    msg('tool', 'Read launch-note.md', when(2) + 20 * SECOND, {
+      tool: {
+        tool: 'read',
+        title: 'Read launch-note.md',
+        input: '{"path":"launch-note.md"}',
+        output: '4 pages',
+      },
+    }),
+    msg('assistant', 'The draft is four pages.', when(3), { exchange: writingExchangeId }),
+    fromResearch('Please cut the second section.', when(4)),
+    msg('assistant', 'Cut. It is three pages now.', when(5), { exchange: writingExchangeId }),
+    msg('assistant', 'I shortened the draft with Research. It is three pages.', when(6)),
+  ]
+  return { thread, fromResearch }
+}
+
+function writingTranscript(): Message[] {
+  const { thread, fromResearch } = writingExchange()
   return [
-    msg('user', 'How is the launch note going?', at(0, 15, 0)),
-    fromResearch('Can you check the draft length?', at(0, 15, 2)),
-    msg('assistant', 'The draft is four pages.', at(0, 15, 3), { exchange: writingExchangeId }),
-    fromResearch('Please cut the second section.', at(0, 15, 4)),
-    msg('assistant', 'Cut. It is three pages now.', at(0, 15, 5), { exchange: writingExchangeId }),
-    msg('assistant', 'I shortened the draft with Research. It is three pages.', at(0, 15, 6)),
+    ...thread,
     fromResearch('The figures need a caption.', at(0, 15, 7), {
       id: 'ex-writing-solo',
       bots: ['research', 'writing'],
@@ -846,6 +912,64 @@ function writingExchange(): Message[] {
       { queuePosition: 1 },
     ),
   ]
+}
+
+export type FakeExchangeKind = 'live' | 'ending'
+
+const liveExchangeId = { id: 'ex-writing-live', bots: ['research', 'writing'] }
+
+function liveExchangeFixture(now: number) {
+  const { thread, fromResearch } = writingExchange((minute) => now - (10 - minute) * MINUTE)
+  const askedAt = now - 40 * SECOND
+  const startedAt = askedAt + 2 * SECOND
+  const reply = 'Done. The intro is two sentences now and leads with the launch date.'
+  const read: RunStep = {
+    id: 'fake-step-live-exchange-read',
+    tool: 'read',
+    title: 'Read launch-note.md',
+    status: 'done',
+    startedAt,
+    endedAt: startedAt + 3 * SECOND,
+    input: '{"path":"launch-note.md"}',
+    output: '3 pages',
+  }
+  const edit: RunStep = {
+    id: 'fake-step-live-exchange-edit',
+    tool: 'edit',
+    title: 'Edit launch-note.md',
+    status: 'running',
+    startedAt: startedAt + 4 * SECOND,
+    endedAt: null,
+    input: '{"path":"launch-note.md"}',
+    output: null,
+  }
+  const run: Run = {
+    runId: 'fake-run-live-exchange',
+    sessionKey: 'agent:writing:main',
+    agentId: 'writing',
+    state: 'running',
+    startedAt,
+    endedAt: null,
+    progress: 'Edit launch-note.md',
+    draft: 'Done. The intro is two sentences now',
+    error: null,
+    steps: [read, edit],
+  }
+  return {
+    messages: [...thread, fromResearch('Can you also tighten the intro?', askedAt, liveExchangeId)],
+    run,
+    finish: (endedAt: number) => ({
+      message: msg('assistant', reply, endedAt, { exchange: liveExchangeId }),
+      run: {
+        ...run,
+        state: 'done' as const,
+        endedAt,
+        progress: null,
+        draft: reply,
+        steps: [read, { ...edit, status: 'done' as const, endedAt, output: 'saved' }],
+      },
+    }),
+  }
 }
 
 const routines: Routine[] = [
@@ -1523,6 +1647,7 @@ export type FakeAssistantOptions = {
   queued?: boolean
   terminalWait?: boolean
   searchSuggestions?: boolean
+  exchange?: FakeExchangeKind
 }
 
 export function createFakeAssistant(options: FakeAssistantOptions = {}): AssistantApi {
@@ -1540,6 +1665,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   const pagedCut = new Map<string, number>()
   const longThread = empty ? 0 : Math.max(0, Math.floor(options.longThread ?? 0))
   const teamThread = !empty && options.teamThread === true
+  const serverTeams: ServerTeam[] = []
   const serverBot = !empty && options.serverBot === true
   const seedQueue = !empty && options.queued === true
   const reply = longThread > 0 ? LONG_REPLY : REPLY
@@ -1949,6 +2075,10 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         },
       ],
     })
+    const launchDesk = launchDeskFixture()
+    serverTeams.push(launchDesk.team)
+    sessions.push(toSession(launchDesk.session, false))
+    Object.assign(transcripts, launchDesk.transcripts)
   }
   if (!empty && options.workSteps === true) {
     const fixture = workStepsFixture(Date.now())
@@ -1957,6 +2087,13 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     Object.assign(transcripts, fixture.transcripts)
     runs.push(...fixture.runs)
   }
+  const liveExchange =
+    !empty && options.exchange !== undefined ? liveExchangeFixture(Date.now()) : null
+  if (liveExchange) {
+    transcripts['agent:writing:main'] = liveExchange.messages
+    runs.push(liveExchange.run)
+  }
+  let endingExchange = options.exchange === 'ending' ? liveExchange : null
   if (!empty && options.usageLimit === true) {
     const fixture = usageLimitFixture(Date.now())
     botList.push(...fixture.agents)
@@ -1982,6 +2119,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     sessions: [...sessions],
     routines: [...routineList],
     server: options.server ?? { kind: 'connected' },
+    ...(serverTeams.length > 0 ? { serverTeams: [...serverTeams] } : {}),
   })
   const setRun = (run: Run) => {
     runs = [...runs.filter((existing) => existing.runId !== run.runId), run]
@@ -2209,6 +2347,15 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     },
     async openSession(sessionKey) {
       if (!sessionKey) return []
+      if (endingExchange && sessionKey === endingExchange.run.sessionKey) {
+        const ending = endingExchange
+        endingExchange = null
+        later(sessionKey, 2500, () => {
+          const done = ending.finish(Date.now())
+          append(sessionKey, done.message)
+          setRun(done.run)
+        })
+      }
       if (queues[sessionKey]?.length) window.setTimeout(() => emitQueue(sessionKey), 0)
       const session = sessions.find((candidate) => candidate.key === sessionKey)
       if (session?.unread) {

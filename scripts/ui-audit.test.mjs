@@ -104,6 +104,8 @@ test("every state has a unique id and a known scenario", () => {
     "settings-web-search-refused",
     "usage-web-search",
     "chat-search-suggestions",
+    "team-tagged-thread",
+    "team-answered-line",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -163,6 +165,8 @@ test("every state has a unique id and a known scenario", () => {
         "usage-error",
         "usage-seats",
         "work-steps",
+        "exchange-live",
+        "exchange-ending",
         "usage-limit",
         "wide",
         "line-breaks",
@@ -220,6 +224,14 @@ test("every state has a unique id and a known scenario", () => {
   const reply = STATES.find((state) => state.id === "team-live-reply");
   assert.equal(reply?.scenario, "team");
   assert.deepEqual(reply?.enter, ["team-live-reply"]);
+  for (const [id, action] of [
+    ["team-tagged-thread", "team-tagged"],
+    ["team-answered-line", "team-answered"],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, "team", id);
+    assert.deepEqual(state?.enter, [action], id);
+  }
   const pins = STATES.find((state) => state.id === "sidebar-pins");
   assert.equal(pins?.scenario, "default");
   assert.deepEqual(pins?.enter, ["roster"]);
@@ -431,13 +443,15 @@ test("every state has a unique id and a known scenario", () => {
   const replyStrip = STATES.find((state) => state.id === "reply-strip");
   assert.equal(replyStrip?.scenario, "default");
   assert.deepEqual(replyStrip?.enter, ["reply-strip"]);
-  for (const [id, arg, reveal] of [
-    ["exchange-closed", "closed", ".exchange-row"],
-    ["exchange-open", "open", ".exchange-row"],
-    ["exchange-single", "single", ".system-event"],
+  for (const [id, scenario, arg, reveal] of [
+    ["exchange-closed", "default", "closed", ".exchange-row"],
+    ["exchange-open", "default", "open", ".exchange-row"],
+    ["exchange-single", "default", "single", ".system-event"],
+    ["exchange-running", "exchange-live", "running", ".exchange-row[data-live]"],
+    ["exchange-ended", "exchange-ending", "ended", ".exchange-row[data-state='open']"],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
-    assert.equal(state?.scenario, "default", id);
+    assert.equal(state?.scenario, scenario, id);
     assert.deepEqual(state?.enter, ["exchange", arg]);
     assert.equal(state?.reveal, reveal, id);
   }

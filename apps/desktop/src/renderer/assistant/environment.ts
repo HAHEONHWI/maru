@@ -156,6 +156,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       queued: query.get('fakeQueue') === '1',
       terminalWait: query.get('fakeTerminalWait') === '1',
       searchSuggestions: query.get('fakeSuggestions') === '1',
+      exchange: (['live', 'ending'] as const).find((kind) => kind === query.get('fakeExchange')),
       server: fakeServerStatus(query),
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),

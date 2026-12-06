@@ -130,7 +130,7 @@ describe("teams", () => {
     expect(userLines(scoutAt)).toEqual(["Scout, hello", "@scout report"]);
     expect(userTexts(atScout.request)).toEqual(["Scout, hello", "@scout report"]);
     expect(turnIds(await read(world.a, teamId))).toEqual([unnamed.sent.turn]);
-    expect(userLines(await read(world.a, teamId))).toEqual(["status please"]);
+    expect(userLines(await read(world.a, teamId))).toEqual(["status please", "@lead hello", "Scout, hello", "@scout report"]);
 
     const longest = await sendOne(world, captured, teamId, "msg-long", "@ScoutLead status");
     const leadNamed = await read(world.a, scoutLeadMain);
@@ -180,7 +180,15 @@ describe("teams", () => {
     const teamMail = await read(world.a, teamId);
     expect(teamMail.turns.map((turn) => turn.id)).toEqual([...beforeMail.team, mailed.sent.turn]);
     expect(teamMail.turns.at(-1)?.conversation).toBe(teamId);
-    expect(userLines(teamMail)).toEqual(["status please", mail]);
+    expect(userLines(teamMail)).toEqual([
+      "status please",
+      "@lead hello",
+      "Scout, hello",
+      "@scout report",
+      "@ScoutLead status",
+      both,
+      mail,
+    ]);
     expect(userTexts(mailed.request)).toEqual(["status please", mail]);
     expect(turnIds(await read(world.a, leadMain))).toEqual(beforeMail.lead);
     expect(turnIds(await read(world.a, scoutMain))).toEqual(beforeMail.scout);
@@ -262,6 +270,100 @@ describe("teams", () => {
       { bot: "ada", role: "member" },
     ]);
   });
+  it("keeps a member's answer to a team post tagged with the team and out of its main unread", async () => {
+    const captured: ModelRequest[] = [];
+    const world = await boot(captured);
+    const teamId = await launchTeam(world);
+    const adaMain = mainId(await listed(world.a), "ada");
+
+    const asked = await sendOne(world, captured, teamId, "msg-ask", "@ada check the plan");
+    expect(userTexts(asked.request)).toEqual(["@ada check the plan"]);
+
+    const team = await read(world.a, teamId);
+    const post = team.messages.find((message) => message.id === "msg-ask");
+    expect(post).toMatchObject({ kind: "user", text: "@ada check the plan", turn: null });
+    expect(post?.team).toEqual({ conversation: teamId, post: "msg-ask" });
+    expect(turnIds(team)).toEqual([]);
+    const edit = await world.a.call("conversation.edit", { conversation: teamId, message: "msg-ask", text: "@ada check it", key: "edit-1" });
+    expect(codeOf(edit)).toBe("conflict");
+
+    const ada = await read(world.a, adaMain);
+    expect(ada.turns.map((turn) => turn.id)).toEqual([asked.sent.turn]);
+    expect(ada.messages.map((message) => message.kind)).toEqual(["user", "assistant"]);
+    for (const message of ada.messages) {
+      expect(message.turn).toBe(asked.sent.turn);
+      expect(message.team).toEqual({ conversation: teamId, post: "msg-ask" });
+    }
+    expect(ada.messages[0]?.id).not.toBe("msg-ask");
+    expect(conversationOf(await listed(world.a), adaMain).unread).toBe(0);
+
+    const notice = await world.a.waitFor((event) => event.event === "notice" && event.data.bot === "ada");
+    if (notice.event !== "notice") throw new Error("not a notice");
+    expect(notice.data.conversation).toBe(teamId);
+
+    const again = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: teamId, id: "msg-ask", text: "@ada check the plan" }),
+    );
+    expect(again).toEqual(asked.sent);
+    expect(turnIds(await read(world.a, adaMain))).toEqual([asked.sent.turn]);
+  });
+
+  it("sends a reply to a member's message to that member without naming it", async () => {
+    const captured: ModelRequest[] = [];
+    const world = await boot(captured);
+    const teamId = await launchTeam(world);
+    const list = await listed(world.a);
+    const adaMain = mainId(list, "ada");
+    const scoutMain = mainId(list, "scout");
+    await sendOne(world, captured, teamId, "msg-ask", "@ada check the plan");
+    const answer = (await read(world.a, adaMain)).messages.find((message) => message.kind === "assistant");
+    if (answer === undefined) throw new Error("no answer from ada");
+
+    const why = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: teamId, id: "msg-why", text: "why?", replyTo: answer.id }),
+    );
+    await untilDone(world.db, why.turn);
+    expect(why.message).toBe("msg-why");
+    const adaRows = (await read(world.a, adaMain)).messages.filter((message) => message.turn === why.turn);
+    expect(adaRows[0]).toMatchObject({ kind: "user", text: "why?", replyTo: answer.id, team: { conversation: teamId, post: "msg-why" } });
+    expect(turnIds(await read(world.a, teamId))).toEqual([]);
+    expect((await read(world.a, teamId)).messages.at(-1)).toMatchObject({ id: "msg-why", text: "why?", replyTo: answer.id });
+
+    const both = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: teamId, id: "msg-both", text: "@scout agree?", replyTo: answer.id }),
+    );
+    const adaBoth = (await read(world.a, adaMain)).messages.find((message) => message.kind === "user" && message.team?.post === "msg-both");
+    expect(adaBoth).toMatchObject({ text: "@scout agree?", replyTo: answer.id, turn: both.turn });
+    const scoutBoth = (await read(world.a, scoutMain)).messages.find((message) => message.kind === "user" && message.team?.post === "msg-both");
+    expect(scoutBoth).toMatchObject({ text: "> Ada wrote:\n> ok\n\n@scout agree?" });
+    expect(scoutBoth?.kind === "user" ? scoutBoth.replyTo : "none").toBeUndefined();
+
+    const gone = await world.a.call("conversation.send", { conversation: teamId, id: "msg-gone", text: "and this?", replyTo: "missing-message" });
+    expect(codeOf(gone)).toBe("not_found");
+    expect((await read(world.a, teamId)).messages.some((message) => message.id === "msg-gone")).toBe(false);
+  });
+
+  it("still takes a reply to a message in the team conversation the old way", async () => {
+    const captured: ModelRequest[] = [];
+    const world = await boot(captured);
+    const teamId = await launchTeam(world);
+    await sendOne(world, captured, teamId, "msg-status", "status please");
+    const leadAnswer = (await read(world.a, teamId)).messages.find((message) => message.kind === "assistant");
+    if (leadAnswer === undefined) throw new Error("no answer from the leader");
+    const followUp = await world.a.call("conversation.send", {
+      conversation: teamId,
+      id: "msg-follow",
+      text: "and next?",
+      replyTo: leadAnswer.id,
+    });
+    const sent = ok<"conversation.send">(followUp);
+    await untilDone(world.db, sent.turn);
+    const team = await read(world.a, teamId);
+    const row = team.messages.find((message) => message.id === "msg-follow");
+    expect(row).toMatchObject({ kind: "user", replyTo: leadAnswer.id, turn: sent.turn });
+    expect(row?.team).toBeUndefined();
+    expect(team.turns.at(-1)?.conversation).toBe(teamId);
+  });
 });
 
 interface World {
@@ -310,6 +412,13 @@ async function boot(captured: ModelRequest[]): Promise<World> {
   expect((await a.hello(first.id, first.key, null)).ok).toBe(true);
   expect((await b.hello(second.id, second.key, null)).ok).toBe(true);
   return { daemon, home, dataDir, db, a, b };
+}
+
+async function launchTeam(world: World): Promise<string> {
+  const created = ok<"team.create">(
+    await world.a.call("team.create", { id: "team-1", title: "Launch", coordinator: "lead", members: ["lead", "scout", "ada"] }),
+  );
+  return created.id;
 }
 
 async function pair(

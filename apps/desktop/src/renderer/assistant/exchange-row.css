@@ -7,6 +7,10 @@
   margin: var(--space-2) 0;
 }
 
+.exchange-row[data-state='open'] {
+  width: min(100%, 36rem);
+}
+
 .exchange-row-toggle {
   display: inline-flex;
   align-items: center;
@@ -102,4 +106,12 @@
   line-height: var(--leading-normal);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.exchange-row-work {
+  margin-bottom: var(--space-1);
+}
+
+.exchange-row-line + .exchange-row-work {
+  margin-top: var(--space-2);
 }
