@@ -186,6 +186,7 @@ export const Bubble = memo(function Bubble({
   persistentActions,
   onActivate,
   speakerAgentId: speakerFromItem,
+  continued,
 }: {
   message: Message
   delivery: Delivery
@@ -193,6 +194,7 @@ export const Bubble = memo(function Bubble({
   persistentActions?: boolean
   onActivate(id: string): void
   speakerAgentId?: string
+  continued?: boolean
 }) {
   const t = useT()
   const thread = useContext(ThreadContext)
@@ -429,6 +431,7 @@ export const Bubble = memo(function Bubble({
       className="message"
       data-role={role}
       data-owner-turn={ownerTurn || undefined}
+      data-continued={continued || undefined}
       data-message-id={message.id}
       data-delivery={delivery.state}
       data-error={message.error || undefined}
@@ -457,15 +460,15 @@ export const Bubble = memo(function Bubble({
       onKeyDown={onKeyDown}
     >
       {((speakerAgentId && role === 'assistant') || namedForeign) && (
-        <div className="message-speaker">
-          {speakerAgentId && role === 'assistant' && (
+        <div className={continued ? 'sr-only' : 'message-speaker'}>
+          {!continued && speakerAgentId && role === 'assistant' && (
             <AgentAvatar
               id={speakerAgentId}
               name={speakerAgent?.name ?? speakerAgentId}
               size="xs"
             />
           )}
-          <span className="message-speaker-name">{sender}</span>
+          <span className={continued ? undefined : 'message-speaker-name'}>{sender}</span>
         </div>
       )}
       {message.routineLabel && (

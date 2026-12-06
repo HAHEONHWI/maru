@@ -15,6 +15,7 @@ Change this file and `tokens.css` in the same commit.
 - **Process is muted, content is clear.** Traces, timestamps, and meta lines use muted text. Replies and the user's words use full contrast.
 - **Labels are sentence case; no `text-transform: uppercase`.** Keep caps only for keyboard key names, shortcut glyphs, acronyms (CI, PR, SSH, API, URL), and code.
 - **Everything running is visible and steerable.** Chat runs, subagents, background runs, and **Workers** (local agents, cloud agents, CI/PR waits) show inline in the conversation and open a Worker pane with kind-aware controls ([PRODUCT.md](docs/PRODUCT.md) §4.9, [spec 0021](docs/specs/0021-orchestrated-jobs.md)). A Worker transcript that is still being written shows the same growing assistant bubble as a bot reply, then replaces it with the stored row.
+- **One header per speaker run.** In a team chat, consecutive bubbles from the same bot within 5 minutes show the avatar and name once, on the first bubble. Later bubbles in the run sit closer together and keep the name for screen readers only. Any other row, a different speaker, or a longer gap starts a new run.
 
 ## Building components
 
