@@ -1,5 +1,5 @@
 import type { IpcMain } from 'electron'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -139,5 +139,64 @@ describe('artifact read-bytes', () => {
       ok: false,
       error: 'Offline.',
     })
+  })
+
+  async function readDocTextOf(
+    resolve: (mediaId: string) => Promise<string | null | { error: string }>,
+    id: unknown = ID,
+    sender = event.sender,
+    sizeOf?: (path: string) => Promise<number>,
+  ): Promise<unknown> {
+    const { ipc, handlers } = fakeIpc()
+    registerArtifactIpc({ ipc, getWindow: () => null, resolve, ...(sizeOf ? { sizeOf } : {}) })
+    return handlers.get(ARTIFACT_IPC_CHANNELS.readDocText)?.({ sender }, id)
+  }
+
+  it('returns the text the server extraction reads from an office file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'maru-artifact-ipc-'))
+    dirs.push(dir)
+    const file = join(dir, 'plan.docx')
+    await copyFile(
+      new URL('../../../server/src/doc-text/fixtures/plan.docx', import.meta.url),
+      file,
+    )
+    await expect(readDocTextOf(async () => file)).resolves.toEqual({
+      ok: true,
+      text: ['Quarterly plan', 'Owner:\tTest Person', 'First line', 'Second line <draft>'].join(
+        '\n',
+      ),
+    })
+  })
+
+  it('says why a file has no text', async () => {
+    const file = await storedFile('\u0000\u0001 not a document')
+    const result = (await readDocTextOf(async () => file)) as { ok: boolean; error: string }
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/\.$/)
+  })
+
+  it('refuses an office file above the limit before reading it', async () => {
+    const file = await storedFile('x')
+    await expect(
+      readDocTextOf(
+        async () => file,
+        ID,
+        event.sender,
+        async () => 33 * 1024 * 1024,
+      ),
+    ).resolves.toEqual({ ok: false, error: 'This file is too large to preview.', tooLarge: true })
+  })
+
+  it('refuses other ids and senders for office text', async () => {
+    const resolve = vi.fn(async () => '/etc/hosts')
+    await expect(readDocTextOf(resolve, '/etc/hosts')).resolves.toEqual({
+      ok: false,
+      error: 'Unknown file.',
+    })
+    await expect(readDocTextOf(resolve, ID, { getType: () => 'webview' })).resolves.toEqual({
+      ok: false,
+      error: 'Not allowed.',
+    })
+    expect(resolve).not.toHaveBeenCalled()
   })
 })

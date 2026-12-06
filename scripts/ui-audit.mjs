@@ -210,6 +210,11 @@ export const STATES = [
   { id: "file-pane-csv", scenario: "default", enter: ["file-pane", "csv"] },
   { id: "file-pane-json", scenario: "default", enter: ["file-pane", "json"] },
   { id: "file-pane-unknown", scenario: "default", enter: ["file-pane", "unknown"] },
+  { id: "file-pane-office", scenario: "default", enter: ["file-pane", "office"] },
+  { id: "file-pane-image", scenario: "default", enter: ["file-pane", "image"] },
+  { id: "file-pane-audio", scenario: "default", enter: ["file-pane", "audio"] },
+  { id: "file-pane-video", scenario: "default", enter: ["file-pane", "video"] },
+  { id: "file-pane-from-library", scenario: "default", enter: ["file-pane-library"] },
   { id: "collection-table", scenario: "default", enter: ["artifacts", "collection-table"] },
   { id: "collection-board", scenario: "default", enter: ["artifacts", "collection-board"] },
   { id: "collection-list", scenario: "default", enter: ["artifacts", "collection-list"] },
@@ -4265,6 +4270,13 @@ export async function enterState(action, arg, mac) {
       text: () => document.querySelector(".file-text .cm-content .cm-line"),
       csv: () => document.querySelector(".file-table td"),
       json: () => document.querySelector(".file-json .cm-content .cm-line"),
+      office: () => document.querySelector(".file-office .cm-content .cm-line"),
+      image: () => document.querySelector(".file-image img")?.complete || null,
+      audio: () => document.querySelector(".file-media audio")?.readyState >= 1 || null,
+      video: () => {
+        const video = document.querySelector(".file-media video");
+        return video && video.readyState >= 4 && video.networkState === 1 ? true : null;
+      },
       unknown: () => document.querySelector(".file-card"),
     }[kind];
     await wait(() => (ready() ? true : null), `${kind} file pane`, 15000);
@@ -4284,6 +4296,48 @@ export async function enterState(action, arg, mac) {
         "PDF match count",
       );
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "file-pane-library") {
+    const menu = await wait(
+      () => document.querySelector("button[aria-label='Conversation menu']"),
+      "Conversation menu",
+    );
+    menu.focus();
+    menu.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        pointerType: "mouse",
+      }),
+    );
+    const item = await wait(
+      () =>
+        [...document.querySelectorAll("[role='menuitem']")].find(
+          (el) => (el.textContent || "").trim() === "Library",
+        ),
+      "Library menu item",
+    );
+    item.click();
+    const row = await wait(
+      () =>
+        [...document.querySelectorAll(".pane-library-dialog button.library-row")].find((el) =>
+          (el.textContent || "").includes("quarterly-plan.docx"),
+        ),
+      "Library file row",
+    );
+    row.click();
+    await wait(
+      () =>
+        !document.querySelector(".pane-library-dialog") &&
+        document.querySelector(".file-office .cm-content .cm-line")
+          ? true
+          : null,
+      "office file pane from the Library",
+      15000,
+    );
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

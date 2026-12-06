@@ -1,7 +1,9 @@
-import type { ArtifactBytesResult } from '../../../shared/artifacts'
+import type { ArtifactBytesResult, ArtifactDocTextResult } from '../../../shared/artifacts'
 import type { FilePreviewTarget } from '../../../shared/file-preview'
+import { VIDEO_WEBM_BASE64 } from './fixtureVideo'
 
-export type FixtureKind = 'pdf' | 'text' | 'csv' | 'json' | 'unknown'
+export type FixtureKind =
+  'pdf' | 'text' | 'csv' | 'json' | 'office' | 'image' | 'audio' | 'video' | 'unknown'
 
 const encoder = new TextEncoder()
 
@@ -16,7 +18,12 @@ function pdfText(lines: readonly string[]): string {
   ].join('\n')
 }
 
-export function samplePdf(pages: readonly (readonly string[])[]): Uint8Array {
+export type PdfLink = { readonly rect: readonly number[]; readonly uri: string }
+
+export function samplePdf(
+  pages: readonly (readonly string[])[],
+  links: readonly (readonly PdfLink[])[] = [],
+): Uint8Array {
   const objects: string[] = []
   const pageIds = pages.map((_, index) => 4 + index * 2)
   objects[1] = '<< /Type /Catalog /Pages 2 0 R >>'
@@ -25,8 +32,13 @@ export function samplePdf(pages: readonly (readonly string[])[]): Uint8Array {
   pages.forEach((lines, index) => {
     const pageId = pageIds[index] ?? 0
     const stream = pdfText(lines)
+    const annots = (links[index] ?? []).map(
+      (link) =>
+        `<< /Type /Annot /Subtype /Link /Rect [${link.rect.join(' ')}] /Border [0 0 0] /A << /S /URI /URI (${link.uri}) >> >>`,
+    )
+    const annotEntry = annots.length > 0 ? ` /Annots [${annots.join(' ')}]` : ''
     objects[pageId] =
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${String(pageId + 1)} 0 R >>`
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${String(pageId + 1)} 0 R${annotEntry} >>`
     objects[pageId + 1] = `<< /Length ${String(stream.length)} >>\nstream\n${stream}\nendstream`
   })
   let body = '%PDF-1.4\n'
@@ -65,6 +77,78 @@ South,Q2,1101,"44,040"
 const JSON_TEXT =
   '{"report":"launch","owners":["Test Person"],"steps":[{"name":"draft","done":true},{"name":"review","done":false}]}'
 
+const OFFICE_TEXT = [
+  'Quarterly plan',
+  'Owner:\tTest Person',
+  '',
+  'Goals',
+  'Ship the file pane follow-up before the end of the quarter.',
+  'Keep the renderer sandbox and its content policy as they are.',
+  '',
+  'Budget',
+  'Design\t12,000',
+  'Research\t8,500',
+].join('\n')
+
+function sampleWav(seconds: number): Uint8Array {
+  const rate = 8000
+  const count = Math.floor(rate * seconds)
+  const out = new Uint8Array(44 + count * 2)
+  const view = new DataView(out.buffer)
+  const ascii = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i += 1) out[offset + i] = text.charCodeAt(i)
+  }
+  ascii(0, 'RIFF')
+  view.setUint32(4, 36 + count * 2, true)
+  ascii(8, 'WAVEfmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, rate, true)
+  view.setUint32(28, rate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  ascii(36, 'data')
+  view.setUint32(40, count * 2, true)
+  for (let i = 0; i < count; i += 1) {
+    view.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 6000), true)
+  }
+  return out
+}
+
+function sampleBmp(width: number, height: number): Uint8Array {
+  const row = width * 3 + ((4 - ((width * 3) % 4)) % 4)
+  const size = 54 + row * height
+  const out = new Uint8Array(size)
+  const view = new DataView(out.buffer)
+  out[0] = 0x42
+  out[1] = 0x4d
+  view.setUint32(2, size, true)
+  view.setUint32(10, 54, true)
+  view.setUint32(14, 40, true)
+  view.setInt32(18, width, true)
+  view.setInt32(22, height, true)
+  view.setUint16(26, 1, true)
+  view.setUint16(28, 24, true)
+  view.setUint32(34, row * height, true)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const at = 54 + y * row + x * 3
+      out[at] = 160 + Math.round((y / height) * 80)
+      out[at + 1] = 110 + Math.round((x / width) * 80)
+      out[at + 2] = 60 + Math.round(((x + y) / (width + height)) * 60)
+    }
+  }
+  return out
+}
+
+function base64Bytes(text: string): Uint8Array {
+  const binary = atob(text)
+  const out = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i)
+  return out
+}
+
 const FIXTURES: Record<FixtureKind, { target: FilePreviewTarget; bytes: () => Uint8Array }> = {
   pdf: {
     target: {
@@ -74,16 +158,24 @@ const FIXTURES: Record<FixtureKind, { target: FilePreviewTarget; bytes: () => Ui
       size: 0,
     },
     bytes: () =>
-      samplePdf([
+      samplePdf(
         [
-          'Launch brief',
-          'The launch moves to the second week of the quarter.',
-          'Owners: Test Person, Research bot.',
-          'Search for the word budget to see matches on both pages.',
-          'The budget stays inside the plan agreed last month.',
+          [
+            'Launch brief',
+            'The launch moves to the second week of the quarter.',
+            'Owners: Test Person, Research bot.',
+            'Search for the word budget to see matches on both pages.',
+            'The budget stays inside the plan agreed last month.',
+          ],
+          [
+            'Appendix',
+            'Budget lines are listed in the shared table.',
+            'Contact: test@example.com',
+            'Project page: https://example.com/launch',
+          ],
         ],
-        ['Appendix', 'Budget lines are listed in the shared table.', 'Contact: test@example.com'],
-      ]),
+        [[], [{ rect: [72, 650, 320, 668], uri: 'https://example.com/launch' }]],
+      ),
   },
   text: {
     target: {
@@ -112,6 +204,42 @@ const FIXTURES: Record<FixtureKind, { target: FilePreviewTarget; bytes: () => Ui
     },
     bytes: () => encoder.encode(JSON_TEXT),
   },
+  office: {
+    target: {
+      mediaId: 'f6'.repeat(32),
+      name: 'quarterly-plan.docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      size: 48_213,
+    },
+    bytes: () => new Uint8Array(0),
+  },
+  image: {
+    target: {
+      mediaId: '17'.repeat(32),
+      name: 'chart.bmp',
+      mimeType: 'image/bmp',
+      size: 0,
+    },
+    bytes: () => sampleBmp(320, 200),
+  },
+  audio: {
+    target: {
+      mediaId: '28'.repeat(32),
+      name: 'standup-note.wav',
+      mimeType: 'audio/wav',
+      size: 0,
+    },
+    bytes: () => sampleWav(2),
+  },
+  video: {
+    target: {
+      mediaId: '39'.repeat(32),
+      name: 'screen-capture.webm',
+      mimeType: 'video/webm',
+      size: 0,
+    },
+    bytes: () => base64Bytes(VIDEO_WEBM_BASE64),
+  },
   unknown: {
     target: {
       mediaId: 'c3'.repeat(32),
@@ -125,7 +253,15 @@ const FIXTURES: Record<FixtureKind, { target: FilePreviewTarget; bytes: () => Ui
 
 export function fixtureTarget(kind: FixtureKind): FilePreviewTarget {
   const fixture = FIXTURES[kind]
-  return kind === 'pdf' ? { ...fixture.target, size: fixture.bytes().byteLength } : fixture.target
+  return fixture.target.size === 0
+    ? { ...fixture.target, size: fixture.bytes().byteLength }
+    : fixture.target
+}
+
+export function fixtureDocText(mediaId: string): ArtifactDocTextResult {
+  return mediaId === FIXTURES.office.target.mediaId
+    ? { ok: true, text: OFFICE_TEXT }
+    : { ok: false, error: 'This file is not in the media store.' }
 }
 
 export function fixtureBytes(mediaId: string): ArtifactBytesResult {

@@ -4,6 +4,7 @@ import { useT, type MessageKey } from '../i18n'
 import { useAssistantState, useNow } from './context'
 import { formatAge, formatBytes } from './format'
 import { Icon } from './icons'
+import { openAttachment } from './openAttachment'
 import { selectTranscript } from './store'
 import { IconButton } from './ui'
 
@@ -87,16 +88,26 @@ export function ChatLibraryMenu({
           ) : (
             <ul className="library-list">
               {shown.map(({ key, attachment, timestamp }) => (
-                <li key={key} className="library-row">
-                  <span className="library-icon">
-                    <Icon name={isMedia(attachment.mimeType) ? 'image' : 'file'} size={16} />
-                  </span>
-                  <span className="library-row-text">
-                    <span className="library-row-title">{attachment.name}</span>
-                    <span className="library-row-detail">
-                      {formatBytes(attachment.size)} · {formatAge(timestamp, now)}
+                <li key={key}>
+                  <button
+                    type="button"
+                    className="library-row"
+                    aria-label={t('composer.openFile', { name: attachment.name })}
+                    onClick={() => {
+                      setOpen(false)
+                      void openAttachment(attachment, { artifacts: true })
+                    }}
+                  >
+                    <span className="library-icon">
+                      <Icon name={isMedia(attachment.mimeType) ? 'image' : 'file'} size={16} />
                     </span>
-                  </span>
+                    <span className="library-row-text">
+                      <span className="library-row-title">{attachment.name}</span>
+                      <span className="library-row-detail">
+                        {formatBytes(attachment.size)} · {formatAge(timestamp, now)}
+                      </span>
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>

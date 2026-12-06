@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { Icon } from '../../assistant/icons'
+import { showToast } from '../../assistant/toasts'
 import { IconButton } from '../../assistant/ui'
-import { useT } from '../../i18n'
+import { t as translate, useT } from '../../i18n'
 import { BundledPdfData, PDF_DATA_BASES } from './pdfAssets'
 import { loadPdfjs, type PdfViewerHandle } from './pdfjs'
+import { openPdfLink } from './pdfLinks'
+import { printPdf } from './pdfPrint'
 
 const MIN_SCALE = 0.25
 const MAX_SCALE = 5
@@ -34,6 +37,20 @@ export function PdfView({
   const [query, setQuery] = useState('')
   const [matches, setMatches] = useState<Matches | null>(null)
   const findRef = useRef<HTMLInputElement | null>(null)
+  const [printing, setPrinting] = useState(false)
+  const print = useCallback(() => {
+    const handle = handleRef.current
+    if (!handle || printing) return
+    setPrinting(true)
+    void printPdf(handle)
+      .catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error)
+        showToast(translate('artifacts.file.printFailed', { reason }), undefined, {
+          tone: 'error',
+        })
+      })
+      .finally(() => setPrinting(false))
+  }, [printing])
 
   useEffect(() => {
     const container = containerRef.current
@@ -55,6 +72,7 @@ export function PdfView({
           onPage: (next) => setPage(next),
           onScale: (next) => setScale(next),
           onMatches: (next) => setMatches(next),
+          onLink: openPdfLink,
         })
         if (disposed) {
           handle.destroy()
@@ -111,6 +129,10 @@ export function PdfView({
   }, [zoomTo])
 
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const printRef = useRef(print)
+  useEffect(() => {
+    printRef.current = print
+  }, [print])
   useEffect(() => {
     const root = rootRef.current
     if (!root) return
@@ -131,6 +153,9 @@ export function PdfView({
       } else if (key === '0') {
         event.preventDefault()
         handleRef.current?.fitWidth()
+      } else if (key === 'p') {
+        event.preventDefault()
+        printRef.current()
       }
     }
     root.addEventListener('keydown', onKeyDown)
@@ -252,6 +277,16 @@ export function PdfView({
             className="icon-button file-bar-button"
             disabled={!matches || matches.total === 0}
             onClick={() => find(query, true)}
+          />
+        </div>
+        <div className="file-pdf-group">
+          <IconButton
+            label={t('artifacts.file.print')}
+            icon="printer"
+            iconSize={14}
+            className="icon-button file-bar-button"
+            disabled={pages === 0 || printing}
+            onClick={print}
           />
         </div>
       </div>

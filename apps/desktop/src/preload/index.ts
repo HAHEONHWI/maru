@@ -41,6 +41,7 @@ import {
   ARTIFACT_IPC_CHANNELS,
   type ArtifactApi,
   type ArtifactBytesResult,
+  type ArtifactDocTextResult,
   type ArtifactSaveFolderResult,
   type ArtifactTextResult,
 } from '../shared/artifacts'
@@ -592,6 +593,11 @@ const artifacts: ArtifactApi = {
       mediaId,
       maxBytes,
     ) as Promise<ArtifactBytesResult>,
+  readDocText: (mediaId) =>
+    ipcRenderer.invoke(
+      ARTIFACT_IPC_CHANNELS.readDocText,
+      mediaId,
+    ) as Promise<ArtifactDocTextResult>,
   saveFolder: (mediaId, name) =>
     ipcRenderer.invoke(
       ARTIFACT_IPC_CHANNELS.saveFolder,

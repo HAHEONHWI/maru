@@ -260,3 +260,68 @@
   margin: 0 auto var(--space-3);
   box-shadow: var(--shadow-card);
 }
+
+.file-office .file-text {
+  flex: 1;
+  min-height: 0;
+}
+
+.file-image,
+.file-media {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: var(--space-4);
+  overflow: auto;
+  background: var(--bg-secondary);
+}
+
+.file-image img,
+.file-media-video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.file-image img {
+  object-fit: contain;
+}
+
+.file-media-video {
+  width: 100%;
+  object-fit: contain;
+}
+
+.file-media-audio {
+  width: min(480px, 100%);
+}
+
+.file-print-root {
+  display: none;
+}
+
+@media print {
+  body.file-printing > :not(.file-print-root) {
+    display: none !important;
+  }
+
+  body.file-printing > .file-print-root {
+    display: block;
+  }
+
+  .file-print-page {
+    break-after: page;
+  }
+
+  .file-print-page:last-child {
+    break-after: auto;
+  }
+
+  .file-print-page img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+}

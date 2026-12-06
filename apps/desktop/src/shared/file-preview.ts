@@ -1,10 +1,19 @@
 import { isArtifactMediaId } from './artifacts'
 
-export type FilePreviewKind = 'pdf' | 'text' | 'csv' | 'json' | 'none'
+export type FilePreviewKind =
+  'pdf' | 'text' | 'csv' | 'json' | 'office' | 'image' | 'audio' | 'video' | 'none'
 
 export const FILE_PREVIEW_PDF_MAX_BYTES = 64 * 1024 * 1024
 
 export const FILE_PREVIEW_TEXT_MAX_BYTES = 5 * 1024 * 1024
+
+export const FILE_PREVIEW_OFFICE_MAX_BYTES = 32 * 1024 * 1024
+
+export const FILE_PREVIEW_IMAGE_MAX_BYTES = 64 * 1024 * 1024
+
+export const FILE_PREVIEW_MEDIA_MAX_BYTES = 256 * 1024 * 1024
+
+export const FILE_PREVIEW_READ_MAX_BYTES = FILE_PREVIEW_MEDIA_MAX_BYTES
 
 export const FILE_PREVIEW_REF_PREFIX = 'attachment:'
 
@@ -35,6 +44,36 @@ const TEXT_MIME = new Set([
   'application/x-httpd-php',
 ])
 
+const OFFICE_EXT = /\.(?:hwp|hwpx|docx|xlsx|pptx)$/i
+
+const OFFICE_MIME = new Set([
+  'application/x-hwp',
+  'application/haansofthwp',
+  'application/vnd.hancom.hwp',
+  'application/hwp+zip',
+  'application/vnd.hancom.hwpx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+])
+
+const IMAGE_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/i
+
+const IMAGE_MIME = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+])
+
+const AUDIO_EXT = /\.(?:mp3|m4a|aac|wav|oga|ogg|opus|flac)$/i
+
+const VIDEO_EXT = /\.(?:mp4|m4v|webm|mov|ogv)$/i
+
 function baseMime(mimeType: string): string {
   return (mimeType.split(';')[0] ?? '').trim().toLowerCase()
 }
@@ -51,13 +90,33 @@ export function filePreviewKindOf(file: {
   }
   if (mime === 'application/json' || mime.endsWith('+json') || /\.(?:json|geojson)$/i.test(name))
     return 'json'
+  if (OFFICE_EXT.test(name)) return 'office'
   if (TEXT_EXT.test(name) || /^(?:dockerfile|makefile|readme)$/i.test(name)) return 'text'
+  if (IMAGE_EXT.test(name)) return 'image'
+  if (VIDEO_EXT.test(name)) return 'video'
+  if (AUDIO_EXT.test(name)) return 'audio'
+  if (OFFICE_MIME.has(mime)) return 'office'
+  if (IMAGE_MIME.has(mime)) return 'image'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime.startsWith('audio/')) return 'audio'
   if (mime.startsWith('text/') || TEXT_MIME.has(mime)) return 'text'
   return 'none'
 }
 
 export function filePreviewMaxBytes(kind: FilePreviewKind): number {
-  return kind === 'pdf' ? FILE_PREVIEW_PDF_MAX_BYTES : FILE_PREVIEW_TEXT_MAX_BYTES
+  switch (kind) {
+    case 'pdf':
+      return FILE_PREVIEW_PDF_MAX_BYTES
+    case 'office':
+      return FILE_PREVIEW_OFFICE_MAX_BYTES
+    case 'image':
+      return FILE_PREVIEW_IMAGE_MAX_BYTES
+    case 'audio':
+    case 'video':
+      return FILE_PREVIEW_MEDIA_MAX_BYTES
+    default:
+      return FILE_PREVIEW_TEXT_MAX_BYTES
+  }
 }
 
 export function filePreviewOf(file: {

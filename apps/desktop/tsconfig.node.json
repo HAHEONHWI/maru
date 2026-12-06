@@ -33,7 +33,12 @@
     "../../packages/sign-in/src/google-client.ts",
     "../../packages/sign-in/src/host-id.ts",
     "../../packages/sign-in/src/mcp.ts",
-    "../../packages/runner/src/**/*.ts"
+    "../../packages/runner/src/**/*.ts",
+    "../server/src/doc-text/*.ts"
   ],
-  "exclude": ["../../packages/runner/src/**/*.test.ts"]
+  "exclude": [
+    "../../packages/runner/src/**/*.test.ts",
+    "../server/src/doc-text/*.test.ts",
+    "../server/src/doc-text/*.test-util.ts"
+  ]
 }

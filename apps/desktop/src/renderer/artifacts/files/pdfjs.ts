@@ -5,8 +5,11 @@ export type PdfViewerHandle = {
   fitWidth(): void
   setPage(page: number): void
   find(query: string, again: boolean, previous: boolean): void
+  printPages(onPage: (url: string, width: number, height: number) => void): Promise<void>
   destroy(): void
 }
+
+export const PDF_PRINT_DPI = 150
 
 export type PdfOpenOptions = {
   container: HTMLDivElement
@@ -20,6 +23,7 @@ export type PdfOpenOptions = {
   onPage(page: number): void
   onScale(scale: number): void
   onMatches(matches: { current: number; total: number }): void
+  onLink(href: string, event: MouseEvent): void
 }
 
 type Loaded = { open(options: PdfOpenOptions): Promise<PdfViewerHandle> }
@@ -54,7 +58,7 @@ export function loadPdfjs(): Promise<Loaded> {
         linkService,
         findController,
         l10n: quietL10n as never,
-        annotationMode: pdfjs.AnnotationMode.DISABLE,
+        annotationMode: pdfjs.AnnotationMode.ENABLE,
         annotationEditorMode: pdfjs.AnnotationEditorType.DISABLE,
         textLayerMode: 1,
       })
@@ -78,6 +82,16 @@ export function loadPdfjs(): Promise<Loaded> {
       }
       const observer = new ResizeObserver(onResize)
       observer.observe(options.container)
+      const onClick = (event: MouseEvent) => {
+        const target = event.target instanceof Element ? event.target : null
+        const link = target?.closest('.annotationLayer a')
+        const href = link?.getAttribute('href') ?? ''
+        if (!link || href.startsWith('#')) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (href) options.onLink(href, event)
+      }
+      options.viewer.addEventListener('click', onClick, true)
 
       const task = pdfjs.getDocument({
         data: options.data,
@@ -95,6 +109,7 @@ export function loadPdfjs(): Promise<Loaded> {
         document = await task.promise
       } catch (error) {
         observer.disconnect()
+        options.viewer.removeEventListener('click', onClick, true)
         void task.destroy()
         throw error
       }
@@ -125,8 +140,34 @@ export function loadPdfjs(): Promise<Loaded> {
             matchDiacritics: false,
           })
         },
+        async printPages(onPage) {
+          const scale = PDF_PRINT_DPI / 72
+          for (let number = 1; number <= document.numPages; number += 1) {
+            const page = await document.getPage(number)
+            const viewport = page.getViewport({ scale })
+            const canvas = globalThis.document.createElement('canvas')
+            canvas.width = Math.ceil(viewport.width)
+            canvas.height = Math.ceil(viewport.height)
+            await page.render({
+              canvas,
+              viewport,
+              intent: 'print',
+              annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE,
+            }).promise
+            const blob = await new Promise<Blob | null>((resolve) =>
+              canvas.toBlob(resolve, 'image/png'),
+            )
+            canvas.width = 0
+            canvas.height = 0
+            page.cleanup()
+            if (!blob) throw new Error('A page could not be drawn.')
+            const base = page.getViewport({ scale: 1 })
+            onPage(URL.createObjectURL(blob), base.width, base.height)
+          }
+        },
         destroy() {
           observer.disconnect()
+          options.viewer.removeEventListener('click', onClick, true)
           viewer.setDocument(null as never)
           linkService.setDocument(null, null)
           void task.destroy()

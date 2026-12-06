@@ -2,12 +2,12 @@
 
 - Status: accepted (with first implementation)
 - Milestone: after M2
-- Issue: #1460
+- Issue: #1460, #1465 (office text, audio and video, Library, auto-open, PDF links and printing)
 - Related: [ADR 0032](../adr/0032-pdfjs-for-in-app-pdf.md), spec [0051](0051-large-attachments.md) (large attachments), #654 (Markdown and SVG artifacts)
 
 ## Goal
 
-A file in chat that is not an image, Markdown, HTML, or SVG opens in the operating system today, so a PDF a bot sends with `maru send --file` leaves the app. Such a file opens in a side pane inside Maru instead. PDF comes first: pages, zoom, and search in the document.
+A file in chat that is not an image, Markdown, HTML, or SVG opens in the operating system today, so a PDF a bot sends with `maru send --file` leaves the app. Such a file opens in a side pane inside Maru instead. PDF came first: pages, zoom, and search in the document. The follow-up (#1465) adds office files as extracted text, audio and video, the Library dialog, opening a just-sent file by itself, and PDF links and printing.
 
 ## User stories
 
@@ -16,18 +16,23 @@ A file in chat that is not an image, Markdown, HTML, or SVG opens in the operati
 - A bot sends `orders.csv`. It opens as a table with a sticky header.
 - A bot sends `site-backup.zip`. The pane shows a file card with its name, type, and size, and one button opens it in the default app.
 - From any of these panes, Save as… and Open in default app are one click away.
+- A bot sends `notice.hwp` or `plan.docx`. The pane shows the text Maru reads from it, with a note that the layout is not kept, and I can copy it.
+- A bot sends `standup.m4a` or `screen.mp4`. It plays in the pane with the usual controls.
+- I open the conversation's Library and pick last week's PDF. It opens in the same pane as the chip in the chat would.
+- A bot runs `maru send --file report.pdf` while I watch its chat. The PDF opens beside the chat without a click.
+- In a PDF, I click a link to a web page and it opens like a link in chat; I print the PDF from the pane.
 
 ## Scope / non-goals
 
-| In (first PR) | Later |
-| --- | --- |
-| PDF with pages, page count, zoom (buttons, `⌘+`/`⌘-`/`⌘0`, pinch and `⌘`/Ctrl+wheel), find with match count | PDF links, forms, outline, thumbnails, printing |
-| Plain text and code, read-only CodeMirror, syntax by file name | Editing |
-| CSV and TSV as a table (first 1,000 rows) | Sorting and filtering |
-| JSON pretty-printed (invalid JSON shown as text) | A tree view |
-| Unknown types and files above the preview limit: the file card | Audio and video with native controls |
-| Toolbar: name, kind, size, Copy text (text kinds), Save as…, Open in default app | Show in Finder (only local files have a path), HWP/HWPX/DOCX/XLSX/PPTX through the server's extracted text (`maru doc text`) |
-| Chat attachments sent through Maru Server | The Library tab, and opening a file sent in this moment automatically |
+| In (first PR, #1460) | In (follow-up, #1465) | Later |
+| --- | --- | --- |
+| PDF with pages, page count, zoom (buttons, `⌘+`/`⌘-`/`⌘0`, pinch and `⌘`/Ctrl+wheel), find with match count | PDF links (web, `mailto:`, inside the document) and printing | PDF forms, outline, thumbnails |
+| Plain text and code, read-only CodeMirror, syntax by file name | HWP/HWPX/DOCX/XLSX/PPTX as the text `maru doc text` reads, with a layout note | Editing; office layout |
+| CSV and TSV as a table (first 1,000 rows) | | Sorting and filtering |
+| JSON pretty-printed (invalid JSON shown as text) | | A tree view |
+| Unknown types and files above the preview limit: the file card | Audio and video with native controls; images (PNG, JPEG, GIF, WebP, AVIF, BMP, ICO) | Streaming playback of files above 256 MiB |
+| Toolbar: name, kind, size, Copy text (text kinds), Save as…, Open in default app | Copy text for office text | Show in Finder (only local files have a path) |
+| Chat attachments sent through Maru Server | The Library dialog, and opening a file a bot sends now by itself | Bot work files in the bot info Library tab (they are memory files, not media) |
 
 ## Design
 
@@ -35,13 +40,13 @@ A file in chat that is not an image, Markdown, HTML, or SVG opens in the operati
 
 A chat attachment whose ref is Maru Server media (`media://<64 hex>`) and that is not an image or an artifact (HTML, Markdown, SVG) opens in the pane. Images keep the lightbox and artifacts keep their own pane. A file known only by a local path keeps opening in the default app, since the pane serves only the media store.
 
-`filePreviewKindOf` in `shared/file-preview.ts` picks the view from the MIME type and the file name: `pdf`, `csv` (CSV, TSV), `json`, `text` (`text/*`, common code and config extensions), or `none`. Above 64 MiB for a PDF, or 5 MiB for the text kinds, the pane shows the file card instead.
+`filePreviewKindOf` in `shared/file-preview.ts` picks the view from the MIME type and the file name: `pdf`, `csv` (CSV, TSV), `json`, `office` (HWP, HWPX, DOCX, XLSX, PPTX), `text` (`text/*`, common code and config extensions), `image`, `video`, `audio`, or `none`. A known extension wins over the MIME type (`main.ts` sent as `video/mp2t` is text). Older `.doc`, `.xls`, and `.ppt` files and HEIC images are `none`. Above 64 MiB for a PDF or an image, 32 MiB for an office file, 256 MiB for audio or video, or 5 MiB for the text kinds, the pane shows the file card instead.
 
 ### Pane
 
 The pane is an artifact pane with the ref `attachment:<media id>?name=…&type=…&size=…`, so it is restored with the layout and its tab shows the file name. Opening the same media id again focuses the open pane. An older app that does not know the ref shows its "document missing" line.
 
-The renderer asks main for the bytes with `artifacts:read-bytes(mediaId, maxBytes)`. Main accepts only a 64-hex media id from the app window (not from a webview), resolves it through the media store cache (the same path as `maru-artifact://`), checks the size on disk before reading, and caps `maxBytes` at 64 MiB. The renderer never gets a path or a URL, and no remote URL is ever loaded.
+The renderer asks main for the bytes with `artifacts:read-bytes(mediaId, maxBytes)`. Main accepts only a 64-hex media id from the app window (not from a webview), resolves it through the media store cache (the same path as `maru-artifact://`), checks the size on disk before reading, and caps `maxBytes` at 256 MiB (the audio and video limit). The renderer never gets a path or a URL, and no remote URL is ever loaded.
 
 ### PDF
 
@@ -51,29 +56,55 @@ PDF scripts never run: PDF.js runs document JavaScript only through its scriptin
 
 Zoom fits the page width when the pane opens and when it resizes, until the person zooms. The range is 25% to 500%.
 
+### Office files
+
+The renderer asks main for the text with `artifacts:read-doc-text(mediaId)`, with the same checks as `read-bytes` and a 32 MiB limit checked on disk before reading. Main runs the server's own extractor (`apps/server/src/doc-text`, the code behind `maru doc text`), imported into the main bundle, on the cached file. So the text is the same as a bot gets from `maru doc text`, it needs no new protocol method, and it works with an older server: the desktop already downloads the file into its media cache. The extractor is pure TypeScript on `node:zlib`; it runs in the main process, which is why the limit is lower than the server's 100 MB. The pane shows the text read-only with lines wrapped and a note that layout, images, and formatting are not kept. An extractor error (an encrypted HWP, a zip that is not an office file) is shown on the file card.
+
+### Images, audio, and video
+
+The renderer reads the bytes with `read-bytes`, wraps them in a `Blob` with the file's MIME type, and plays it through `URL.createObjectURL`: `<img>`, or `<audio controls>`/`<video controls>`. The URL is revoked when the view closes. Images were already allowed from `blob:`. For audio and video the renderer CSP gains one directive, `media-src blob:`. A `blob:` URL can only point at bytes the renderer itself holds, so this adds no network source and no way to load a path; `default-src`, `script-src`, and `connect-src` are unchanged. If the element reports an error (a codec Chromium does not play), the pane shows the file card.
+
+### Library and files sent now
+
+The Library dialog (conversation menu) turns each row into a button that closes the dialog and opens the attachment like the chat does: documents open their document tab, HTML, Markdown, and SVG artifacts open their artifact pane, other Maru Server media opens the file pane, a local file opens in the default app, and an `http(s)` file opens in the browser.
+
+`useFreshFileOpener` watches the assistant store in the main window. When the open conversation's transcript gains a new assistant message whose timestamp is within two minutes of now, each of its Maru Server files that has a pane view (not an image, artifact, document, or file card) opens in the pane, as `maru send --file` does when a bot sends a file mid-turn. It does nothing while the window is hidden, for history, older pages, a conversation switch, or the person's own uploads.
+
+### PDF links and printing
+
+The annotation layer is on in `ENABLE` mode, which draws links but no live form fields. Main does not let the window navigate, and the pane does not rely on that: a click on an annotation link with an `#` destination goes to PDF.js's link service, which scrolls inside the document; any other link is stopped, then a web link opens like a link in chat (a browser pane, Shift for the system browser), a `mailto:` link opens in the system, and anything else (`javascript:`, `file:`, app schemes) does nothing.
+
+Print renders each page with PDF.js at 150 dpi to a canvas, turns it into a PNG `blob:` image, and puts the images into a print-only container. A print stylesheet hides the rest of the app, an `@page` rule sizes the sheet to the first page, and `window.print()` opens the system dialog. The container and the URLs are removed after printing.
+
 ### Text, table, JSON, and the file card
 
 Text and JSON use a read-only CodeMirror view with line numbers, the language from `@codemirror/language-data` by file name, and CodeMirror's own find panel (`⌘F`). CSV parsing follows RFC 4180 quoting; the tab is the delimiter for `.tsv` files or when the first line has more tabs than commas.
 
 ### Fake mode
 
-With `?fake=1`, the pane reads fixed bytes from `renderer/artifacts/files/fixtures.ts` (a generated two-page PDF, a TypeScript file, a CSV, a JSON file, and a ZIP with no bytes), and `window.__maruDocuments.openFile(kind)` opens one. `npm run ui:audit` has `file-pane-pdf`, `file-pane-pdf-find`, `file-pane-text`, `file-pane-csv`, `file-pane-json`, and `file-pane-unknown`.
+With `?fake=1`, the pane reads fixed bytes from `renderer/artifacts/files/fixtures.ts` (a generated two-page PDF with a web link, a TypeScript file, a CSV, a JSON file, fixed office text for a DOCX, a generated BMP, a generated WAV tone, a one-second WebM made with ffmpeg for this fixture, and a ZIP with no bytes), and `window.__maruDocuments.openFile(kind)` opens one. The fake chief chat also has the DOCX as an attachment, so the Library can open it. `npm run ui:audit` has `file-pane-pdf`, `file-pane-pdf-find`, `file-pane-text`, `file-pane-csv`, `file-pane-json`, `file-pane-unknown`, `file-pane-office`, `file-pane-image`, `file-pane-audio`, `file-pane-video`, and `file-pane-from-library`.
 
 ## Security & approvals
 
-- Bytes come only from the media store by media id; the IPC refuses other ids and other senders.
-- The renderer sandbox and CSP are unchanged. PDF.js runs in the app's own worker; it gets bytes, not URLs.
-- No PDF JavaScript, forms, or links. Opening in the default app and saving go through the existing `local-files` IPC.
+- Bytes and office text come only from the media store by media id; both IPCs refuse other ids and other senders, and check the size before reading.
+- The renderer sandbox is unchanged. The CSP gains only `media-src blob:` for audio and video made from those bytes; no network or file source is added. PDF.js runs in the app's own worker; it gets bytes, not URLs.
+- No PDF JavaScript or forms. PDF links never navigate the window: only web and `mailto:` links leave the document, through the same paths as chat links. Opening in the default app and saving go through the existing `local-files` IPC.
+- The office extractor parses untrusted files in the main process. It is the code the server already runs on the same files, it allocates within the 32 MiB input limit, and its errors are caught and shown as text.
 
 ## Test plan
 
-- `shared/file-preview.test.ts`: kind by MIME and name, size limits, ref round trip, refusing anything but a media id.
-- `main/artifactIpc.test.ts`: `read-bytes` returns bytes, refuses a file above the limit before reading it, refuses other ids and webviews, passes on media store errors.
-- `renderer/artifacts/files/FilePane.test.tsx`: text, table, JSON, file card, too large, read error, toolbar actions.
+- `shared/file-preview.test.ts`: kind by MIME and name (office, image, audio, video), size limits, ref round trip, refusing anything but a media id.
+- `main/artifactIpc.test.ts`: `read-bytes` returns bytes, refuses a file above the limit before reading it, refuses other ids and webviews, passes on media store errors; `read-doc-text` returns the server extractor's text for the DOCX fixture, explains an unreadable file, refuses a file above 32 MiB before reading, and refuses other ids and webviews.
+- `renderer/artifacts/files/FilePane.test.tsx`: text, table, JSON, office text with its note and an empty or failed extraction, audio and video from a revoked `blob:` URL and the card when playback fails, image, file card, too large, read error, toolbar actions.
+- `renderer/artifacts/files/freshFiles.test.ts`: a file sent now opens; history, own uploads, old messages, cards, artifacts, and other conversations do not.
+- `renderer/artifacts/files/pdfLinks.test.ts` and `pdfPrint.test.ts`: which links leave the document; printing shows only the pages and cleans up, also after an error.
+- `renderer/assistant/ChatLibraryMenu.test.tsx` and `openAttachment.test.ts`: a Library row opens the pane like a chat attachment.
+- `renderer-csp.test.ts`: `media-src` is only `blob:`, `script-src` and `default-src` are unchanged.
 - `renderer/assistant/Attachments.test.tsx`: a server PDF opens a pane instead of the default app.
-- `npm run ui:audit --only file-pane-…` in light and dark: the PDF renders its text layer and find highlights matches.
+- `npm run ui:audit --only file-pane-…` in light and dark: the PDF renders its text layer and find highlights matches; office text, image, audio, video, and the Library path render.
 
 ## Open questions
 
-- Office files: the server's extracted text needs a desktop call that returns it for a media id. That is a protocol feature for spec 0048, so it waits for its own PR.
-- Audio and video: `<audio>`/`<video>` need a media URL the renderer may load (`media-src`), which the CSP does not allow today.
+- Office files are read on the desktop with the server's extractor instead of a new protocol method. If a later change needs text the desktop cannot compute (OCR, a server-side cache), that becomes a protocol feature under spec 0048.
+- Audio and video above 256 MiB show the file card. Streaming them by range from the media cache would need a privileged app scheme in `media-src`; that waits until someone needs it.
+- Extracting a large office file blocks the main process for a moment. A worker would remove that; it waits for a real file that is slow enough to notice.

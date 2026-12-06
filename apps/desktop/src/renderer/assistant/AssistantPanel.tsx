@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
+import { useFreshFileOpener } from '../artifacts/files/freshFiles'
 import type { AssistantApi } from '../../shared/assistant'
 import type { MaruBridge } from '../../shared/bridge'
 import type { ConnectionApi } from '../../shared/connection'
@@ -402,6 +403,7 @@ export function AssistantApp({
     serverConnectors,
     workspaceLayout,
   }))
+  useFreshFileOpener(environment.store)
   return (
     <AssistantContext.Provider value={environment}>
       <Panel />
