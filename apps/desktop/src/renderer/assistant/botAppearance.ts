@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useSyncExternalStore, type CSSProperties } from 'react'
 import {
   avatarColor,
   resolveBotAppearance,
@@ -124,4 +124,14 @@ export function useBotAccent(agent: Pick<Agent, 'id' | 'name'> | null): void {
       style.removeProperty('--on-accent')
     }
   }, [accent])
+}
+
+export function useBotAccentStyle(
+  agentId: string | null | undefined,
+  agentName?: string,
+): CSSProperties | undefined {
+  const appearance = useResolvedAppearance(agentId ?? '', agentName ?? agentId ?? '')
+  if (!agentId) return undefined
+  const accent = avatarColor(appearance.colorSlot).body
+  return { '--accent': accent, '--on-accent': contrastOn(accent) } as CSSProperties
 }

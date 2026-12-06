@@ -181,7 +181,7 @@
   --shadow-md: var(--shadow-popup), 0 0 0 1px var(--border);
   --ink-dark: #111111;
   --ink-light: #ffffff;
-  --accent: #38bdf8;
+  --accent: var(--ink-light);
   --on-accent: var(--ink-dark);
   --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
   --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
@@ -643,6 +643,8 @@
 
 :root[data-theme='light'] {
   color-scheme: light;
+  --accent: var(--ink-dark);
+  --on-accent: var(--ink-light);
 
   --neutral-0: #ffffff;
   --neutral-1: #ffffff;
@@ -1028,4 +1030,17 @@
 
 :root[data-material='transparent'] {
   --chrome-bg: transparent;
+}
+
+[data-bot-accent] {
+  --accent-line: color-mix(in srgb, var(--accent) 55%, transparent);
+  --accent-soft: color-mix(in srgb, var(--accent) 20%, transparent);
+  --text-selection-fill: color-mix(in srgb, var(--accent) 30%, transparent);
+  --accent-text: color-mix(in srgb, var(--accent) 55%, #ffffff);
+  --chat-link-text: var(--accent-text);
+}
+
+:root[data-theme='light'] [data-bot-accent] {
+  --accent-text: color-mix(in srgb, var(--accent) 50%, #000000);
+  --chat-link-text: oklch(from var(--accent) 0.53 c h);
 }

@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { botAppearanceStore, createFakeBotAppearanceApi, useBotAccent } from './botAppearance'
+import {
+  botAppearanceStore,
+  createFakeBotAppearanceApi,
+  useBotAccent,
+  useBotAccentStyle,
+} from './botAppearance'
 import { AgentAvatar, AvatarPreview } from './Avatar'
 import { AVATAR_SHAPES } from './avatarShapes'
 
@@ -75,4 +80,29 @@ it('uses the selected bot color and follows changes to its appearance', async ()
   } finally {
     stop()
   }
+})
+
+it('leaves the accent to the neutral token when no bot is in view', () => {
+  const style = document.documentElement.style
+  const { rerender } = renderHook<ReturnType<typeof useBotAccent>, Parameters<typeof useBotAccent>[0]>(
+    (agent) => useBotAccent(agent),
+    { initialProps: { id: 'chief', name: 'Chief' } },
+  )
+  expect(style.getPropertyValue('--accent')).not.toBe('')
+  rerender(null)
+  expect(style.getPropertyValue('--accent')).toBe('')
+  expect(style.getPropertyValue('--on-accent')).toBe('')
+})
+
+it('gives each bot its own accent variables for local use', () => {
+  const { result } = renderHook(() => [
+    useBotAccentStyle('chief', 'Chief'),
+    useBotAccentStyle(null),
+  ])
+  const [bot, none] = result.current
+  expect(bot).toMatchObject({
+    '--accent': expect.stringMatching(/^#/),
+    '--on-accent': expect.stringContaining('var(--ink-'),
+  })
+  expect(none).toBeUndefined()
 })

@@ -2903,7 +2903,9 @@ button.mention-chip:focus-visible {
 .conversation-main .markdown a {
   color: var(--chat-link-text, var(--accent-text));
   font-weight: var(--weight-medium);
-  text-decoration: none;
+  text-decoration: underline;
+  text-decoration-color: var(--accent-line);
+  text-underline-offset: 2px;
 }
 
 .conversation-main .markdown strong a {
