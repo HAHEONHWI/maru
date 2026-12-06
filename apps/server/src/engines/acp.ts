@@ -2,6 +2,7 @@ import type { Readable } from "node:stream";
 import type { PermissionMode } from "@chaeyn/maru-protocol";
 import { field, list, Peer, RpcError, text } from "../providers/agent/jsonrpc.js";
 import { openStepIds, type AcpEndSignal } from "./acp-end.js";
+import { acpSessionModel } from "./acp-model.js";
 import { localAcpTransport, type AcpTransport } from "./acp-transport.js";
 import { clip } from "./transcript.js";
 import type { TranscriptRow } from "./transcript.js";
@@ -58,6 +59,7 @@ export type AcpWorkerOptions = {
   readonly env?: NodeJS.ProcessEnv;
   readonly authMethod?: string;
   readonly model?: string;
+  readonly effort?: string;
   readonly transport?: AcpTransport;
 };
 
@@ -192,7 +194,7 @@ export async function startAcpWorker(config: AcpEngineConfig, options: AcpWorker
     return turn;
   };
   const authMethod = options.authMethod ?? config.authMethod;
-  const opening = openSession(peer, state, options.folder, authMethod, options.model);
+  const opening = openSession(peer, state, options.folder, authMethod, options.model, options.effort);
   opening.catch(() => undefined);
   try {
     await Promise.race([opening, startupFailed]);
@@ -265,6 +267,7 @@ async function openSession(
   folder: string,
   authMethod: string | undefined,
   model: string | undefined,
+  effort: string | undefined,
 ): Promise<void> {
   const initialized = await peer.request("initialize", {
     protocolVersion: 1,
@@ -279,10 +282,10 @@ async function openSession(
   const sessionId = text(field(opened, "sessionId"));
   if (sessionId === undefined) throw new Error("session/new returned no session");
   state.sessionId = sessionId;
-  await chooseModel(peer, state, opened, model);
+  await chooseModel(peer, state, opened, model, effort);
 }
 
-async function chooseModel(peer: Peer, state: AcpState, opened: unknown, wanted: string | undefined): Promise<void> {
+async function chooseModel(peer: Peer, state: AcpState, opened: unknown, wanted: string | undefined, effort: string | undefined): Promise<void> {
   const models = field(opened, "models");
   const offered = list(field(models, "availableModels"))
     .map((item) => text(field(item, "modelId")))
@@ -293,12 +296,13 @@ async function chooseModel(peer: Peer, state: AcpState, opened: unknown, wanted:
     return;
   }
   if (offered.length === 0) throw new Error(`${state.config.label} did not list its models, so Maru cannot set ${wanted}`);
-  if (!offered.includes(wanted)) {
+  const modelId = acpSessionModel(offered, wanted, effort);
+  if (modelId === null) {
     const now = current === null ? "" : ` Without a model it runs ${current}.`;
     throw new Error(`${state.config.label} has no model ${wanted}. It offers: ${offered.join(", ")}.${now}`);
   }
-  await peer.request("session/set_model", { sessionId: state.sessionId, modelId: wanted });
-  state.model = wanted;
+  await peer.request("session/set_model", { sessionId: state.sessionId, modelId });
+  state.model = modelId;
 }
 
 async function authenticate(peer: Peer, methodId: string): Promise<void> {

@@ -62,6 +62,22 @@ describe("Antigravity after its prompt reply", () => {
   });
 });
 
+describe("Antigravity thinking level", () => {
+  it("sets the thinking level closest to the turn's effort after the model", async () => {
+    const fixture = setup();
+    const account: AgentAccount = { id: "engine:antigravity", provider: "antigravity", wire: "agent" };
+    await turn(fixture.provider, account, [user("hello")], () => Promise.resolve({ text: "ran", isError: false }), { model: "synthetic-claude", effort: "max" });
+    expect(lines(fixture.fakeDir, "config.log")).toEqual(["model=synthetic-claude", "thinking=xhigh"]);
+  });
+
+  it("leaves the thinking level alone when it already matches", async () => {
+    const fixture = setup();
+    const account: AgentAccount = { id: "engine:antigravity", provider: "antigravity", wire: "agent" };
+    await turn(fixture.provider, account, [user("hello")], () => Promise.resolve({ text: "ran", isError: false }), { model: "synthetic-claude", effort: "high" });
+    expect(lines(fixture.fakeDir, "config.log")).toEqual(["model=synthetic-claude"]);
+  });
+});
+
 describe("Grok Build usage", () => {
   it("reads the turn usage the engine puts in the reply's _meta", async () => {
     const fixture = setup();
@@ -101,10 +117,11 @@ async function turn(
   account: AgentAccount,
   messages: readonly ModelContent[],
   runTool: NonNullable<ProviderCallOptions["runTool"]>,
+  pick: { readonly model: string; readonly effort?: string } = { model: "" },
 ): Promise<{ readonly text: string; readonly usage: Usage | null }> {
   let text = "";
   let usage: Usage | null = null;
-  const stream = provider.stream({ model: "", system: "You are a test bot.", messages }, account, {
+  const stream = provider.stream({ ...pick, system: "You are a test bot.", messages }, account, {
     conversation: { id: "conv-1", bot: "bot-1" },
     runTool,
   });

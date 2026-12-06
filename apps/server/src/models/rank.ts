@@ -19,7 +19,7 @@ const FAMILIES: readonly { readonly rank: number; readonly test: (id: string) =>
   { rank: 8, test: (id) => id.startsWith("gpt-3.5") },
 ];
 
-const EFFORT_LADDER = ["min", "low", "medium", "high", "xhigh", "max"] as const;
+export const EFFORT_LADDER: readonly string[] = ["min", "low", "medium", "high", "xhigh", "max"];
 
 export type RankedModel = {
   readonly id: string;
@@ -53,12 +53,12 @@ export function strengthOf(id: string): number {
   return familyRank(id) * 1_000_000 + versionScore(id);
 }
 
-export function closestEffort(levels: readonly string[]): string | null {
+export function closestEffort(levels: readonly string[], wanted = "medium"): string | null {
   if (levels.length === 0) return null;
-  if (levels.includes("medium")) return "medium";
-  const target = EFFORT_LADDER.indexOf("medium");
+  if (levels.includes(wanted)) return wanted;
+  const target = EFFORT_LADDER.indexOf(wanted);
   const indexed = levels
-    .map((level) => ({ level, index: EFFORT_LADDER.indexOf(level as (typeof EFFORT_LADDER)[number]) }))
+    .map((level) => ({ level, index: EFFORT_LADDER.indexOf(level) }))
     .filter((item) => item.index >= 0);
   if (indexed.length === 0) return levels[Math.floor((levels.length - 1) / 2)] ?? null;
   indexed.sort((left, right) => Math.abs(left.index - target) - Math.abs(right.index - target) || left.index - right.index);

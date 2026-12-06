@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { acpPromptUsage } from "../../engines/acp.js";
+import { acpEffortLevel } from "../../engines/acp-model.js";
 import {
   CLAUDE_ENGINE,
   CLAUDE_SESSION_OPTIONS,
@@ -830,7 +831,7 @@ async function openLive(
   entry.lives.add(live);
   bySession.set(live.sessionId, live);
   try {
-    await selectModel(live, input.request?.model ?? "");
+    await selectModel(live, input.request?.model ?? "", input.request?.effort ?? "");
   } catch (error) {
     await closeLive(live, "model select failed");
     throw toAgentError(error);
@@ -880,21 +881,26 @@ export function closeServer(server: Server): Promise<void> {
   });
 }
 
-async function selectModel(live: Live, model: string): Promise<void> {
+async function selectModel(live: Live, model: string, effort: string): Promise<void> {
   if (model.length === 0) return;
-  const option = list(field(live.raw, "configOptions")).find(
-    (item) => text(field(item, "category")) === "model",
-  );
-  const configId = text(field(option, "id"));
-  if (configId === undefined) return;
+  const options = list(field(live.raw, "configOptions"));
+  const option = options.find((item) => text(field(item, "category")) === "model");
+  if (!(await setConfigOption(live, text(field(option, "id")), model))) return;
+  if (effort.length === 0 || live.entry.engine.acp === null) return;
+  const thinking = options.find((item) => text(field(item, "category")) === "thought_level");
+  const levels = list(field(thinking, "options")).flatMap((choice) => text(field(choice, "value")) ?? []);
+  const level = acpEffortLevel(levels, effort);
+  if (level === null || level === text(field(thinking, "currentValue"))) return;
+  await setConfigOption(live, text(field(thinking, "id")), level);
+}
+
+async function setConfigOption(live: Live, configId: string | undefined, value: string): Promise<boolean> {
+  if (configId === undefined) return false;
   try {
-    await live.entry.peer.request("session/set_config_option", {
-      sessionId: live.sessionId,
-      configId,
-      value: model,
-    });
+    await live.entry.peer.request("session/set_config_option", { sessionId: live.sessionId, configId, value });
+    return true;
   } catch (error) {
-    if (error instanceof RpcError && error.code === -32601) return;
+    if (error instanceof RpcError && error.code === -32601) return false;
     throw error;
   }
 }

@@ -72,8 +72,9 @@ async function handle(method, params, id) {
     mark("cwd", params.cwd);
     if (process.env.ACP_FAKE_ENV !== undefined) mark("env", process.env[process.env.ACP_FAKE_ENV] ?? "");
     if (process.env.ACP_FAKE_MODELS === undefined) return { sessionId };
-    const availableModels = ["fake-fast-low", "fake-deep-high"].map((modelId) => ({ modelId, name: modelId }));
-    return { sessionId, models: { availableModels, currentModelId: "fake-fast-low" } };
+    const ids = process.env.ACP_FAKE_MODELS === "1" ? ["fake-fast-low", "fake-deep-high"] : process.env.ACP_FAKE_MODELS.split(",");
+    const availableModels = ids.map((modelId) => ({ modelId, name: modelId }));
+    return { sessionId, models: { availableModels, currentModelId: ids[0] } };
   }
   if (method === "session/set_model") {
     mark("model", String(params.modelId ?? ""));
