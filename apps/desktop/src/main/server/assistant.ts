@@ -36,6 +36,7 @@ import {
   type SendInput,
   type SendResult,
   type SessionHistory,
+  type TeamRerouteResult,
 } from '../../shared/assistant'
 import type { BotTemplateView } from '../../shared/bot-templates'
 import { workerEndNotice } from '../assistant/notices'
@@ -98,6 +99,7 @@ export type ServerAssistant = {
   createTeam(input: SaveTeamInput): Promise<TeamResult>
   updateTeam(input: SaveTeamInput): Promise<TeamResult>
   deleteTeam(id: string): Promise<TeamResult>
+  rerouteTeamPost(post: string, bot: string): Promise<TeamRerouteResult>
 }
 
 type Live = { turn: Turn; run: Run; partial: string | null }
@@ -169,6 +171,7 @@ export function toMessage(
         text: row.text,
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
         ...(row.replyTo ? { replyTo: quote(row.replyTo) } : {}),
+        ...(row.teamRoute ? { teamRoute: row.teamRoute } : {}),
       }
     case 'assistant':
       return {
@@ -1128,6 +1131,14 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         return { ok: true }
       } catch (error) {
         if (error instanceof MaruServerCallError && error.code === 'not_found') return { ok: true }
+        return { ok: false, error: errorText(error) }
+      }
+    },
+    async rerouteTeamPost(post, bot) {
+      try {
+        const route = await deps.call('team.reroute', { post, bot, key: newId() })
+        return { ok: true, route }
+      } catch (error) {
         return { ok: false, error: errorText(error) }
       }
     },

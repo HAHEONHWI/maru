@@ -27,6 +27,7 @@ import { writeClipboardText } from '../clipboard'
 import { showToast } from './toasts'
 import { Hint, IconButton } from './ui'
 import { t, useT } from '../i18n'
+import { TeamRouteRow } from './TeamRouteRow'
 import './direct-message-actions.css'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
@@ -518,6 +519,7 @@ export const Bubble = memo(function Bubble({
         </div>
       )}
       <ReactionBar message={message} views={views} />
+      {message.teamRoute && <TeamRouteRow post={message.id} route={message.teamRoute} />}
       <div
         className="message-actions"
         data-persistent={persistentActions || undefined}

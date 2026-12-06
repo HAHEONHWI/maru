@@ -35,6 +35,7 @@ import {
   type Session,
   type SessionHistory,
   type Subagent,
+  type TeamRerouteResult,
 } from '../../shared/assistant'
 import type { BotTemplateView } from '../../shared/bot-templates'
 import { asSessionHistory, prependOlderMessages } from './olderHistory'
@@ -1431,6 +1432,7 @@ export type AssistantStore = {
   createTeam(input: SaveTeamInput): Promise<TeamResult>
   updateTeam(input: SaveTeamInput): Promise<TeamResult>
   deleteTeam(id: string): Promise<TeamResult>
+  rerouteTeamPost(post: string, bot: string): Promise<TeamRerouteResult>
   modelChains(): Promise<ModelChainsView>
   saveModelChain(input: SaveModelChainInput): Promise<SaveModelChainResult>
 }
@@ -2280,6 +2282,9 @@ export function createAssistantStore(
     createTeam: (input) => api.createTeam?.(input) ?? Promise.resolve(NO_TEAMS),
     updateTeam: (input) => api.updateTeam?.(input) ?? Promise.resolve(NO_TEAMS),
     deleteTeam: (id) => api.deleteTeam?.(id) ?? Promise.resolve(NO_TEAMS),
+    rerouteTeamPost: (post, bot) =>
+      api.rerouteTeamPost?.(post, bot) ??
+      Promise.resolve({ ok: false as const, error: t('chat.store.teamsNeedDesktop') }),
     modelChains: () =>
       api.modelChains
         ? api.modelChains()

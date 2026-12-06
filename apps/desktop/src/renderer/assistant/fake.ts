@@ -871,7 +871,16 @@ function launchDeskFixture(): {
     backend: SERVER_TEAM,
   }
   const question = '@Trends which short-form format should lead the launch?'
-  const post = msg('user', question, at(0, 10, 0))
+  const post = msg('user', question, at(0, 10, 0), {
+    teamRoute: {
+      backend: 'jev',
+      roles: [
+        { bot: 'trends', role: 'answer' },
+        { bot: 'chief', role: 'read' },
+      ],
+      done: ['trends', 'chief'],
+    },
+  })
   const tag = { conversation: id, post: post.id, turn: 'turn-launch-format' }
   const answer = 'Lead with a 30-second vertical explainer. It grew fastest three weeks in a row.'
   return {
@@ -879,7 +888,13 @@ function launchDeskFixture(): {
     session: [team.sessionKey, team.name, answer, at(0, 10, 2)],
     transcripts: {
       [team.sessionKey]: [
-        msg('user', 'Kickoff is Friday. What is still open?', at(0, 9, 50)),
+        msg('user', 'Kickoff is Friday. What is still open?', at(0, 9, 50), {
+          teamRoute: {
+            backend: 'leader',
+            roles: [{ bot: 'chief', role: 'answer' }],
+            done: ['chief'],
+          },
+        }),
         msg(
           'assistant',
           'The launch note is drafted. The lead format is still open.',
@@ -2605,6 +2620,31 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
       })
       emit({ type: 'index', index: index() })
       return { ok: true, agentId }
+    },
+    async rerouteTeamPost(post, bot) {
+      for (const [sessionKey, messages] of Object.entries(transcripts)) {
+        const found = messages.find((message) => message.id === post)
+        if (!found?.teamRoute) continue
+        const roles = [
+          { bot, role: 'answer' as const },
+          ...found.teamRoute.roles
+            .filter((item) => item.bot !== bot)
+            .map((item) => (item.role === 'answer' ? { ...item, role: 'read' as const } : item)),
+        ]
+        const route = {
+          ...found.teamRoute,
+          roles,
+          corrections: [
+            ...(found.teamRoute.corrections ?? []),
+            { bot, at: new Date().toISOString() },
+          ],
+        }
+        const message = { ...found, teamRoute: route }
+        transcripts[sessionKey] = messages.map((item) => (item.id === post ? message : item))
+        emit({ type: 'message', sessionKey, message })
+        return { ok: true as const, route }
+      }
+      return { ok: false as const, error: 'Unknown team post.' }
     },
     async deleteAgent(agentId) {
       const target = botList.find((agent) => agent.id === agentId)

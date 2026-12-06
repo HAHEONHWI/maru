@@ -226,6 +226,7 @@ const assistant: AssistantApi = {
   createTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.createTeam, input),
   updateTeam: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.updateTeam, input),
   deleteTeam: (id) => ipcRenderer.invoke(ASSISTANT_CHANNELS.deleteTeam, id),
+  rerouteTeamPost: (post, bot) => ipcRenderer.invoke(ASSISTANT_CHANNELS.rerouteTeamPost, post, bot),
   modelChains: () => ipcRenderer.invoke(ASSISTANT_CHANNELS.modelChains),
   saveModelChain: (input) => ipcRenderer.invoke(ASSISTANT_CHANNELS.saveModelChain, input),
   subscribe: (listener) => {
