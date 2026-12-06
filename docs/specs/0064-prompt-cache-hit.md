@@ -1,7 +1,7 @@
 # 0064. Prompt cache hit of a bot turn
 
 - Status: accepted
-- Issue: #1498, #1518
+- Issue: #1498, #1518, #1514
 - Related: specs [0027](0027-maru-server.md)·[0062](0062-long-term-memory.md)·[0063](0063-token-use.md), reports [2026-12-tokens](../perf/2026-12-tokens.md)·[2026-12-cache-hit](../perf/2026-12-cache-hit.md)
 
 ## Goal
@@ -29,6 +29,7 @@ This spec removes the losses the server causes:
 | The hit from the second request on, and the ceiling, in `npm run bench:tokens` | A provider's tokenizer or a paid API call in the bench |
 | Scenarios of 20 turns or more, plus `middle` (reading a middle line of a large report on demand) | Changing how a live session is kept (spec 0027) |
 | The Claude subscription path (a live Claude Code session) in the bench | A new screen for token use |
+| The `responses` wire in the bench, and a `prompt_cache_key` per conversation and bot on that wire (#1514) | `prompt_cache_retention` (below) |
 | One Claude Agent SDK session per conversation | A longer cache lifetime (the 1 hour cache) |
 | First-entry shortening for tool results over 16,000 characters, with `read` on `result:<id>` for omitted lines | Keeping tool results whole while the cache is warm (5-minute rule, measured and rejected, below) |
 | A shorter commands text, with the rare commands read from `skill:maru` | Removing a command |
@@ -104,6 +105,26 @@ Issue #1518 replaces the running-turn vs earlier-turn split with a single **firs
 
 Candidate caps 4,000 / 8,000 / 12,000 / 16,000 were measured against `origin/main` (#1513) and the 5-minute rule across all 3 wires × 7 scenarios. The decision rule picked the largest cap whose billed input was at or below `origin/main` and whose cache hit from the 2nd request was at or above the 5-minute rule in every cell. All four caps passed every cell; 16,000 was chosen as the largest passing cap, and it also used the fewest extra requests on `middle` (6 requests, vs 7 / 8 / 13 for 12,000 / 8,000 / 4,000). Full tables are in [2026-12-tokens.md](../perf/2026-12-tokens.md#follow-up-first-entry-tool-results-1518).
 
+### The `responses` wire (#1514)
+
+An OpenAI API key and a ChatGPT plan both run Maru's own loop on the `responses` wire, so they get every change above.
+
+**Bench.** `npm run bench:tokens --wire responses` adds an OpenAI API key account whose address is the fake model. The fake model answers `POST /v1/responses` with the server-sent events of that wire and fills `usage.input_tokens` and `usage.input_tokens_details.cached_tokens` from its cache model by OpenAI's rules: no read below 1,024 tokens, and a read rounded down to a multiple of 128 tokens. The cache model has no write count, as OpenAI reports none. The rounding is why this wire's hit sits a little under its ceiling, by 64 tokens per request on average. OpenAI applies it to models before GPT-5.6 and reports the exact boundary on later ones.
+
+A ChatGPT plan account cannot be pointed at the fake model, since its address is fixed. Its request is the API key request without the fields in `PLAN_OMIT`, none of which is part of the cached prefix (`instructions`, `tools`, `input`), so the bench's numbers hold for it. A unit test checks that the plan request keeps `prompt_cache_key`, `instructions`, `tools`, and `input` unchanged.
+
+**`prompt_cache_key`.** OpenAI routes a request to a cache machine by a hash of its first tokens and by `prompt_cache_key`. The key keeps one conversation's requests together, so the hit is steadier under load. Rules:
+
+- The key is the first 32 hex digits of SHA-256 over the conversation id and the bot id. It holds no personal data and is the same for every request of a bot in a conversation, so a team conversation gives each bot, with its own system prompt, its own key.
+- The loop sets it on every request of a turn (`ModelRequest.cacheKey`). Compaction, quick checks, and other one-off calls send none.
+- Only the `responses` wire sends it. The chat completions wire reaches many providers through `openai-compatible`, and some refuse a field they do not know.
+- A ChatGPT plan request sends it too. OpenAI's [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) list the fields that route refuses, and `prompt_cache_key` is not one of them. This was read on 2026-12-07 and not yet run against a live plan account.
+- The fake model puts the key into its prefix hash, so a key that changed between the turns of a conversation would show as a lost hit in the bench.
+
+The bench cannot show the routing gain: its one fake cache never splits a conversation across machines. Its numbers are therefore the same with and without the key.
+
+**`prompt_cache_retention` is not sent.** A longer retention only helps a request that comes after the in-memory cache expired, 5 to 10 minutes of quiet. The bench sends its requests seconds apart, so it cannot measure a gain, and on newer models a longer cache lifetime makes cache writes cost more. The plan route refuses the field.
+
 ### Commands text
 
 The commands text (`MARU_COMMANDS_TEXT`, 1,994 tokens) stays one fixed block of the system prompt, so it is read from the cache. It gets shorter:
@@ -120,11 +141,11 @@ After each turn, a live Claude session asks the model for a guess of the person'
 
 ## Security & approvals
 
-`turn_usage` holds counts only. A Claude Agent SDK session file holds conversation text that the database already holds, in the same data folder with the same file modes, and is deleted with the session. `read` on `result:<id>` only reads rows with `kind = 'step'` in the calling bot's own conversation and returns the already-redacted stored result; cross-conversation, cross-bot, non-step, and malformed paths return `No such file`. The bench uses a temporary folder and a fake key, and refuses a folder inside the user's data folder. No approval path changes.
+`turn_usage` holds counts only. `prompt_cache_key` is a hash of two ids and holds no message text or personal data. A Claude Agent SDK session file holds conversation text that the database already holds, in the same data folder with the same file modes, and is deleted with the session. `read` on `result:<id>` only reads rows with `kind = 'step'` in the calling bot's own conversation and returns the already-redacted stored result; cross-conversation, cross-bot, non-step, and malformed paths return `No such file`. The bench uses a temporary folder and a fake key, and refuses a folder inside the user's data folder. No approval path changes.
 
 ## Test plan
 
-- Unit: each wire's usage conversion, including a provider that reports no cache counts. `turn_usage` rows and the per-turn sum in `conversation.read`. The SDK session: a second turn sends only new messages, and an edited history, an idle session, and a forgotten session start again. `sentResult` and `resultPart` (cap, idempotency, surrogate pairs, chunk recovery), same first-entry form across running and later turns in `toContents`/`contextFor`, `runAgentTool` storing full text while returning `sentResult`, `read` on `result:<id>` including cross-bot and non-step isolation. The commands text names every command family. A live Claude session is opened with prompt suggestions off.
+- Unit: each wire's usage conversion, including a provider that reports no cache counts. `turn_usage` rows and the per-turn sum in `conversation.read`. The SDK session: a second turn sends only new messages, and an edited history, an idle session, and a forgotten session start again. `sentResult` and `resultPart` (cap, idempotency, surrogate pairs, chunk recovery), same first-entry form across running and later turns in `toContents`/`contextFor`, `runAgentTool` storing full text while returning `sentResult`, `read` on `result:<id>` including cross-bot and non-step isolation. The commands text names every command family. A live Claude session is opened with prompt suggestions off. The `responses` request carries `prompt_cache_key`, the plan request keeps it, and two turns of a conversation send the same key while another conversation sends another.
 - `npm run bench:tokens`, median of 3 runs, before and after, every wire and scenario (including `middle`), in the report, the issue, and the pull requests. The stored counts equal the bench's counts, and the needed line reaches the model before its reply in every run.
 - `npm run check`.
 

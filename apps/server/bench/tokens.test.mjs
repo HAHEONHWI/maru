@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { assertOutsideUserData, createCache, findStep, isPromptSuggestion, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, sessionFiles, summarize } from "./tokens.mjs";
+import { assertOutsideUserData, createCache, findStep, isPromptSuggestion, mismatchText, OPENAI_CACHE_STEP, pickById, renderCompare, reportedSummary, SCENARIOS, sessionFiles, summarize } from "./tokens.mjs";
 
 const SPEC_0063_SCENARIOS = "c905bfd40cb14ab4623a12dfc8774e0f1398c3133303d788fda5304ee1091c7b";
 const SPEC_0064_SCENARIOS = "d9df9239b3fa09bbc9ce0b3263971620368fad7bc272f6ae88841836c3055d13";
@@ -52,6 +52,46 @@ describe("the hit and the ceiling from the 2nd request on", () => {
     const result = measured([chat("s".repeat(8000), [hundred("a")])]);
     expect(result.hitFromSecond).toBe(0);
     expect(result.ceilingFromSecond).toBe(0);
+  });
+});
+
+function responsesBody(system, turns, key) {
+  const input = turns.map((text, index) =>
+    index % 2 === 0
+      ? { role: "user", content: [{ type: "input_text", text }] }
+      : { type: "message", role: "assistant", content: [{ type: "output_text", text }] },
+  );
+  return { model: "fake-model", instructions: system, input, prompt_cache_key: key };
+}
+
+describe("the responses wire", () => {
+  const system = "s".repeat(8000);
+  const bodies = (keys) => [
+    responsesBody(system, [hundred("a")], keys[0]),
+    responsesBody(system, [hundred("a"), hundred("b"), hundred("c")], keys[1]),
+    responsesBody(system, [hundred("a"), hundred("b"), hundred("c"), hundred("d"), hundred("e")], keys[2]),
+  ];
+
+  it("reads the prefix an earlier request sent, rounded down to 128 tokens as OpenAI reports it", () => {
+    const cache = createCache();
+    const reads = bodies(["k", "k", "k"]).map((body) => cache.account(body, true, OPENAI_CACHE_STEP).read);
+    expect(reads).toEqual([0, 2048, 2176]);
+  });
+
+  it("counts the ceiling from the unrounded prefix", () => {
+    const cache = createCache();
+    const result = summarize(
+      bodies(["k", "k", "k"]).map((body) => ({ body, counted: cache.account(body, true, OPENAI_CACHE_STEP) })),
+      false,
+    );
+    expect(result.ceilingFromSecond).toBeCloseTo((2100 + 2300) / (2300 + 2500), 10);
+    expect(result.hitFromSecond).toBeCloseTo((2048 + 2176) / (2300 + 2500), 10);
+  });
+
+  it("reads nothing when the prompt_cache_key changes between requests", () => {
+    const cache = createCache();
+    const reads = bodies(["k1", "k2", "k3"]).map((body) => cache.account(body, true, OPENAI_CACHE_STEP).read);
+    expect(reads).toEqual([0, 0, 0]);
   });
 });
 

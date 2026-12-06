@@ -353,6 +353,14 @@ describe("request bodies", () => {
     expect(sentBody.store).toBe(false);
   });
 
+  it("keeps the cached prefix and prompt_cache_key of the API key request in a plan request", () => {
+    const keyed: ModelRequest = { ...request, system: "be brief", cacheKey: "0123456789abcdef0123456789abcdef" };
+    const plan = buildPlanRequest(keyed).body;
+    const api = buildRequest("responses", keyed).body;
+    expect(plan.prompt_cache_key).toBe("0123456789abcdef0123456789abcdef");
+    for (const field of ["prompt_cache_key", "instructions", "tools", "input", "model"]) expect(plan[field]).toEqual(api[field]);
+  });
+
   it("sends that body and refuses tool arguments that are not JSON", async () => {
     let seen: { url: string; authorization: string | null; apiKey: string | null; body: string } | undefined;
     const fetchImpl = asFetch((url, init) => {

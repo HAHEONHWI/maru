@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Attempt, ChainEntry, Params, Result, TeamRoute, TeamRouteBackend, TeamTag } from "@chaeyn/maru-protocol";
 import { id, parse } from "@chaeyn/maru-protocol";
@@ -1033,6 +1033,7 @@ async function collect(
       dataDir: host.dataDir,
     }),
     signal: attempt.signal,
+    cacheKey: promptCacheKey(active.conversationId, active.botId),
     ...(system.length === 0 ? {} : { system }),
     ...(tools === undefined ? {} : { tools }),
     ...(effort === null ? {} : { effort }),
@@ -1193,6 +1194,10 @@ function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, de
   if (Number(updated.changes) === 0) throw new TurnEnded();
   partialNotice?.text(host, active.id, collected.text, piece);
   return piece;
+}
+
+function promptCacheKey(conversationId: string, botId: string): string {
+  return createHash("sha256").update(`${conversationId}\0${botId}`).digest("hex").slice(0, 32);
 }
 
 async function reviewCompletion(

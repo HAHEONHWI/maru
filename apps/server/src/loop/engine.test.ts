@@ -199,6 +199,30 @@ describe("turn engine", () => {
     expect(stored?.output).toEqual([{ type: "message", id: "msg_out" }]);
   });
 
+  it("sends one cache key on every turn of a conversation and another in another conversation", async () => {
+    const db = open();
+    const { conversationId } = seed(db);
+    createBot(db, { id: "bot-2", name: "Other", chain: [{ account: "acct-1", model: "model-a" }] }, NOW);
+    const other = listBots(db).conversations.find((item) => item.bot === "bot-2")?.id ?? "";
+    const requests: ModelRequest[] = [];
+    const host = makeHost(db, providerOf({
+      wire: "responses",
+      stream: (request) => {
+        requests.push(request);
+        return answer("ok");
+      },
+    }));
+    await settle(db, sendConversation(host, { conversation: conversationId, id: "msg-1", text: "one" }).turn);
+    await settle(db, sendConversation(host, { conversation: conversationId, id: "msg-2", text: "two" }).turn);
+    await settle(db, sendConversation(host, { conversation: other, id: "msg-3", text: "three" }).turn);
+    const keys = requests.map((request) => request.cacheKey);
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(keys.join(" ")).not.toContain(conversationId);
+  });
+
   it("treats a missing done as a cut stream and does not keep the partial text", async () => {
     const db = open();
     const { conversationId } = seed(db);
