@@ -69,4 +69,9 @@ describe("usageTarget", () => {
     const signedOut = [install(primary.id, true, "grok", null, false), install(gpu.id, true, "claude")];
     expect(usageTarget("grok", primary.id, [primary, gpu], signedOut)).toEqual({ kind: "hidden" });
   });
+
+  it("shows no row for a joined device that still has a CLI login once the engine is disconnected everywhere", () => {
+    const removed = [install(primary.id, false, "grok", null, false), install(joined.id, true, "grok", null, false)];
+    expect(usageTarget("grok", primary.id, [primary, joined], removed)).toEqual({ kind: "hidden" });
+  });
 });

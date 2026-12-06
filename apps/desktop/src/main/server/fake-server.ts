@@ -3022,6 +3022,15 @@ export class FakeMaruServer {
         const updated = this.setAgent(device, name, existing.signedIn, existing.version, true)
         return { ok: true, result: updated }
       }
+      case 'agent.disconnect': {
+        const { device, name } = request.params
+        const existing = this.#agents.find(
+          (agent) => agent.device === device && agent.name === name,
+        )
+        if (!existing) return fail('not_found', `the device ${device} reported no agent ${name}`)
+        const updated = this.setAgent(device, name, existing.signedIn, existing.version, false)
+        return { ok: true, result: updated }
+      }
       case 'device.list':
         if (this.#devices.size === 0) return fail('not_found', 'device.list is not in the fake')
         return { ok: true, result: { devices: [...this.#devices.values()] } }

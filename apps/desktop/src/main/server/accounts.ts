@@ -1023,11 +1023,13 @@ export function createServerAccountsService(
         if (state.primaryId === null) {
           return { ok: false, error: 'Primary device not found on that server.' }
         }
-        const params = engineSignOutParams(input.engine, state.primaryId, newId(), newId())
-        try {
-          await state.source.call('agent.disconnect', params.disconnect)
-        } catch (error) {
-          deps.log?.(`engine disconnect failed: ${errorText(error)}`)
+        const params = engineSignOutParams(input.engine, state.primaryId, state.agents, newId)
+        for (const disconnect of params.disconnects) {
+          try {
+            await state.source.call('agent.disconnect', disconnect)
+          } catch (error) {
+            deps.log?.(`engine disconnect failed on ${disconnect.device}: ${errorText(error)}`)
+          }
         }
         try {
           await state.source.call('account.remove', params.remove)

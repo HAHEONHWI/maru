@@ -178,6 +178,46 @@ describe('createServerAccountsService', () => {
     }
   })
 
+  it.each(['remove', undefined] as const)(
+    'disconnects an engine on every device where it is connected (intent %s)',
+    async (intent) => {
+      const box = await connectServer('box', 'test-box')
+      box.server.setAgent('primary', 'grok', true)
+      box.server.setAgent('linux-box', 'grok', true)
+      box.server.setAgent('spare-box', 'grok', true, '0.1.0', false)
+      box.server.setAgent('linux-box', 'codex', true)
+      const service = createServerAccountsService({ sources: [box.source] })
+      try {
+        await vi.waitFor(() => {
+          expect(service.snapshot().servers[0]?.connected).toBe(true)
+        })
+        await vi.waitFor(async () => {
+          const listed = await box.client.call('agent.list', {})
+          expect(listed.agents.filter((agent) => agent.name === 'grok')).toHaveLength(3)
+        })
+
+        const result = await service.signOut({
+          serverId: 'box',
+          accountId: 'primary',
+          engine: 'grok',
+          ...(intent === undefined ? {} : { intent }),
+        })
+        expect(result.ok).toBe(true)
+
+        const disconnected = box.server.requests
+          .filter((request) => request.method === 'agent.disconnect')
+          .map((request) => (request.params as { device: string; name: string }).device)
+        expect(disconnected).toEqual(['primary', 'linux-box'])
+        const { agents } = await box.client.call('agent.list', {})
+        expect(
+          agents.filter((agent) => agent.connected).map((a) => `${a.device}/${a.name}`),
+        ).toEqual(['linux-box/codex'])
+      } finally {
+        service.stop()
+      }
+    },
+  )
+
   it('shows a signed-in engine once when the server also keeps its chat account', async () => {
     const box = await connectServer('box', 'test-box')
     box.server.setAgent('primary', 'antigravity', true)
