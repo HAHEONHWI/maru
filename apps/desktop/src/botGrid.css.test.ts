@@ -28,12 +28,26 @@ function hasDecl(body: string, property: string, value: string): boolean {
 }
 
 describe('sidebar roster CSS contracts', () => {
-  it('fits pinned bots into two or three columns and truncates long names', () => {
+  it('fits pinned bots into two or three columns, centers partial rows, spreads full rows, and truncates long names', () => {
     const grid = blockBody(panelCss, '.pinned-bot-grid')
     const wideGrid = blockBody(panelCss, ".sidebar[data-roster-layout='wide'] .pinned-bot-grid")
-    expect(hasDecl(grid, 'display', 'grid')).toBe(true)
-    expect(hasDecl(grid, 'grid-template-columns', 'repeat(2, minmax(0, 1fr))')).toBe(true)
-    expect(hasDecl(wideGrid, 'grid-template-columns', 'repeat(3, minmax(0, 1fr))')).toBe(true)
+    const fullGrid = blockBody(panelCss, ".pinned-bot-grid[data-full='true']")
+    const item = blockBody(panelCss, '.pinned-bot-item')
+    expect(hasDecl(grid, '--pinned-bot-cols', '2')).toBe(true)
+    expect(hasDecl(grid, 'display', 'flex')).toBe(true)
+    expect(hasDecl(grid, 'flex-wrap', 'wrap')).toBe(true)
+    expect(hasDecl(grid, 'justify-content', 'center')).toBe(true)
+    expect(hasDecl(grid, 'gap', 'var(--space-1)')).toBe(true)
+    expect(hasDecl(wideGrid, '--pinned-bot-cols', '3')).toBe(true)
+    expect(hasDecl(fullGrid, 'justify-content', 'space-evenly')).toBe(true)
+    expect(
+      hasDecl(
+        item,
+        'flex',
+        '0 0 calc((100% - (var(--pinned-bot-cols) - 1) * var(--space-1)) / var(--pinned-bot-cols))',
+      ),
+    ).toBe(true)
+    expect(hasDecl(item, 'min-width', '0')).toBe(true)
 
     const row = blockBody(panelCss, '.pinned-bot-row')
     expect(hasDecl(row, 'display', 'flex')).toBe(true)
