@@ -438,7 +438,7 @@ export function waitForStreamEnd() {
   });
 }
 
-function scrollThread(steps) {
+export function scrollThread(steps) {
   return new Promise((resolve) => {
     const element = document.querySelector(".thread-scroll");
     if (!element) return resolve({ distance: 0 });
@@ -474,6 +474,36 @@ function busy(before, after) {
   };
 }
 
+/** @param {string} table @param {number} rootPid */
+export function treeRssMb(table, rootPid) {
+  const rows = table
+    .split("\n")
+    .map((row) => row.trim().split(/\s+/).map(Number))
+    .filter((row) => row.length === 3 && row.every(Number.isFinite));
+  const family = new Set([rootPid]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [pid, parent] of rows) {
+      if (family.has(parent) && !family.has(pid)) {
+        family.add(pid);
+        grew = true;
+      }
+    }
+  }
+  const kb = rows
+    .filter(([pid]) => family.has(pid))
+    .reduce((total, row) => total + row[2], 0);
+  return round(kb / 1024);
+}
+
+function processRssMb(pid) {
+  if (process.platform === "win32") return null;
+  const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid=,rss="], {
+    encoding: "utf8",
+  });
+  return ps.status === 0 ? treeRssMb(ps.stdout, pid) : null;
+}
+
 async function heap(cdp) {
   await cdp.send("HeapProfiler.collectGarbage");
   await cdp.send("HeapProfiler.collectGarbage");
@@ -485,7 +515,7 @@ async function heap(cdp) {
   };
 }
 
-async function sendFromComposer(cdp) {
+export async function sendFromComposer(cdp) {
   await cdp.evaluate(() => document.querySelector(".composer-input")?.focus());
   await cdp.send("Input.insertText", { text: "benchmark" });
   return async () => {
@@ -507,7 +537,7 @@ export function sendThroughBridge(sessionKey) {
         window.maru.assistant.send({
           sessionKey: key,
           text: "benchmark",
-          files: [],
+          attachments: [],
         }),
       sessionKey,
     );
@@ -552,6 +582,7 @@ async function measureLongThread(messages, profile, prepareSend) {
     const afterIdle = await cdp.metrics();
 
     const heapBefore = await heap(cdp);
+    const rssMb = processRssMb(app.pid);
     for (let round_ = 0; round_ < 20; round_ += 1) {
       await cdp.evaluate(switchBot, 2, mac, false);
       await cdp.evaluate(switchBot, 1, mac, true);
@@ -576,6 +607,7 @@ async function measureLongThread(messages, profile, prepareSend) {
       },
       idle5s: busy(beforeIdle, afterIdle),
       memory: {
+        rssMb,
         before: heapBefore,
         after20Switches: heapAfter,
         heapGrowthMb: round(heapAfter.heapMb - heapBefore.heapMb),
@@ -826,6 +858,11 @@ const threadSections = (messages) => [
     [
       ["renderer busy during 5 s idle", (thread) => ms(thread.idle5s.taskMs)],
       ["JS heap", (thread) => `${thread.memory.before.heapMb} MB`],
+      [
+        "memory of all app processes (RSS)",
+        (thread) =>
+          thread.memory.rssMb === null ? "n/a" : `${thread.memory.rssMb} MB`,
+      ],
       [
         "heap growth after 20 bot switches",
         (thread) => `${thread.memory.heapGrowthMb} MB`,
