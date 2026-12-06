@@ -94,7 +94,13 @@
       "developer": "Maru",
       "website": "https://appleid.apple.com",
       "description": "Read, organize, draft, and send iCloud Mail, read and change Calendar events and Reminders, and read and change Contacts, with one Apple ID email and one app-specific password from https://appleid.apple.com, under Sign-In and Security, then App-Specific Passwords. Never type the Apple ID password. iCloud Drive, Photos, and Notes have no public API that takes an app-specific password, so they are not included.",
-      "recommended": false
+      "recommended": false,
+      "parts": [
+        { "id": "mail", "title": "Mail", "icon": "icloud-mail" },
+        { "id": "calendar", "title": "Calendar", "icon": "icloud-calendar" },
+        { "id": "reminders", "title": "Reminders", "icon": "icloud-reminders" },
+        { "id": "contacts", "title": "Contacts", "icon": "icloud-contacts" }
+      ]
     },
     {
       "id": "iphone",

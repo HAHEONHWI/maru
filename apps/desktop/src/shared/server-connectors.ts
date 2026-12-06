@@ -56,6 +56,8 @@ export type ServerConnector = {
   connections: readonly ServerConnection[]
 }
 
+export type ServerCatalogPart = { id: string; title: string; icon: string }
+
 export type ServerCatalogPlugin = {
   id: string
   title: string
@@ -68,6 +70,7 @@ export type ServerCatalogPlugin = {
   website: string
   description: string
   recommended: boolean
+  parts: readonly ServerCatalogPart[]
   skills: readonly { name: string; description: string }[]
   connectors: readonly {
     id: string

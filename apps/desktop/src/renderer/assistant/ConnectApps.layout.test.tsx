@@ -76,9 +76,7 @@ describe('Connect apps layout', () => {
     const connect = within(gmail).getByRole('button', { name: 'Connect' })
     expect(open.contains(connect)).toBe(false)
     expect(open.compareDocumentPosition(connect) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    expect(gmail.querySelector('.connect-app-line')?.textContent).toBe(
-      'Read mail and leave replies as drafts.',
-    )
+    expect(gmail.querySelector('.connect-app-line')?.textContent).toBe('Mail.')
     const css = readFileSync(join(__dirname, 'connect-apps.css'), 'utf8')
     expect(css).toContain('.connect-app-card {\n  display: flex;\n  flex-direction: row;')
     expect(css).toContain('minmax(min(100%, calc(var(--size-avatar-md) * 10)), 1fr)')
@@ -105,7 +103,11 @@ describe('Connect apps layout', () => {
     const gmail = (await screen.findByText('Gmail')).closest('article')
     if (!(gmail instanceof HTMLElement)) throw new Error('no Gmail card')
     fireEvent.click(within(gmail).getByRole('button', { name: 'Gmail' }))
-    const link = await screen.findByRole('link', { name: 'https://mail.google.com' })
+    const information = await screen.findByRole('region', { name: 'Information' })
+    expect(within(information).queryByRole('link')).toBeNull()
+    fireEvent.click(within(information).getByRole('button', { name: /^Information/ }))
+    expect(within(information).getByText('Read mail and leave replies as drafts.')).toBeTruthy()
+    const link = within(information).getByRole('link', { name: 'https://mail.google.com' })
     expect(link.className).toContain('connect-apps-link')
     expect(screen.getByText(/Choose Advanced, then Go to Maru/)).toBeTruthy()
     fireEvent.click(screen.getByRole('switch', { name: 'Use my own Google client' }))

@@ -6,6 +6,7 @@ import {
   isSlug,
   SERVER_TOOL_EFFECTS,
   TOOL_EFFECT_LABEL,
+  type ServerCatalogPart,
   type ServerConnection,
   type ServerConnector,
   type ServerConnectorResult,
@@ -20,6 +21,8 @@ import { usePortalContainer } from './context'
 import { Icon } from './icons'
 import { ConnectionStateLine, StatusLine } from './connectorStatus'
 import { needsAttention } from './connect-apps'
+import { Fold } from './connect-fold'
+import { effectCounts, permissionSummary, toolGroups, type ToolGroup } from './connect-permissions'
 import { resultNotice, type Notice } from './connectorView'
 
 type Panel = 'rename' | 'notes' | null
@@ -370,6 +373,38 @@ function permissionConnection(connector: ServerConnector): ServerConnection | nu
   return withTools.find((connection) => connection.isDefault) ?? withTools[0] ?? null
 }
 
+function EffectSelect({
+  label,
+  value,
+  disabled,
+  onChoose,
+}: {
+  label: string
+  value: ServerToolEffect
+  disabled: boolean
+  onChoose(effect: ServerToolEffect): void
+}) {
+  const t = useT()
+  return (
+    <select
+      className="text-input connect-tool-rule"
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={(event) => {
+        const next = SERVER_TOOL_EFFECTS.find((effect) => effect === event.target.value)
+        if (next && next !== value) onChoose(next)
+      }}
+    >
+      {SERVER_TOOL_EFFECTS.map((effect) => (
+        <option key={effect} value={effect}>
+          {t(TOOL_EFFECT_LABEL[effect])}
+        </option>
+      ))}
+    </select>
+  )
+}
+
 function ToolRule({
   api,
   connector,
@@ -386,7 +421,6 @@ function ToolRule({
   const t = useT()
   const [busy, setBusy] = useState(false)
   const choose = async (effect: ServerToolEffect) => {
-    if (effect === tool.effect) return
     setBusy(true)
     onNotice(
       resultNotice(await api.update({ id: connector.id, tool: { name: tool.name, effect } })),
@@ -399,23 +433,81 @@ function ToolRule({
         <span className="connect-tool-name">{tool.title}</span>
         {tool.description && <span className="connect-tool-description">{tool.description}</span>}
       </span>
-      <select
-        className="text-input connect-tool-rule"
-        aria-label={t('connectors.ruleFor', { name: tool.title })}
+      <EffectSelect
+        label={t('connectors.ruleFor', { name: tool.title })}
         value={tool.effect}
         disabled={disabled || busy}
-        onChange={(event) => {
-          const next = SERVER_TOOL_EFFECTS.find((effect) => effect === event.target.value)
-          if (next) void choose(next)
-        }}
-      >
-        {SERVER_TOOL_EFFECTS.map((effect) => (
-          <option key={effect} value={effect}>
-            {t(TOOL_EFFECT_LABEL[effect])}
-          </option>
-        ))}
-      </select>
+        onChoose={(effect) => void choose(effect)}
+      />
     </li>
+  )
+}
+
+function GroupRules({
+  api,
+  connector,
+  group,
+  scope,
+  disabled,
+  onNotice,
+}: {
+  api: ServerConnectorsApi
+  connector: ServerConnector
+  group: ToolGroup
+  scope: string
+  disabled: boolean
+  onNotice(notice: Notice): void
+}) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const move = async (from: ServerToolEffect, to: ServerToolEffect) => {
+    setBusy(true)
+    let result: ServerConnectorResult | null = null
+    for (const tool of group.tools.filter((item) => item.effect === from)) {
+      result = await api.update({ id: connector.id, tool: { name: tool.name, effect: to } })
+      if (!result.ok) break
+    }
+    if (result) onNotice(resultNotice(result))
+    setBusy(false)
+  }
+  return (
+    <>
+      <ul className="connect-tools">
+        {SERVER_TOOL_EFFECTS.filter((effect) => group.counts[effect] > 0).map((effect) => {
+          const name = t(TOOL_EFFECT_LABEL[effect])
+          return (
+            <li key={effect} className="connect-tool connect-bucket">
+              <span className="connect-tool-name">
+                {t('connectors.permissions.bucket', {
+                  effect: name,
+                  tools: t('connectors.summary.tools', { count: group.counts[effect] }),
+                })}
+              </span>
+              <EffectSelect
+                label={t('connectors.ruleForBucket', { effect: name, name: scope })}
+                value={effect}
+                disabled={disabled || busy}
+                onChoose={(next) => void move(effect, next)}
+              />
+            </li>
+          )
+        })}
+      </ul>
+      <Fold title={t('connectors.eachTool')} label={t('connectors.eachToolIn', { name: scope })}>
+        <ul className="connect-tools">
+          {group.tools.map((tool) => (
+            <ToolRule
+              key={tool.name}
+              api={api}
+              connector={connector}
+              tool={tool}
+              disabled={disabled || busy}
+              onNotice={onNotice}
+            />
+          ))}
+        </ul>
+      </Fold>
+    </>
   )
 }
 
@@ -423,6 +515,7 @@ function ConnectorPermissions({
   api,
   connector,
   connection,
+  parts,
   heading,
   disabled,
   onNotice,
@@ -430,39 +523,45 @@ function ConnectorPermissions({
   api: ServerConnectorsApi
   connector: ServerConnector
   connection: ServerConnection
+  parts: readonly ServerCatalogPart[]
   heading: boolean
   disabled: boolean
   onNotice(notice: Notice): void
 }) {
-  const t = useT()
+  const groups = toolGroups(connection.tools, parts, connector.title)
+  const off = disabled || !connector.enabled
   return (
     <div className="connect-permissions-group">
       {heading && <span className="connect-accounts-title">{connector.title}</span>}
-      {SERVER_TOOL_EFFECTS.map((effect) => {
-        const tools = connection.tools.filter((tool) => tool.effect === effect)
-        if (tools.length === 0) return null
-        return (
-          <section
-            key={effect}
-            className="connect-effect"
-            aria-label={`${connector.title} ${t(TOOL_EFFECT_LABEL[effect])}`}
-          >
-            <h4 className="connect-effect-title">{t(TOOL_EFFECT_LABEL[effect])}</h4>
-            <ul className="connect-tools">
-              {tools.map((tool) => (
-                <ToolRule
-                  key={tool.name}
-                  api={api}
-                  connector={connector}
-                  tool={tool}
-                  disabled={disabled || !connector.enabled}
-                  onNotice={onNotice}
-                />
-              ))}
-            </ul>
-          </section>
-        )
-      })}
+      {groups.length > 1
+        ? groups.map((group) => (
+            <Fold
+              key={group.key}
+              title={group.title}
+              label={`${connector.title} ${group.title}`}
+              summary={permissionSummary(group.counts)}
+            >
+              <GroupRules
+                api={api}
+                connector={connector}
+                group={group}
+                scope={group.title}
+                disabled={off}
+                onNotice={onNotice}
+              />
+            </Fold>
+          ))
+        : groups.map((group) => (
+            <GroupRules
+              key={group.key}
+              api={api}
+              connector={connector}
+              group={group}
+              scope={connector.title}
+              disabled={off}
+              onNotice={onNotice}
+            />
+          ))}
     </div>
   )
 }
@@ -470,11 +569,13 @@ function ConnectorPermissions({
 export function ConnectAppManage({
   api,
   connectors,
+  parts,
   focus,
   disabled,
 }: {
   api: ServerConnectorsApi
   connectors: readonly ServerConnector[]
+  parts: readonly ServerCatalogPart[]
   focus: string | null
   disabled: boolean
 }) {
@@ -528,8 +629,13 @@ export function ConnectAppManage({
         {notice && <StatusLine notice={notice} />}
       </section>
       {permissions.length > 0 && (
-        <section className="connect-apps-section" aria-label={t('connectors.permissions')}>
-          <h3 className="connect-apps-heading">{t('connectors.permissions')}</h3>
+        <Fold
+          section
+          title={t('connectors.permissions')}
+          summary={permissionSummary(
+            effectCounts(permissions.flatMap(({ connection }) => connection.tools)),
+          )}
+        >
           <p className="connect-apps-description">{t('connectors.permissionsHint')}</p>
           {permissions.map(({ connector, connection }) => (
             <ConnectorPermissions
@@ -537,12 +643,13 @@ export function ConnectAppManage({
               api={api}
               connector={connector}
               connection={connection}
+              parts={parts}
               heading={permissions.length > 1}
               disabled={disabled}
               onNotice={setNotice}
             />
           ))}
-        </section>
+        </Fold>
       )}
       <ConfirmDialog
         confirm={confirm}

@@ -983,7 +983,13 @@ export const STATES = [
     id: "connect-apps-icloud-allowed",
     scenario: "server",
     enter: ["connect-apps", "icloud-allowed"],
-    reveal: ".connect-apps",
+    reveal: '.connect-apps-section[aria-label="Accounts"]',
+  },
+  {
+    id: "connect-apps-icloud-permissions",
+    scenario: "server",
+    enter: ["connect-apps", "icloud-permissions"],
+    reveal: '.connect-apps-section[aria-label="Permissions"]',
   },
   {
     id: "connect-apps-iphone",
@@ -3739,7 +3745,7 @@ export async function enterState(action, arg, mac) {
       own.click();
       await wait(() => document.querySelector(".connect-apps .google-client-guide"), "Google client guide");
     }
-    if (arg === "icloud" || arg === "icloud-password" || arg === "icloud-allowed") {
+    if (["icloud", "icloud-password", "icloud-allowed", "icloud-permissions"].includes(arg)) {
       delete globalThis.__maruConnectPace;
       const row = await wait(
         () =>
@@ -3749,26 +3755,36 @@ export async function enterState(action, arg, mac) {
         "iCloud",
       );
       row.click();
-      await wait(() => document.querySelector("[aria-label='How to connect']"), "iCloud ways");
+      await wait(() => document.querySelector("button[aria-label='Allow iCloud on Test Mac']"), "Allow on this Mac");
     }
     if (arg === "icloud-password") {
       const password = await wait(
         () =>
-          [...document.querySelectorAll("[role=radio]")].find(
-            (item) => item.textContent.trim() === "App-specific password",
+          [...document.querySelectorAll(".connect-apps-act .link-button")].find(
+            (item) => item.textContent.trim() === "Use an app-specific password instead",
           ),
-        "App-specific password way",
+        "app-specific password link",
       );
       password.click();
       await wait(() => document.querySelector("input[aria-label='Apple ID email']"), "Apple ID field");
     }
-    if (arg === "icloud-allowed") {
-      const allow = await wait(
-        () => document.querySelector("button[aria-label='Allow iCloud on Test Mac']"),
-        "Allow on this Mac",
-      );
-      allow.click();
+    if (arg === "icloud-allowed" || arg === "icloud-permissions") {
+      document.querySelector("button[aria-label='Allow iCloud on Test Mac']").click();
       await wait(() => document.querySelector(".connect-apps-access"), "Mac access report");
+      await wait(() => document.querySelector(".connect-apps-section[aria-label='Permissions']"), "permissions");
+    }
+    if (arg === "icloud-permissions") {
+      const section = ".connect-apps-section[aria-label='Permissions']";
+      document.querySelector(`${section} > .connect-fold-toggle`).click();
+      const mail = await wait(
+        () =>
+          [...document.querySelectorAll(`${section} .connect-fold-toggle`)].find((button) =>
+            button.textContent.startsWith("Mail"),
+          ),
+        "Mail permissions",
+      );
+      mail.click();
+      await wait(() => document.querySelector("select[aria-label='Rule for every Write tool in Mail']"), "Mail rules");
     }
     if (arg === "iphone" || arg === "iphone-ready") {
       delete globalThis.__maruConnectPace;
@@ -3856,10 +3872,20 @@ export async function enterState(action, arg, mac) {
       delete globalThis.__maruConnectPace;
     }
     if (arg === "permissions") {
-      await wait(
-        () => document.querySelector(".connect-apps-section[aria-label='Permissions']"),
+      const toggle = await wait(
+        () => document.querySelector(".connect-apps-section[aria-label='Permissions'] > .connect-fold-toggle"),
         "permissions",
       );
+      toggle.click();
+      const each = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-apps-section[aria-label='Permissions'] .connect-fold-toggle")].find(
+            (button) => button.textContent.trim() === "Each tool",
+          ),
+        "Each tool",
+      );
+      each.click();
+      await wait(() => document.querySelector("select[aria-label='Rule for create page']"), "tool rules");
     }
     if (arg === "account-error") {
       const list = await wait(

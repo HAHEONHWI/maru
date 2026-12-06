@@ -408,7 +408,10 @@ export function createServerConnectorsService(
       const refused = offline()
       if (refused && !refused.ok) return Promise.resolve(refused)
       return source.call('plugin.catalog', query.trim() ? { query: query.trim() } : {}).then(
-        (result): ServerCatalogResult => ({ ok: true, plugins: result.plugins }),
+        (result): ServerCatalogResult => ({
+          ok: true,
+          plugins: result.plugins.map((plugin) => ({ ...plugin, parts: plugin.parts ?? [] })),
+        }),
         (failure: unknown): ServerCatalogResult => ({ ok: false, error: errorText(failure) }),
       )
     },

@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import * as RadioGroup from '@radix-ui/react-radio-group'
+import * as Collapsible from '@radix-ui/react-collapsible'
 import * as Switch from '@radix-ui/react-switch'
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import {
   GOOGLE_MCP_CONNECTORS,
   googleMcpEnabled,
@@ -16,6 +16,7 @@ import type {
 import { AppMark } from './app-marks'
 import { ConnectAppCard } from './connect-app-card'
 import { ConnectAppManage } from './ConnectAppManage'
+import { Fold } from './connect-fold'
 import type { ConnectAppsTarget } from './connectAppsNav'
 import { CustomConnector } from './CustomConnectorForm'
 import { attentionLine } from './connectorView'
@@ -46,7 +47,7 @@ import {
 } from './connect-apps'
 import { connectStoreEmpty } from './connect-apps-empty'
 import { GoogleClientGuide } from './GoogleClientGuide'
-import { t as translate, useT } from '../i18n'
+import { t as translate, useT, type MessageKey } from '../i18n'
 import './connect-apps.css'
 import { usePortalContainer } from './context'
 import { Icon } from './icons'
@@ -658,30 +659,14 @@ function AppDetail({
       : t('connectors.apps.allowIcloudOn', { name: mac.name })
     : actionName(plugin.title, phase, connected)
   const access = onMac ? (macConnection(plugin, connectors, thisMac)?.detail ?? null) : null
+  const choice = mac !== null && !iphone
   const includes = includedItems(plugin)
   return (
     <div className="connect-apps-hero">
       <AppMark id={plugin.icon} />
       <h3 className="connect-apps-name">{plugin.title}</h3>
-      <p className="connect-apps-description">{plugin.description}</p>
-      {mac === null || iphone ? null : (
-        <RadioGroup.Root
-          className="segmented connect-apps-ways"
-          aria-label={t('connectors.apps.howToConnect')}
-          orientation="horizontal"
-          value={way}
-          disabled={phase === 'connecting'}
-          onValueChange={(value) => onWay(value === 'password' ? 'password' : 'mac')}
-        >
-          <RadioGroup.Item value="mac" className="segment">
-            {t('connectors.apps.chip.thisMac')}
-          </RadioGroup.Item>
-          <RadioGroup.Item value="password" className="segment">
-            {t('connectors.apps.appPassword')}
-          </RadioGroup.Item>
-        </RadioGroup.Root>
-      )}
-      {onMac ? (
+      <p className="connect-apps-description">{plugin.summary}</p>
+      {connected ? null : onMac ? (
         <p className="connect-apps-description connect-apps-way-note">
           {iphone
             ? t('connectors.apps.iphoneNote', { name: mac.name })
@@ -698,17 +683,23 @@ function AppDetail({
       ) : null}
       {connector?.auth === 'key' ? (
         <div className="connect-apps-fields">
-          {connector.keyFields.map((field) => (
-            <label key={field.id}>
-              {field.label}
-              <input
-                aria-label={field.label}
-                type={field.secret ? 'password' : 'text'}
-                value={fields[field.id] ?? ''}
-                onChange={(event) => onField(field.id, event.target.value)}
-              />
-            </label>
-          ))}
+          {connector.keyFields.map((field) => {
+            const help = FIELD_HELP[`${connector.id}/${field.id}`]
+            return (
+              <Fragment key={field.id}>
+                <label>
+                  {field.label}
+                  <input
+                    aria-label={field.label}
+                    type={field.secret ? 'password' : 'text'}
+                    value={fields[field.id] ?? ''}
+                    onChange={(event) => onField(field.id, event.target.value)}
+                  />
+                </label>
+                {help ? <FieldHelp help={help} /> : null}
+              </Fragment>
+            )
+          })}
         </div>
       ) : null}
       {viaGateway !== null && !connected ? (
@@ -781,37 +772,62 @@ function AppDetail({
           </div>
         </>
       ) : null}
-      {hideConnect ? null : (
-        <>
-          <button
-            type="button"
-            className="text-button connect-apps-action"
-            data-variant="primary"
-            data-connect={phase === 'idle' && connected ? 'connected' : phase}
-            aria-label={name}
-            disabled={unreachable || phase === 'connecting' || (connected && phase !== 'error')}
-            onClick={onConnect}
-          >
-            {label}
-          </button>
-          {error ? (
-            <p className="connect-apps-error" role="alert">
-              {error}
-            </p>
+      {hideConnect && !choice ? null : (
+        <div className="connect-apps-act">
+          {hideConnect ? null : (
+            <>
+              <button
+                type="button"
+                className="text-button connect-apps-action"
+                data-variant="primary"
+                data-connect={phase === 'idle' && connected ? 'connected' : phase}
+                aria-label={name}
+                disabled={unreachable || phase === 'connecting' || (connected && phase !== 'error')}
+                onClick={onConnect}
+              >
+                {label}
+              </button>
+              {error ? (
+                <p className="connect-apps-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {access && !error ? (
+                <p className="connect-apps-description connect-apps-access" role="status">
+                  {access}
+                </p>
+              ) : null}
+            </>
+          )}
+          {choice ? (
+            <button
+              type="button"
+              className="link-button"
+              disabled={phase === 'connecting'}
+              onClick={() => onWay(way === 'mac' ? 'password' : 'mac')}
+            >
+              {way === 'mac' ? t('connectors.apps.usePassword') : t('connectors.apps.useMac')}
+            </button>
           ) : null}
-          {access && !error ? (
-            <p className="connect-apps-description connect-apps-access" role="status">
-              {access}
-            </p>
-          ) : null}
-        </>
+        </div>
       )}
-      <ConnectAppManage api={api} connectors={linkedConnectors} focus={focus} disabled={offline} />
-      <section className="connect-apps-section" aria-label={t('connectors.apps.includes')}>
-        <h3 className="connect-apps-heading">{t('connectors.apps.includes')}</h3>
-        {includes.length === 0 ? (
-          <p className="connect-apps-description">{t('connectors.apps.nothingElse')}</p>
-        ) : (
+      <ConnectAppManage
+        api={api}
+        connectors={linkedConnectors}
+        parts={plugin.parts}
+        focus={focus}
+        disabled={offline}
+      />
+      <Fold
+        section
+        title={t('connectors.apps.includes')}
+        summary={
+          includes.length === 0
+            ? t('connectors.apps.nothingElse')
+            : includes.map((item) => item.title).join(', ')
+        }
+      >
+        {includes.length === 0 ? null : (
           <ul className="connect-apps-includes">
             {includes.map((item) => (
               <li key={item.key}>
@@ -821,9 +837,13 @@ function AppDetail({
             ))}
           </ul>
         )}
-      </section>
-      <section className="connect-apps-section" aria-label={t('connectors.apps.information')}>
-        <h3 className="connect-apps-heading">{t('connectors.apps.information')}</h3>
+      </Fold>
+      <Fold
+        section
+        title={t('connectors.apps.information')}
+        summary={[plugin.developer, categoryLabel(plugin.category)].filter(Boolean).join(' · ')}
+      >
+        <p className="connect-apps-description">{plugin.description}</p>
         <dl className="connect-apps-facts">
           <Fact label={t('connectors.apps.capabilities')} value={capabilityLine(plugin)} />
           <Fact label={t('connectors.apps.developer')} value={plugin.developer || '—'} />
@@ -835,8 +855,33 @@ function AppDetail({
           />
           <Fact label={t('connectors.apps.availability')} value={availability(plugin)} />
         </dl>
-      </section>
+      </Fold>
     </div>
+  )
+}
+
+const FIELD_HELP: Readonly<Record<string, { text: MessageKey; href: string; link: string }>> = {
+  'icloud/app-password': {
+    text: 'connectors.apps.help.icloudPassword',
+    href: 'https://appleid.apple.com',
+    link: 'appleid.apple.com',
+  },
+}
+
+function FieldHelp({ help }: { help: { text: MessageKey; href: string; link: string } }) {
+  const t = useT()
+  return (
+    <Collapsible.Root className="connect-apps-help">
+      <Collapsible.Trigger className="link-button">
+        {t('connectors.apps.howToGet')}
+      </Collapsible.Trigger>
+      <Collapsible.Content className="connect-apps-help-body">
+        <p className="connect-apps-description">{t(help.text)}</p>
+        <a className="connect-apps-link" href={help.href}>
+          {help.link}
+        </a>
+      </Collapsible.Content>
+    </Collapsible.Root>
   )
 }
 

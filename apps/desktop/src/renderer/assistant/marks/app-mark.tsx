@@ -1,37 +1,17 @@
-import { APP_MARK_PATHS } from '../app-mark-paths'
-import { inlineLogo } from './inline-logo'
+import { markSource } from './mark-source'
 
-const SOURCES = import.meta.glob<string>('./vendor/apps/*.svg', {
-  eager: true,
-  query: '?raw',
-  import: 'default',
-})
-
-const LOGOS: Record<string, string> = Object.fromEntries(
-  Object.entries(SOURCES).flatMap(([path, svg]) => {
-    const id = path
-      .split('/')
-      .pop()
-      ?.replace(/\.svg$/, '')
-    return id ? [[id, inlineLogo(svg)]] : []
-  }),
-)
-
-export function AppMark({ id }: { id: string }) {
-  const logo = LOGOS[id]
-  if (logo) {
-    return <span className="app-mark-slot" dangerouslySetInnerHTML={{ __html: logo }} />
+export function AppMark({ id, image = null }: { id: string; image?: string | null }) {
+  const source = markSource(id, image)
+  if (source.kind === 'logo' || source.kind === 'brand') {
+    return <span className="app-mark-slot" dangerouslySetInnerHTML={{ __html: source.svg }} />
   }
-  const paths = APP_MARK_PATHS[id]
-  if (paths === undefined) {
-    const letter =
-      id
-        .replace(/[^a-z0-9]/gi, '')
-        .slice(0, 1)
-        .toUpperCase() || '?'
+  if (source.kind === 'image') {
+    return <img className="app-mark app-mark-logo app-mark-image" src={source.src} alt="" />
+  }
+  if (source.kind === 'letter') {
     return (
       <span className="app-mark app-mark-fallback" aria-hidden="true">
-        {letter}
+        {source.letter}
       </span>
     )
   }
@@ -46,7 +26,7 @@ export function AppMark({ id }: { id: string }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {paths.map((d) => (
+      {source.paths.map((d) => (
         <path key={d} d={d} />
       ))}
     </svg>

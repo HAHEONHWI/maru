@@ -11,6 +11,7 @@ import {
   googleMcpEnabled,
 } from '../../shared/google-workspace'
 import { t, type MessageKey } from '../i18n'
+import { hasLogo } from './marks/mark-source'
 
 export const CONNECT_APP_CHIPS = [
   { id: 'all', label: 'connectors.apps.chip.all' },
@@ -138,14 +139,17 @@ export type IncludedItem = {
 }
 
 export function includedItems(plugin: ServerCatalogPlugin): readonly IncludedItem[] {
+  if (plugin.parts.length > 0) {
+    return plugin.parts.map((part) => ({ key: part.id, title: part.title, icon: part.icon }))
+  }
   const seen = new Set<string>()
   const items: IncludedItem[] = []
-  const add = (title: string, icon: string) => {
+  const add = (title: string, id: string) => {
     const label = title.trim()
     const key = label.toLowerCase()
     if (key.length === 0 || seen.has(key)) return
     seen.add(key)
-    items.push({ key, title: label, icon })
+    items.push({ key, title: label, icon: hasLogo(id) ? id : plugin.icon })
   }
   for (const connector of plugin.connectors) {
     if (connector.id !== MAC_CONNECTOR) add(connector.title, connector.id)
@@ -265,6 +269,7 @@ function localPlugin(connector: ServerConnector): ServerCatalogPlugin {
     website: '',
     description: connector.title,
     recommended: false,
+    parts: [],
     skills: [],
     connectors: [
       {

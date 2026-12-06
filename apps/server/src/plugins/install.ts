@@ -180,6 +180,7 @@ function catalogEntryPlugin(entry: ReturnType<typeof loadCatalog>[number], insta
     website: entry.website,
     description: entry.description,
     recommended: entry.recommended,
+    parts: entry.parts,
     skills: manifest.skills.map((skill) => ({ name: skill.name, description: skill.description })),
     connectors: manifest.connectors.map((connector) => ({
       id: connector.id,

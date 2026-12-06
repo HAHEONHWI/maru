@@ -62,13 +62,16 @@ describe('vendored service marks', () => {
     const names = files('apps').map((name) => name.replace(/\.svg$/, ''))
     expect(names.sort()).toEqual(
       [
+        'apple',
         'cloudflare',
         'figma',
         'flow',
         'github',
         'gmail',
+        'google',
         'google-calendar',
         'google-drive',
+        'icloud',
         'notion',
         'slack',
       ].sort(),
@@ -89,6 +92,12 @@ describe('vendored service marks', () => {
     expect(read('apps/github.svg')).toContain('fill="#181717"')
     expect(read('apps/notion.svg')).toContain('fill="#000"')
     expect(read('apps/notion.svg')).toContain('fill-rule="evenodd"')
+    expect(read('apps/icloud.svg')).toContain('fill="#3693F3"')
+    expect(read('apps/icloud.svg')).toContain('M13.762 4.29a6.51 6.51')
+    expect(read('apps/apple.svg')).toContain('fill="#000000"')
+    expect(read('apps/apple.svg')).toContain('M12.152 6.896c-.948 0-2.415-1.078')
+    expect(read('apps/google.svg')).toContain('fill="#4285F4"')
+    expect(read('apps/google.svg')).toContain('M12.48 10.92v3.28h7.84')
     for (const name of names) {
       expect(read(`apps/${name}.svg`)).not.toMatch(/<(?:image|use)\b|xlink:href=|href="https?:/)
     }
@@ -121,5 +130,18 @@ describe('vendored service marks', () => {
 
     render(createElement(AppMark, { id: 'not-a-service' }))
     expect(document.querySelector('.app-mark-fallback')?.textContent).toBe('N')
+  })
+
+  it('draws the Apple logo for iPhone and the server icon for a custom connector', () => {
+    render(createElement(AppMark, { id: 'iphone' }))
+    expect(document.querySelector('svg.app-mark-logo path')?.getAttribute('d')).toContain(
+      'M12.152 6.896',
+    )
+    cleanup()
+    render(createElement(AppMark, { id: 'team-wiki', image: 'data:image/png;base64,iVBORw0KGgo=' }))
+    expect(document.querySelector('img.app-mark')?.getAttribute('src')).toBe(
+      'data:image/png;base64,iVBORw0KGgo=',
+    )
+    expect(document.querySelector('.app-mark-fallback')).toBeNull()
   })
 })

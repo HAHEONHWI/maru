@@ -30,6 +30,7 @@ function plugin(id: string, change: Partial<ServerCatalogPlugin> = {}): ServerCa
     website: '',
     description: summary,
     recommended: false,
+    parts: [],
     skills: [],
     connectors: [],
     ...change,
@@ -122,10 +123,21 @@ describe('connect apps store', () => {
       ],
     })
     expect(includedItems(mail)).toEqual([
-      { key: 'mail', title: 'Mail', icon: 'mail' },
-      { key: 'files', title: 'Files', icon: 'files' },
-      { key: 'triage', title: 'Triage', icon: 'triage' },
+      { key: 'mail', title: 'Mail', icon: 'workspace' },
+      { key: 'files', title: 'Files', icon: 'workspace' },
+      { key: 'triage', title: 'Triage', icon: 'workspace' },
     ])
+  })
+
+  it('shows the app mark on a Google MCP row that has no logo of its own', () => {
+    const withMcp = plugin('gmail', {
+      title: 'Gmail',
+      connectors: [
+        { id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] },
+        { id: 'gmail-mcp', title: 'Gmail (Google MCP)', auth: 'oauth', keyFields: [] },
+      ],
+    })
+    expect(includedItems(withMcp).map((item) => item.icon)).toEqual(['gmail', 'gmail'])
   })
 
   it('lists This Mac apps and local connectors', () => {
@@ -147,6 +159,10 @@ describe('iCloud on a Mac in the store', () => {
     website: '',
     description: '',
     recommended: false,
+    parts: [
+      { id: 'mail', title: 'Mail', icon: 'icloud-mail' },
+      { id: 'calendar', title: 'Calendar', icon: 'icloud-calendar' },
+    ],
     skills: [{ name: 'icloud', description: '' }],
     connectors: [
       { id: 'icloud', title: 'iCloud', auth: 'key', keyFields: [] },
@@ -154,8 +170,12 @@ describe('iCloud on a Mac in the store', () => {
     ],
   } satisfies ServerCatalogPlugin
 
-  it('lists the app once under Includes and offers This Mac only on a Mac', () => {
-    expect(includedItems(icloud).map((item) => item.title)).toEqual(['iCloud'])
+  it('lists the parts under Includes and offers This Mac only on a Mac', () => {
+    expect(includedItems(icloud)).toEqual([
+      { key: 'mail', title: 'Mail', icon: 'icloud-mail' },
+      { key: 'calendar', title: 'Calendar', icon: 'icloud-calendar' },
+    ])
+    expect(includedItems({ ...icloud, parts: [] }).map((item) => item.title)).toEqual(['iCloud'])
     expect(macConnector(icloud, null)).toBeNull()
     expect(macConnector(icloud, { device: 'dev-mac', name: 'Test Mac' })?.id).toBe('icloud-mac')
     expect(passwordConnector(icloud)?.id).toBe('icloud')
