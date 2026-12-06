@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { assertOutsideUserData, createCache, isPromptSuggestion, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, summarize } from "./tokens.mjs";
+import { assertOutsideUserData, createCache, isPromptSuggestion, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, sessionFiles, summarize } from "./tokens.mjs";
 
 const SPEC_0063_SCENARIOS = "c905bfd40cb14ab4623a12dfc8774e0f1398c3133303d788fda5304ee1091c7b";
 
@@ -167,6 +169,31 @@ describe("the bench data folder", () => {
       expect(() => assertOutsideUserData(path.join("/var/tmp", "maru-bench-tokens-home-x", "maru"))).not.toThrow();
     } finally {
       vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("the engine session files of a scenario", () => {
+  it("count the files the scenario kept in an account's engine home and name every file elsewhere", () => {
+    const home = mkdtempSync(path.join(tmpdir(), "maru-bench-tokens-files-"));
+    const dataDir = path.join(home, "maru");
+    const file = (folder, name, at) => {
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(path.join(folder, name), "{}\n");
+      utimesSync(path.join(folder, name), at, at);
+    };
+    const id = (digit) => `${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-6d6172757475`;
+    const engineProjects = path.join(dataDir, "engines", "claude-sdk-home", "bench-agent", "projects", "-bot");
+    try {
+      file(engineProjects, `${id("a")}.jsonl`, new Date(2_000_000));
+      file(engineProjects, `${id("b")}.jsonl`, new Date(1_000_000));
+      file(engineProjects, "notes.jsonl", new Date(2_000_000));
+      file(path.join(home, ".claude", "projects", "-bot"), `${id("c")}.jsonl`, new Date(2_000_000));
+      const found = sessionFiles(dataDir, 1_500_000);
+      expect(found.kept).toBe(1);
+      expect(found.elsewhere).toEqual([path.join(home, ".claude", "projects", "-bot", `${id("c")}.jsonl`)]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });

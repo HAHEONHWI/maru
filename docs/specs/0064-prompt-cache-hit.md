@@ -45,6 +45,7 @@ This spec removes the losses the server causes:
 - **Scenarios of 20 turns or more**: `chat-24` (24 short turns), `tools-24` (24 turns, 8 with tool calls, two reactions), `memory-20` (20 short turns with recall notes). `long` already has 30 turns. The 4 scenarios of spec 0063 stay, so the earlier tables remain comparable.
 - **The Claude subscription wire.** The daemon runs the real Claude Code adapter (`providers/agent/pool.ts`) with the engine's API address set to the fake model. The account is a Claude subscription account in every way the server can see. The only difference from a real sign-in is the credential header, which is not part of the cached prefix.
 - **What the provider reported.** The fake model answers with the usage fields of its wire, filled from its own cache model. The bench reads the stored per-turn records (below) and prints them next to its own count. The two must agree. On a real run the same records hold the provider's real counts.
+- **Engine session files.** After each scenario, the bench looks for Claude Code session files anywhere in its temporary home folder. It counts those that the scenario kept in an account's engine folder in the data folder, and fails when one is anywhere else.
 
 ### Per-turn usage records
 
