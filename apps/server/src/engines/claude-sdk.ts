@@ -96,10 +96,15 @@ export function sdkEntry(): string | null {
   return existsSync(entry) ? entry : null;
 }
 
-export function sdkConfigDir(accountId: string): string | null {
+export function sdkHomeRoot(): string | null {
   const adapters = claudeAdapterDir();
-  if (adapters === null) return null;
-  const dir = join(dirname(adapters), "claude-sdk-home", accountId.replace(/[^A-Za-z0-9._-]/g, "_"));
+  return adapters === null ? null : join(dirname(adapters), "claude-sdk-home");
+}
+
+export function sdkConfigDir(accountId: string): string | null {
+  const root = sdkHomeRoot();
+  if (root === null) return null;
+  const dir = join(root, accountId.replace(/[^A-Za-z0-9._-]/g, "_"));
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }

@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash } from "node:crypto";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import type { Readable } from "node:stream";
@@ -21,6 +20,7 @@ import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
 import type { AgentToolCall, AgentToolResult, ContentBlock, ModelContent, ModelRequest, Usage } from "../types.js";
 import { AUTH_REQUIRED, isAgentAuthError } from "./classify.js";
+import { deltaFrom, digest, messagePrint } from "./delta.js";
 import { CHAT_ENGINES, type AfterReply, type ChatEngine } from "./engines.js";
 import { AgentError, STEP_LIMIT_FAILURE, lastOutputLine } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
@@ -562,17 +562,6 @@ function settingName(name: keyof Settings): string {
   return name;
 }
 
-function deltaFrom(sent: readonly string[], messages: readonly ModelContent[]): number | null {
-  if (sent.length === 0 || sent.length > messages.length) return null;
-  for (let index = 0; index < sent.length; index += 1) {
-    const message = messages[index];
-    if (message === undefined || messagePrint(message) !== sent[index]) return null;
-  }
-  let from = sent.length;
-  while (from < messages.length && messages[from]?.role !== "user") from += 1;
-  return from < messages.length ? from : null;
-}
-
 function settingsOf(cwd: string, request: ModelRequest | null): Settings {
   return {
     system: digest(request?.system ?? ""),
@@ -582,14 +571,6 @@ function settingsOf(cwd: string, request: ModelRequest | null): Settings {
     effort: request?.effort ?? "",
     cwd,
   };
-}
-
-function messagePrint(message: ModelContent): string {
-  return digest(JSON.stringify(message));
-}
-
-function digest(value: string): string {
-  return createHash("sha256").update(value).digest("hex");
 }
 
 function conversationKey(conversation: AgentConversation): string {
