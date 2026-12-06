@@ -384,14 +384,17 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "terminal.open": (services, caller, params) => openTerminal(services, caller, params),
   "account.list": ({ db }) => atSeq(db, () => listAccounts(db)),
   "account.add": async (services, _caller, params) => {
-    const account = await addAccount(services.db, services.secrets, params, services.now().toISOString(), services.fetch);
+    const account = await addAccount(services.db, services.secrets, params, services.now().toISOString(), services.fetch, services.runEnv);
     noteAccountAdded(services, account.id);
     return account;
   },
   "account.remove": ({ db, secrets, now }, _caller, params) => removeAccount(db, secrets, params.id, now().toISOString()),
   "account.rename": ({ db, now }, _caller, params) => renameAccount(db, params.id, params.label, now().toISOString()),
-  "account.test": ({ db, secrets, fetch, now, log }, _caller, params) =>
-    testAccount(db, secrets, fetch, params.id, now().toISOString(), log),
+  "account.test": async (services, _caller, params) => {
+    const result = await testAccount(services.db, services.secrets, services.fetch, params.id, services.now().toISOString(), services.log, services.runEnv);
+    if (result.outcome === "ok") noteAccountAdded(services, params.id);
+    return result;
+  },
   "account.signIn": (services, _caller, params) => signIn(services, params),
   "account.signIn.code": (services, _caller, params) => signInCode(services, params),
   "account.signIn.wait": (services, _caller, params) => signInWait(services, params),

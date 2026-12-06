@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse, usageWindow, type UsageWindow } from "@chaeyn/maru-protocol";
-import { claudeLimitFromRateLimit, claudeLimitFromUsage, claudeUsageFromRateLimit } from "./usage.js";
+import { claudeLimitFromRateLimit, claudeLimitFromUsage, claudeUsageFromLimits, claudeUsageFromRateLimit, claudeUsageLeft } from "./usage.js";
 
 const NOW = new Date("2026-01-02T03:04:05.000Z");
 const IN_AN_HOUR = Math.floor(NOW.getTime() / 1000) + 3600;
@@ -96,6 +96,27 @@ describe("Claude plan limit", () => {
     expect(claudeLimitFromUsage(usage([window("five-hour", 99, IN_AN_HOUR_ISO)]), NOW)).toBeNull();
     expect(claudeLimitFromUsage(usage([window("five-hour", 100, null)]), NOW)).toBeNull();
     expect(claudeLimitFromUsage(usage([window("seven-day-opus", 100, IN_AN_HOUR_ISO)]), NOW)).toBeNull();
+    expect(claudeLimitFromUsage(usage([window("seven-day-fable", 100, IN_AN_HOUR_ISO)]), NOW)).toBeNull();
     expect(claudeLimitFromUsage(null, NOW)).toBeNull();
+    expect(claudeUsageLeft(usage([window("five-hour", 30, IN_AN_HOUR_ISO), window("seven-day-fable", 100, later)]))).toBe(70);
+  });
+
+  it("maps Usage monitor Claude limits into account usage windows", () => {
+    const past = new Date(NOW.getTime() - 60_000).toISOString();
+    const windows = claudeUsageFromLimits(
+      [
+        { name: "All models", usedPercent: 25, resetsAt: IN_AN_HOUR_ISO, window: 300 },
+        { name: "All models", usedPercent: 40, resetsAt: past, window: 10_080 },
+        { name: "Sonnet", usedPercent: 12, resetsAt: IN_AN_HOUR_ISO, window: 10_080 },
+        { name: "Fable", usedPercent: 100, resetsAt: IN_AN_HOUR_ISO, window: 10_080 },
+      ],
+      NOW,
+    );
+    expect(windows).toEqual([
+      { id: "five-hour", label: "5-hour limit", usedPercent: 25, resetsAt: IN_AN_HOUR_ISO },
+      { id: "seven-day", label: "Weekly limit", usedPercent: 40, resetsAt: null },
+      { id: "seven-day-sonnet", label: "Weekly Sonnet limit", usedPercent: 12, resetsAt: IN_AN_HOUR_ISO },
+      { id: "seven-day-fable", label: "Weekly Fable limit", usedPercent: 100, resetsAt: IN_AN_HOUR_ISO },
+    ]);
   });
 });

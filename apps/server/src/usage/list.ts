@@ -1,8 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { MAX_USAGE_ROWS, type Params, type UsageAgent, type UsageAgentName, type UsageList } from "@chaeyn/maru-protocol";
+import { recordAccountIdentity } from "../accounts/accounts.js";
 import { defaultClaudeAccount, releaseClaudeLimit } from "../accounts/claude-limit.js";
+import { recordAccountUsage } from "../accounts/usage.js";
 import { eventsAfter, newestSeq } from "../db/database.js";
 import { readProtocolTurn } from "../conversations/messages.js";
+import { claudeUsageFromLimits } from "../providers/agent/usage.js";
 import { absent, planUsage, readSeat, seatOnline, type AgentPlan, type Seat, type SeatResult, type UsageServices } from "./collect.js";
 import { DEVICE_OFFLINE } from "./place.js";
 import { readFailure, systemUsageDeps, type AgentReading, type UsageDeps } from "./read.js";
@@ -177,7 +180,14 @@ class UsageMonitor {
     slot.reading = reading;
     slot.checkedAt = this.#services.now().toISOString();
     const account = this.#claudeAccount(slot.seat);
-    return account !== null && releaseClaudeLimit(this.#services.db, account, reading.limits, since, slot.checkedAt);
+    if (account === null) return false;
+    const identity = slot.seat.account === null ? (result.identity ?? slot.seat.identity) : slot.identity;
+    const idChanged = identity !== null && recordAccountIdentity(this.#services.db, account, identity, slot.checkedAt);
+    const released = releaseClaudeLimit(this.#services.db, account, reading.limits, since, slot.checkedAt);
+    const windows = claudeUsageFromLimits(reading.limits, new Date(slot.checkedAt));
+    const usageUpdated = recordAccountUsage(this.#services.db, account, windows, slot.checkedAt);
+    if (idChanged || released || usageUpdated) this.#services.hub?.flush?.();
+    return released;
   }
 
   #claudeAccount(seat: Seat): string | null {
@@ -208,7 +218,7 @@ class UsageMonitor {
     const rows = entry.seats.flatMap((seat): Row[] => {
       const slot = this.#slots.get(seat.key);
       if (slot === undefined) return [];
-      const identity = seat.account === null ? seat.identity : slot.identity;
+      const identity = seat.account === null ? (slot.identity ?? seat.identity) : slot.identity;
       const account = seat.account === null ? {} : { account: seat.account.label };
       const refreshing = slot.running !== null || slot.reading === null;
       if (slot.reading === null) {

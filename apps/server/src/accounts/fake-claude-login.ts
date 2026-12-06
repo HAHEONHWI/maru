@@ -1,8 +1,15 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const dir = process.env.MARU_FAKE_DIR ?? "";
+if (process.argv.includes("status")) {
+  const authDir = process.env.CLAUDE_CONFIG_DIR ?? dir;
+  const emailPath = authDir.length > 0 ? join(authDir, "email") : "";
+  const email = emailPath.length > 0 && existsSync(emailPath) ? readFileSync(emailPath, "utf8").trim() : null;
+  process.stdout.write(`${JSON.stringify({ loggedIn: true, ...(email ? { email } : {}) })}\n`);
+  process.exit(0);
+}
 if (process.argv.includes("logout")) {
   const authDir = process.env.CLAUDE_CONFIG_DIR ?? dir;
   if (authDir.length > 0) rmSync(join(authDir, "auth"), { force: true });

@@ -8,6 +8,7 @@ import {
   providerRowNames,
   rowMeter,
   signInTarget,
+  usageWindowsForGroup,
   CONNECT_ITEMS,
 } from './provider-rows'
 import {
@@ -141,6 +142,135 @@ describe('provider row names', () => {
     expect(names.map((row) => row.kindLine).sort()).toEqual([
       'Subscription · Personal',
       'Subscription · team@example.com',
+    ])
+  })
+
+  it('distinguishes multiple Claude accounts with default labels by email or account id', () => {
+    const claude = (id: string, identity?: string): ServerAccountEntry => ({
+      ...entry(id, {
+        kind: 'subscription',
+        id,
+        label: 'Claude',
+        engine: 'claude',
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+      }),
+      ...(identity ? { identity } : {}),
+    })
+    const names = providerRowNames(
+      groupsOf([
+        claude('claude', 'alice@example.com'),
+        claude('claude-2', 'bob@example.com'),
+        claude('claude-3'),
+      ]),
+    )
+    expect(names.map((row) => row.kindLine).sort()).toEqual([
+      'Subscription · alice@example.com',
+      'Subscription · bob@example.com',
+      'Subscription · claude-3',
+    ])
+  })
+})
+
+describe('provider row usage fallback', () => {
+  const NOW = Date.parse('2026-12-07T00:00:00.000Z')
+  const RESET = '2026-12-07T03:00:00.000Z'
+
+  it('falls back to Settings Usage numbers for matching Claude and Antigravity rows', () => {
+    const groups = groupsOf([
+      {
+        ...entry('claude', {
+          kind: 'subscription',
+          id: 'claude',
+          label: 'Claude',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        }),
+        identity: 'alice@example.com',
+      },
+      {
+        ...entry('claude-2', {
+          kind: 'subscription',
+          id: 'claude-2',
+          label: 'Claude',
+          engine: 'claude',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        }),
+        identity: 'bob@example.com',
+      },
+      {
+        ...entry('primary', {
+          kind: 'subscription',
+          id: 'primary',
+          label: 'Antigravity',
+          engine: 'antigravity',
+          status: 'signed-in',
+          skipUntil: null,
+          error: null,
+        }),
+        identity: 'person@example.com',
+      },
+    ])
+    const feed = {
+      checkedAt: '2026-12-07T00:00:00.000Z',
+      agents: [
+        {
+          agent: 'claude' as const,
+          device: 'This Mac',
+          account: 'alice@example.com',
+          plan: 'Max',
+          limits: [{ name: 'All models', usedPercent: 35, resetsAt: RESET, window: 300 }],
+          unknown: null,
+          checkedAt: '2026-12-07T00:00:00.000Z',
+        },
+        {
+          agent: 'antigravity' as const,
+          device: 'This Mac',
+          account: 'person@example.com',
+          plan: null,
+          limits: [
+            { name: 'Gemini', usedPercent: 20, resetsAt: RESET, window: 300 },
+            { name: 'Gemini', usedPercent: 10, resetsAt: RESET, window: 10_080 },
+          ],
+          unknown: null,
+          checkedAt: '2026-12-07T00:00:00.000Z',
+        },
+      ],
+    }
+    const alice = must(
+      groups.find((group) => group.identity === 'alice@example.com'),
+      'alice',
+    )
+    const bob = must(
+      groups.find((group) => group.identity === 'bob@example.com'),
+      'bob',
+    )
+    const agy = must(
+      groups.find((group) => group.provider === 'antigravity'),
+      'antigravity',
+    )
+    expect(usageWindowsForGroup(alice, feed, NOW)).toEqual([
+      { id: 'claude-0', label: '5-hour limit', usedPercent: 35, resetsAt: Date.parse(RESET) },
+    ])
+    expect(usageWindowsForGroup(bob, feed, NOW)).toEqual([])
+    expect(usageWindowsForGroup(agy, feed, NOW)).toEqual([
+      {
+        id: 'antigravity-0',
+        label: 'Gemini (5-hour)',
+        usedPercent: 20,
+        resetsAt: Date.parse(RESET),
+      },
+      {
+        id: 'antigravity-1',
+        label: 'Gemini (Weekly)',
+        usedPercent: 10,
+        resetsAt: Date.parse(RESET),
+      },
     ])
   })
 })

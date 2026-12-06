@@ -193,6 +193,9 @@ describe("field rules", () => {
     expect(parse(account, { ...base, usage: { windows: [window, { ...window, id: "secondary", resetsAt: null }], updatedAt } }).ok).toBe(true);
     expect(parse(account, { kind: "api-key", id: "k", label: "K", status: "ok", skipUntil: null, error: null, provider: "openai", baseUrl: null, usage: null }).ok).toBe(true);
     expect(parse(account, { kind: "subscription", id: "s", label: "S", status: "signed-in", skipUntil: null, error: null, engine: "claude", usage: { windows: [window], updatedAt } }).ok).toBe(true);
+    expect(parse(account, { kind: "subscription", id: "s", label: "S", status: "signed-in", skipUntil: null, error: null, engine: "claude", identity: "person@example.com" }).ok).toBe(true);
+    expect(parse(account, { kind: "subscription", id: "s", label: "S", status: "signed-in", skipUntil: null, error: null, engine: "claude", identity: "ab" }).ok).toBe(false);
+    expect(parse(account, { kind: "subscription", id: "s", label: "S", status: "signed-in", skipUntil: null, error: null, engine: "claude", identity: "x".repeat(201) }).ok).toBe(false);
   });
 
   it("refuses usage with no window, too many windows, a percent out of range, or a bad reset time", () => {

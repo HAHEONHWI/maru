@@ -1746,6 +1746,11 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
     name: "turn_usage",
     sql: TURN_USAGE_SQL,
   },
+  {
+    version: 63,
+    name: "account_identity",
+    sql: "ALTER TABLE accounts ADD COLUMN identity TEXT;",
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

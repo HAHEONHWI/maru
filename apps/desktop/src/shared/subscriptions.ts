@@ -943,7 +943,7 @@ export function groupSubscriptions(
     const signedInAs =
       !pending &&
       account.kind === 'subscription' &&
-      account.engine === 'antigravity' &&
+      (account.engine === 'antigravity' || account.engine === 'claude') &&
       account.status === 'signed-in'
         ? entry.identity?.trim() || null
         : null

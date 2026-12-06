@@ -10,8 +10,10 @@ import {
   type SubscriptionActionInput,
   type SubscriptionDeviceState,
   type SubscriptionEngine,
+  type SubscriptionUsageWindow,
   type SubscriptionsSnapshot,
 } from './subscriptions'
+import type { UsageAgentName, UsageAgentView, UsageLimitView, UsageListView } from './usage'
 
 const SHORT_NAMES: Readonly<Record<string, string>> = {
   anthropic: 'Anthropic',
@@ -267,10 +269,114 @@ function qualifierOf(group: SubscriptionAccountGroup, title: string): string | n
   const label = group.label.trim()
   const named =
     label !== '' && label.toLowerCase() !== title.toLowerCase() && !extractAccountEmail(label)
-  return named ? label : emailOf(group)
+  if (named) return label
+  return emailOf(group) ?? group.devices[0]?.accountId ?? null
 }
 
 function emailOf(group: SubscriptionAccountGroup): string | null {
   if (group.identity?.includes('@')) return group.identity
   return extractAccountEmail(group.label)
+}
+
+const USAGE_AGENT_BY_PROVIDER: Readonly<Partial<Record<string, UsageAgentName>>> = {
+  claude: 'claude',
+  codex: 'codex',
+  grok: 'grok',
+  antigravity: 'antigravity',
+}
+
+const GENERIC_LIMIT_NAMES = new Set([
+  'all models',
+  'claude',
+  'codex',
+  'grok',
+  'antigravity',
+  'usage',
+])
+const FIVE_HOURS_MINUTES = 300
+const DAY_MINUTES = 1_440
+const WEEK_MINUTES = 10_080
+const MINUTE_MS = 60_000
+
+export function usageWindowsForGroup(
+  group: SubscriptionAccountGroup,
+  feed: UsageListView | null,
+  now: number,
+): SubscriptionUsageWindow[] {
+  const own = group.devices.flatMap((device) => device.usageWindows)
+  if (own.length > 0) return own
+  if (feed === null || group.kind !== 'subscription') return []
+  const agent = USAGE_AGENT_BY_PROVIDER[group.provider]
+  if (agent === undefined) return []
+  const rows = feed.agents.filter(
+    (row) => row.agent === agent && row.unknown === null && row.limits.length > 0,
+  )
+  if (rows.length === 0) return []
+  const match = matchUsageRow(group, agent, rows)
+  if (match === null) return []
+  return match.limits.map((limit, index) => ({
+    id: `${agent}-${String(index)}`,
+    label: limitRowLabel(limit, match.limits),
+    usedPercent: Math.min(100, Math.max(0, limit.usedPercent)),
+    resetsAt: nextLimitResetAt(limit.resetsAt, limit.window, now),
+  }))
+}
+
+function matchUsageRow(
+  group: SubscriptionAccountGroup,
+  agent: UsageAgentName,
+  rows: readonly UsageAgentView[],
+): UsageAgentView | null {
+  const identity = group.identity?.trim().toLowerCase() ?? ''
+  if (identity.length > 0) {
+    const byIdentity = rows.find((row) => row.account?.trim().toLowerCase() === identity)
+    if (byIdentity) return byIdentity
+  }
+  const label = group.label.trim().toLowerCase()
+  if (label.length > 0) {
+    const byName = rows.filter((row) => row.name?.trim().toLowerCase() === label)
+    if (byName.length === 1) return byName[0] ?? null
+  }
+  if (agent === 'claude') {
+    if (identity.length === 0 && rows.length === 1) return rows[0] ?? null
+    return null
+  }
+  return rows.find((row) => row.offline !== true) ?? rows[0] ?? null
+}
+
+function limitRowLabel(limit: UsageLimitView, siblings: readonly UsageLimitView[]): string {
+  const span = limitSpanLabel(limit.window)
+  if (GENERIC_LIMIT_NAMES.has(limit.name.trim().toLowerCase())) {
+    return span ? `${span} limit` : limit.name
+  }
+  const same = siblings.filter((entry) => entry.name === limit.name).length
+  if (same > 1 && span) return `${limit.name} (${span})`
+  return limit.name
+}
+
+function limitSpanLabel(minutes: number | null): string | null {
+  if (minutes === null) return null
+  if (minutes === FIVE_HOURS_MINUTES) return '5-hour'
+  if (minutes === DAY_MINUTES) return 'Daily'
+  if (minutes === WEEK_MINUTES) return 'Weekly'
+  if (minutes % WEEK_MINUTES === 0) return `${String(minutes / WEEK_MINUTES)}-week`
+  if (minutes % DAY_MINUTES === 0) return `${String(minutes / DAY_MINUTES)}-day`
+  if (minutes % 60 === 0) return `${String(minutes / 60)}-hour`
+  return `${String(minutes)}-minute`
+}
+
+function nextLimitResetAt(
+  resetsAt: string | null,
+  windowMinutes: number | null,
+  now: number,
+): number | null {
+  if (resetsAt === null) return null
+  const at = Date.parse(resetsAt)
+  if (!Number.isFinite(at)) return null
+  if (at > now) return at
+  if (windowMinutes === null || windowMinutes < 1) return null
+  const windowMs = windowMinutes * MINUTE_MS
+  const steps = Math.floor((now - at) / windowMs) + 1
+  const next = at + steps * windowMs
+  return next > now ? next : null
 }
