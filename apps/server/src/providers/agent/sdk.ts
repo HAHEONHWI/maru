@@ -79,7 +79,7 @@ export async function* streamSdk(
             return narration;
           },
           active: () => {
-            queue.push({ type: "usage", input: 0, output: 0 });
+            queue.push({ type: "activity" });
             poke();
           },
           limit: state,
@@ -192,9 +192,9 @@ function handle(
   const outcome = outcomeOf(message, secrets);
   if (outcome === null) return null;
   spend?.(outcome.usage);
-  if (outcome.usage.input + outcome.usage.output > 0) {
-    queue.push({ type: "usage", input: outcome.usage.input + outcome.usage.cacheRead + outcome.usage.cacheWrite, output: outcome.usage.output });
-  }
+  const { cacheRead, cacheWrite, output } = outcome.usage;
+  const input = outcome.usage.input + cacheRead + cacheWrite;
+  if (input + output > 0) queue.push({ type: "usage", input, output, cacheRead, cacheWrite });
   if (outcome.kind === "done") {
     return { kind: "done", done: { type: "done", stop: stopOf(message), rawStop: "end_turn", refusal: "", output: [], error: undefined } };
   }

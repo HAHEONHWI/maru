@@ -11,13 +11,20 @@ export type ToolCall = {
 
 export type Stop = "end" | "tool_use" | "max_tokens" | "refusal" | "context_window" | "content_filter" | "error";
 
+export type Usage = {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number | null;
+  readonly cacheWrite: number | null;
+};
+
 export type Turn = {
   text: string;
   refusal: string;
   toolCalls: ToolCall[];
   stop: Stop | undefined;
   rawStop: string | undefined;
-  usage: { input: number; output: number } | undefined;
+  usage: Usage | undefined;
   error: { type: string; message: string } | undefined;
   output: unknown[];
 };
@@ -26,7 +33,8 @@ export type ModelEvent =
   | { readonly type: "text"; readonly text: string }
   | { readonly type: "text_taken" }
   | { readonly type: "tool_call"; readonly call: ToolCall }
-  | { readonly type: "usage"; readonly input: number; readonly output: number }
+  | ({ readonly type: "usage" } & Usage)
+  | { readonly type: "activity" }
   | {
       readonly type: "done";
       readonly stop: Stop;
@@ -77,6 +85,14 @@ function errorOf(value: unknown): Turn["error"] {
   };
 }
 
+function usageEvent(turn: Turn): ModelEvent[] {
+  return turn.usage === undefined ? [] : [{ type: "usage", ...turn.usage }];
+}
+
+function cached(value: unknown): number | null {
+  return num(value) ?? null;
+}
+
 function doneEvent(turn: Turn): ModelEvent[] {
   if (turn.stop === undefined) return [];
   const error = turn.error;
@@ -102,20 +118,43 @@ const MESSAGES_STOP: Record<string, Stop> = {
   model_context_window_exceeded: "context_window",
 };
 
+type MessagesCounts = {
+  readonly uncached: number | undefined;
+  readonly read: number | undefined;
+  readonly write: number | undefined;
+  readonly output: number | undefined;
+};
+
 class MessagesReduce {
   readonly turn = emptyTurn();
   readonly #blocks = new Map<number, { type: string; id: string; name: string; json: string }>();
+  #counts: MessagesCounts | undefined;
+
+  #count(usage: unknown): void {
+    if (!isObject(usage)) return;
+    const before = this.#counts;
+    const counts: MessagesCounts = {
+      uncached: num(usage["input_tokens"]) ?? before?.uncached,
+      read: num(usage["cache_read_input_tokens"]) ?? before?.read,
+      write: num(usage["cache_creation_input_tokens"]) ?? before?.write,
+      output: num(usage["output_tokens"]) ?? before?.output,
+    };
+    this.#counts = counts;
+    this.turn.usage = {
+      input: (counts.uncached ?? 0) + (counts.read ?? 0) + (counts.write ?? 0),
+      output: counts.output ?? 0,
+      cacheRead: counts.read ?? null,
+      cacheWrite: counts.write ?? null,
+    };
+  }
 
   push(frame: SseFrame): ModelEvent[] {
     const emitted: ModelEvent[] = [];
     const event = obj(JSON.parse(frame.data));
     switch (event["type"]) {
-      case "message_start": {
-        const usage = obj(obj(event["message"])["usage"]);
-        this.turn.usage = { input: num(usage["input_tokens"]) ?? 0, output: num(usage["output_tokens"]) ?? 0 };
-        emitted.push({ type: "usage", input: this.turn.usage.input, output: this.turn.usage.output });
+      case "message_start":
+        this.#count(obj(event["message"])["usage"]);
         break;
-      }
       case "content_block_start": {
         const block = obj(event["content_block"]);
         this.#blocks.set(num(event["index"]) ?? -1, {
@@ -147,15 +186,10 @@ class MessagesReduce {
         }
         break;
       }
-      case "message_delta": {
+      case "message_delta":
         this.turn.rawStop = str(obj(event["delta"])["stop_reason"]);
-        const output = num(obj(event["usage"])["output_tokens"]);
-        if (this.turn.usage && output !== undefined) {
-          this.turn.usage.output = output;
-          emitted.push({ type: "usage", input: this.turn.usage.input, output });
-        }
+        this.#count(event["usage"]);
         break;
-      }
       case "message_stop":
         this.turn.stop = MESSAGES_STOP[this.turn.rawStop ?? ""] ?? "end";
         break;
@@ -170,7 +204,7 @@ class MessagesReduce {
   }
 
   end(): ModelEvent[] {
-    return doneEvent(this.turn);
+    return [...usageEvent(this.turn), ...doneEvent(this.turn)];
   }
 }
 
@@ -210,8 +244,12 @@ class ResponsesReduce {
         const response = obj(event["response"]);
         const usage = obj(response["usage"]);
         if (isObject(response["usage"])) {
-          this.turn.usage = { input: num(usage["input_tokens"]) ?? 0, output: num(usage["output_tokens"]) ?? 0 };
-          emitted.push({ type: "usage", input: this.turn.usage.input, output: this.turn.usage.output });
+          this.turn.usage = {
+            input: num(usage["input_tokens"]) ?? 0,
+            output: num(usage["output_tokens"]) ?? 0,
+            cacheRead: cached(obj(usage["input_tokens_details"])["cached_tokens"]),
+            cacheWrite: null,
+          };
         }
         const reason = str(obj(response["incomplete_details"])["reason"]);
         this.turn.rawStop = reason ?? str(response["status"]);
@@ -236,7 +274,7 @@ class ResponsesReduce {
   }
 
   end(): ModelEvent[] {
-    return doneEvent(this.turn);
+    return [...usageEvent(this.turn), ...doneEvent(this.turn)];
   }
 }
 
@@ -262,8 +300,12 @@ class ChatReduce {
     if (isObject(chunk["error"])) this.turn.error = errorOf(chunk["error"]);
     const usage = obj(chunk["usage"]);
     if (isObject(chunk["usage"])) {
-      this.turn.usage = { input: num(usage["prompt_tokens"]) ?? 0, output: num(usage["completion_tokens"]) ?? 0 };
-      emitted.push({ type: "usage", input: this.turn.usage.input, output: this.turn.usage.output });
+      this.turn.usage = {
+        input: num(usage["prompt_tokens"]) ?? 0,
+        output: num(usage["completion_tokens"]) ?? 0,
+        cacheRead: cached(obj(usage["prompt_tokens_details"])["cached_tokens"]),
+        cacheWrite: null,
+      };
     }
     const choices = Array.isArray(chunk["choices"]) ? chunk["choices"] : [];
     const choice = obj(choices[0]);
@@ -315,7 +357,7 @@ class ChatReduce {
       const stop = CHAT_STOP[this.#finish] ?? "end";
       this.turn.stop = stop !== "end" ? stop : this.turn.refusal ? "refusal" : this.turn.toolCalls.length > 0 ? "tool_use" : "end";
     }
-    emitted.push(...doneEvent(this.turn));
+    emitted.push(...usageEvent(this.turn), ...doneEvent(this.turn));
     return emitted;
   }
 }

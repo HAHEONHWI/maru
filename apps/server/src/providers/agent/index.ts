@@ -158,7 +158,7 @@ async function* streamAgent(
     ...(callOptions?.runTool === undefined ? {} : { runTool: callOptions.runTool }),
     ...(callOptions?.onUsage === undefined ? {} : { onUsage: callOptions.onUsage }),
     onActivity: () => {
-      queue.push({ type: "usage", input: 0, output: 0 });
+      queue.push({ type: "activity" });
       poke();
     },
     onText: (piece) => {
@@ -188,7 +188,7 @@ async function* streamAgent(
         poke();
         return;
       }
-      if (result.usage !== null) queue.push({ type: "usage", input: result.usage.input, output: result.usage.output });
+      if (result.usage !== null) queue.push({ type: "usage", ...result.usage });
       queue.push({
         type: "done",
         stop: stopOf(result.stopReason),

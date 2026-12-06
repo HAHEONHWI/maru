@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AgentAccount, AgentToolResult, ChatEngineName, ModelContent, Provider, ProviderCallOptions } from "../types.js";
+import type { AgentAccount, AgentToolResult, ChatEngineName, ModelContent, Provider, ProviderCallOptions, Usage } from "../types.js";
 import { closeAgentProcesses, createAgentProvider } from "./index.js";
 
 const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
@@ -58,7 +58,7 @@ describe("Antigravity after its prompt reply", () => {
     const account: AgentAccount = { id: "engine:antigravity", provider: "antigravity", wire: "agent" };
     const reply = await turn(fixture.provider, account, [user("MARU_FAKE_LATE")], () => Promise.resolve({ text: "ran", isError: false }));
     expect(reply.text).toBe("working late");
-    expect(reply.usage).toEqual({ input: 12, output: 5 });
+    expect(reply.usage).toEqual({ input: 12, output: 5, cacheRead: 3, cacheWrite: null });
   });
 });
 
@@ -68,7 +68,24 @@ describe("Grok Build usage", () => {
     const account: AgentAccount = { id: "engine:grok", provider: "grok", wire: "agent" };
     const reply = await turn(fixture.provider, account, [user("MARU_FAKE_META_USAGE")], () => Promise.resolve({ text: "ran", isError: false }));
     expect(reply.text).toBe("ok");
-    expect(reply.usage).toEqual({ input: 20, output: 3 });
+    expect(reply.usage).toEqual({ input: 20, output: 3, cacheRead: 12, cacheWrite: null });
+  });
+});
+
+describe("Claude Code usage", () => {
+  const account: AgentAccount = { id: "acct-claude", provider: "claude", wire: "agent" };
+
+  it("adds the cache reads and writes the adapter counts apart to the input", async () => {
+    const fixture = setup();
+    const reply = await turn(fixture.provider, account, [user("MARU_FAKE_CACHE_USAGE")], () => Promise.resolve({ text: "ran", isError: false }));
+    expect(reply.text).toBe("ok");
+    expect(reply.usage).toEqual({ input: 9256, output: 4, cacheRead: 9000, cacheWrite: 250 });
+  });
+
+  it("reports no cache counts when the adapter sends none", async () => {
+    const fixture = setup();
+    const reply = await turn(fixture.provider, account, [user("hello")], () => Promise.resolve({ text: "ran", isError: false }));
+    expect(reply.usage).toEqual({ input: 4, output: 1, cacheRead: null, cacheWrite: null });
   });
 });
 
@@ -84,16 +101,19 @@ async function turn(
   account: AgentAccount,
   messages: readonly ModelContent[],
   runTool: NonNullable<ProviderCallOptions["runTool"]>,
-): Promise<{ readonly text: string; readonly usage: { readonly input: number; readonly output: number } | null }> {
+): Promise<{ readonly text: string; readonly usage: Usage | null }> {
   let text = "";
-  let usage: { input: number; output: number } | null = null;
+  let usage: Usage | null = null;
   const stream = provider.stream({ model: "", system: "You are a test bot.", messages }, account, {
     conversation: { id: "conv-1", bot: "bot-1" },
     runTool,
   });
   for await (const event of stream) {
     if (event.type === "text") text += event.text;
-    if (event.type === "usage" && event.input > 0) usage = { input: event.input, output: event.output };
+    if (event.type === "usage") {
+      const { type: _type, ...counts } = event;
+      usage = counts;
+    }
   }
   return { text, usage };
 }

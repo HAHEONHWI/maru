@@ -19,7 +19,7 @@ import {
 } from "../../engines/resolve.js";
 import type { UsageWindow } from "@chaeyn/maru-protocol";
 import { MODEL_TOOLS } from "../../tools/catalog.js";
-import type { AgentToolCall, AgentToolResult, ContentBlock, ModelContent, ModelRequest } from "../types.js";
+import type { AgentToolCall, AgentToolResult, ContentBlock, ModelContent, ModelRequest, Usage } from "../types.js";
 import { AUTH_REQUIRED, isAgentAuthError } from "./classify.js";
 import { CHAT_ENGINES, type AfterReply, type ChatEngine } from "./engines.js";
 import { AgentError, STEP_LIMIT_FAILURE, lastOutputLine } from "./error.js";
@@ -73,12 +73,10 @@ export function setAgentLog(next: AgentLog | null): void {
   log = next ?? quiet;
 }
 
-export type AgentUsage = { readonly input: number; readonly output: number };
-
 export type AgentTurn = {
   readonly stopReason: string;
   readonly text: string;
-  readonly usage: AgentUsage | null;
+  readonly usage: Usage | null;
   readonly limited: boolean;
 };
 
@@ -153,7 +151,7 @@ type Live = {
   idle: ReturnType<typeof setTimeout> | undefined;
   closing: Promise<void> | undefined;
   pendingText: string;
-  usage: AgentUsage | null;
+  usage: Usage | null;
   replied: boolean;
   usageClosed: boolean;
   openCalls: Set<string>;
@@ -1346,17 +1344,21 @@ function modelNames(raw: unknown): string[] {
   return names;
 }
 
-function usageOf(engine: ChatEngine, value: unknown): AgentUsage | null {
-  if (engine.acp === null) return readUsage(value);
-  const counted = acpPromptUsage(value, engine.omitsCachedReads);
-  return counted === null ? null : { input: counted.input, output: counted.output };
-}
-
-function readUsage(value: unknown): AgentUsage | null {
+function usageOf(engine: ChatEngine, value: unknown): Usage | null {
+  const cacheRead = tokens(field(value, "cachedReadTokens"));
+  const cacheWrite = tokens(field(value, "cachedWriteTokens"));
+  if (engine.acp !== null) {
+    const counted = acpPromptUsage(value, engine.omitsCachedReads);
+    return counted === null ? null : { input: counted.input, output: counted.output, cacheRead, cacheWrite };
+  }
   const input = field(value, "inputTokens") ?? field(value, "input");
   const output = field(value, "outputTokens") ?? field(value, "output");
   if (typeof input !== "number" || typeof output !== "number") return null;
-  return { input, output };
+  return { input: input + (cacheRead ?? 0) + (cacheWrite ?? 0), output, cacheRead, cacheWrite };
+}
+
+function tokens(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 }
 
 function isAborted(signal: AbortSignal | undefined): boolean {
