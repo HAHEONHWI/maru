@@ -3,7 +3,7 @@ import { useResolvedAppearance } from './botAppearance'
 import { CharacterAvatarIcon } from './avatars'
 import { useT } from '../i18n'
 
-type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 type AvatarVariant = 'character' | 'animated-character'
 
 export function Avatar({

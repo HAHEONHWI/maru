@@ -257,6 +257,38 @@
   }
 }
 
+.avatar-stack-item[data-departing] {
+  --avatar-stack-collapse: calc(var(--avatar-stack-size) * -1);
+}
+
+.avatar-stack-item[data-departing]:first-child {
+  --avatar-stack-collapse: calc(var(--avatar-stack-size) * -2 / 3);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .avatar-stack-item[data-entering] {
+    animation: motion-avatar-stack-in var(--duration-slow) var(--easing-standard);
+  }
+
+  .avatar-stack-item[data-departing] {
+    animation: motion-avatar-stack-out var(--duration-slow) var(--easing-standard) forwards;
+  }
+}
+
+@keyframes motion-avatar-stack-in {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--avatar-stack-size) / -3));
+  }
+}
+
+@keyframes motion-avatar-stack-out {
+  to {
+    opacity: 0;
+    margin-inline-start: var(--avatar-stack-collapse);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   :root[data-theme='dark'] {
     --work-shimmer-peak: var(--ink-light);
