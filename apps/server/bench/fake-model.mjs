@@ -32,12 +32,40 @@ const SSE_FRAMES = [
   ["message_stop", { type: "message_stop" }],
 ];
 
-function sseBody() {
-  return SSE_FRAMES.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+function sseBody(deltas) {
+  const frames = [];
+  for (const frame of SSE_FRAMES) {
+    if (frame[0] !== "content_block_delta" || deltas <= 1) {
+      frames.push(frame);
+      continue;
+    }
+    for (let index = 0; index < deltas; index += 1) {
+      frames.push([
+        "content_block_delta",
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: `piece ${String(index)} of the reply. ` } },
+      ]);
+    }
+  }
+  return frames.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+}
+
+function chatBody(deltas) {
+  const chunk = (delta, finish) => ({
+    id: "chatcmpl-bench-0001",
+    object: "chat.completion.chunk",
+    model: "fake-model",
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  });
+  const frames = [chunk({ role: "assistant", content: "" }, null)];
+  if (deltas <= 1) frames.push(chunk({ content: REPLY }, null));
+  else for (let index = 0; index < deltas; index += 1) frames.push(chunk({ content: `piece ${String(index)} of the reply. ` }, null));
+  frames.push(chunk({}, "stop"));
+  return `${frames.map((data) => `data: ${JSON.stringify(data)}\n\n`).join("")}data: [DONE]\n\n`;
 }
 
 export async function startFakeModel() {
   const arrivals = [];
+  let deltas = 1;
   const server = createServer((req, res) => {
     const url = req.url ?? "";
     if (req.method === "GET" && url.startsWith("/v1/models")) {
@@ -45,15 +73,17 @@ export async function startFakeModel() {
       res.end(JSON.stringify({ data: [{ id: "fake-model", display_name: "Fake model" }], has_more: false }));
       return;
     }
-    if (req.method === "POST" && url.startsWith("/v1/messages")) {
+    if (req.method === "POST" && (url.startsWith("/v1/messages") || url.startsWith("/v1/chat/completions"))) {
+      const chat = url.startsWith("/v1/chat/completions");
       const chunks = [];
       req.on("data", (chunk) => {
         chunks.push(chunk);
       });
       req.on("end", () => {
-        arrivals.push(performance.now());
+        const bytes = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+        arrivals.push({ at: performance.now(), bytes });
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-        res.end(sseBody());
+        res.end(chat ? chatBody(deltas) : sseBody(deltas));
       });
       return;
     }
@@ -69,7 +99,11 @@ export async function startFakeModel() {
   return {
     baseUrl: `http://127.0.0.1:${String(address.port)}/v1`,
     requestCount: () => arrivals.length,
-    lastArrival: () => arrivals.at(-1) ?? null,
+    lastArrival: () => arrivals.at(-1)?.at ?? null,
+    requestsSince: (count) => arrivals.slice(count),
+    setDeltas: (count) => {
+      deltas = count;
+    },
     close: () =>
       new Promise((resolve) => {
         server.close(() => {

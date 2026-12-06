@@ -68,9 +68,7 @@ export function readCompaction(
 export async function compactTurn(request: CompactRequest): Promise<boolean> {
   if (isQuick(request.db, request.conversationId)) return false;
   const stored = readCompaction(request.db, request.conversationId);
-  const visible = listStoredMessages(request.db, request.conversationId);
-  const throughSeq = stored.throughSeq;
-  const live = throughSeq === null ? visible : visible.filter((row) => row.message.seq > throughSeq);
+  const live = listStoredMessages(request.db, request.conversationId, stored.throughSeq);
   const window = contextWindow(request.db, request.account, request.model);
   if (request.reason === "near-window") {
     if (window === null) return false;

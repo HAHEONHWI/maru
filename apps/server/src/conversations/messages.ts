@@ -162,14 +162,14 @@ export function queuePlace(db: DatabaseSync, turnId: string): { readonly positio
   return { position: index - running + 1, ...(ahead === undefined ? {} : { behind: text(ahead, "id") }) };
 }
 
-export function listStoredMessages(db: DatabaseSync, conversationId: string): StoredMessage[] {
+export function listStoredMessages(db: DatabaseSync, conversationId: string, afterSeq: number | null = null): StoredMessage[] {
   return db
     .prepare(
       `SELECT ${MESSAGE_COLUMNS} FROM messages
-       WHERE conversation_id = ? AND replaced_by IS NULL AND json_extract(data, '$.teamPost') IS NULL
+       WHERE conversation_id = ? AND seq > ? AND replaced_by IS NULL AND json_extract(data, '$.teamPost') IS NULL
        ORDER BY seq ASC`,
     )
-    .all(conversationId)
+    .all(conversationId, afterSeq ?? 0)
     .map((row) => toStored(row));
 }
 

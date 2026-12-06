@@ -1394,6 +1394,19 @@ SET conversation_id = (${SEAT_OF_TURN} AND moved.id = turns.id)
 WHERE team IS NOT NULL AND EXISTS (${SEAT_OF_TURN} AND moved.id = turns.id);
 `;
 
+const HOT_PATH_INDEXES_SQL = `
+CREATE INDEX messages_turn ON messages (turn_id) WHERE turn_id IS NOT NULL;
+CREATE INDEX turns_running ON turns (conversation_id) WHERE status = 'running';
+CREATE INDEX turns_restart ON turns (conversation_id) WHERE status = 'interrupted' AND interrupt_reason = 'restart';
+CREATE INDEX messages_choice ON messages (conversation_id) WHERE kind = 'assistant' AND json_extract(data, '$.choice') IS NOT NULL;
+CREATE INDEX messages_route ON messages (conversation_id) WHERE kind = 'user' AND json_extract(data, '$.route.expiresAt') IS NOT NULL;
+CREATE INDEX messages_handoff ON messages (conversation_id) WHERE kind = 'event' AND json_extract(data, '$.handoff.source') IS NOT NULL;
+CREATE INDEX messages_attachments ON messages (conversation_id) WHERE json_extract(data, '$.attachments') IS NOT NULL;
+CREATE INDEX workers_running ON workers (id) WHERE status = 'running';
+CREATE INDEX reactions_actor_time ON reactions (actor, created_at);
+CREATE INDEX routine_runs_ended ON routine_runs (routine_id, ended_at);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1706,6 +1719,11 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
     name: "team_seat",
     sql: TEAM_SEAT_SQL,
     foreignKeys: "off",
+  },
+  {
+    version: 61,
+    name: "hot_path_indexes",
+    sql: HOT_PATH_INDEXES_SQL,
   },
 ];
 
