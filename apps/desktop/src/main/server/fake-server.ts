@@ -3269,7 +3269,10 @@ export class FakeMaruServer {
     conversationId: string,
     text: string,
   ): void {
-    const conversation = this.conversation(conversationId)
+    const seat = [...this.#conversations.values()]
+      .flatMap((team) => team.seats ?? [])
+      .find((entry) => entry.conversation === conversationId)
+    const conversation = seat ?? this.conversation(conversationId)
     const bot = this.#bots.get(conversation.bot)
     const seq = this.messages(conversationId).at(-1)?.seq ?? 0
     this.#store({

@@ -73,9 +73,13 @@ export function createServerUnread(deps: ServerUnreadDeps): ServerUnread {
   const notify = (data: NoticeFrame['data']) => {
     if (workerEndNotice(data)) return
     if (deps.owns && !deps.owns(data.bot)) return
-    const conversation = deps.roster().conversations.find((entry) => entry.id === data.conversation)
-    const sessionKey =
-      (conversation ? conversationSessionKey(conversation) : null) ?? mainSessionKey(data.bot)
+    const { conversations } = deps.roster()
+    const conversation = conversations.find((entry) => entry.id === data.conversation)
+    const chat =
+      conversation?.kind === 'seat'
+        ? conversations.find((entry) => entry.id === conversation.team)
+        : conversation
+    const sessionKey = (chat ? conversationSessionKey(chat) : null) ?? mainSessionKey(data.bot)
     const shown = gateNotice(
       {
         kind: NOTICE_KINDS[data.kind],
