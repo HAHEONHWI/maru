@@ -108,13 +108,17 @@ The commands text (`MARU_COMMANDS_TEXT`, 1,994 tokens) stays one fixed block of 
 
 The quick chat text (`QUICK_COMMANDS_TEXT`) does not change.
 
+### Prompt suggestions of a live Claude session
+
+After each turn, a live Claude session asks the model for a guess of the person's next message, which the adapter publishes for clients that show it. Maru shows none, so the request is input the account pays for with no use. In the baseline it made 109 requests with 1,524,578 input tokens over the 7 scenarios, beside the turns. The session option `promptSuggestions: false` turns it off. `claude-agent-acp` 0.108.1 documents it as the client's switch: the adapter sets the option to `true` before it applies the client's options.
+
 ## Security & approvals
 
 `turn_usage` holds counts only. A Claude Agent SDK session file holds conversation text that the database already holds, in the same data folder with the same file modes, and is deleted with the session. The bench uses a temporary folder and a fake key, and refuses a folder inside the user's data folder. No approval path changes.
 
 ## Test plan
 
-- Unit: the cold start rule (a result is full before a 5-minute gap and short after, and stays short); the compaction count follows it. Each wire's usage conversion, including a provider that reports no cache counts. `turn_usage` rows and the per-turn sum in `conversation.read`. The SDK session: a second turn sends only new messages, and an edited history, an idle session, and a forgotten session start again. The commands text names every command family.
+- Unit: the cold start rule (a result is full before a 5-minute gap and short after, and stays short); the compaction count follows it. Each wire's usage conversion, including a provider that reports no cache counts. `turn_usage` rows and the per-turn sum in `conversation.read`. The SDK session: a second turn sends only new messages, and an edited history, an idle session, and a forgotten session start again. The commands text names every command family. A live Claude session is opened with prompt suggestions off.
 - `npm run bench:tokens`, median of 3 runs, before and after, every wire and scenario, in the report, the issue, and the pull requests. The stored counts equal the bench's counts.
 - `npm run check`.
 

@@ -11,6 +11,7 @@ export const CLAUDE_SESSION_OPTIONS = {
   settingSources: [] as readonly string[],
   strictMcpConfig: true,
   persistSession: false,
+  promptSuggestions: false,
 } as const;
 
 export const CLAUDE_ENGINE = {
