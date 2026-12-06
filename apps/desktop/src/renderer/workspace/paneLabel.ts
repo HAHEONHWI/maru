@@ -1,6 +1,7 @@
 import { isArtifactUrl } from '../../shared/artifacts'
 import { desktopPaneTitle, isDesktopRef } from '../../shared/linux-desktop'
 import { artifactPaneBranch, documentIdFromRef, fileUrlFromRef } from '../../shared/artifact-ref'
+import { filePreviewTargetFromRef } from '../../shared/file-preview'
 import { notesPaneTitle } from '../notes/title'
 import { parseSessionKey, runName, type RunsListing } from '../../shared/runs'
 import { artifactPaneTitle } from './artifactTabNames'
@@ -52,6 +53,8 @@ export function paneTabTitle(pane: PaneNode, listing: RunsListing | null = null)
   if (pane.kind === 'artifact' && pane.ref === 'list') return t('workspace.artifacts')
   if (pane.kind === 'artifact' && fileUrlFromRef(pane.ref)) return artifactPaneTitle(pane)
   if (artifactPaneBranch(pane) === 'notes') return notesPaneTitle(pane.ref)
+  const previewed = filePreviewTargetFromRef(pane.ref)
+  if (pane.kind === 'artifact' && previewed) return previewed.name
   if (pane.kind === 'artifact') return documentTabTitle(documentIdFromRef(pane.ref))
   if (pane.kind === 'terminal' || pane.kind === 'run') {
     const ref = parseSessionKey(pane.ref)

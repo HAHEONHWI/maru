@@ -1,4 +1,6 @@
 import { artifactPaneBranch, documentIdFromRef } from '../../shared/artifact-ref'
+import { filePreviewTargetFromRef } from '../../shared/file-preview'
+import { FilePane } from './files/FilePane'
 import type { PaneNode } from '../workspace/splitTree'
 import { useDocumentsSnapshot } from './catalog'
 import { CollectionView } from './collections/CollectionView'
@@ -22,5 +24,9 @@ export function ArtifactPaneContent({ pane }: { pane: PaneNode }) {
     return <DocumentEditor documentId={documentId} />
   }
   if (branch === 'file') return null
+  if (branch === 'attachment') {
+    const target = filePreviewTargetFromRef(pane.ref)
+    if (target) return <FilePane key={target.mediaId} target={target} />
+  }
   return <p className="documents-empty">{t('artifacts.documentMissing')}</p>
 }

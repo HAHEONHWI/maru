@@ -20,7 +20,7 @@ export function registerDocumentEditorExtension(extension: Extension): () => voi
   }
 }
 
-function editorPhrases(): Extension {
+export function editorPhrases(): Extension {
   return EditorState.phrases.of({
     Find: t('artifacts.find.find'),
     Replace: t('artifacts.find.replace'),

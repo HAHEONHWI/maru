@@ -5,7 +5,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentInfo } from '../../shared/assistant'
 import { artifactUrl } from '../../shared/artifacts'
+import { filePreviewTargetFromRef } from '../../shared/file-preview'
 import { MESSAGE_IMAGE_MAX_EDGE } from '../../shared/local-files'
+import { listPanes } from '../workspace/splitTree'
+import { getWorkspaceState } from '../workspace/workspaceStore'
 import type { ArtifactVersions } from './artifactVersions'
 import { AttachmentList } from './Attachments'
 import { artifactOriginKey } from './artifactOrigins'
@@ -181,7 +184,7 @@ describe('AttachmentList', () => {
     expect(screen.queryByRole('img')).toBeNull()
   })
 
-  it('offers Open and Save for a file the bot sent through Maru Server', () => {
+  it('opens a file the bot sent through Maru Server in a pane and offers Save', () => {
     const open = vi.fn(async () => ({ ok: true as const }))
     const save = vi.fn(async () => ({ ok: true as const }))
     Object.defineProperty(window, 'maru', {
@@ -199,7 +202,17 @@ describe('AttachmentList', () => {
 
     renderList([report])
     fireEvent.click(screen.getByRole('button', { name: 'Open report.pdf' }))
-    expect(open).toHaveBeenCalledWith(report.ref, 'report.pdf')
+    expect(open).not.toHaveBeenCalled()
+    const shown = listPanes(getWorkspaceState().tree).find(
+      (pane) => filePreviewTargetFromRef(pane.ref)?.mediaId === 'e'.repeat(64),
+    )
+    expect(shown?.kind).toBe('artifact')
+    expect(filePreviewTargetFromRef(shown?.ref ?? null)).toEqual({
+      mediaId: 'e'.repeat(64),
+      name: 'report.pdf',
+      mimeType: 'application/pdf',
+      size: 0,
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Save report.pdf' }))
     expect(save).toHaveBeenCalledWith(report.ref, 'report.pdf')
     expect(screen.queryByRole('button', { name: 'Reveal report.pdf in folder' })).toBeNull()

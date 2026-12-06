@@ -5,8 +5,10 @@ import {
   ARTIFACT_TEXT_MAX_BYTES,
   isArtifactMediaId,
   resolveArtifactFile,
+  type ArtifactBytesResult,
   type ArtifactTextResult,
 } from '../shared/artifacts'
+import { FILE_PREVIEW_PDF_MAX_BYTES } from '../shared/file-preview'
 import { registerArtifactFolderSave, type ArtifactFolderSaveDeps } from './artifactFolderSave'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -73,6 +75,32 @@ export function registerArtifactIpc({
     },
   )
 
+  ipc.handle(
+    ARTIFACT_IPC_CHANNELS.readBytes,
+    async (event, raw: unknown, rawMax: unknown): Promise<ArtifactBytesResult> => {
+      if (!fromAppWindow(getWindow, event.sender)) return { ok: false, error: 'Not allowed.' }
+      if (!isArtifactMediaId(raw)) return { ok: false, error: 'Unknown file.' }
+      const max =
+        typeof rawMax === 'number' && Number.isFinite(rawMax) && rawMax > 0
+          ? Math.min(Math.floor(rawMax), FILE_PREVIEW_PDF_MAX_BYTES)
+          : FILE_PREVIEW_PDF_MAX_BYTES
+      const located = await resolveArtifactFile(resolve, raw)
+      if (!('path' in located)) return { ok: false, error: located.error }
+      const tooLarge: ArtifactBytesResult = {
+        ok: false,
+        error: 'This file is too large to preview.',
+        tooLarge: true,
+      }
+      try {
+        if ((await sizeOf(located.path)) > max) return tooLarge
+        const bytes = new Uint8Array(await read(located.path))
+        return bytes.byteLength > max ? tooLarge : { ok: true, bytes }
+      } catch (error) {
+        return { ok: false, error: messageOf(error) }
+      }
+    },
+  )
+
   const stopSave = registerArtifactFolderSave({
     ipc,
     getWindow,
@@ -84,6 +112,7 @@ export function registerArtifactIpc({
 
   return () => {
     ipc.removeHandler(ARTIFACT_IPC_CHANNELS.readText)
+    ipc.removeHandler(ARTIFACT_IPC_CHANNELS.readBytes)
     stopSave()
   }
 }

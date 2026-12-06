@@ -40,6 +40,7 @@ import {
 import {
   ARTIFACT_IPC_CHANNELS,
   type ArtifactApi,
+  type ArtifactBytesResult,
   type ArtifactSaveFolderResult,
   type ArtifactTextResult,
 } from '../shared/artifacts'
@@ -585,6 +586,12 @@ const clipboardApi: ClipboardApi = {
 const artifacts: ArtifactApi = {
   readText: (mediaId) =>
     ipcRenderer.invoke(ARTIFACT_IPC_CHANNELS.readText, mediaId) as Promise<ArtifactTextResult>,
+  readBytes: (mediaId, maxBytes) =>
+    ipcRenderer.invoke(
+      ARTIFACT_IPC_CHANNELS.readBytes,
+      mediaId,
+      maxBytes,
+    ) as Promise<ArtifactBytesResult>,
   saveFolder: (mediaId, name) =>
     ipcRenderer.invoke(
       ARTIFACT_IPC_CHANNELS.saveFolder,

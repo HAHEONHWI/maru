@@ -1,11 +1,13 @@
 import { ATTACHMENT_MAX_BYTES, type Attachment } from '@chaeyn/maru-protocol'
 import type { AttachmentInfo } from '../../shared/assistant'
+import type { FilePreviewTarget } from '../../shared/file-preview'
 import { PASTE_MAX_BYTES, type UploadSource } from '../../shared/media-upload'
 import { nfc } from '../../shared/nfc'
 import { isHttpUrl } from '../../shared/browser'
 import {
   isRemoteMedia,
   parseLocalFilePath,
+  parseServerMediaRef,
   PREVIEW_MAX_EDGE,
   THUMB_MAX_EDGE,
 } from '../../shared/local-files'
@@ -332,5 +334,16 @@ export async function downscaleImageUrl(
     }
   } catch {
     return src
+  }
+}
+
+export function filePreviewTargetOf(attachment: AttachmentInfo): FilePreviewTarget | null {
+  const mediaId = parseServerMediaRef(localPathOf(attachment))
+  if (!mediaId) return null
+  return {
+    mediaId,
+    name: attachment.name,
+    mimeType: attachment.mimeType,
+    size: attachment.size,
   }
 }
