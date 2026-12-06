@@ -7,6 +7,8 @@ import {
   mentionCaretStep,
   mentionDeletion,
   mentionRanges,
+  mentionWordDeletion,
+  mentionWordStep,
   snapCaretOutOfMention,
   tokenizeTeamMentions,
 } from './teamMentions'
@@ -363,5 +365,33 @@ describe('mention deletion and caret', () => {
     expect(snapCaretOutOfMention(ranges, 9)).toBe(11)
     expect(snapCaretOutOfMention(ranges, 3)).toBe(3)
     expect(snapCaretOutOfMention(ranges, 11)).toBe(11)
+  })
+
+  it('steps a word move over a whole mention and leaves other words to the browser', () => {
+    const text = 'hi @Maru PM, there'
+    const ranges = rangesOf(text)
+    expect(mentionWordStep(text, ranges, 'backward', 11)).toBe(3)
+    expect(mentionWordStep(text, ranges, 'backward', 13)).toBe(3)
+    expect(mentionWordStep(text, ranges, 'backward', 3)).toBeNull()
+    expect(mentionWordStep(text, ranges, 'backward', 18)).toBeNull()
+    expect(mentionWordStep(text, ranges, 'forward', 3)).toBe(11)
+    expect(mentionWordStep(text, ranges, 'forward', 2)).toBe(11)
+    expect(mentionWordStep(text, ranges, 'forward', 11)).toBeNull()
+    expect(mentionWordStep(text, ranges, 'forward', 0)).toBeNull()
+  })
+
+  it('deletes a whole mention by word and never leaves part of one', () => {
+    const wordRemove = (text: string, direction: 'backward' | 'forward', caret: number) => {
+      const edit = mentionWordDeletion(text, rangesOf(text), direction, caret)
+      return edit ? text.slice(0, edit.start) + text.slice(edit.end) : null
+    }
+    expect(wordRemove('hi @Maru PM there', 'backward', 11)).toBe('hi there')
+    expect(wordRemove('hi @Maru PM there', 'backward', 12)).toBe('hi there')
+    expect(wordRemove('hi @Maru PM', 'backward', 11)).toBe('hi ')
+    expect(wordRemove('hi @Maru PM there', 'backward', 17)).toBeNull()
+    expect(wordRemove('hi @Maru PM there', 'forward', 3)).toBe('hi there')
+    expect(wordRemove('hi @Maru PM there', 'forward', 2)).toBe('hi there')
+    expect(wordRemove('hi @Maru PM there', 'forward', 11)).toBeNull()
+    expect(wordRemove('안녕 @기획 담당 반가워', 'backward', 9)).toBe('안녕 반가워')
   })
 })

@@ -378,6 +378,71 @@ describe('Composer mention deletion', () => {
     expect(input.selectionStart).toBe(3)
   })
 
+  describe('word keys', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('moves, selects, and deletes a mention as one word with Option on macOS', () => {
+      vi.stubGlobal('maru', { platform: 'darwin' })
+      const { input } = renderGroupComposer(ROSTER)
+      input.focus()
+      typeInto(input, 'hi @Maru PM there', 12)
+      expect(fireEvent.keyDown(input, { key: 'ArrowLeft', altKey: true })).toBe(false)
+      expect(input.selectionStart).toBe(3)
+      fireEvent.keyDown(input, { key: 'ArrowRight', altKey: true })
+      expect(input.selectionStart).toBe(11)
+
+      input.setSelectionRange(2, 2)
+      fireEvent.keyDown(input, { key: 'ArrowRight', altKey: true, shiftKey: true })
+      expect([input.selectionStart, input.selectionEnd]).toEqual([2, 11])
+
+      input.setSelectionRange(17, 17)
+      expect(fireEvent.keyDown(input, { key: 'ArrowLeft', altKey: true })).toBe(true)
+      expect(fireEvent.keyDown(input, { key: 'Backspace', altKey: true })).toBe(true)
+      expect(input.value).toBe('hi @Maru PM there')
+
+      input.setSelectionRange(12, 12)
+      fireEvent.keyDown(input, { key: 'Backspace', altKey: true })
+      expect(input.value).toBe('hi there')
+
+      typeInto(input, 'hi @Maru PM there', 3)
+      fireEvent.keyDown(input, { key: 'Delete', altKey: true })
+      expect(input.value).toBe('hi there')
+    })
+
+    it('widens a selection to whole mentions for Cmd+Backspace', () => {
+      vi.stubGlobal('maru', { platform: 'darwin' })
+      const { input } = renderGroupComposer(ROSTER)
+      input.focus()
+      typeInto(input, 'hi @Maru PM there')
+      input.setSelectionRange(6, 14)
+      fireEvent.keyDown(input, { key: 'Backspace', metaKey: true })
+      expect(input.value).toBe('hi ere')
+    })
+
+    it('uses Ctrl as the word key off macOS and leaves Option alone there', () => {
+      vi.stubGlobal('maru', { platform: 'linux' })
+      const { input } = renderGroupComposer(ROSTER)
+      input.focus()
+      typeInto(input, 'hi @Maru PM there', 11)
+      expect(fireEvent.keyDown(input, { key: 'Backspace', altKey: true })).toBe(true)
+      fireEvent.keyDown(input, { key: 'Backspace', ctrlKey: true })
+      expect(input.value).toBe('hi there')
+    })
+
+    it('ignores word keys while an IME is composing', () => {
+      vi.stubGlobal('maru', { platform: 'darwin' })
+      const { input } = renderGroupComposer(ROSTER)
+      input.focus()
+      typeInto(input, 'hi @Maru PM', 11)
+      expect(fireEvent.keyDown(input, { key: 'Backspace', altKey: true, isComposing: true })).toBe(
+        true,
+      )
+      expect(input.value).toBe('hi @Maru PM')
+    })
+  })
+
   it('removes the whole mention in the edit-message composer', () => {
     const input = renderEditComposer('@Maru PM fix this')
     input.setSelectionRange(9, 9)
