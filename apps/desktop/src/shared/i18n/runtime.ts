@@ -35,8 +35,31 @@ export function translatorFor<E extends Messages>(catalog: Catalog<E>) {
   return createTranslator(catalog, currentLanguage)
 }
 
+const DATE_FORMAT_KEEP_MS = 60_000
+const DATE_FORMAT_KEEP_COUNT = 64
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+let dateFormatsSince = 0
+
+function dateFormat(options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const now = Date.now()
+  if (
+    Math.abs(now - dateFormatsSince) > DATE_FORMAT_KEEP_MS ||
+    dateFormats.size >= DATE_FORMAT_KEEP_COUNT
+  ) {
+    dateFormats.clear()
+    dateFormatsSince = now
+  }
+  const key = `${currentLocale()}|${new Date(now).getTimezoneOffset()}|${options ? JSON.stringify(options) : ''}`
+  let format = dateFormats.get(key)
+  if (!format) {
+    format = new Intl.DateTimeFormat(currentLocale(), options)
+    dateFormats.set(key, format)
+  }
+  return format
+}
+
 export function formatDateTime(value: Date | number, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(currentLocale(), options).format(value)
+  return dateFormat(options).format(value)
 }
 
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
