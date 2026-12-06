@@ -547,7 +547,7 @@ export const METHODS = {
   },
 
   "worker.list": {
-    params: object({}, { bot: id, finishedBefore: timestamp }),
+    params: object({}, { bot: id, team: id, finishedBefore: timestamp }),
     result: object({ workers: array(worker) }),
   },
   "worker.start": {

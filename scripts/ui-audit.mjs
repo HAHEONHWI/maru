@@ -1147,6 +1147,11 @@ export const STATES = [
     reveal: ".terminal-wait-notice",
   },
   {
+    id: "team-workers-pane",
+    scenario: "team-workers",
+    enter: ["team-workers"],
+  },
+  {
     id: "worker-device-chip",
     scenario: "server",
     enter: ["server-workers", "dock"],
@@ -1374,6 +1379,7 @@ export const SCENARIOS = {
   older: { messages: 300, query: { fakeOlder: "1" } },
   "long-routines": { messages: 0, query: { fakeLongRoutines: "1" } },
   team: { messages: 0, query: { fakeTeam: "1" } },
+  "team-workers": { messages: 0, query: { fakeTeam: "1", fakeTeamWorkers: "1" } },
   "team-crowd": { messages: 0, query: { fakeTeam: "crowd" } },
   demo: { messages: 0, query: { fake: "demo" } },
   server: { messages: 0, query: { fakeServer: "1" } },
@@ -2032,6 +2038,24 @@ export async function enterState(action, arg, mac) {
       const text = document.querySelector(".thread-scroll")?.textContent || "";
       return text.includes("Both are back.") ? true : null;
     }, "demo team transcript");
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "team-workers") {
+    await enterState("team", "button[aria-label='Design review, 3 bots']", mac);
+    await wait(
+      () => document.querySelector(".worker-dock .worker-row .avatar"),
+      "team worker dock with owner avatars",
+    );
+    const summary = await wait(
+      () => document.querySelector(".worker-dock .worker-dock-summary"),
+      "team finished worker summary",
+    );
+    summary.click();
+    await wait(
+      () => document.querySelector(".worker-pane .worker-member-filters"),
+      "team workers pane with member filter chips",
+    );
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

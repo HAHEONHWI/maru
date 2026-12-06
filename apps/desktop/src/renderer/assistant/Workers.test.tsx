@@ -22,6 +22,8 @@ import { refreshRuns } from '../runs/useRuns'
 import { setWorkerViewMode } from './workerViewMode'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import { createFakeSubscriptions } from './fakeSubscriptions'
+import { resetBotTeamsCache, seedBotTeams } from './teams'
+import { SERVER_TEAM, seatSessionKey, teamSessionKey, type ServerTeam } from '../../shared/teams'
 
 const terminalControl = vi.fn<(key: SessionKey, control: RunControl) => void>()
 const serverTerminalModes = vi.fn<(workerId: string, control: RunControl) => void>()
@@ -76,6 +78,7 @@ vi.mock('./ServerWorkerTerminal', () => ({
 afterEach(() => {
   cleanup()
   botComputerStore.reset()
+  resetBotTeamsCache()
   setWorkerViewMode('conversation')
   terminalControl.mockClear()
   serverTerminalModes.mockClear()
@@ -244,10 +247,14 @@ function fakeWorkers(
   options: { startOptions?: WorkerStartOptions } = {},
 ) {
   const snapshot = (input: WorkersListInput): WorkersSnapshot => {
-    const workers = byAgent[input.agentId] ?? []
+    const workers =
+      input.teamId && input.memberIds
+        ? input.memberIds.flatMap((id) => byAgent[id] ?? [])
+        : (byAgent[input.agentId] ?? [])
     return {
       agentId: input.agentId,
       sessionKey: input.sessionKey ?? null,
+      ...(input.teamId ? { teamId: input.teamId } : {}),
       workers,
       gaps: [],
       fetchedAt: now,
@@ -261,7 +268,13 @@ function fakeWorkers(
   const ok = { ok: true as const }
   const update = (agentId: string, workers: WorkerView[]) => {
     byAgent[agentId] = workers
-    for (const watch of watches.filter((w) => w.open && w.input.agentId === agentId)) {
+    for (const watch of watches.filter(
+      (w) =>
+        w.open &&
+        (w.input.teamId && w.input.memberIds
+          ? w.input.memberIds.includes(agentId)
+          : w.input.agentId === agentId),
+    )) {
       act(() => watch.callback(snapshot(watch.input)))
     }
   }
@@ -1364,5 +1377,198 @@ describe('Workers belong to their bot', () => {
       'On it with two Workers.',
     )
     expect(screen.queryByRole('complementary', { name: 'Workers' })).toBeNull()
+  })
+})
+
+describe('Workers in a team chat', () => {
+  it("lists every member's Workers with owner avatars and routes actions to the owner bot", async () => {
+    const teamId = 'team-launch'
+    const teamKey = teamSessionKey('chief', teamId)
+    const writerSeat = seatSessionKey('writer', teamId)
+    const scoutSeat = seatSessionKey('scout', teamId)
+    const team: ServerTeam = {
+      id: teamId,
+      name: 'Launch team',
+      coordinatorId: 'chief',
+      memberIds: ['chief', 'writer', 'scout'],
+      sessionKey: teamKey,
+      createdAt: now - 120_000,
+      updatedAt: now - 10_000,
+      backend: SERVER_TEAM,
+      seatKeys: { writer: writerSeat, scout: scoutSeat },
+    }
+    seedBotTeams([team])
+
+    const teamIndex: AssistantIndex = {
+      server: { kind: 'connected' },
+      agents: [
+        agent('chief', 'Chief', true),
+        agent('writer', 'Writer', false),
+        agent('scout', 'Scout', false),
+      ],
+      sessions: [
+        session(CHIEF, 'chief', 'Chief desk'),
+        session(WRITER, 'writer', 'Writer desk'),
+        session('agent:scout:main', 'scout', 'Scout desk'),
+        session(teamKey, 'chief', 'Launch team'),
+      ],
+      routines: [],
+      serverTeams: [team],
+    }
+    const leadWorker = worker('w-lead', {
+      title: 'Lead release check',
+      agentId: 'chief',
+      teamId,
+      engine: 'claude',
+      progress: 'Checking CI',
+      startedAt: iso(90_000),
+      updatedAt: iso(1_000),
+      capabilities: ['steer', 'stop'],
+      seen: true,
+    })
+    const writerRunning = worker('w-writer-run', {
+      title: 'Draft changelog',
+      agentId: 'writer',
+      parentSessionKey: writerSeat,
+      engine: 'claude',
+      progress: 'Editing CHANGELOG.md',
+      startedAt: iso(30_000),
+      updatedAt: iso(1_000),
+      capabilities: ['steer', 'stop'],
+      seen: true,
+    })
+    const scoutRunning = worker('w-scout-run', {
+      title: 'Check server metrics',
+      agentId: 'scout',
+      engine: 'grok',
+      progress: 'Reading latency logs',
+      startedAt: iso(10_000),
+      updatedAt: iso(1_000),
+      capabilities: ['steer', 'stop'],
+      seen: true,
+    })
+    const writerDone = worker('w-writer-done', {
+      title: 'Polish README',
+      agentId: 'writer',
+      parentSessionKey: writerSeat,
+      status: 'done',
+      engine: 'claude',
+      progress: 'Updated README.md',
+      startedAt: iso(600_000),
+      updatedAt: iso(120_000),
+      capabilities: [],
+      seen: false,
+    })
+
+    const teamAssistant: AssistantApi = {
+      ...stubApi(teamIndex),
+      openSession: vi.fn(async (key: string | null) =>
+        key === teamKey
+          ? [message('t1', 'user', 'Ship the release.', 60_000)]
+          : key === CHIEF
+            ? [message('c1', 'assistant', 'Chief 1:1 chat.', 60_000)]
+            : [],
+      ),
+      readSession: vi.fn(async () => []),
+    }
+    const workers = fakeWorkers({
+      chief: [leadWorker],
+      writer: [writerRunning, writerDone],
+      scout: [scoutRunning],
+    })
+
+    render(
+      <AssistantApp
+        api={teamAssistant}
+        workers={workers.api}
+        platform="darwin"
+        versions={null}
+        hasApprovals={false}
+        connection={null}
+      />,
+    )
+    await screen.findByText('Chief 1:1 chat.')
+
+    const sidebar = screen.getByRole('navigation', { name: 'Bots' })
+    fireEvent.click(within(sidebar).getByRole('button', { name: /Launch team/ }))
+    await screen.findByText('Ship the release.')
+
+    const teamDock = dock()
+    expect(within(teamDock).getByText('3 running')).toBeTruthy()
+    const dockButtons = within(teamDock)
+      .getAllByRole('button')
+      .filter((btn) => btn.classList.contains('worker-row'))
+    expect(dockButtons.map((btn) => btn.textContent)).toEqual([
+      expect.stringContaining('Draft changelog'),
+      expect.stringContaining('Lead release check'),
+      expect.stringContaining('Check server metrics'),
+    ])
+    expect(dockButtons[0]?.textContent).toContain('Writer')
+    expect(dockButtons[1]?.textContent).toContain('Chief')
+    expect(dockButtons[2]?.textContent).toContain('Scout')
+    expect(dockButtons.every((btn) => btn.querySelector('.avatar') !== null)).toBe(true)
+
+    fireEvent.click(within(teamDock).getByRole('button', { name: 'Dismiss' }))
+    expect(workers.api.dismiss).toHaveBeenCalledWith({
+      agentId: 'writer',
+      workerId: 'w-writer-done',
+    })
+
+    const firstDockButton = dockButtons[0]
+    if (!firstDockButton) throw new Error('expected first worker row')
+    fireEvent.click(firstDockButton)
+    const detailPane = screen.getByRole('complementary', { name: 'Launch team Workers' })
+    expect(botComputerStore.get().view).toEqual({
+      agentId: 'writer',
+      teamId,
+      level: 'preview',
+      focus: { kind: 'worker', workerId: 'w-writer-run' },
+    })
+
+    const followUp = within(detailPane).getByPlaceholderText('Send follow-up to worker')
+    fireEvent.change(followUp, { target: { value: 'Include PR links' } })
+    fireEvent.click(within(detailPane).getByRole('button', { name: 'Send' }))
+    expect(workers.api.steer).toHaveBeenCalledWith({
+      agentId: 'writer',
+      workerId: 'w-writer-run',
+      text: 'Include PR links',
+    })
+
+    fireEvent.click(within(detailPane).getByRole('button', { name: 'Stop' }))
+    expect(workers.api.stop).toHaveBeenCalledWith({
+      agentId: 'writer',
+      workerId: 'w-writer-run',
+    })
+
+    fireEvent.click(within(detailPane).getByRole('button', { name: 'Back to Workers' }))
+    expect(botComputerStore.get().view).toEqual({
+      agentId: 'chief',
+      teamId,
+      level: 'preview',
+      focus: { kind: 'workers' },
+    })
+
+    const filterGroup = within(detailPane).getByRole('group', {
+      name: 'Filter Workers by member',
+    })
+    expect(within(filterGroup).getByRole('button', { name: /All/ })).toBeTruthy()
+    fireEvent.click(within(filterGroup).getByRole('button', { name: /Scout/ }))
+    const filteredRows = within(detailPane)
+      .getAllByRole('button')
+      .filter((btn) => btn.classList.contains('worker-row'))
+    expect(filteredRows).toHaveLength(1)
+    expect(filteredRows[0]?.textContent).toContain('Check server metrics')
+
+    switchTo(/Chief/)
+    await screen.findByText('Chief 1:1 chat.')
+    expect(screen.queryByRole('complementary', { name: 'Launch team Workers' })).toBeNull()
+    const chiefDock = dock()
+    expect(within(chiefDock).getByText('1 running')).toBeTruthy()
+    const chiefRows = within(chiefDock)
+      .getAllByRole('button')
+      .filter((btn) => btn.classList.contains('worker-row'))
+    expect(chiefRows).toHaveLength(1)
+    expect(chiefRows[0]?.textContent).toContain('Lead release check')
+    expect(chiefRows[0]?.querySelector('.avatar')).toBeNull()
   })
 })

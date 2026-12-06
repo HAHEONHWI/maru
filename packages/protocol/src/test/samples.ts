@@ -1169,7 +1169,12 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "wake.cancel": { params: [{ id: "wake-1", key: "k-w1" }], result: [{}] },
   "worker.list": {
-    params: [{ bot: "bot-test" }, { bot: "bot-test", finishedBefore: at }],
+    params: [
+      { bot: "bot-test" },
+      { bot: "bot-test", finishedBefore: at },
+      { team: "conv-team" },
+      { team: "conv-team", finishedBefore: at },
+    ],
     result: [{ workers: [sampleWorker] }],
   },
   "worker.start": {

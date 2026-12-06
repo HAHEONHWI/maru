@@ -185,4 +185,20 @@ describe('botComputerStore', () => {
     expect(botComputerStore.get().view).toBeNull()
     expect(Object.keys(botComputerStore.get().workers)).toEqual(['other-bot'])
   })
+
+  it('keeps team Workers views separate from a member bot computer view', () => {
+    botComputerStore.open('chief', 'preview', { kind: 'workers' }, 'team-1')
+    expect(botComputerStore.get().view).toEqual({
+      agentId: 'chief',
+      teamId: 'team-1',
+      level: 'preview',
+      focus: { kind: 'workers' },
+    })
+    botComputerStore.leave('chief')
+    expect(botComputerStore.get().view?.teamId).toBe('team-1')
+    botComputerStore.leaveTeam('other-team')
+    expect(botComputerStore.get().view?.teamId).toBe('team-1')
+    botComputerStore.leaveTeam('team-1')
+    expect(botComputerStore.get().view).toBeNull()
+  })
 })

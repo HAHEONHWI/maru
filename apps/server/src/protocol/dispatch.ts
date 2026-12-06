@@ -494,7 +494,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     noteSchedule(db);
     return {};
   },
-  "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore),
+  "worker.list": ({ db }, caller, params) => listWorkersFor(db, caller, params.bot, params.finishedBefore, params.team),
   "worker.start": async (services, caller, params) => {
     const worker = await startWorkerNow(services, caller, params);
     if (params.adapter === undefined) return worker;

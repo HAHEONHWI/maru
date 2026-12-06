@@ -11,14 +11,31 @@ function record(raw: unknown): Record<string, unknown> | null {
   return typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null
 }
 
-function parseWorkersList(raw: unknown): { agentId: string; sessionKey?: string } | null {
+function parseWorkersList(raw: unknown): {
+  agentId: string
+  sessionKey?: string
+  teamId?: string
+  memberIds?: string[]
+} | null {
   const value = record(raw)
   if (!value || typeof value.agentId !== 'string' || value.agentId === '') return null
   if (value.sessionKey !== undefined && typeof value.sessionKey !== 'string') return null
+  if (value.teamId !== undefined && typeof value.teamId !== 'string') return null
+  if (
+    value.memberIds !== undefined &&
+    (!Array.isArray(value.memberIds) ||
+      value.memberIds.some((id) => typeof id !== 'string' || id === ''))
+  ) {
+    return null
+  }
   return {
     agentId: value.agentId,
     ...(typeof value.sessionKey === 'string' && value.sessionKey !== ''
       ? { sessionKey: value.sessionKey }
+      : {}),
+    ...(typeof value.teamId === 'string' && value.teamId !== '' ? { teamId: value.teamId } : {}),
+    ...(Array.isArray(value.memberIds) && value.memberIds.length > 0
+      ? { memberIds: value.memberIds as string[] }
       : {}),
   }
 }
@@ -87,7 +104,14 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, workers:
 
   ipc.handle(WORKERS_CHANNELS.list, (_event, raw: unknown) => {
     const input = parseWorkersList(raw)
-    if (input) return workers.snapshot(input.agentId, input.sessionKey ?? null)
+    if (input) {
+      return workers.snapshot({
+        agentId: input.agentId,
+        sessionKey: input.sessionKey ?? null,
+        teamId: input.teamId ?? null,
+        ...(input.memberIds ? { memberIds: input.memberIds } : {}),
+      })
+    }
     return {
       agentId: '',
       sessionKey: null,
@@ -115,7 +139,15 @@ export function registerWorkersIpc(ipc: Pick<IpcMain, 'handle' | 'on'>, workers:
       lastSent = content
       webContents.send(WORKERS_CHANNELS.watchPush, { watchId, snapshot })
     }
-    const unwatch = workers.watch(input.agentId, input.sessionKey ?? null, send)
+    const unwatch = workers.watch(
+      {
+        agentId: input.agentId,
+        sessionKey: input.sessionKey ?? null,
+        teamId: input.teamId ?? null,
+        ...(input.memberIds ? { memberIds: input.memberIds } : {}),
+      },
+      send,
+    )
     const stop = () => {
       stopped = true
       unwatch()

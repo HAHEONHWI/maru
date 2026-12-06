@@ -31,6 +31,7 @@ async function setup(features: readonly string[] | null = null) {
   const workers = createServerWorkers({
     call: (method, params) => client.call(method, params),
     connected: () => connected,
+    roster: () => client.roster(),
     serverUrl: () => server.url,
     newId: () => `key-${String(++ids)}`,
   })
@@ -630,5 +631,87 @@ describe('Workers from Maru Server', () => {
     )
     h.api.terminalDetach?.(opened.sessionId)
     expect(h.server.terminalOpens).toEqual([{ workerId: 'exec:exec-1', mode: 'control' }])
+  })
+
+  it("watches every member's Workers in a team via worker.list { team } and tags team-started ones", async () => {
+    const h = await setup()
+    h.server.createBot('scout', 'Scout')
+    h.server.createTeam('team-launch', 'Launch', 'chief', ['chief', 'writer', 'scout'])
+    h.server.setWorker(
+      testWorker('team-lead', 'chief', { title: 'Team lead job', conversation: 'team-launch' }),
+    )
+    h.server.setWorker(testWorker('scout-job', 'scout', { title: 'Scout job' }))
+    await vi.waitFor(() =>
+      expect(h.client.roster().conversations.some((c) => c.id === 'team-launch')).toBe(true),
+    )
+
+    const snapshots: WorkersSnapshot[] = []
+    const stop = h.api.watch(
+      {
+        agentId: 'chief',
+        sessionKey: 'agent:chief:group-team-launch',
+        teamId: 'team-launch',
+        memberIds: ['chief', 'writer', 'scout'],
+      },
+      (snapshot) => snapshots.push(snapshot),
+    )
+    cleanups.push(stop)
+
+    await vi.waitFor(() =>
+      expect(
+        snapshots
+          .at(-1)
+          ?.workers.map((row) => row.id)
+          .sort(),
+      ).toEqual(['fix', 'outline', 'scout-job', 'team-lead']),
+    )
+    expect(h.lists().map((request) => request.params)).toEqual([{ team: 'team-launch' }])
+    expect(snapshots.at(-1)?.teamId).toBe('team-launch')
+    expect(snapshots.at(-1)?.workers.find((row) => row.id === 'team-lead')?.teamId).toBe(
+      'team-launch',
+    )
+    expect(snapshots.at(-1)?.workers.find((row) => row.id === 'scout-job')?.teamId).toBeUndefined()
+
+    h.server.setWorker(testWorker('writer-new', 'writer', { title: 'New writer job' }))
+    await vi.waitFor(() =>
+      expect(snapshots.at(-1)?.workers.some((row) => row.id === 'writer-new')).toBe(true),
+    )
+
+    await expect(h.api.dismiss({ agentId: 'chief', workerId: 'outline' })).resolves.toEqual({
+      ok: false,
+      error: 'This Worker is not listed for this bot.',
+    })
+    await expect(h.api.dismiss({ agentId: 'writer', workerId: 'outline' })).resolves.toEqual({
+      ok: true,
+    })
+  })
+
+  it('falls back to per-member worker.list when the team is not on the server', async () => {
+    const h = await setup()
+    const snapshots: WorkersSnapshot[] = []
+    const stop = h.api.watch(
+      {
+        agentId: 'chief',
+        sessionKey: 'agent:chief:group-local',
+        teamId: 'local-only',
+        memberIds: ['chief', 'writer'],
+      },
+      (snapshot) => snapshots.push(snapshot),
+    )
+    cleanups.push(stop)
+
+    await vi.waitFor(() =>
+      expect(
+        snapshots
+          .at(-1)
+          ?.workers.map((row) => row.id)
+          .sort(),
+      ).toEqual(['fix', 'outline']),
+    )
+    expect(h.lists().map((request) => request.params)).toEqual([
+      { team: 'local-only' },
+      { bot: 'chief' },
+      { bot: 'writer' },
+    ])
   })
 })

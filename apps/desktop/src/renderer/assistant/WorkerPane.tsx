@@ -13,6 +13,7 @@ import type { RunControl, SessionKey } from '../../shared/runs'
 import { requestRunControl } from '../runs/controlRequests'
 import { SessionTerminal } from '../runs/SessionTerminal'
 import { useRuns } from '../runs/useRuns'
+import { AgentAvatar } from './Avatar'
 import { botComputerStore } from './botComputerModel'
 import { Composer } from './Composer'
 import { useAssistant, useAssistantState, useNow, usePortalContainer } from './context'
@@ -41,6 +42,7 @@ import {
   workerSessionKey,
   workerSections,
   workerStatusLabel,
+  type TeamWorkerScope,
   type WorkerSections,
 } from './workerView'
 import './workers.css'
@@ -159,6 +161,7 @@ function SwitchAccountMenu({
 function WorkerMenu({
   worker,
   agentId,
+  teamId,
   runKey,
   stopButton,
   onStop,
@@ -167,6 +170,7 @@ function WorkerMenu({
 }: {
   worker: WorkerView
   agentId: string
+  teamId?: string
   runKey: SessionKey | null
   stopButton: WorkerStopButton
   onStop(): void
@@ -266,7 +270,12 @@ function WorkerMenu({
           <DropdownMenu.Item
             className="menu-item"
             onSelect={() =>
-              botComputerStore.open(agentId, 'takeover', { kind: 'worker', workerId: worker.id })
+              botComputerStore.open(
+                agentId,
+                'takeover',
+                { kind: 'worker', workerId: worker.id },
+                teamId,
+              )
             }
           >
             <Icon name="maximize" />
@@ -422,18 +431,62 @@ function SessionTranscript({
   return <p className="worker-pane-empty">{t('common.loading')}</p>
 }
 
-function AttachedWorkerDetail({ worker, agentId }: { worker: WorkerView; agentId: string }) {
+function AttachedWorkerDetail({
+  worker,
+  agentId,
+  listAgentId,
+  teamId,
+  ownerName,
+}: {
+  worker: WorkerView
+  agentId: string
+  listAgentId: string
+  teamId?: string
+  ownerName?: string | null
+}) {
   const { listing } = useRuns()
   return (
-    <WorkerDetailView worker={worker} agentId={agentId} runKey={workerRunKey(listing, worker.id)} />
+    <WorkerDetailView
+      worker={worker}
+      agentId={agentId}
+      listAgentId={listAgentId}
+      teamId={teamId}
+      ownerName={ownerName}
+      runKey={workerRunKey(listing, worker.id)}
+    />
   )
 }
 
-function WorkerDetail({ worker, agentId }: { worker: WorkerView; agentId: string }) {
+function WorkerDetail({
+  worker,
+  agentId,
+  listAgentId,
+  teamId,
+  ownerName,
+}: {
+  worker: WorkerView
+  agentId: string
+  listAgentId: string
+  teamId?: string
+  ownerName?: string | null
+}) {
   return worker.attach && !worker.serverTerminal ? (
-    <AttachedWorkerDetail worker={worker} agentId={agentId} />
+    <AttachedWorkerDetail
+      worker={worker}
+      agentId={agentId}
+      listAgentId={listAgentId}
+      teamId={teamId}
+      ownerName={ownerName}
+    />
   ) : (
-    <WorkerDetailView worker={worker} agentId={agentId} runKey={null} />
+    <WorkerDetailView
+      worker={worker}
+      agentId={agentId}
+      listAgentId={listAgentId}
+      teamId={teamId}
+      ownerName={ownerName}
+      runKey={null}
+    />
   )
 }
 
@@ -507,10 +560,16 @@ function CodexSignIn({ worker, agentId }: { worker: WorkerView; agentId: string 
 function WorkerDetailView({
   worker,
   agentId,
+  listAgentId,
+  teamId,
+  ownerName,
   runKey,
 }: {
   worker: WorkerView
   agentId: string
+  listAgentId: string
+  teamId?: string
+  ownerName?: string | null
   runKey: SessionKey | null
 }) {
   const t = useT()
@@ -553,19 +612,25 @@ function WorkerDetailView({
           icon="chevronLeft"
           iconSize={16}
           size="sm"
-          onClick={() => botComputerStore.open(agentId, 'preview', { kind: 'workers' })}
+          onClick={() => botComputerStore.open(listAgentId, 'preview', { kind: 'workers' }, teamId)}
         />
-        <WorkerDot worker={worker} />
+        {ownerName ? (
+          <AgentAvatar id={agentId} name={ownerName} size="xs" />
+        ) : (
+          <WorkerDot worker={worker} />
+        )}
         <h2 className="worker-pane-name">{worker.title}</h2>
         {hasAttach ? (
           <ViewToggle view={view} terminal={terminal} hintId={terminal ? undefined : hintId} />
         ) : null}
         <span className="worker-pane-state">
+          {ownerName ? `${ownerName} · ` : ''}
           {workerStatusLabel(worker)} · {workerEngineLabel(worker)}
         </span>
         <WorkerMenu
           worker={worker}
           agentId={agentId}
+          teamId={teamId}
           runKey={runKey}
           stopButton={stopButton}
           onStop={stop}
@@ -639,11 +704,43 @@ function WorkerDetailView({
 
 const RECENT_SUBAGENTS = 6
 
-function RecentSubagents({ agentId }: { agentId: string }) {
+export type TeamWorkersContext = {
+  readonly id: string
+  readonly name: string
+  readonly memberIds: readonly string[]
+  readonly memberNames: Readonly<Record<string, string>>
+  readonly sessionKeys: ReadonlySet<string>
+}
+
+function RecentSubagents({
+  agentId,
+  memberIds,
+}: {
+  agentId: string
+  memberIds?: readonly string[]
+}) {
   const t = useT()
   const state = useAssistantState()
   const now = useNow(true, 60_000)
-  const subagents = selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
+  const subagents = useMemo(() => {
+    if (!memberIds || memberIds.length === 0) {
+      return selectRecentSubagents(state, agentId).slice(0, RECENT_SUBAGENTS)
+    }
+    const seen = new Set<string>()
+    return memberIds
+      .flatMap((id) => selectRecentSubagents(state, id))
+      .filter((subagent) => {
+        if (seen.has(subagent.sessionKey)) return false
+        seen.add(subagent.sessionKey)
+        return true
+      })
+      .sort(
+        (a, b) =>
+          Number(b.state === 'running') - Number(a.state === 'running') ||
+          b.startedAt - a.startedAt,
+      )
+      .slice(0, RECENT_SUBAGENTS)
+  }, [state, agentId, memberIds])
   if (subagents.length === 0) return null
   return (
     <section className="worker-pane-subagents" aria-label={t('work.pane.subagents')}>
@@ -665,48 +762,161 @@ const SECTION_LABELS: Record<keyof WorkerSections, MessageKey> = {
 
 function WorkerSectionList({
   agentId,
-  workers,
+  team,
+  sections,
 }: {
   agentId: string
-  workers: readonly WorkerView[]
+  team?: TeamWorkersContext | null
+  sections: WorkerSections
 }) {
   const t = useT()
-  const now = useNow(true, 60_000)
-  const sections = workerSections(workers, now)
   const shown = (['running', 'finished'] as const).filter((key) => sections[key].length > 0)
   if (shown.length === 0) {
-    return <p className="worker-pane-empty">{t('work.pane.empty')}</p>
+    return (
+      <p className="worker-pane-empty">{t(team ? 'work.pane.emptyTeam' : 'work.pane.empty')}</p>
+    )
   }
   return shown.map((key) => (
     <section key={key} className="worker-section" aria-labelledby={`worker-section-${key}`}>
       <h3 id={`worker-section-${key}`} className="worker-section-title">
         {t(SECTION_TITLES[key])}
       </h3>
-      <WorkerList agentId={agentId} workers={sections[key]} label={t(SECTION_LABELS[key])} />
+      <WorkerList
+        agentId={agentId}
+        teamId={team?.id}
+        showOwner={Boolean(team)}
+        memberNames={team?.memberNames}
+        workers={sections[key]}
+        label={t(SECTION_LABELS[key])}
+      />
     </section>
   ))
+}
+
+function MemberFilterChips({
+  team,
+  counts,
+  total,
+  selected,
+  onSelect,
+}: {
+  team: TeamWorkersContext
+  counts: ReadonlyMap<string, number>
+  total: number
+  selected: string | null
+  onSelect(memberId: string | null): void
+}) {
+  const t = useT()
+  const activeMembers = team.memberIds.filter((id) => (counts.get(id) ?? 0) > 0)
+  if (activeMembers.length < 2) return null
+  return (
+    <div className="worker-member-filters" role="group" aria-label={t('work.pane.filterByMember')}>
+      <button
+        type="button"
+        className="worker-member-chip"
+        aria-pressed={selected === null}
+        onClick={() => onSelect(null)}
+      >
+        <span>{t('work.pane.filterAll')}</span>
+        <span className="worker-member-chip-count">{total}</span>
+      </button>
+      {activeMembers.map((memberId) => {
+        const name = team.memberNames[memberId] ?? memberId
+        const count = counts.get(memberId) ?? 0
+        const pressed = selected === memberId
+        return (
+          <button
+            key={memberId}
+            type="button"
+            className="worker-member-chip"
+            aria-pressed={pressed}
+            onClick={() => onSelect(pressed ? null : memberId)}
+          >
+            <AgentAvatar id={memberId} name={name} size="xs" />
+            <span className="worker-member-chip-name">{name}</span>
+            <span className="worker-member-chip-count">{count}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
 }
 
 export function WorkerPane({
   agentId,
   workers,
   workerId,
+  team,
 }: {
   agentId: string
   workers: readonly WorkerView[]
   workerId: string | null
+  team?: TeamWorkersContext | null
 }) {
   const t = useT()
   const { workers: api } = useAssistant()
   const state = useAssistantState()
+  const now = useNow(true, 60_000)
   const [starting, setStarting] = useState(false)
-  const agentName =
-    selectAgents(state).find((candidate) => candidate.id === agentId)?.name ?? agentId
+  const [memberFilter, setMemberFilter] = useState<string | null>(null)
+  const activeFilter =
+    team && memberFilter && team.memberIds.includes(memberFilter) ? memberFilter : null
+  const teamScope = useMemo<TeamWorkerScope | null>(
+    () => (team ? { teamId: team.id, sessionKeys: team.sessionKeys } : null),
+    [team],
+  )
+  const allSections = useMemo(
+    () => workerSections(workers, now, teamScope),
+    [workers, now, teamScope],
+  )
+  const memberCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    if (!team) return counts
+    for (const row of [...allSections.running, ...allSections.finished]) {
+      const owner = row.agentId ?? agentId
+      counts.set(owner, (counts.get(owner) ?? 0) + 1)
+    }
+    return counts
+  }, [team, allSections, agentId])
+  const visibleSections = useMemo<WorkerSections>(() => {
+    if (!activeFilter) return allSections
+    return {
+      running: allSections.running.filter((row) => (row.agentId ?? agentId) === activeFilter),
+      finished: allSections.finished.filter((row) => (row.agentId ?? agentId) === activeFilter),
+    }
+  }, [allSections, activeFilter, agentId])
+  const totalVisible = allSections.running.length + allSections.finished.length
+  const startAgentId = activeFilter ?? agentId
+  const startAgentName =
+    team?.memberNames[startAgentId] ??
+    selectAgents(state).find((candidate) => candidate.id === startAgentId)?.name ??
+    startAgentId
+  const startMembers = useMemo(
+    () =>
+      team
+        ? team.memberIds.map((id) => ({
+            id,
+            name: team.memberNames[id] ?? id,
+          }))
+        : undefined,
+    [team],
+  )
   const worker = workers.find((candidate) => candidate.id === workerId)
+  const ownerId = worker?.agentId ?? agentId
   return (
-    <aside className="worker-pane" aria-label={t('work.workers')}>
+    <aside
+      className="worker-pane"
+      aria-label={team ? t('work.team.workers', { team: team.name }) : t('work.workers')}
+    >
       {worker ? (
-        <WorkerDetail key={worker.id} worker={worker} agentId={agentId} />
+        <WorkerDetail
+          key={worker.id}
+          worker={worker}
+          agentId={ownerId}
+          listAgentId={agentId}
+          teamId={team?.id}
+          ownerName={team ? (team.memberNames[ownerId] ?? ownerId) : null}
+        />
       ) : (
         <>
           <header className="worker-pane-bar">
@@ -723,13 +933,24 @@ export function WorkerPane({
             <CloseButton />
           </header>
           <div className="worker-pane-scroll">
-            <WorkerSectionList agentId={agentId} workers={workers} />
-            <RecentSubagents agentId={agentId} />
+            {team ? (
+              <MemberFilterChips
+                team={team}
+                counts={memberCounts}
+                total={totalVisible}
+                selected={activeFilter}
+                onSelect={setMemberFilter}
+              />
+            ) : null}
+            <WorkerSectionList agentId={agentId} team={team} sections={visibleSections} />
+            <RecentSubagents agentId={agentId} memberIds={team?.memberIds} />
           </div>
           {api?.start ? (
             <StartWorkerDialog
-              agentId={agentId}
-              agentName={agentName}
+              agentId={startAgentId}
+              agentName={startAgentName}
+              teamId={team?.id}
+              members={startMembers}
               open={starting}
               onOpenChange={setStarting}
             />

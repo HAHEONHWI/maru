@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import type { WorkerEngineOption, WorkerStartOptions } from '../../shared/jobs'
+import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
 import { botComputerStore } from './botComputerModel'
 import { Icon } from './icons'
@@ -19,15 +20,24 @@ type LoadState =
   | { kind: 'failed'; error: string }
   | { kind: 'ready'; options: WorkerStartOptions }
 
+export type StartWorkerMember = {
+  readonly id: string
+  readonly name: string
+}
+
 function StartWorkerForm({
   agentId,
   agentName,
+  teamId,
+  members,
   busy,
   onBusyChange,
   onClose,
 }: {
   agentId: string
   agentName: string
+  teamId?: string
+  members?: readonly StartWorkerMember[]
   busy: boolean
   onBusyChange(busy: boolean): void
   onClose(): void
@@ -35,6 +45,7 @@ function StartWorkerForm({
   const t = useT()
   const { workers: api } = useAssistant()
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' })
+  const [selectedBot, setSelectedBot] = useState(agentId)
   const [prompt, setPrompt] = useState('')
   const [title, setTitle] = useState('')
   const [device, setDevice] = useState('')
@@ -44,6 +55,7 @@ function StartWorkerForm({
   const [error, setError] = useState<string | null>(null)
   const accountFeature = useServerFeature('worker.switch')
   const ids = {
+    bot: useId(),
     account: useId(),
     prompt: useId(),
     title: useId(),
@@ -51,6 +63,10 @@ function StartWorkerForm({
     engine: useId(),
     folder: useId(),
   }
+  const hasMembers = Boolean(members && members.length > 1)
+  const ownerId =
+    hasMembers && members?.some((member) => member.id === selectedBot) ? selectedBot : agentId
+  const ownerName = members?.find((member) => member.id === ownerId)?.name ?? agentName
 
   useEffect(() => {
     if (!api?.startOptions) return
@@ -110,7 +126,7 @@ function StartWorkerForm({
     onBusyChange(true)
     setError(null)
     const result = await api.start({
-      agentId,
+      agentId: ownerId,
       prompt: prompt.trim(),
       engine: selectedEngine,
       ...(title.trim() ? { title: title.trim() } : {}),
@@ -124,7 +140,12 @@ function StartWorkerForm({
       return
     }
     onClose()
-    botComputerStore.open(agentId, 'preview', { kind: 'worker', workerId: result.worker.id })
+    botComputerStore.open(
+      ownerId,
+      'preview',
+      { kind: 'worker', workerId: result.worker.id },
+      teamId,
+    )
   }
 
   return (
@@ -132,7 +153,7 @@ function StartWorkerForm({
       <header className="worker-start-header">
         <div className="worker-start-heading">
           <Dialog.Title className="worker-start-title">{t('work.newWorker')}</Dialog.Title>
-          <p className="worker-start-owner">{t('work.start.runsUnder', { name: agentName })}</p>
+          <p className="worker-start-owner">{t('work.start.runsUnder', { name: ownerName })}</p>
         </div>
         <Dialog.Close asChild>
           <IconButton label={t('common.close')} icon="close" iconSize={16} disabled={busy} />
@@ -149,6 +170,34 @@ function StartWorkerForm({
         </p>
       ) : (
         <form className="worker-start-form" onSubmit={(event) => void submit(event)}>
+          {hasMembers && members ? (
+            <div className="worker-start-field">
+              <span id={ids.bot} className="worker-start-label">
+                {t('work.start.bot')}
+              </span>
+              <RadioGroup.Root
+                className="worker-choice-group"
+                aria-labelledby={ids.bot}
+                value={ownerId}
+                onValueChange={setSelectedBot}
+              >
+                {members.map((member) => (
+                  <RadioGroup.Item
+                    key={member.id}
+                    value={member.id}
+                    className="worker-choice"
+                    disabled={busy}
+                  >
+                    <span className="worker-choice-main">
+                      <AgentAvatar id={member.id} name={member.name} size="xs" />
+                      <span className="worker-choice-label">{member.name}</span>
+                    </span>
+                  </RadioGroup.Item>
+                ))}
+              </RadioGroup.Root>
+            </div>
+          ) : null}
+
           <div className="worker-start-field">
             <label htmlFor={ids.prompt} className="worker-start-label">
               {t('work.start.prompt')}
@@ -338,11 +387,15 @@ function StartWorkerForm({
 export function StartWorkerDialog({
   agentId,
   agentName,
+  teamId,
+  members,
   open,
   onOpenChange,
 }: {
   agentId: string
   agentName: string
+  teamId?: string
+  members?: readonly StartWorkerMember[]
   open: boolean
   onOpenChange(open: boolean): void
 }) {
@@ -358,6 +411,8 @@ export function StartWorkerDialog({
               <StartWorkerForm
                 agentId={agentId}
                 agentName={agentName}
+                teamId={teamId}
+                members={members}
                 busy={busy}
                 onBusyChange={setBusy}
                 onClose={() => onOpenChange(false)}

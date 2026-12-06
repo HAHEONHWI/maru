@@ -176,6 +176,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       serverBot: query.get('fakeServer') === '1',
       demo,
       empty: query.get('fakeChoiceAfterMessage') === '1',
+      teamWorkers: query.get('fakeTeamWorkers') === '1',
     }),
     subscriptions: createFakeSubscriptions({
       set: fakeSubscriptionSetOf(demo ? 'demo' : query.get('fakeSubscriptions')),

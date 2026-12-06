@@ -203,53 +203,173 @@ const defaultStartOptions: WorkerStartOptions = {
   defaultFolder: '~/work',
 }
 
+const teamWorkersFixture: readonly WorkerView[] = [
+  {
+    version: 1,
+    id: 'team-wrk-chief',
+    title: 'Audit layout contrast across themes',
+    kind: 'local-agent',
+    where: { kind: 'node', label: 'Home server' },
+    status: 'running',
+    startedAt: new Date(Date.now() - 180_000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    progress: 'Checking WCAG 4.5:1 tokens',
+    instruction: 'Verify contrast for light and dark tokens in DESIGN.md.',
+    engine: 'claude',
+    model: 'Opus 5.5',
+    teamId: 'design-review',
+    agentId: 'chief',
+    source: 'record',
+    stale: false,
+    capabilities: ['steer', 'stop', 'rerun'],
+    seen: true,
+    stopRequested: false,
+  },
+  {
+    version: 1,
+    id: 'team-wrk-research',
+    title: 'Compare reference panel spacing',
+    kind: 'local-agent',
+    where: { kind: 'node', label: 'GPU box' },
+    status: 'running',
+    startedAt: new Date(Date.now() - 90_000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    progress: 'Reading workers.css spacing rules',
+    instruction: 'Compare worker dock and pane padding against DESIGN.md.',
+    engine: 'codex',
+    teamId: 'design-review',
+    agentId: 'research',
+    source: 'record',
+    stale: false,
+    capabilities: ['steer', 'stop', 'rerun'],
+    seen: true,
+    stopRequested: false,
+  },
+  {
+    version: 1,
+    id: 'team-wrk-writing',
+    title: 'Draft Korean copy for filters',
+    kind: 'local-agent',
+    where: { kind: 'node', label: 'Home server' },
+    status: 'running',
+    startedAt: new Date(Date.now() - 40_000).toISOString(),
+    updatedAt: new Date().toISOString(),
+    progress: 'Editing work.ts glossary entries',
+    instruction: 'Update Korean copy for team Workers filters.',
+    engine: 'grok',
+    agentId: 'writing',
+    source: 'record',
+    stale: false,
+    capabilities: ['steer', 'stop'],
+    seen: true,
+    stopRequested: false,
+  },
+  {
+    version: 1,
+    id: 'team-wrk-research-done',
+    title: 'Benchmark theme transition frames',
+    kind: 'local-agent',
+    where: { kind: 'node', label: 'Home server' },
+    status: 'done',
+    startedAt: new Date(Date.now() - 900_000).toISOString(),
+    updatedAt: new Date(Date.now() - 240_000).toISOString(),
+    progress: '60 fps steady in both themes',
+    instruction: 'Measure light/dark switch frame times.',
+    engine: 'claude',
+    teamId: 'design-review',
+    agentId: 'research',
+    source: 'record',
+    stale: false,
+    capabilities: ['rerun'],
+    seen: false,
+    stopRequested: false,
+  },
+]
+
 export function createFakeJobs(
-  options: { serverBot?: boolean; demo?: boolean; empty?: boolean } = {},
+  options: { serverBot?: boolean; demo?: boolean; empty?: boolean; teamWorkers?: boolean } = {},
 ): WorkersApi {
-  const byAgent = options.serverBot === true || options.demo === true
+  const byAgent =
+    options.serverBot === true || options.demo === true || options.teamWorkers === true
   let rows: WorkerView[] = options.empty
     ? []
-    : options.demo
-      ? [...demoWorkers]
-      : options.serverBot
-        ? [...serverWorkers]
-        : [sampleWorker]
+    : options.teamWorkers
+      ? [...teamWorkersFixture]
+      : options.demo
+        ? [...demoWorkers]
+        : options.serverBot
+          ? [...serverWorkers]
+          : [sampleWorker]
   let seq = 0
   const listeners = new Map<
     (next: WorkersSnapshot) => void,
-    { agentId: string; sessionKey: string | null }
+    {
+      agentId: string
+      sessionKey: string | null
+      teamId: string | null
+      memberIds: readonly string[] | null
+    }
   >()
   const terminalDataListeners = new Map<string, Set<(data: string) => void>>()
   const terminalStatusListeners = new Map<string, Set<(status: WorkerTerminalStatus) => void>>()
 
-  const snapshotFor = (agentId: string, sessionKey: string | null): WorkersSnapshot => ({
-    agentId,
-    sessionKey,
+  const snapshotFor = (target: {
+    agentId: string
+    sessionKey: string | null
+    teamId: string | null
+    memberIds: readonly string[] | null
+  }): WorkersSnapshot => ({
+    agentId: target.agentId,
+    sessionKey: target.sessionKey,
+    ...(target.teamId ? { teamId: target.teamId } : {}),
     fetchedAt: Date.now(),
     gaps: [],
-    workers: byAgent ? rows.filter((worker) => worker.agentId === agentId) : rows,
+    workers: byAgent
+      ? target.teamId && target.memberIds
+        ? rows.filter(
+            (worker) =>
+              worker.agentId !== undefined && (target.memberIds?.includes(worker.agentId) ?? false),
+          )
+        : rows.filter((worker) => worker.agentId === target.agentId)
+      : rows,
   })
 
   const pushAll = () => {
     for (const [listener, target] of listeners) {
-      listener(snapshotFor(target.agentId, target.sessionKey))
+      listener(snapshotFor(target))
     }
   }
 
   return {
-    list: async (input) => snapshotFor(input.agentId, input.sessionKey ?? null),
+    list: async (input) =>
+      snapshotFor({
+        agentId: input.agentId,
+        sessionKey: input.sessionKey ?? null,
+        teamId: input.teamId ?? null,
+        memberIds: input.memberIds ?? null,
+      }),
     watch: (input, callback) => {
-      const target = { agentId: input.agentId, sessionKey: input.sessionKey ?? null }
+      const target = {
+        agentId: input.agentId,
+        sessionKey: input.sessionKey ?? null,
+        teamId: input.teamId ?? null,
+        memberIds: input.memberIds ?? null,
+      }
       listeners.set(callback, target)
-      callback(snapshotFor(target.agentId, target.sessionKey))
+      callback(snapshotFor(target))
       return () => {
         listeners.delete(callback)
       }
     },
     dismiss: async (input) => {
-      rows = options.serverBot
-        ? rows.map((worker) => (worker.id === input.workerId ? { ...worker, seen: true } : worker))
-        : rows.filter((worker) => worker.id !== input.workerId)
+      rows =
+        options.serverBot || options.teamWorkers
+          ? rows.map((worker) =>
+              worker.id === input.workerId && worker.agentId === input.agentId
+                ? { ...worker, seen: true }
+                : worker,
+            )
+          : rows.filter((worker) => worker.id !== input.workerId)
       pushAll()
       return { ok: true }
     },

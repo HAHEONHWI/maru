@@ -54,13 +54,48 @@ export function workerKindLabel(kind: WorkerView['kind']): string {
 }
 
 export const FINISHED_WORKER_TTL_MS = 3 * 24 * 60 * 60 * 1000
+export const TEAM_FINISHED_WORKER_TTL_MS = 24 * 60 * 60 * 1000
+
+export type TeamWorkerScope = {
+  readonly teamId: string
+  readonly sessionKeys: ReadonlySet<string>
+}
+
+export function isTeamStartedWorker(worker: WorkerView, scope: TeamWorkerScope): boolean {
+  if (worker.teamId === scope.teamId || worker.conversationId === scope.teamId) return true
+  return worker.parentSessionKey !== undefined && scope.sessionKeys.has(worker.parentSessionKey)
+}
+
+function compareTeamWorkers(scope: TeamWorkerScope): (a: WorkerView, b: WorkerView) => number {
+  return (a, b) =>
+    Number(isTeamStartedWorker(b, scope)) - Number(isTeamStartedWorker(a, scope)) ||
+    Date.parse(b.startedAt) - Date.parse(a.startedAt) ||
+    a.id.localeCompare(b.id)
+}
 
 export type WorkerSections = {
   readonly running: readonly WorkerView[]
   readonly finished: readonly WorkerView[]
 }
 
-export function workerSections(workers: readonly WorkerView[], now: number): WorkerSections {
+export function workerSections(
+  workers: readonly WorkerView[],
+  now: number,
+  teamScope?: TeamWorkerScope | null,
+): WorkerSections {
+  if (teamScope) {
+    const order = compareTeamWorkers(teamScope)
+    return {
+      running: workers.filter(isLiveWorker).sort(order),
+      finished: workers
+        .filter(
+          (worker) =>
+            !isLiveWorker(worker) &&
+            now - Date.parse(worker.updatedAt) <= TEAM_FINISHED_WORKER_TTL_MS,
+        )
+        .sort(order),
+    }
+  }
   const newest = (a: WorkerView, b: WorkerView) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)
   return {
     running: workers.filter(isLiveWorker).sort(newest),
@@ -98,8 +133,20 @@ export function workerDock(
   workers: readonly WorkerView[],
   now: number,
   seen: ReadonlySet<string>,
+  teamScope?: TeamWorkerScope | null,
 ): WorkerDock {
   const shown = chatWorkers(workers)
+  if (teamScope) {
+    const order = compareTeamWorkers(teamScope)
+    const running = shown.filter(isLiveWorker).sort(order)
+    const unseen = (worker: WorkerView) =>
+      now - Date.parse(worker.updatedAt) <= TEAM_FINISHED_WORKER_TTL_MS &&
+      (worker.seen === undefined ? !seen.has(workerEndKey(worker)) : !worker.seen)
+    const finished = shown.filter((worker) => !isLiveWorker(worker) && unseen(worker)).sort(order)
+    if (running.length > 0) return { kind: 'live', running, finished }
+    if (finished.length > 0) return { kind: 'finished', finished }
+    return { kind: 'hidden' }
+  }
   const running = shown.filter(isLiveWorker).reverse()
   const unseen = (worker: WorkerView) =>
     worker.seen === undefined
@@ -230,11 +277,21 @@ export function placeWorkerStarts(
   items: readonly ThreadItem[],
   workers: readonly WorkerView[],
   sessionKey: string | null,
+  teamScope?: TeamWorkerScope | null,
 ): ThreadItem[] {
   const added = new Map<number, RunStep[]>()
   for (const worker of chatWorkers(workers)) {
     if (worker.kind === 'subagent') continue
-    if (worker.parentSessionKey && worker.parentSessionKey !== sessionKey) continue
+    if (teamScope) {
+      if (
+        (worker.parentSessionKey || worker.conversationId || worker.teamId) &&
+        !isTeamStartedWorker(worker, teamScope)
+      ) {
+        continue
+      }
+    } else if (worker.parentSessionKey && worker.parentSessionKey !== sessionKey) {
+      continue
+    }
     const startedAt = Date.parse(worker.startedAt)
     const at = items.findLastIndex((item) => {
       const work = itemWork(item)

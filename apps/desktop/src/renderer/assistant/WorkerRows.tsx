@@ -1,6 +1,7 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import { useState } from 'react'
 import type { WorkerView } from '../../shared/jobs'
+import { AgentAvatar } from './Avatar'
 import { botComputerStore, focusedWorkerId, useBotComputerStore } from './botComputerModel'
 import { useAssistantState, useNow } from './context'
 import { formatAgo, formatDuration } from './format'
@@ -59,12 +60,16 @@ function WorkerRow({
   now,
   time,
   selected,
+  showOwner,
+  ownerName,
   onSelect,
 }: {
   worker: WorkerView
   now: number
   time: RowTime
   selected: boolean
+  showOwner?: boolean
+  ownerName?: string
   onSelect(): void
 }) {
   const t = useT()
@@ -75,6 +80,8 @@ function WorkerRow({
       : formatAgo(Date.parse(worker.updatedAt), now)
   const live = isLiveWorker(worker)
   const line = workerActivityLine(worker) ?? (live ? null : workerStatusLabel(worker))
+  const ownerId = showOwner ? (worker.agentId ?? null) : null
+  const ownerLabel = ownerId ? (ownerName ?? ownerId) : null
   return (
     <li>
       <button
@@ -85,10 +92,28 @@ function WorkerRow({
         aria-current={selected || undefined}
         onClick={onSelect}
       >
-        <WorkerDot worker={worker} />
+        {ownerId && ownerLabel ? (
+          <AgentAvatar id={ownerId} name={ownerLabel} size="xs" />
+        ) : (
+          <WorkerDot worker={worker} />
+        )}
         <span className="worker-row-text">
           <span className="worker-row-title">{worker.title}</span>
-          {line ? <span className="worker-row-result">{line}</span> : null}
+          {ownerLabel ? (
+            <span className="worker-row-sub">
+              <span className="worker-row-owner">{ownerLabel}</span>
+              {line ? (
+                <>
+                  <span className="worker-row-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="worker-row-result">{line}</span>
+                </>
+              ) : null}
+            </span>
+          ) : line ? (
+            <span className="worker-row-result">{line}</span>
+          ) : null}
           <WorkerDeviceChip worker={worker} />
         </span>
         <span className="worker-row-meta">
@@ -104,42 +129,61 @@ function WorkerRow({
 
 export function WorkerList({
   agentId,
+  teamId,
+  showOwner,
+  memberNames,
   workers,
   label,
   time = 'ago',
 }: {
   agentId: string
+  teamId?: string
+  showOwner?: boolean
+  memberNames?: Readonly<Record<string, string>>
   workers: readonly WorkerView[]
   label: string
   time?: RowTime
 }) {
   const now = useNow(true, time === 'elapsed' ? 1000 : 30_000)
   const { view } = useBotComputerStore()
-  const selectedId = view?.agentId === agentId ? focusedWorkerId(view) : null
+  const matches = teamId ? view?.teamId === teamId : !view?.teamId && view?.agentId === agentId
+  const selectedId = matches ? focusedWorkerId(view) : null
   return (
     <ul className="worker-list" aria-label={label}>
-      {workers.map((worker) => (
-        <WorkerRow
-          key={worker.id}
-          worker={worker}
-          now={now}
-          time={time}
-          selected={worker.id === selectedId}
-          onSelect={() =>
-            botComputerStore.open(agentId, 'preview', { kind: 'worker', workerId: worker.id })
-          }
-        />
-      ))}
+      {workers.map((worker) => {
+        const ownerId = worker.agentId ?? agentId
+        return (
+          <WorkerRow
+            key={worker.id}
+            worker={worker}
+            now={now}
+            time={time}
+            selected={worker.id === selectedId}
+            showOwner={showOwner}
+            ownerName={memberNames?.[ownerId]}
+            onSelect={() =>
+              botComputerStore.open(
+                ownerId,
+                'preview',
+                { kind: 'worker', workerId: worker.id },
+                teamId,
+              )
+            }
+          />
+        )
+      })}
     </ul>
   )
 }
 
 function FinishedSummary({
   agentId,
+  teamId,
   count,
   onSeen,
 }: {
   agentId: string
+  teamId?: string
   count: number
   onSeen(): void
 }) {
@@ -151,7 +195,7 @@ function FinishedSummary({
         className="worker-dock-summary"
         onClick={() => {
           onSeen()
-          botComputerStore.open(agentId, 'preview', { kind: 'workers' })
+          botComputerStore.open(agentId, 'preview', { kind: 'workers' }, teamId)
         }}
       >
         <Icon name="subagents" size={14} />
@@ -164,10 +208,16 @@ function FinishedSummary({
 
 export function WorkerDock({
   agentId,
+  teamId,
+  showOwner,
+  memberNames,
   dock,
   onSeen,
 }: {
   agentId: string
+  teamId?: string
+  showOwner?: boolean
+  memberNames?: Readonly<Record<string, string>>
   dock: WorkerDockState
   onSeen(): void
 }) {
@@ -177,7 +227,12 @@ export function WorkerDock({
   if (dock.kind === 'finished') {
     return (
       <section className="worker-dock" data-state="finished" aria-label={t('work.dock.inChat')}>
-        <FinishedSummary agentId={agentId} count={dock.finished.length} onSeen={onSeen} />
+        <FinishedSummary
+          agentId={agentId}
+          teamId={teamId}
+          count={dock.finished.length}
+          onSeen={onSeen}
+        />
       </section>
     )
   }
@@ -195,6 +250,9 @@ export function WorkerDock({
         <Collapsible.Content>
           <WorkerList
             agentId={agentId}
+            teamId={teamId}
+            showOwner={showOwner}
+            memberNames={memberNames}
             workers={dock.running}
             label={t('work.workers')}
             time="elapsed"
@@ -202,7 +260,12 @@ export function WorkerDock({
         </Collapsible.Content>
         {dock.finished.length > 0 && (
           <div className="worker-dock-finished">
-            <FinishedSummary agentId={agentId} count={dock.finished.length} onSeen={onSeen} />
+            <FinishedSummary
+              agentId={agentId}
+              teamId={teamId}
+              count={dock.finished.length}
+              onSeen={onSeen}
+            />
           </div>
         )}
       </section>

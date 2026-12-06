@@ -85,7 +85,7 @@ export function BotComputerStatus({ agent }: { agent: Agent }) {
     isComputerActive(agent, Object.values(state.runs), workers[agent.id] ?? []),
   )
   if (!active) return null
-  const open = view?.agentId === agent.id
+  const open = !view?.teamId && view?.agentId === agent.id
   return (
     <IconButton
       label={open ? t('work.computer.hide') : t('work.computer.showPreview')}

@@ -17,7 +17,7 @@ type Status = (typeof STATUSES)[number];
 type Finish = (typeof FINISH)[number];
 
 export type WorkerArgs =
-  | { readonly action: "ls"; readonly bot?: string; readonly finishedBefore?: string }
+  | { readonly action: "ls"; readonly bot?: string; readonly team?: string; readonly finishedBefore?: string }
   | {
       readonly action: "start";
       readonly id?: string;
@@ -53,7 +53,7 @@ export type WorkerArgs =
   | { readonly action: "dismiss"; readonly id: string }
   | { readonly action: "switch"; readonly id: string; readonly account: string };
 
-export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
+export const WORKER_USAGE = `  worker ls [--bot <id> | --team <id>] [--finished-before <iso>]
   worker start --title <title> --kind <kind> --prompt <text>
                                        [--id <id>] [--bot <id>] [--conversation <id>]
                                        [--engine <name>] [--model <id>] [--folder <path>] [--device <id or name>]
@@ -74,6 +74,7 @@ export const WORKER_USAGE = `  worker ls [--bot <id>] [--finished-before <iso>]
 
 type Bag = {
   bot?: string;
+  team?: string;
   conversation?: string;
   title?: string;
   prompt?: string;
@@ -121,6 +122,7 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
         "worker.list",
         {
           ...(args.bot === undefined ? {} : { bot: args.bot }),
+          ...(args.team === undefined ? {} : { team: args.team }),
           ...(args.finishedBefore === undefined ? {} : { finishedBefore: args.finishedBefore }),
         },
         undefined,
@@ -216,17 +218,25 @@ export async function runWorker(args: WorkerArgs, socketPath: string, options: R
 
 function parseLs(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0 || extra(bag, ["bot", "finishedBefore"])) throw new UsageError("worker ls takes only --bot and --finished-before");
+  if (bag.positionals.length > 0 || extra(bag, ["bot", "team", "finishedBefore"])) {
+    throw new UsageError("worker ls takes only --bot, --team, and --finished-before");
+  }
+  if (bag.bot !== undefined && bag.team !== undefined) {
+    throw new UsageError("worker ls takes --bot or --team, not both");
+  }
   return {
     action: "ls",
     ...(bag.bot === undefined ? {} : { bot: bag.bot }),
+    ...(bag.team === undefined ? {} : { team: bag.team }),
     ...(bag.finishedBefore === undefined ? {} : { finishedBefore: bag.finishedBefore }),
   };
 }
 
 function parseStart(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0) throw new UsageError("worker start takes no positional arguments");
+  if (bag.positionals.length > 0 || extra(bag, ["id", "title", "kind", "prompt", "bot", "conversation", "engine", "model", "folder", "device", "status", "url", "pr", "log", "adapter", "adapterArgs", "env", "account"])) {
+    throw new UsageError("worker start takes no positional arguments");
+  }
   if (bag.title === undefined || bag.kind === undefined || bag.prompt === undefined) {
     throw new UsageError("worker start needs --title, --kind, and --prompt");
   }
@@ -256,7 +266,7 @@ function parseStart(argv: readonly string[]): WorkerArgs {
 
 function parseUpdate(argv: readonly string[]): WorkerArgs {
   const bag = parseFlags(argv);
-  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.model !== undefined || bag.folder !== undefined || bag.device !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined || bag.env !== undefined || bag.account !== undefined) {
+  if (bag.positionals.length > 0 || bag.bot !== undefined || bag.team !== undefined || bag.conversation !== undefined || bag.prompt !== undefined || bag.kind !== undefined || bag.engine !== undefined || bag.model !== undefined || bag.folder !== undefined || bag.device !== undefined || bag.finishedBefore !== undefined || bag.adapter !== undefined || bag.adapterArgs !== undefined || bag.env !== undefined || bag.account !== undefined) {
     throw new UsageError("usage: maru worker update --id <id>");
   }
   if (bag.id === undefined) throw new UsageError("usage: maru worker update --id <id>");
@@ -307,6 +317,7 @@ function onlyId(argv: readonly string[], usage: string): string {
 function extra(bag: Bag, allowed: readonly (keyof Bag)[]): boolean {
   const keys: (keyof Bag)[] = [
     "bot",
+    "team",
     "conversation",
     "title",
     "prompt",
@@ -412,7 +423,7 @@ function parseFlags(argv: readonly string[]): Bag {
 }
 
 function flagValue(token: string): { flag: string; inline: string | null } | null {
-  const known = ["--bot", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--model", "--folder", "--device", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log", "--adapter", "--adapter-arg", "--env", "--account"];
+  const known = ["--bot", "--team", "--conversation", "--title", "--prompt", "--id", "--kind", "--engine", "--model", "--folder", "--device", "--status", "--progress", "--activity", "--finished-before", "--url", "--pr", "--log", "--adapter", "--adapter-arg", "--env", "--account"];
   for (const flag of known) {
     if (token === flag) return { flag, inline: null };
     const prefix = `${flag}=`;
@@ -439,6 +450,7 @@ function take(
 function assign(bag: Bag, flag: string, value: string): void {
   if (value.length === 0) throw new UsageError(`missing value for ${flag}`);
   if (flag === "--bot") bag.bot = single(bag.bot, flag, value);
+  else if (flag === "--team") bag.team = single(bag.team, flag, value);
   else if (flag === "--conversation") bag.conversation = single(bag.conversation, flag, value);
   else if (flag === "--title") bag.title = single(bag.title, flag, value);
   else if (flag === "--prompt") bag.prompt = single(bag.prompt, flag, value);
