@@ -26,6 +26,11 @@ const HOT_STATEMENTS: readonly { readonly file: string; readonly sql: string; re
     index: "messages_turn",
   },
   {
+    file: "memory/attach.ts",
+    sql: "SELECT id, text, data FROM messages WHERE turn_id = ? AND kind = 'user' ORDER BY seq DESC LIMIT 1",
+    index: "messages_turn",
+  },
+  {
     file: "loop/engine.ts",
     sql: "SELECT id, data FROM messages WHERE turn_id = ? AND kind = 'step'",
     index: "messages_turn",

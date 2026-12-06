@@ -232,6 +232,7 @@ function textChars(row: StoredMessage): number {
   const message = row.message;
   switch (message.kind) {
     case "user":
+      return message.text.length + (row.recall?.length ?? 0);
     case "assistant":
     case "event":
     case "card":

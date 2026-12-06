@@ -13,7 +13,7 @@ import { Hub } from "../protocol/hub.js";
 import type { ModelEvent, ModelRequest, Provider, ProviderAccount } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { updateSettings } from "../settings/settings.js";
-import { provisionBotFolder } from "./files.js";
+import { provisionBotFolder, readMemoryText, writeMemoryText } from "./files.js";
 import { draftSoul, parseProposals, proposeFromHistory } from "./soul-fast.js";
 import { readSoul, soulHistory, type SoulHost } from "./soul.js";
 
@@ -92,6 +92,47 @@ describe("SOUL proposals from compaction", () => {
     expect(sent).toContain("Person: Reports are too long");
     expect(sent).toContain("Bot: Understood");
     expect(sent).not.toContain("SECRET-MAIL-BODY");
+  });
+
+  it("stores memories from the same call, retires the item one replaces, and sends the related items", async () => {
+    const world = await seed({ fast: true, instructions: "Keep the books." });
+    const dataDir = world.soulHost.dataDir;
+    writeMemoryText(dataDir, world.botId, "facts.md", "- The invoice currency is euros (as of 2025-06-01)\n- The kettle is new\n");
+    world.answer = JSON.stringify({
+      proposals: [],
+      memories: [
+        { text: "The invoice currency is Swiss francs.", replaces: 1 },
+        { text: "Invoices go out on the 25th.", replaces: null },
+        { text: "Invoices go out on the 25th.", replaces: null },
+        { text: "The api_key: abc123 is for billing", replaces: null },
+      ],
+    });
+    const fold = history(world, [
+      { kind: "user", author: null, text: "From now on the invoice currency is Swiss francs, and invoices go out on the 25th." },
+      { kind: "assistant", author: world.botId, text: "Noted.", data: { post: "reply" } },
+    ]);
+    expect(await proposeFromHistory(world.host, world.botId, fold)).toBe(0);
+    expect(world.requests).toHaveLength(1);
+    const sent = world.requests[0]?.messages.map((message) => ("text" in message ? message.text : "")).join("") ?? "";
+    expect(sent).toContain("Current memory:\n1. The invoice currency is euros");
+    expect(sent).not.toContain("kettle");
+    expect(readMemoryText(dataDir, world.botId, "facts.md")).toBe(
+      "- The kettle is new\n- The invoice currency is Swiss francs. (as of 2026-01-02)\n- Invoices go out on the 25th. (as of 2026-01-02)\n",
+    );
+    expect(readMemoryText(dataDir, world.botId, "superseded.md")).toBe(
+      "- The invoice currency is euros (as of 2025-06-01) (superseded 2026-01-02: The invoice currency is Swiss francs.)\n",
+    );
+  });
+
+  it("stores nothing from a malformed answer and still does not fail", async () => {
+    const world = await seed({ fast: true, instructions: "Keep the books." });
+    const fold = history(world, [{ kind: "user", author: null, text: "The invoice currency is Swiss francs." }]);
+    for (const answer of ["not json", '{"memories":"x"}', '{"memories":[{"text":42},{"text":"  "},null]}']) {
+      world.answer = answer;
+      expect(await proposeFromHistory(world.host, world.botId, fold)).toBe(0);
+    }
+    expect(readMemoryText(world.soulHost.dataDir, world.botId, "facts.md")).toBe("");
+    expect(readMemoryText(world.soulHost.dataDir, world.botId, "superseded.md")).toBe("");
   });
 
   it("does not call Fast when the range has no message from the person", async () => {

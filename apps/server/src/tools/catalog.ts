@@ -69,11 +69,11 @@ export const MODEL_TOOLS: readonly ModelTool[] = [
   },
   {
     name: "history",
-    description: "Search this conversation, including messages left out of the recent summary.",
+    description: "Search your memory and your chats with this person, including messages left out of the summary.",
     parameters: {
       ...objectSchema,
       properties: {
-        query: { type: "string", description: "Words to find in this conversation." },
+        query: { type: "string", description: "Words to find." },
         limit: { type: "number", description: "Maximum matches, from 1 to 20. The default is 5." },
       },
       required: ["query"],

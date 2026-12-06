@@ -70,6 +70,7 @@ export interface StoredMessage {
   readonly message: Message;
   readonly output: readonly unknown[] | null;
   readonly step: StepData | null;
+  readonly recall?: string;
 }
 
 export interface NewMessage {
@@ -259,6 +260,8 @@ function toStored(row: Row): StoredMessage {
     return { message: protocol, output: null, step: stepData(data) };
   }
   const output = protocol.kind === "assistant" ? arrayOrNull(data["output"]) : null;
+  const recall = protocol.kind === "user" ? data["recall"] : undefined;
+  if (typeof recall === "string" && recall.length > 0) return { message: protocol, output, step: null, recall };
   return { message: protocol, output, step: null };
 }
 

@@ -732,7 +732,7 @@ async function perform(
       return runShell(action.command, folder, signal, env, turnId);
     case "history":
       if (isAborted(signal)) return stopped();
-      return searchHistory(env.db, historyConversation(env.db, conversationId), action.query, action.limit);
+      return searchHistory(env.db, historyConversation(env.db, conversationId), action.query, action.limit, env.dataDir);
     default:
       return unreachable(action);
   }
