@@ -373,7 +373,12 @@ export const STATES = [
   },
   { id: "memory-empty", scenario: "memory-empty", enter: ["memory", "Profile"], reveal: ".memory-settings-panel .settings-group:last-child" },
   { id: "memory-empty-episodic", scenario: "memory-empty", enter: ["memory", "Episodic"], reveal: ".memory-settings-panel .settings-group:last-child" },
-  { id: "memory-few-facts", scenario: "default", enter: ["memory", "Facts"], reveal: ".memory-settings-panel .settings-group:last-child" },
+  { id: "memory-few-facts", scenario: "default", enter: ["memory", "Facts"] },
+  { id: "memory-facts-item-edit", scenario: "default", enter: ["memory", "Facts:item-edit"], reveal: ".memory-item-edit-form" },
+  { id: "memory-superseded", scenario: "default", enter: ["memory", "Facts"], reveal: ".memory-superseded-group" },
+  { id: "memory-facts-over-budget", scenario: "memory-many", enter: ["memory", "Facts"], reveal: ".memory-facts-group" },
+  { id: "memory-empty-facts", scenario: "memory-empty", enter: ["memory", "Facts"] },
+  { id: "memory-korean-facts", scenario: "memory-korean", enter: ["memory", "Facts"], reveal: ".memory-superseded-group" },
   { id: "memory-few-view", scenario: "default", enter: ["memory", "Facts:view"] },
   { id: "memory-few-edit", scenario: "default", enter: ["memory", "Profile:edit"] },
   { id: "memory-few-delete", scenario: "default", enter: ["memory", "Facts:delete"] },
@@ -5023,12 +5028,26 @@ export async function enterState(action, arg, mac) {
         document.querySelector(".memory-settings-list"),
       `${type} list`,
     );
+    if (step === "item-edit") {
+      const row = await wait(() => list.querySelector("li.memory-fact-item"), "first memory item");
+      const edit = await wait(() => buttonIn(row, "Edit"), "item Edit button");
+      edit.click();
+      await wait(() => row.querySelector(".memory-item-edit-form textarea, .memory-item-edit-form input"), "item edit form");
+    }
     if (step === "view" || step === "edit" || step === "delete") {
-      const row = await wait(() => list.querySelector("li"), "first memory item");
-      const button = await wait(
-        () => buttonIn(row, step === "delete" ? "Delete" : "View"),
-        `${step} button`,
-      );
+      const row =
+        type === "Facts"
+          ? await wait(() => document.querySelector(".memory-facts-group .memory-settings-summary"), "Facts summary")
+          : await wait(() => list.querySelector("li"), "first memory item");
+      const label =
+        type === "Facts"
+          ? step === "delete"
+            ? "Delete all"
+            : "Edit file"
+          : step === "delete"
+            ? "Delete"
+            : "View";
+      const button = await wait(() => buttonIn(row, label), `${step} button`);
       button.click();
       const dialog = await wait(
         () => document.querySelector(".memory-editor-dialog, .memory-confirm-dialog"),
