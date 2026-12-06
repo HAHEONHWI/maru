@@ -15,6 +15,7 @@ import { runs } from './messages/runs'
 import { settings } from './messages/settings'
 import { sidebar } from './messages/sidebar'
 import { system } from './messages/system'
+import { websearch } from './messages/websearch'
 import { work } from './messages/work'
 import { workspace } from './messages/workspace'
 
@@ -37,6 +38,7 @@ export const CATALOGS = {
   approvals,
   workspace,
   runs,
+  websearch,
 } as const
 
 type Parts = (typeof CATALOGS)[keyof typeof CATALOGS]['en']

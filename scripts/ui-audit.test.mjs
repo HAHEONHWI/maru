@@ -98,6 +98,12 @@ test("every state has a unique id and a known scenario", () => {
     "composer-stop-tooltip",
     "launch-saved-tabs",
     "launch-saved-tabs-open",
+    "settings-web-search",
+    "settings-web-search-empty",
+    "settings-web-search-outdated",
+    "settings-web-search-refused",
+    "usage-web-search",
+    "chat-search-suggestions",
   ]) {
     assert.ok(ids.includes(id), id);
   }
@@ -183,6 +189,9 @@ test("every state has a unique id and a known scenario", () => {
         "quick-outdated",
         "quick-korean",
         "quick-running",
+        "web-search-empty",
+        "web-search-outdated",
+        "search-suggestions",
       ].includes(state.scenario),
       state.id,
     );

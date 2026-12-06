@@ -1,4 +1,10 @@
-import type { Attachment, HandoffMode, HandoffRoute, SoulEvent } from '@chaeyn/maru-protocol'
+import type {
+  Attachment,
+  HandoffMode,
+  HandoffRoute,
+  SoulEvent,
+  WebSearchSuggestions,
+} from '@chaeyn/maru-protocol'
 import type { BotTemplateView } from './bot-templates'
 import { t } from './i18n'
 import type {
@@ -197,6 +203,7 @@ export type RunStep = {
   input: string | null
   output: string | null
   narration?: string
+  suggestions?: WebSearchSuggestions
 }
 
 export type Run = {
@@ -260,6 +267,7 @@ export type ToolCall = {
   output: string | null
   narration?: string
   status?: StepStatus
+  suggestions?: WebSearchSuggestions
 }
 
 export type ReplyRef = { id: string; text: string; sender: string | null }

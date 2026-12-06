@@ -214,6 +214,7 @@ export function toMessage(
           input: bodies.input,
           output: bodies.output,
           ...(row.narration ? { narration: row.narration } : {}),
+          ...(row.suggestions ? { suggestions: row.suggestions } : {}),
           status: stepStatus(row.status),
         },
       }
@@ -332,6 +333,7 @@ function toStep(row: StepRow): RunStep {
     input: bodies.input,
     output: bodies.output,
     ...(row.narration ? { narration: row.narration } : {}),
+    ...(row.suggestions ? { suggestions: row.suggestions } : {}),
   }
 }
 

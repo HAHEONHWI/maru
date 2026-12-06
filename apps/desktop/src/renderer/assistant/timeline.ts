@@ -231,6 +231,7 @@ function toolStep(message: Message): RunStep {
     input: message.tool?.input ?? null,
     output: message.tool?.output ?? null,
     ...(message.tool?.narration ? { narration: message.tool.narration } : {}),
+    ...(message.tool?.suggestions ? { suggestions: message.tool.suggestions } : {}),
   }
 }
 

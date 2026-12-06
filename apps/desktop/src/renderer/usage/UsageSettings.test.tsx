@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { MaruServerApi } from '../../shared/connection'
+import type { WebSearchApi } from '../../shared/websearch'
 import { UiProvider } from '../assistant/ui'
 import { previewUsage, seatsPreview, unknownPreview, type UsageLoad } from './fixture'
 import { UsageSettings, type UsageSource } from './UsageSettings'
@@ -24,7 +26,34 @@ function order(): string[] {
 
 afterEach(() => {
   cleanup()
+  delete (window as { maru?: unknown }).maru
 })
+
+function serveWebSearch(features: readonly string[]) {
+  const get = vi.fn<WebSearchApi['get']>(async () => ({
+    ok: true,
+    value: {
+      providers: [
+        { provider: 'tavily', ready: true, month: 950, today: 40, free: 1_000, dailyCap: null },
+        { provider: 'google', ready: true, month: 20, today: 2, free: 5_000, dailyCap: 1_500 },
+        { provider: 'searxng', ready: true, month: 7, today: 1, free: null, dailyCap: null },
+      ],
+    },
+  }))
+  const maruServer: Partial<MaruServerApi> = {
+    get: async () => ({
+      reach: { kind: 'address', url: 'http://test-box.example.com:8787' },
+      status: { kind: 'connected', features },
+    }),
+    onChange: () => () => undefined,
+  }
+  Object.defineProperty(window, 'maru', {
+    value: { connection: { maruServer }, websearch: { get } },
+    configurable: true,
+    writable: true,
+  })
+  return get
+}
 
 describe('UsageSettings', () => {
   it('shows stored values at once, follows pushed readings, and marks a seat that is refreshing', async () => {
@@ -213,6 +242,30 @@ describe('UsageSettings', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(failed.reason)
     expect(screen.getByRole('heading', { name: 'Usage · all agents' })).toBeTruthy()
     expect(screen.queryByRole('meter')).toBeNull()
+  })
+
+  it('counts web searches per provider and warns near a free amount', async () => {
+    serveWebSearch(['websearch.get'])
+    renderUsage({ list: async () => ({ ok: true, list: previewUsage(NOW) }) })
+    const block = await screen.findByRole('region', { name: 'Web search' })
+    const tavily = within(block).getByRole('group', { name: 'Tavily' })
+    expect(tavily.textContent).toContain('950 of 1,000 free searches this month')
+    expect(tavily.textContent).toContain('Near the free amount: 95% used this month.')
+    expect(within(tavily).getByRole('meter').getAttribute('aria-valuenow')).toBe('95')
+    const google = within(block).getByRole('group', { name: 'Google' })
+    expect(google.textContent).toContain('2 of 1,500 today')
+    expect(google.textContent).not.toContain('Near the')
+    expect(within(block).getByRole('group', { name: 'SearXNG' }).textContent).toContain(
+      '7 searches this month',
+    )
+  })
+
+  it('leaves web search out for a server without it and does not ask', async () => {
+    const get = serveWebSearch(['hello', 'app.version', 'usage.list'])
+    renderUsage({ list: async () => ({ ok: true, list: previewUsage(NOW) }) })
+    await screen.findByRole('heading', { name: 'Usage · all agents' })
+    expect(screen.queryByRole('region', { name: 'Web search' })).toBeNull()
+    expect(get).not.toHaveBeenCalled()
   })
 
   it('sorts by name', async () => {

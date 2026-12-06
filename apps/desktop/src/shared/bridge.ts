@@ -22,6 +22,7 @@ import type { ServerSettingsApi } from './server-settings'
 import type { TaskModelsApi } from './task-models'
 import type { VaultApi } from './vault'
 import type { SoulApi } from './soul'
+import type { WebSearchApi } from './websearch'
 import type { HandoffApi } from './handoff'
 import type { QuickApi } from './quick'
 import type { ImportApi } from './import'
@@ -63,6 +64,7 @@ export interface MaruBridge {
   readonly taskModels?: TaskModelsApi
   readonly vault?: VaultApi
   readonly soul?: SoulApi
+  readonly websearch?: WebSearchApi
   readonly handoff?: HandoffApi
   readonly quick?: QuickApi
   readonly serverDevices: ServerDevicesApi

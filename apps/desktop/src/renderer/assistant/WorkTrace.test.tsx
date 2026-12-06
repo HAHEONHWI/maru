@@ -71,6 +71,24 @@ const work = (extra: Partial<Work> = {}): Work => ({
 })
 
 describe('WorkTrace', () => {
+  it('keeps Google search suggestions visible while a finished trace is folded', () => {
+    const html = '<a class="chip" href="https://www.google.com/search?q=lodge">lodge</a>'
+    render(
+      <WorkTrace
+        work={work({
+          state: 'done',
+          endedAt: START + 4000,
+          steps: [{ ...step, tool: 'web_search', suggestions: { html } }],
+        })}
+      />,
+      { wrapper: InPanel },
+    )
+    expect(screen.getByRole('button', { expanded: false })).toBeTruthy()
+    const frame = screen.getByTitle('Google Search suggestions')
+    expect(frame.closest('[inert]')).toBeNull()
+    expect(frame.getAttribute('srcdoc')).toContain(html)
+  })
+
   it('shows the status of a routine run on the live line instead of its step', () => {
     vi.useFakeTimers({ now: START + 9000 })
     render(

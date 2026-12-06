@@ -63,6 +63,8 @@ import {
   type SecretCard,
   type Settings,
   type Turn,
+  type WebSearchProvider,
+  type WebSearchProviderName,
   type Worker,
 } from '@chaeyn/maru-protocol'
 import { WebSocket, WebSocketServer } from 'ws'
@@ -87,6 +89,18 @@ const SAMPLE_BOT_TEMPLATES = [
 ] as const
 
 const AT = '2026-01-02T03:04:05.000Z'
+
+const WEB_SEARCH_FREE: Readonly<
+  Record<WebSearchProviderName, Pick<WebSearchProvider, 'free' | 'dailyCap'>>
+> = {
+  exa: { free: 2_500, dailyCap: null },
+  brave: { free: 1_000, dailyCap: null },
+  tavily: { free: 1_000, dailyCap: null },
+  google: { free: 5_000, dailyCap: 1_500 },
+  searxng: { free: null, dailyCap: null },
+}
+
+export const FAKE_WRONG_SEARCH_KEY = 'wrong-search-key'
 
 const FAKE_DEVICE_ENGINES: Readonly<
   Record<
@@ -358,6 +372,7 @@ export class FakeMaruServer {
   peer: { version: string; minDesktop: string } | 'missing' | null = null
   features: readonly string[] | null = null
   readonly withoutMethods = new Set<string>()
+  webSearch: WebSearchProvider[] = []
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -2157,6 +2172,58 @@ export class FakeMaruServer {
         return { ok: true, result: {} }
       case 'account.list':
         return { ok: true, result: { accounts: this.accounts() } }
+      case 'websearch.get':
+        return { ok: true, result: { providers: this.webSearch } }
+      case 'websearch.set': {
+        const params = request.params
+        const wrong =
+          ('apiKey' in params && params.apiKey === FAKE_WRONG_SEARCH_KEY) ||
+          ('token' in params && params.token === FAKE_WRONG_SEARCH_KEY)
+        if (wrong) {
+          return fail(
+            'invalid_params',
+            `${params.provider} check failed: 401 Unauthorized. Nothing was saved.`,
+          )
+        }
+        if (params.provider === 'google') {
+          const account = this.accounts().find((item) => item.id === params.account)
+          if (account?.kind !== 'api-key' || account.provider !== 'google') {
+            return fail(
+              'invalid_params',
+              `${params.account} is not a Google API-key account; add one in Models first`,
+            )
+          }
+        }
+        const saved: WebSearchProvider = {
+          provider: params.provider,
+          ready: true,
+          month: 0,
+          today: 0,
+          ...WEB_SEARCH_FREE[params.provider],
+          ...('apiKey' in params ? { last4: params.apiKey.slice(-4) } : {}),
+          ...('baseUrl' in params ? { baseUrl: params.baseUrl } : {}),
+          ...('account' in params ? { account: params.account } : {}),
+        }
+        const at = this.webSearch.findIndex((item) => item.provider === params.provider)
+        this.webSearch =
+          at === -1
+            ? [...this.webSearch, saved]
+            : this.webSearch.map((item, index) => (index === at ? saved : item))
+        return { ok: true, result: { providers: this.webSearch } }
+      }
+      case 'websearch.remove':
+        this.webSearch = this.webSearch.filter((item) => item.provider !== request.params.provider)
+        return { ok: true, result: { providers: this.webSearch } }
+      case 'websearch.order': {
+        const named = request.params.providers
+        const missing = named.find((name) => !this.webSearch.some((item) => item.provider === name))
+        if (missing) return fail('invalid_params', `${missing} is not set up`)
+        this.webSearch = [
+          ...named.flatMap((name) => this.webSearch.filter((item) => item.provider === name)),
+          ...this.webSearch.filter((item) => !named.includes(item.provider)),
+        ]
+        return { ok: true, result: { providers: this.webSearch } }
+      }
       case 'account.add': {
         const params = request.params
         let created: Account

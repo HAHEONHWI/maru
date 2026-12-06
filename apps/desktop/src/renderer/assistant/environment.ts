@@ -155,6 +155,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       uuidBots: query.get('fakeUuidBots') === '1',
       queued: query.get('fakeQueue') === '1',
       terminalWait: query.get('fakeTerminalWait') === '1',
+      searchSuggestions: query.get('fakeSuggestions') === '1',
       server: fakeServerStatus(query),
     }),
     platform: bridge?.platform ?? (navigator.userAgent.includes('Mac') ? 'darwin' : 'linux'),

@@ -45,6 +45,7 @@ const SETTINGS_TABS = [
   "Models",
   "Memory",
   "Notes",
+  "Web search",
   "Workspaces",
   "Setup check",
   "Cleanup",
@@ -263,6 +264,34 @@ export const STATES = [
   { id: "notes-stale", scenario: "default", enter: ["notes", "stale"] },
   { id: "notes-git-confirm", scenario: "default", enter: ["notes", "git-confirm"] },
   { id: "notes-outdated-server", scenario: "default", enter: ["notes", "outdated"] },
+  {
+    id: "settings-web-search-empty",
+    scenario: "web-search-empty",
+    enter: ["settings", "Web search"],
+  },
+  {
+    id: "settings-web-search-outdated",
+    scenario: "web-search-outdated",
+    enter: ["settings", "Web search"],
+  },
+  {
+    id: "settings-web-search-refused",
+    scenario: "default",
+    enter: ["web-search", "refused"],
+    reveal: ".websearch-field-error",
+  },
+  {
+    id: "usage-web-search",
+    scenario: "default",
+    enter: ["usage", "detailed"],
+    reveal: ".usage-websearch",
+  },
+  {
+    id: "chat-search-suggestions",
+    scenario: "search-suggestions",
+    enter: null,
+    reveal: ".search-suggestions",
+  },
   {
     id: "new-bot",
     scenario: "default",
@@ -1264,6 +1293,9 @@ export const SCENARIOS = {
   "line-breaks": { messages: 0, query: { fakeLines: "1" } },
   "newer-kind": { messages: 0, query: { fakeNewer: "1" } },
   soul: { messages: 0, query: { fakeSoul: "1" } },
+  "web-search-empty": { messages: 0, query: { fakeWebSearch: "empty" } },
+  "web-search-outdated": { messages: 0, query: { fakeWebSearch: "outdated" } },
+  "search-suggestions": { messages: 0, query: { fakeSuggestions: "1" } },
   "handoff-one": { messages: 0, query: { fakeHandoff: "one" } },
   "handoff-two": { messages: 0, query: { fakeHandoff: "two" } },
   "handoff-auto": { messages: 0, query: { fakeHandoff: "auto" } },
@@ -4140,6 +4172,34 @@ export async function enterState(action, arg, mac) {
         await wait(() => note.querySelector(".notes-stale"), "the stale write message");
       }
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "web-search") {
+    await enterState("settings", "Web search", mac);
+    const add = await wait(
+      () =>
+        [...document.querySelectorAll(".modal button")].find(
+          (el) => el.getAttribute("aria-label") === "Add Brave Search" && !el.disabled,
+        ),
+      "the Add Brave Search button",
+    );
+    add.click();
+    const field = await wait(
+      () => document.querySelector(".websearch-form .websearch-secret-input"),
+      "the Brave Search key field",
+    );
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
+      field,
+      "test-wrong-key",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    const save = await wait(
+      () => document.querySelector(".websearch-form button[type='submit']:not(:disabled)"),
+      "the Save button",
+    );
+    save.click();
+    await wait(() => document.querySelector(".websearch-field-error"), "the refused key message");
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
