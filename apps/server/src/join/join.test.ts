@@ -541,11 +541,13 @@ describe("a dead link to the primary", () => {
   });
 
   it("reconnects and reports again when the primary stops answering", async () => {
-    const primary = await startPrimary(100);
+    // The primary drops a link after two unanswered pings and the joined side after idleMs of silence. Keep the
+    // ping interval wide so a pong delayed by load cannot drop the link before the proxy goes silent.
+    const primary = await startPrimary(250);
     const proxy = await startProxy(primary.port);
     const url = `http://127.0.0.1:${String(proxy.port)}`;
     const { home, dataDir } = tempHome();
-    const joined = await startJoined(dataDir, home, url, { code: await joinCode(primary), reportTimer: noTimer, idleMs: 500 });
+    const joined = await startJoined(dataDir, home, url, { code: await joinCode(primary), reportTimer: noTimer, idleMs: 1_000 });
     const device = joined.status().join?.device;
     await until(async () => (await reportedAt(primary, device)) !== undefined, "the first report");
     const first = await reportedAt(primary, device);
@@ -554,9 +556,16 @@ describe("a dead link to the primary", () => {
 
     await until(async () => (await reportedAt(primary, device)) !== first, "a fresh report after the reconnect");
     expect(linkState(joined)).toBe("connected");
-    expect(await logOf(dataDir)).toContain('"reason":"no frame or ping from the primary for 500 ms"');
-    await until(async () => (await logOf(primary.dataDir)).includes("no pong within 100 ms"), "the drop in the primary log");
-    expect(await logOf(primary.dataDir)).toContain(`"event":"device-dropped","device":"${device ?? ""}"`);
+    // The logger writes through a stream, so a line may land after the reconnect is already visible.
+    await until(
+      async () => (await logOf(dataDir)).includes('"reason":"no frame or ping from the primary for 1000 ms"'),
+      "the idle drop in the joined log",
+    );
+    await until(async () => (await logOf(primary.dataDir)).includes("no pong within 250 ms"), "the drop in the primary log");
+    await until(
+      async () => (await logOf(primary.dataDir)).includes(`"event":"device-dropped","device":"${device ?? ""}"`),
+      "the device drop in the primary log",
+    );
   });
 });
 
