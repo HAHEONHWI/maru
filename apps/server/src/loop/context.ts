@@ -243,7 +243,7 @@ function headed(id: string, title: string, text: string): ContextSection {
   return { id, text: `# ${title}\n${text}` };
 }
 
-export function toContents(stored: readonly StoredMessage[]): ModelContent[] {
+export function toContents(stored: readonly StoredMessage[], runningTurn?: string): ModelContent[] {
   const rows = stored.filter((row) => row.message.kind !== "assistant" || row.message.post === "reply");
   const out: ModelContent[] = [];
   const byId = new Map(stored.map((row) => [row.message.id, row.message] as const));
@@ -283,13 +283,13 @@ export function contextFor(
     routinePrompt !== null &&
     routinePrompt.length > 0
   ) {
-    return [...toContents(rows), { role: "user", text: routinePrompt }];
+    return [...toContents(rows, turn.id), { role: "user", text: routinePrompt }];
   }
   const replayPrompt =
     turn.trigger === "routine" || (turn.trigger === "retry" && routinePrompt !== null && routinePrompt.length > 0);
-  if (!replayPrompt) return toContents(rows);
+  if (!replayPrompt) return toContents(rows, turn.id);
   const own = rows.filter((row) => row.message.turn === turn.id);
-  return [{ role: "user", text: routinePrompt ?? "" }, ...toContents(own)];
+  return [{ role: "user", text: routinePrompt ?? "" }, ...toContents(own, turn.id)];
 }
 
 export const QUOTE_LIMIT = 1000;
