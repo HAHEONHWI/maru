@@ -2975,7 +2975,7 @@ button.mention-chip:focus-visible {
   color: var(--chat-link-text, var(--accent-text));
   font-weight: var(--weight-medium);
   text-decoration: underline;
-  text-decoration-color: var(--accent-line);
+  text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
   text-underline-offset: 2px;
 }
 
