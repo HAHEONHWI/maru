@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: release-version-check
           sparse-checkout: scripts/release-version.mjs
@@ -102,7 +102,7 @@ jobs:
           fi
           echo "Release PR #${number}"
           echo "number=${number}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: ${{ steps.pr.outputs.number != '' }}
         with:
           ref: release-please--branches--main
