@@ -2077,7 +2077,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
     })
     const launchDesk = launchDeskFixture()
     serverTeams.push(launchDesk.team)
-    sessions.push(toSession(launchDesk.session, false))
+    sessions.push({ ...toSession(launchDesk.session, true), unreadCount: 2 })
     Object.assign(transcripts, launchDesk.transcripts)
   }
   if (!empty && options.workSteps === true) {

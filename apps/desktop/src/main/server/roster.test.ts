@@ -2,7 +2,7 @@ import { testDevice } from './test-device'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Routine } from '../../shared/assistant'
 import { FakeMaruServer } from './fake-server'
-import { serverIndex } from './roster'
+import { serverAgents, serverIndex, serverSessions, serverUnreadTotal } from './roster'
 import { createMaruServerService } from './service'
 
 const cleanups: (() => Promise<void> | void)[] = []
@@ -189,5 +189,33 @@ describe('roster from Maru Server only', () => {
     })
     await until(() => next.roster().bots.length === 1)
     expect(h.server.hellos.map((hello) => hello.lastSeq)).toEqual([null, null])
+  })
+})
+
+describe('team unread stays off the personal chat', () => {
+  it('counts only the main chat on the bot and the team on its own row', async () => {
+    const probe = await pairedService()
+    probe.server.createBot('helper', 'Helper')
+    probe.server.createBot('scout', 'Scout')
+    probe.server.createTeam('desk', 'Desk', 'helper', ['scout'])
+    probe.server.setUnread('helper-main', 1)
+    probe.server.setUnread('desk', 3)
+    await probe.service.pair({ url: probe.server.url, code: probe.server.issueCode() })
+    await until(() => probe.service.roster().bots.length === 2)
+    await until(() => probe.service.roster().conversations.some((c) => c.id === 'desk'))
+    const roster = probe.service.roster()
+    expect(serverAgents(roster).map((agent) => [agent.id, agent.unread])).toEqual([
+      ['helper', 1],
+      ['scout', 0],
+    ])
+    expect(
+      serverSessions(roster)
+        .filter((session) => session.unreadCount > 0)
+        .map((session) => [session.key, session.unreadCount]),
+    ).toEqual([
+      ['agent:helper:main', 1],
+      ['agent:helper:group-desk', 3],
+    ])
+    expect(serverUnreadTotal(roster)).toBe(4)
   })
 })

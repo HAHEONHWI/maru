@@ -956,6 +956,23 @@ html:lang(ko)
   cursor: pointer;
 }
 
+.team-row {
+  position: relative;
+}
+
+.team-row > .count-badge {
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.team-row-rail > .count-badge {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(var(--space-1) * -1);
+  inset-inline-end: calc(var(--space-1) * -1);
+  box-shadow: 0 0 0 2px var(--bg-sidebar);
+}
+
 .team-row:hover,
 .team-row[aria-pressed='true'] {
   background: var(--bg-hover);

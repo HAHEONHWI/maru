@@ -118,6 +118,15 @@ function mainPreview(sessions: readonly Session[], agentId: string): string {
   return sessions.find((session) => session.key === mainSessionKey(agentId))?.preview ?? ''
 }
 
+function teamUnread(
+  sessions: readonly Session[],
+  sessionKey: string,
+  openKey: string | null,
+): number {
+  if (sessionKey === openKey) return 0
+  return sessions.find((session) => session.key === sessionKey)?.unreadCount ?? 0
+}
+
 function useUnreadBadgeCount(agentId: string, unread: number): number {
   const muted = useNotificationSettings().mutedBots.includes(agentId)
   return muted ? 0 : unread
@@ -234,6 +243,7 @@ function GroupRow({
   agents,
   pending,
   selected,
+  unread,
   layout,
   onSelect,
   onEdit,
@@ -243,6 +253,7 @@ function GroupRow({
   agents: readonly Agent[]
   pending: boolean
   selected: boolean
+  unread: number
   layout: RosterLayout
   onSelect(): void
   onEdit(): void
@@ -290,6 +301,7 @@ function GroupRow({
                 <span className="team-row-count">{botCount}</span>
               </span>
             )}
+            <CountBadge count={muted ? 0 : unread} />
           </button>
         </Hint>
       </span>
@@ -1283,6 +1295,7 @@ export function Sidebar({
                   agents={agents}
                   pending={pendingGroups.has(group.id)}
                   selected={view?.kind === 'group' && view.groupId === group.id}
+                  unread={teamUnread(sessions, group.sessionKey, view?.session?.key ?? null)}
                   layout={layout}
                   onSelect={() =>
                     store.dispatch({

@@ -44,7 +44,7 @@ import {
   readDirectTeamMarker,
   stripTeamPreamble,
 } from '../../shared/teamRouting'
-import { parseTeamSessionKey } from '../../shared/teamModel'
+import { isTeamSessionKey, parseTeamSessionKey } from '../../shared/teamModel'
 import { shownModelRef } from '../../shared/chat-default'
 import { botAppearanceStore } from './botAppearance'
 import { showToast } from './toasts'
@@ -1037,7 +1037,10 @@ export function selectAgents(state: AssistantState): Agent[] {
     unread: unreadShown(
       state,
       index.sessions.filter(
-        (session) => session.agentId === agent.id && !isHistoricalMaruChat(session.key),
+        (session) =>
+          session.agentId === agent.id &&
+          !isHistoricalMaruChat(session.key) &&
+          !isTeamSessionKey(session.key),
       ),
     ),
   }))

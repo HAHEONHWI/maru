@@ -12,6 +12,7 @@ import type { ServerRoster } from './client'
 export function serverAgents({ bots, conversations }: ServerRoster): Agent[] {
   const unread = new Map<string, number>()
   for (const conversation of conversations) {
+    if (conversation.kind !== 'main') continue
     unread.set(conversation.bot, (unread.get(conversation.bot) ?? 0) + conversation.unread)
   }
   return bots.map((bot) => ({

@@ -8,7 +8,7 @@ import { createDockBadge } from '../dock-badge'
 import { createServerAssistant } from './assistant'
 import { connectMaruServer } from './client'
 import { FakeMaruServer } from './fake-server'
-import { serverSessions, serverUnreadTotal } from './roster'
+import { serverAgents, serverSessions, serverUnreadTotal } from './roster'
 import { createServerUnread } from './unread'
 
 const KEY = 'agent:scout:main'
@@ -168,6 +168,67 @@ describe('Maru Server unread on two clients', () => {
 
     await vi.waitFor(() => expect(two.session()).toMatchObject({ unreadCount: 0, readSeq: 3 }))
     expect(one.session()?.unreadCount).toBe(0)
+  })
+})
+
+describe('Maru Server team unread', () => {
+  it('keeps team and personal unread apart and clears each by opening it', async () => {
+    const server = await FakeMaruServer.start()
+    cleanups.push(() => server.close())
+    server.createBot('scout', 'Scout')
+    server.createBot('helper', 'Helper')
+    server.createTeam('desk', 'Desk', 'scout', ['helper'])
+    const one = connect(server, 'one')
+    await vi.waitFor(() =>
+      expect(one.client.roster().conversations.some((entry) => entry.id === 'desk')).toBe(true),
+    )
+    const teamKey =
+      serverSessions(one.client.roster()).find((entry) => entry.key.includes('desk'))?.key ?? ''
+    expect(teamKey).not.toBe('')
+    const reply = (conversation: string, id: string) =>
+      server.addRow({
+        kind: 'assistant',
+        id,
+        conversation,
+        turn: null,
+        text: id,
+        post: 'reply',
+        attachments: [],
+        model: null,
+      })
+    reply('desk', 'team-reply')
+    const rows = () => serverSessions(one.client.roster())
+    const count = (key: string) => rows().find((entry) => entry.key === key)?.unreadCount
+    await vi.waitFor(() => expect(count(teamKey)).toBe(1))
+    expect(count(KEY)).toBe(0)
+    expect(serverAgents(one.client.roster()).find((bot) => bot.id === 'scout')?.unread).toBe(0)
+    expect(serverUnreadTotal(one.client.roster())).toBe(1)
+
+    reply(CONVERSATION, 'main-reply')
+    await vi.waitFor(() => expect(count(KEY)).toBe(1))
+    expect(count(teamKey)).toBe(1)
+    expect(serverAgents(one.client.roster()).find((bot) => bot.id === 'scout')?.unread).toBe(1)
+    expect(serverUnreadTotal(one.client.roster())).toBe(2)
+    await vi.waitFor(() => expect(one.badges.at(-1)).toBe(2))
+
+    one.unread.open(teamKey)
+    const history = await one.chat.openSession(teamKey)
+    one.unread.shown(teamKey, history.messages)
+    one.unread.reading(teamKey, true)
+    await vi.waitFor(() => expect(count(teamKey)).toBe(0))
+    expect(count(KEY)).toBe(1)
+    expect(requests(server, 'conversation.markRead').map((request) => request.params)).toEqual([
+      { conversation: 'desk', seq: 1 },
+    ])
+    expect(serverUnreadTotal(one.client.roster())).toBe(1)
+
+    one.unread.open(KEY)
+    const main = await one.chat.openSession(KEY)
+    one.unread.shown(KEY, main.messages)
+    one.unread.reading(KEY, true)
+    await vi.waitFor(() => expect(count(KEY)).toBe(0))
+    expect(count(teamKey)).toBe(0)
+    expect(serverUnreadTotal(one.client.roster())).toBe(0)
   })
 })
 
