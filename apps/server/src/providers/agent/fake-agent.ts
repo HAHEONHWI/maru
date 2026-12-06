@@ -131,7 +131,14 @@ class Peer {
   }
 }
 
-type Session = { mcp: Peer; child: ChildProcess; cli: ChildProcess; abort: AbortController };
+type Session = {
+  mcp: Peer;
+  child: ChildProcess;
+  cli: ChildProcess;
+  abort: AbortController;
+  stepLimits: { mode: "stop" | "rpc"; remaining: number } | null;
+  stubbornLimit: boolean;
+};
 
 const fakeDir = process.env.MARU_FAKE_DIR;
 if (fakeDir !== undefined && fakeDir.length > 0)
@@ -273,7 +280,7 @@ async function newSession(params: unknown): Promise<unknown> {
   nextSession += 1;
   const cli = spawn("sleep", ["100000"], { stdio: "ignore" });
   children.push(cli);
-  sessions.set(sessionId, { mcp, child, cli, abort: new AbortController() });
+  sessions.set(sessionId, { mcp, child, cli, abort: new AbortController(), stepLimits: null, stubbornLimit: false });
   record("sessions.log", `open ${sessionId} ${String(cli.pid ?? 0)}\n`);
   return {
     sessionId,
@@ -320,7 +327,8 @@ async function callTool(
 async function answerPrompt(params: unknown): Promise<unknown> {
   const result = await prompt(params);
   const said = readList(params, "prompt").map((block) => readText(block, "text") ?? "").join("\n");
-  if (process.env.MARU_FAKE_USAGE_UPDATE === "1" && !said.includes("MARU_FAKE_LATE")) {
+  const stop = readText(result, "stopReason");
+  if (process.env.MARU_FAKE_USAGE_UPDATE === "1" && !said.includes("MARU_FAKE_LATE") && stop !== "max_turn_requests") {
     client.notify("session/update", { sessionId: readText(params, "sessionId") ?? "", update: { sessionUpdate: "usage_update", used: 5, size: 100 } });
   }
   return result;
@@ -330,6 +338,7 @@ async function prompt(params: unknown): Promise<unknown> {
   const sessionId = readText(params, "sessionId") ?? "";
   const session = sessions.get(sessionId);
   if (session === undefined) throw new RpcError(-32602, "unknown session");
+  session.abort = new AbortController();
   const promptBlocks = readList(params, "prompt");
   recordJson("prompt.json", promptBlocks);
   record("prompts.jsonl", `${JSON.stringify({ sessionId, prompt: promptBlocks })}\n`);
@@ -340,6 +349,26 @@ async function prompt(params: unknown): Promise<unknown> {
     sessions.delete(sessionId);
     throw new RpcError(-32603, "Claude Code process exited with code 1");
   }
+  const stepStop = /MARU_FAKE_STEP_LIMIT(?:_(RPC))?[ \t]+(\d+)/.exec(newest);
+  if (stepStop !== null) {
+    session.stepLimits = { mode: stepStop[1] === "RPC" ? "rpc" : "stop", remaining: Number(stepStop[2]) };
+  }
+  if (session.stepLimits !== null) {
+    if (session.stepLimits.remaining > 0) {
+      session.stepLimits.remaining -= 1;
+      if (stepStop !== null && said.includes("MARU_FAKE_STEP_TOOL")) {
+        await session.mcp.request("tools/call", { name: "read", arguments: { path: "note.txt" } });
+      }
+      if (session.stepLimits.mode === "rpc") {
+        throw new RpcError(-32602, "invalid request: the step limit was reached");
+      }
+      return { stopReason: "max_turn_requests", usage: { inputTokens: 10, outputTokens: 2, cachedReadTokens: 4 } };
+    }
+    const mode = session.stepLimits.mode;
+    session.stepLimits = null;
+    say(sessionId, mode === "rpc" ? "continued after rpc" : "continued answer");
+    return { stopReason: "end_turn", usage: { inputTokens: 12, outputTokens: 5, cachedReadTokens: 6 } };
+  }
   if (said.includes("MARU_FAKE_POLITE_LIMIT")) {
     for (let n = 0; n < 60; n += 1) {
       const answer = await session.mcp.request("tools/call", { name: "shell", arguments: { command: "printf x >> runs" } });
@@ -348,7 +377,8 @@ async function prompt(params: unknown): Promise<unknown> {
     say(sessionId, "I stopped at the limit. Say continue to go on.");
     return { stopReason: "end_turn" };
   }
-  if (said.includes("MARU_FAKE_LIMIT")) {
+  if (newest.includes("MARU_FAKE_LIMIT_STUBBORN")) session.stubbornLimit = true;
+  if (said.includes("MARU_FAKE_LIMIT") || session.stubbornLimit) {
     for (let n = 0; n < 60; n += 1) {
       if (session.abort.signal.aborted) break;
       await session.mcp.request("tools/call", {
@@ -362,6 +392,10 @@ async function prompt(params: unknown): Promise<unknown> {
       return { stopReason: "cancelled" };
     }
     say(sessionId, "done");
+    return { stopReason: "end_turn" };
+  }
+  if (said.includes("You have used every tool call this turn allows.")) {
+    say(sessionId, "wrapped up after limit");
     return { stopReason: "end_turn" };
   }
   if (newest.includes("MARU_FAKE_WAIT")) {

@@ -37,6 +37,7 @@ export type AcpEngineConfig = {
   readonly replyEndsWithUsage?: boolean;
   readonly usageOmitsCachedReads?: boolean;
   readonly runningToolTitles?: boolean;
+  readonly continueOnStepLimit?: boolean;
   readonly holdIdleMs?: number;
 };
 

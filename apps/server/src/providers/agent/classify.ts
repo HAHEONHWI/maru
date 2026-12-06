@@ -1,7 +1,7 @@
 import { safeMessage } from "../classify.js";
 import { resetFromEpochSeconds } from "../usage.js";
 import { Cancelled, type Failure, type FailureAction, type FailureClass } from "../types.js";
-import { AgentError } from "./error.js";
+import { AgentError, isStepLimitStop, isStepLimitText, stepLimitMessage } from "./error.js";
 import { apiStatusOf } from "./api-status.js";
 import { RpcError, field } from "./jsonrpc.js";
 import { claudeLimitFromRateLimit, claudeLimitMessage, isClaudeLimitText, type ClaudeLimit } from "./usage.js";
@@ -42,6 +42,16 @@ export function classifyAgent(error: unknown): FailureClass {
     return failure("context_too_long", textOf(error) || "the context is too long", null);
   }
   const message = textOf(error);
+  if (isStepLimitAgentError(error, message)) {
+    const label = acpEngineEntry(engineOf(error))?.label ?? "Antigravity";
+    return {
+      failure: "invalid_request",
+      action: "skip",
+      retryAfterSeconds: null,
+      message: stepLimitMessage(label),
+      skip: "none",
+    };
+  }
   const byStatus = apiStatusFailure(error, message);
   if (byStatus !== null) return byStatus;
   if (isAgentAuthError(error)) {
@@ -72,6 +82,12 @@ export function classifyAgent(error: unknown): FailureClass {
     return failure("invalid_request", message, null);
   }
   return failure("network", message || "the agent request failed", null);
+}
+
+function isStepLimitAgentError(error: unknown, message: string): boolean {
+  if (!(error instanceof AgentError)) return false;
+  if (error.stopReason !== null && isStepLimitStop(error.stopReason)) return true;
+  return error.engine !== null && acpEngineEntry(error.engine)?.continueOnStepLimit === true && isStepLimitText(message);
 }
 
 function apiStatusFailure(error: unknown, message: string): FailureClass | null {

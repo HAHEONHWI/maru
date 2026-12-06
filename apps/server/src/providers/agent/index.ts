@@ -183,7 +183,7 @@ async function* streamAgent(
         return;
       }
       if (result.limited && (result.stopReason === "cancelled" || result.stopReason === "canceled")) {
-        failure = new AgentError(STEP_LIMIT_FAILURE, null, null);
+        failure = fromEngine(new AgentError(STEP_LIMIT_FAILURE, null, null), account.provider);
         finished = true;
         poke();
         return;

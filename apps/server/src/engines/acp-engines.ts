@@ -71,6 +71,7 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     replyEndsWithUsage: true,
     usageOmitsCachedReads: true,
     runningToolTitles: true,
+    continueOnStepLimit: true,
     signIn: { deviceArgs: null, pasteCodeArgs: ["acp", "--login"], tokenEnv: null },
   },
 };

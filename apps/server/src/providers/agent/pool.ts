@@ -23,7 +23,7 @@ import { PROMPT_CACHE_MS, type AgentToolCall, type AgentToolResult, type Content
 import { AUTH_REQUIRED, isAgentAuthError } from "./classify.js";
 import { deltaFrom, digest, messagePrint } from "./delta.js";
 import { CHAT_ENGINES, type AfterReply, type ChatEngine } from "./engines.js";
-import { AgentError, STEP_LIMIT_FAILURE, lastOutputLine } from "./error.js";
+import { AgentError, STEP_LIMIT_FAILURE, isStepLimitStop, isStepLimitText, lastOutputLine, stepLimitExceededError } from "./error.js";
 import { field, list, Peer, RpcError, text } from "./jsonrpc.js";
 import { promptBlocks } from "./prompt.js";
 import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
@@ -57,6 +57,8 @@ export const LIVE_IDLE_MS = PROMPT_CACHE_MS;
 export const MAX_LIVE = 6;
 
 const CALLS_AFTER_LIMIT = 2;
+export const STEP_LIMIT_CONTINUES = 3;
+const STEP_LIMIT_CONTINUE_PROMPT = "Continue where you left off and finish your reply.";
 
 const CANCEL_GRACE_MS = 200;
 const STDERR_TAIL = 4096;
@@ -380,29 +382,90 @@ async function runTurn(input: AgentSession): Promise<AgentTurn> {
     const unlisten = watchAbort(current, input.signal);
     const hitLimit = (): boolean => current.limited;
     try {
-      if (isAborted(input.signal))
-        throw new AgentError("cancelled", null, "cancelled");
-      const result = await Promise.race([
-        entry.peer.request("session/prompt", {
-          sessionId: current.sessionId,
-          prompt: promptBlocks(input.request, entry.imagesInPrompt, picked.from),
-        }),
-        abandoned,
-      ]);
-      const replied = usageOf(entry.engine, field(result, "usage") ?? field(result, "_meta", "usage"));
-      if (replied !== null) current.usage = replied;
-      current.replied = true;
-      const rule = entry.engine.afterReply;
-      if (rule !== null) await Promise.race([afterReply(current, rule), abandoned]);
-      const stopReason = text(field(result, "stopReason")) ?? "end_turn";
-      const usage = current.usage;
-      const reply = current.pendingText;
-      current.pendingText = "";
-      current.sent = input.request.messages.map(messagePrint);
-      clean = !hitLimit() && !isAborted(input.signal) && stopReason !== "cancelled" && stopReason !== "canceled";
-      return { stopReason, text: reply, usage, limited: hitLimit() };
+      let prompt = promptBlocks(input.request, entry.imagesInPrompt, picked.from);
+      let totalUsage: Usage | null = null;
+      let continues = 0;
+      let limitWrapUp = false;
+      for (;;) {
+        if (isAborted(input.signal))
+          throw new AgentError("cancelled", null, "cancelled");
+        let result: unknown;
+        try {
+          result = await Promise.race([
+            entry.peer.request("session/prompt", {
+              sessionId: current.sessionId,
+              prompt,
+            }),
+            abandoned,
+          ]);
+        } catch (error) {
+          if (
+            entry.engine.continueOnStepLimit &&
+            !hitLimit() &&
+            !isAborted(input.signal) &&
+            isStepLimitRpcError(error)
+          ) {
+            totalUsage = mergeUsage(totalUsage, current.usage);
+            if (continues < STEP_LIMIT_CONTINUES && canContinue(entry, current)) {
+              await settleRunningTools(current, abandoned);
+              continues += 1;
+              prepareContinuation(entry, current, input, continues);
+              prompt = [{ type: "text", text: STEP_LIMIT_CONTINUE_PROMPT }];
+              continue;
+            }
+            throw stepLimitExceededError(entry.engine);
+          }
+          throw error;
+        }
+        const replied = usageOf(entry.engine, field(result, "usage") ?? field(result, "_meta", "usage"));
+        if (replied !== null) current.usage = replied;
+        const stopReason = text(field(result, "stopReason")) ?? "end_turn";
+        if (isStepLimitStop(stopReason) && !isAborted(input.signal)) {
+          totalUsage = mergeUsage(totalUsage, current.usage);
+          if (entry.engine.continueOnStepLimit && continues < STEP_LIMIT_CONTINUES && canContinue(entry, current)) {
+            await settleRunningTools(current, abandoned);
+            continues += 1;
+            prepareContinuation(entry, current, input, continues);
+            prompt = [{ type: "text", text: STEP_LIMIT_CONTINUE_PROMPT }];
+            continue;
+          }
+          throw stepLimitExceededError(entry.engine);
+        }
+        if (
+          hitLimit() &&
+          (stopReason === "cancelled" || stopReason === "canceled") &&
+          !isAborted(input.signal) &&
+          entry.engine.continueOnStepLimit
+        ) {
+          clearAbortTimers(current);
+          totalUsage = mergeUsage(totalUsage, current.usage);
+          if (!limitWrapUp && canContinue(entry, current)) {
+            await settleRunningTools(current, abandoned);
+            limitWrapUp = true;
+            current.callsAfterLimit = 0;
+            prepareContinuation(entry, current, input, continues + 1);
+            prompt = [{ type: "text", text: STEP_LIMIT_NOTE }];
+            continue;
+          }
+          throw stepLimitExceededError(entry.engine);
+        }
+        current.replied = true;
+        const rule = entry.engine.afterReply;
+        if (rule !== null && stopReason !== "cancelled" && stopReason !== "canceled") {
+          await Promise.race([afterReply(current, rule), abandoned]);
+        }
+        const usage = mergeUsage(totalUsage, current.usage);
+        const reply = current.pendingText;
+        current.pendingText = "";
+        current.sent = input.request.messages.map(messagePrint);
+        clean = !hitLimit() && !isAborted(input.signal) && stopReason !== "cancelled" && stopReason !== "canceled";
+        return { stopReason, text: reply, usage, limited: hitLimit() };
+      }
     } catch (error) {
-      if (hitLimit()) throw new AgentError(STEP_LIMIT_FAILURE, null, null);
+      if (hitLimit()) {
+        if (entry.engine.continueOnStepLimit) throw stepLimitExceededError(entry.engine);
+        throw new AgentError(STEP_LIMIT_FAILURE, null, null);
+      }
       if (error instanceof RpcError)
         reportRateLimit(current, field(error.data, "rateLimit"));
       throw toAgentError(error);
@@ -415,6 +478,56 @@ async function runTurn(input: AgentSession): Promise<AgentTurn> {
     if (live !== undefined) await afterTurn(live, clean, input);
     await finish(entry);
   }
+}
+
+function isStepLimitRpcError(error: unknown): boolean {
+  if (!(error instanceof RpcError)) return false;
+  if (isStepLimitText(error.message)) return true;
+  const dataMessage = text(field(error.data, "message")) ?? "";
+  if (dataMessage.length > 0 && isStepLimitText(dataMessage)) return true;
+  const dataReason = text(field(error.data, "reason")) ?? "";
+  return dataReason.length > 0 && isStepLimitText(dataReason);
+}
+
+function canContinue(entry: Entry, live: Live): boolean {
+  return alive(entry) && !entry.stopped && live.closing === undefined && bySession.get(live.sessionId) === live;
+}
+
+async function settleRunningTools(live: Live, abandoned: Promise<never>): Promise<void> {
+  if (live.toolsRunning <= 0) return;
+  await Promise.race([afterReply(live, { usage: false, background: false, quiet: false }), abandoned]);
+}
+
+function prepareContinuation(entry: Entry, live: Live, input: AgentSession, attempt: number): void {
+  stopWriting(live);
+  live.usage = null;
+  live.replied = false;
+  live.usageClosed = false;
+  live.openCalls.clear();
+  input.onActivity();
+  log("info", `${entry.engine.name} step limit continue`, {
+    ...(live.conversation === null ? {} : { conversation: live.conversation.id, bot: live.conversation.bot }),
+    account: entry.accountId,
+    session: live.sessionId,
+    attempt,
+  });
+}
+
+function mergeUsage(total: Usage | null, next: Usage | null): Usage | null {
+  if (next === null) return total;
+  if (total === null) return next;
+  return {
+    input: total.input + next.input,
+    output: total.output + next.output,
+    cacheRead: sumOptional(total.cacheRead, next.cacheRead),
+    cacheWrite: sumOptional(total.cacheWrite, next.cacheWrite),
+  };
+}
+
+function sumOptional(left: number | null, right: number | null): number | null {
+  if (left === null) return right;
+  if (right === null) return left;
+  return left + right;
 }
 
 function beginTurn(live: Live, input: AgentSession): void {

@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Attempt, EventFrame } from "@chaeyn/maru-protocol";
@@ -38,13 +42,18 @@ import {
 } from "./engine.js";
 import { entrySkipReason, idleFailure, idleOrLimit, withTakeover } from "./fallback.js";
 import { recordAccountUsage } from "../accounts/usage.js";
+import { closeAgentProcesses, createAgentProvider } from "../providers/agent/index.js";
 
+const FAKE_AGENT = fileURLToPath(new URL("../providers/agent/fake-agent.ts", import.meta.url));
 const NOW = "2026-01-02T03:04:05.000Z";
 const dbs: DatabaseSync[] = [];
 const running: RunningDaemon[] = [];
+const tempAgentDirs: string[] = [];
 
 afterEach(async () => {
   setToolRunner(unavailableTool);
+  await closeAgentProcesses();
+  for (const dir of tempAgentDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   for (const db of dbs.splice(0)) db.close();
   for (const daemon of running.splice(0)) await daemon.close();
   removeTempDirs();
@@ -705,6 +714,160 @@ describe("fallback chain", () => {
     await expect(callMethod(daemon.socketPath, "bot.update", { id: "missing-bot", key: "key-1", name: "Nope" })).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+
+  it("continues an Antigravity turn past a step-limit stop without falling back", async () => {
+    const db = open();
+    const { dataDir } = tempHome();
+    const fakeDir = mkdtempSync(join(tmpdir(), "maru-agy-step-"));
+    tempAgentDirs.push(fakeDir);
+    db.prepare(
+      `INSERT INTO accounts (
+        id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+      ) VALUES ('engine:antigravity', 'antigravity', 'agent', 'Antigravity', NULL, 'signed-in', NULL, 'fresh', NULL, NULL)`,
+    ).run();
+    insertAccount(db, "acct-2", "Backup");
+    createBot(
+      db,
+      {
+        id: "bot-1",
+        name: "Bot",
+        chain: [
+          { account: "engine:antigravity", model: "synthetic-claude" },
+          { account: "acct-2", model: "model-b" },
+        ],
+      },
+      NOW,
+    );
+    const { conversationId } = conversationOf(db);
+    const agent = createAgentProvider({
+      command: [process.execPath, FAKE_AGENT],
+      env: { MARU_FAKE_DIR: fakeDir, MARU_FAKE_USAGE_UPDATE: "1" },
+      idleMs: 60_000,
+      liveIdleMs: 60_000,
+    });
+    const fallbackCalls: string[] = [];
+    const fallback = answering("from-backup", fallbackCalls);
+    const host: LoopHost = {
+      ...makeHost(db, fallback),
+      dataDir,
+      loadProvider: (_db, _secrets, accountId) =>
+        Promise.resolve(
+          accountId === "engine:antigravity"
+            ? { provider: agent, account: { id: "engine:antigravity", provider: "antigravity", wire: "agent" } }
+            : { provider: fallback, account: accountFor("messages") },
+        ),
+    };
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "MARU_FAKE_STEP_LIMIT 1" });
+    await settle(db, sent.turn);
+    expect(fallbackCalls).toEqual([]);
+    expect(readTurn(db, conversationId, sent.turn).state).toBe("done");
+    expect(texts(db, conversationId)).toEqual(["MARU_FAKE_STEP_LIMIT 1", "continued answer"]);
+  });
+
+  it("falls back with a readable error after repeated Antigravity step-limit stops without skipping the account", async () => {
+    const db = open();
+    const { dataDir } = tempHome();
+    const fakeDir = mkdtempSync(join(tmpdir(), "maru-agy-step-fail-"));
+    tempAgentDirs.push(fakeDir);
+    db.prepare(
+      `INSERT INTO accounts (
+        id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+      ) VALUES ('engine:antigravity', 'antigravity', 'agent', 'Antigravity', NULL, 'signed-in', NULL, 'fresh', NULL, NULL)`,
+    ).run();
+    insertAccount(db, "acct-2", "Backup");
+    createBot(
+      db,
+      {
+        id: "bot-1",
+        name: "Bot",
+        chain: [
+          { account: "engine:antigravity", model: "synthetic-claude" },
+          { account: "acct-2", model: "model-b" },
+        ],
+      },
+      NOW,
+    );
+    const { conversationId } = conversationOf(db);
+    const agent = createAgentProvider({
+      command: [process.execPath, FAKE_AGENT],
+      env: { MARU_FAKE_DIR: fakeDir, MARU_FAKE_USAGE_UPDATE: "1" },
+      idleMs: 60_000,
+      liveIdleMs: 60_000,
+    });
+    const fallbackCalls: string[] = [];
+    const fallback = answering("from-backup", fallbackCalls);
+    const host: LoopHost = {
+      ...makeHost(db, fallback),
+      dataDir,
+      loadProvider: (_db, _secrets, accountId) =>
+        Promise.resolve(
+          accountId === "engine:antigravity"
+            ? { provider: agent, account: { id: "engine:antigravity", provider: "antigravity", wire: "agent" } }
+            : { provider: fallback, account: accountFor("messages") },
+        ),
+    };
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "MARU_FAKE_STEP_LIMIT_RPC 10" });
+    await settle(db, sent.turn);
+    expect(fallbackCalls).toEqual(["model-b"]);
+    const turn = readTurn(db, conversationId, sent.turn);
+    expect(turn.state).toBe("done");
+    expect(turn.attempts[0]).toMatchObject({
+      account: "engine:antigravity",
+      outcome: "failed",
+      error: "Antigravity stopped after too many steps in one turn",
+    });
+    expect(texts(db, conversationId)).toContain("from-backup");
+    expect(texts(db, conversationId)).toContain("Switched to model-b because Antigravity stopped after too many steps in one turn");
+    const account = db.prepare("SELECT status, skip_until FROM accounts WHERE id = 'engine:antigravity'").get();
+    if (account === undefined) throw new Error("missing account");
+    expect(text(account, "status")).toBe("signed-in");
+    expect(textOrNull(account, "skip_until")).toBeNull();
+    expect(db.prepare("SELECT count(*) AS n FROM entry_skips").get()).toEqual({ n: 0 });
+  });
+
+  it("ends in a readable error when Antigravity stops repeatedly with no fallback", async () => {
+    const db = open();
+    const { dataDir } = tempHome();
+    const fakeDir = mkdtempSync(join(tmpdir(), "maru-agy-step-only-"));
+    tempAgentDirs.push(fakeDir);
+    db.prepare(
+      `INSERT INTO accounts (
+        id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error
+      ) VALUES ('engine:antigravity', 'antigravity', 'agent', 'Antigravity', NULL, 'signed-in', NULL, 'fresh', NULL, NULL)`,
+    ).run();
+    createBot(
+      db,
+      {
+        id: "bot-1",
+        name: "Bot",
+        chain: [{ account: "engine:antigravity", model: "synthetic-claude" }],
+      },
+      NOW,
+    );
+    const { conversationId } = conversationOf(db);
+    const agent = createAgentProvider({
+      command: [process.execPath, FAKE_AGENT],
+      env: { MARU_FAKE_DIR: fakeDir, MARU_FAKE_USAGE_UPDATE: "1" },
+      idleMs: 60_000,
+      liveIdleMs: 60_000,
+    });
+    const host: LoopHost = {
+      ...makeHost(db, answering("unused", [])),
+      dataDir,
+      loadProvider: () => Promise.resolve({ provider: agent, account: { id: "engine:antigravity", provider: "antigravity", wire: "agent" } }),
+    };
+    const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "MARU_FAKE_STEP_LIMIT 10" });
+    await settle(db, sent.turn);
+    const turn = readTurn(db, conversationId, sent.turn);
+    expect(turn.state).toBe("error");
+    expect(turn.attempts[0]).toMatchObject({
+      account: "engine:antigravity",
+      outcome: "failed",
+      error: "Antigravity stopped after too many steps in one turn",
+    });
+    const row = listStoredMessages(db, conversationId).find((item) => item.message.turn === sent.turn && item.message.kind === "event");
+    expect(row?.message.kind === "event" ? row.message.text : "").toBe("Antigravity stopped after too many steps in one turn");
   });
 });
 
