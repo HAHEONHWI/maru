@@ -1,14 +1,22 @@
+import type { Agent } from '@chaeyn/maru-protocol'
 import type { SubscriptionEngine } from '../../shared/subscriptions'
 
 export function engineSignOutParams(
   engine: SubscriptionEngine,
-  deviceId: string,
-  disconnectKey: string,
-  removeKey: string,
+  primaryId: string,
+  agents: readonly Pick<Agent, 'device' | 'name' | 'connected'>[],
+  newKey: () => string,
 ) {
+  const others = agents
+    .filter((agent) => agent.name === engine && agent.connected && agent.device !== primaryId)
+    .map((agent) => agent.device)
   return {
-    disconnect: { device: deviceId, name: engine, key: disconnectKey },
-    remove: { id: `engine:${engine}`, key: removeKey },
+    disconnects: [primaryId, ...others].map((device) => ({
+      device,
+      name: engine,
+      key: newKey(),
+    })),
+    remove: { id: `engine:${engine}`, key: newKey() },
   }
 }
 
