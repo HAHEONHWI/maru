@@ -26,6 +26,7 @@ import { quietFor, type Quiet } from "./stall.js";
 import { cancelWorkerStream, streamWorkerAssistant } from "./stream.js";
 import { storeTranscriptRows, transcriptOffset } from "./transcript.js";
 import { FINISHED_WORKER_STATUSES, ownedWorker, readWorker, remember, requireCapability, settleWorker, stopWorker, type WorkerPatch } from "./workers.js";
+import { resolveWorkerRun } from "../models/tasks.js";
 
 export const ACP_LIVE_CAPABILITIES: Worker["capabilities"] = ["steer", "stop", "rerun"];
 
@@ -83,6 +84,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
   let agent: AcpWorker;
   const authMethod = engineAuthMethod(host.db, entry, device.id);
   try {
+    const run = worker.model === undefined ? null : resolveWorkerRun(host.db, worker.model, worker.bot);
     const transport =
       device.kind === "ssh" ? await openSshAcpTransport(sshTarget(host, worker, device, entry, place.folder, env)) : undefined;
     agent = await startAcpWorker(entry, {
@@ -91,7 +93,7 @@ export async function launchAcpWorker(host: WorkerHost, worker: Worker, place: W
       mode: modeOf(host.db, worker.bot),
       env,
       ...(authMethod === undefined ? {} : { authMethod }),
-      ...(worker.model === undefined ? {} : { model: worker.model }),
+      ...(run === null ? {} : { model: run.model, ...(run.effort === null ? {} : { effort: run.effort }) }),
       ...(transport === undefined ? {} : { transport }),
     });
   } catch (error) {

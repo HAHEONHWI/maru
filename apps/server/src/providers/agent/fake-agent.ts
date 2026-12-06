@@ -213,7 +213,10 @@ async function handle(method: string, params: unknown): Promise<unknown> {
   }
   if (method === "auth/status") return authStatus();
   if (method === "session/new") return newSession(params);
-  if (method === "session/set_config_option") return {};
+  if (method === "session/set_config_option") {
+    record("config.log", `${readText(params, "configId") ?? ""}=${readText(params, "value") ?? ""}\n`);
+    return {};
+  }
   if (method === "session/prompt") return answerPrompt(params);
   if (method === "session/close") return closeSession(params);
   throw new RpcError(-32601, `fake agent has no ${method}`);
@@ -281,6 +284,13 @@ async function newSession(params: unknown): Promise<unknown> {
         type: "select",
         currentValue: "synthetic-claude",
         options: [{ value: "synthetic-claude", name: "synthetic-claude" }],
+      },
+      {
+        id: "thinking",
+        category: "thought_level",
+        type: "select",
+        currentValue: "high",
+        options: ["low", "medium", "high", "xhigh"].map((value) => ({ value, name: value })),
       },
     ],
   };

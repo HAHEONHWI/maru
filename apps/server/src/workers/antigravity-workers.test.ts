@@ -121,6 +121,26 @@ describe("Antigravity Workers over ACP", () => {
     expect(mark(world, "model")).toBe("fake-deep-high");
   }, 30_000);
 
+  it("adds the bot's effort to a model Antigravity offers only per effort", async () => {
+    const world = await bootCopilotWorld(true, "hang", "antigravity", {
+      ACP_FAKE_MODELS: "gemini-4-neon-high,claude-opus-5-5-low,claude-opus-5-5-medium,claude-opus-5-5-high",
+    });
+    sign(world);
+    await callMethod(world.daemon.socketPath, "bot.update", { id: "bot-1", key: "k-effort", effort: "high" });
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-effort",
+      title: "Model",
+      kind: "local-agent",
+      prompt: "hello",
+      bot: "bot-1",
+      engine: "antigravity",
+      folder: world.work,
+      model: "claude-opus-5-5",
+    });
+    expect(await settled(world, "wrk-effort", (worker) => worker.status === "done", "the turn to end")).toMatchObject({ model: "claude-opus-5-5-high" });
+    expect(mark(world, "model")).toBe("claude-opus-5-5-high");
+  }, 30_000);
+
   it("fails a Worker whose model Antigravity does not offer, and names the models it does", async () => {
     const world = await bootCopilotWorld(true, "hang", "antigravity", { ACP_FAKE_MODELS: "1" });
     sign(world);

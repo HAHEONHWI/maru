@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Attempt, ChainEntry } from "@chaeyn/maru-protocol";
 import { clearExpiredUsageLimit, failureFlag, flagSkippedAccount } from "../accounts/accounts.js";
 import { readAccountUsage } from "../accounts/usage.js";
+import { strengthOf } from "../models/rank.js";
 import { resolveTurn } from "../models/tasks.js";
 import { claudeLimitFailure } from "../providers/agent/classify.js";
 import { claudeLimitFromUsage, claudeLimitMessage } from "../providers/agent/usage.js";
@@ -128,6 +129,27 @@ export function skipUntilIso(now: Date, retryAfterSeconds: number | null): strin
 
 export function chainFor(db: DatabaseSync, conversationId: string): ChainEntry[] {
   return resolveTurn(db, conversationId).chain;
+}
+
+export function withTakeover(db: DatabaseSync, chain: readonly ChainEntry[]): ChainEntry[] {
+  if (chain.length === 0) return [];
+  const inChain = new Set(chain.map((entry) => entry.account));
+  const accounts = db
+    .prepare("SELECT id FROM accounts WHERE kind = 'agent' AND provider <> 'claude' AND status IN ('signed-in', 'usage-limit-reached') ORDER BY id")
+    .all()
+    .map((row) => text(row, "id"))
+    .filter((id) => !inChain.has(id));
+  const listed = db.prepare("SELECT model_id FROM models WHERE account_id = ?");
+  const takeover = accounts.flatMap((account) => {
+    const models = listed.all(account).map((row) => text(row, "model_id"));
+    const model = chain.find((entry) => models.includes(entry.model))?.model ?? strongest(models);
+    return model === null ? [] : [{ account, model }];
+  });
+  return [...chain, ...takeover];
+}
+
+function strongest(models: readonly string[]): string | null {
+  return [...models].sort((left, right) => strengthOf(right) - strengthOf(left) || left.localeCompare(right))[0] ?? null;
 }
 
 export function entrySkipReason(db: DatabaseSync, entry: ChainEntry, now: Date): string | null {

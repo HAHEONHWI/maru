@@ -91,6 +91,7 @@ import {
   STREAM_IDLE_MS,
   switchRowText,
   walkChain,
+  withTakeover,
   type CallResult,
 } from "./fallback.js";
 
@@ -829,7 +830,7 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
       endTurn(host, turnId, { state: "error", message: "this routine has no prompt", entry: null, label: null });
       return;
     }
-    const entries = chainFor(host.db, active.conversationId);
+    const entries = withTakeover(host.db, chainFor(host.db, active.conversationId));
     if (entries.length === 0) {
       endTurn(host, turnId, { state: "error", message: "this bot has no model", entry: null, label: null });
       return;
