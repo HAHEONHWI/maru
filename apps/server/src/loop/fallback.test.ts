@@ -36,7 +36,7 @@ import {
   unavailableTool,
   type LoopHost,
 } from "./engine.js";
-import { entrySkipReason, idleFailure, idleOrLimit } from "./fallback.js";
+import { entrySkipReason, idleFailure, idleOrLimit, withTakeover } from "./fallback.js";
 import { recordAccountUsage } from "../accounts/usage.js";
 
 const NOW = "2026-01-02T03:04:05.000Z";
@@ -277,6 +277,94 @@ describe("fallback chain", () => {
     expect(idleOrLimit(db, "claude-full", idle, now)).toMatchObject({ failure: "quota", action: "skip", message: limited, until: resetsAt });
     expect(idleOrLimit(db, "claude-free", idle, now)).toBe(idle);
     expect(entrySkipReason(db, { account: "claude-full", model: "m" }, new Date(Date.parse(resetsAt) + 1000))).toBeNull();
+  });
+
+  it("answers on a signed-in Antigravity account when every Claude account is at its limit, and skips them until the reset", async () => {
+    const db = open();
+    const resetsAt = new Date(Date.parse(NOW) + 3600_000).toISOString();
+    const insert = db.prepare(
+      `INSERT INTO accounts (id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error)
+       VALUES (?, ?, 'agent', ?, NULL, ?, NULL, 'fresh', NULL, NULL)`,
+    );
+    insert.run("claude-2", "claude", "Claude 2", "signed-in");
+    insert.run("claude-3", "claude", "Claude 3", "signed-in");
+    insert.run("engine:antigravity", "antigravity", "Antigravity", "signed-in");
+    insert.run("engine:grok", "grok", "Grok Build", "signed-out");
+    const model = db.prepare("INSERT INTO models (account_id, model_id, name, fetched_at) VALUES (?, ?, ?, ?)");
+    for (const id of ["gemini-4-neon", "claude-opus-5-5"]) model.run("engine:antigravity", id, id, NOW);
+    model.run("engine:grok", "grok-5", "grok-5", NOW);
+    createBot(
+      db,
+      {
+        id: "bot-1",
+        name: "Bot",
+        chain: [
+          { account: "claude-2", model: "claude-opus-5-5" },
+          { account: "claude-3", model: "claude-opus-5-5" },
+        ],
+      },
+      NOW,
+    );
+    const { conversationId } = conversationOf(db);
+    const calls: string[] = [];
+    let now = new Date(NOW);
+    const limited: FailureClass = { failure: "quota", action: "skip", retryAfterSeconds: null, message: "weekly limit", skip: "ten-minutes", until: resetsAt };
+    const byAccount = (id: string): Provider => ({
+      wire: "messages",
+      models: () => Promise.resolve({ models: [], builtIn: false }),
+      stream: (request) => {
+        calls.push(`${id}/${request.model}`);
+        if (id.startsWith("claude") && now.getTime() < Date.parse(resetsAt)) throw new Error("weekly limit");
+        return answer(`from ${id}`);
+      },
+      classify: () => limited,
+    });
+    const host: LoopHost = {
+      ...makeHost(db, answering("unused", [])),
+      now: () => now,
+      loadProvider: (_db, _secrets, id) => Promise.resolve({ provider: byAccount(id), account: { ...accountFor("messages"), id } }),
+    };
+
+    const first = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+    await settle(db, first.turn);
+    expect(calls).toEqual(["claude-2/claude-opus-5-5", "claude-3/claude-opus-5-5", "engine:antigravity/claude-opus-5-5"]);
+    expect(texts(db, conversationId)).toContain("from engine:antigravity");
+    expect(texts(db, conversationId).some((line) => line.startsWith("Switched to claude-opus-5-5 because weekly limit"))).toBe(true);
+    expect(listBots(db).bots[0]?.chain).toEqual([
+      { account: "claude-2", model: "claude-opus-5-5" },
+      { account: "claude-3", model: "claude-opus-5-5" },
+    ]);
+
+    calls.splice(0);
+    now = new Date(Date.parse(resetsAt) - 1000);
+    const second = sendConversation(host, { conversation: conversationId, id: "msg-2", text: "again" });
+    await settle(db, second.turn);
+    expect(calls).toEqual(["engine:antigravity/claude-opus-5-5"]);
+    expect(readTurn(db, conversationId, second.turn).attempts.slice(0, 2).map((attempt) => attempt.outcome)).toEqual(["skipped", "skipped"]);
+
+    calls.splice(0);
+    now = new Date(Date.parse(resetsAt) + 1000);
+    const third = sendConversation(host, { conversation: conversationId, id: "msg-3", text: "later" });
+    await settle(db, third.turn);
+    expect(calls).toEqual(["claude-2/claude-opus-5-5"]);
+  });
+
+  it("adds no takeover entry for an Antigravity account already in the chain or with no model list", () => {
+    const db = open();
+    const insert = db.prepare(
+      `INSERT INTO accounts (id, provider, kind, label, base_url, status, skip_until, model_list_state, model_list_error, error)
+       VALUES (?, ?, 'agent', ?, NULL, 'signed-in', NULL, 'fresh', NULL, NULL)`,
+    );
+    insert.run("engine:antigravity", "antigravity", "Antigravity");
+    insert.run("engine:grok", "grok", "Grok Build");
+    db.prepare("INSERT INTO models (account_id, model_id, name, fetched_at) VALUES ('engine:antigravity', 'gemini-4-neon', 'n', ?)").run(NOW);
+    const chain = [{ account: "engine:antigravity", model: "gemini-4-neon" }];
+    expect(withTakeover(db, chain)).toEqual(chain);
+    expect(withTakeover(db, [])).toEqual([]);
+    expect(withTakeover(db, [{ account: "acct-1", model: "claude-opus-5-5" }])).toEqual([
+      { account: "acct-1", model: "claude-opus-5-5" },
+      { account: "engine:antigravity", model: "gemini-4-neon" },
+    ]);
   });
 
   it("sets a quota skip clock without marking the account unusable", async () => {
