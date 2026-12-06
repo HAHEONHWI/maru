@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import type { FeatureMissing } from '@chaeyn/maru-protocol'
 import { notePathFromRef, notesRef } from '../../shared/artifact-ref'
 import {
@@ -8,7 +8,6 @@ import {
   type VaultNote,
   type VaultResult,
 } from '../../shared/vault'
-import { Markdown } from '../assistant/Markdown'
 import { NoteLinkContext } from '../assistant/noteLink'
 import { Icon } from '../assistant/icons'
 import { useT } from '../i18n'
@@ -19,6 +18,10 @@ import { setArtifactPaneRef } from '../workspace/workspaceStore'
 import { getVaultApi } from './client'
 import { previewMarkdown } from './preview'
 import './notes.css'
+
+const Markdown = lazy(() =>
+  import('../assistant/Markdown').then((mod) => ({ default: mod.Markdown })),
+)
 
 type Loaded<T> =
   | { state: 'loading' }
@@ -274,7 +277,9 @@ function NoteView({
       ) : (
         <div className="notes-preview">
           <NoteLinkContext.Provider value={openTarget}>
-            <Markdown text={previewMarkdown(note.body)} />
+            <Suspense fallback={<p className="plain-text">{note.body}</p>}>
+              <Markdown text={previewMarkdown(note.body)} />
+            </Suspense>
           </NoteLinkContext.Provider>
         </div>
       )}

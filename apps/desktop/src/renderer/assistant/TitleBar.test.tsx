@@ -24,6 +24,19 @@ vi.mock('./context', async () => {
       rail: { open: true, tab: 'workers' },
       index: { agents: [], sessions: [], server: { kind: 'connected' } },
     }),
+    useSteadyAssistantState: () => ({
+      view: currentView,
+      runs: {},
+      rail: { open: true, tab: 'workers' },
+      index: { agents: [], sessions: [], server: { kind: 'connected' } },
+    }),
+    useAssistantSelector: (select: (state: unknown) => unknown) =>
+      select({
+        view: currentView,
+        runs: {},
+        rail: { open: true, tab: 'workers' },
+        index: { agents: [], sessions: [], server: { kind: 'connected' } },
+      }),
     useNow: () => 0,
     usePortalContainer: () => document.body,
     shortcutLabel: () => '⌘K',

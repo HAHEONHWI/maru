@@ -11,7 +11,7 @@ import {
   type BotComputer,
   type ToolComputerKind,
 } from './botComputerModel'
-import { useAssistant, useAssistantState } from './context'
+import { useAssistant, useAssistantSelector } from './context'
 import { formatDuration } from './format'
 import { Icon } from './icons'
 import { IconButton } from './ui'
@@ -80,9 +80,10 @@ function Screen({ computer }: { computer: BotComputer }) {
 
 export function BotComputerStatus({ agent }: { agent: Agent }) {
   const t = useT()
-  const state = useAssistantState()
   const { view, workers } = useBotComputerStore()
-  const active = isComputerActive(agent, Object.values(state.runs), workers[agent.id] ?? [])
+  const active = useAssistantSelector((state) =>
+    isComputerActive(agent, Object.values(state.runs), workers[agent.id] ?? []),
+  )
   if (!active) return null
   const open = view?.agentId === agent.id
   return (
@@ -99,9 +100,11 @@ export function BotComputerStatus({ agent }: { agent: Agent }) {
 
 export function BotComputerMark({ agent }: { agent: Agent }) {
   const t = useT()
-  const state = useAssistantState()
   const { workers } = useBotComputerStore()
-  if (!isComputerActive(agent, Object.values(state.runs), workers[agent.id] ?? [])) return null
+  const active = useAssistantSelector((state) =>
+    isComputerActive(agent, Object.values(state.runs), workers[agent.id] ?? []),
+  )
+  if (!active) return null
   return (
     <span className="bot-computer-mark" role="img" aria-label={t('work.computer.inUse')}>
       <Icon name="computer" size={10} />

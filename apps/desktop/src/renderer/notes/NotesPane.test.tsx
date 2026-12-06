@@ -75,7 +75,9 @@ describe('Notes pane', () => {
   it('follows a wiki link and a backlink', async () => {
     renderNotes('Plan.md')
     await screen.findByRole('heading', { name: 'Plan' })
-    fireEvent.click(within(screen.getByRole('article')).getByRole('button', { name: 'Daily' }))
+    fireEvent.click(
+      await within(screen.getByRole('article')).findByRole('button', { name: 'Daily' }),
+    )
     expect(await screen.findByRole('heading', { name: 'Daily' })).toBeTruthy()
     const backlinks = screen.getByRole('region', { name: 'Backlinks' })
     fireEvent.click(within(backlinks).getByRole('button', { name: /Plan/ }))

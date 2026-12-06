@@ -165,6 +165,15 @@ describe('applyPush', () => {
     expect(selectAgents(next).map((row) => row.id)).not.toContain('research')
   })
 
+  it('changes nothing but the runs when another token of a running reply arrives', () => {
+    const first = reduce({ type: 'index', index }, { type: 'run', run: run('running', 'Here') })
+    const second = applyPush(first, { type: 'run', run: run('running', 'Here is') })
+    expect(second.runs).not.toBe(first.runs)
+    for (const key of Object.keys(second) as (keyof typeof second)[]) {
+      if (key !== 'runs') expect(second[key], key).toBe(first[key])
+    }
+  })
+
   it('shows the streamed draft while a run is active and the final message in its place', () => {
     const key = 'agent:chief:main'
     const streaming = reduce(

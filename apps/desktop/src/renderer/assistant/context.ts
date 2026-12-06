@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -14,7 +15,7 @@ import type { ServerConnectorsApi } from '../../shared/server-connectors'
 import type { ServerSettingsApi } from '../../shared/server-settings'
 import type { SubscriptionsApi } from '../../shared/subscriptions'
 import type { WorkspaceLayoutApi } from '../../shared/workspace-layout'
-import type { AssistantState, AssistantStore } from './store'
+import type { AssistantState, AssistantStore, SteadyAssistantState } from './store'
 
 export type AssistantEnvironment = {
   store: AssistantStore
@@ -41,6 +42,24 @@ export function useAssistant(): AssistantEnvironment {
 export function useAssistantState(): AssistantState {
   const { store } = useAssistant()
   return useSyncExternalStore(store.subscribe, store.getState)
+}
+
+function sameBesidesRuns(a: AssistantState, b: AssistantState): boolean {
+  for (const key of Object.keys(b) as (keyof AssistantState)[]) {
+    if (key !== 'runs' && a[key] !== b[key]) return false
+  }
+  return true
+}
+
+export function useSteadyAssistantState(): SteadyAssistantState {
+  const { store } = useAssistant()
+  const held = useRef<AssistantState | null>(null)
+  return useSyncExternalStore(store.subscribe, () => {
+    const next = store.getState()
+    if (held.current && sameBesidesRuns(held.current, next)) return held.current
+    held.current = next
+    return next
+  })
 }
 
 export function useAssistantSelector<T>(select: (state: AssistantState) => T): T {

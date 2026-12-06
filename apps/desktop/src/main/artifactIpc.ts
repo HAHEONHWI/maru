@@ -9,8 +9,9 @@ import {
   type ArtifactDocTextResult,
   type ArtifactTextResult,
 } from '../shared/artifacts'
-import { DocTextError, documentText } from '../../../server/src/doc-text/index.js'
+import { DocTextError } from '../../../server/src/doc-text/errors.js'
 import { FILE_PREVIEW_OFFICE_MAX_BYTES, FILE_PREVIEW_READ_MAX_BYTES } from '../shared/file-preview'
+import { docTextInWorker } from './docTextRunner'
 import { registerArtifactFolderSave, type ArtifactFolderSaveDeps } from './artifactFolderSave'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
@@ -21,7 +22,7 @@ export type ArtifactIpcDeps = {
   resolve: (mediaId: string) => Promise<string | null | { error: string }>
   readFile?: (path: string) => Promise<Uint8Array>
   sizeOf?: (path: string) => Promise<number>
-  docText?: (bytes: Uint8Array) => string
+  docText?: (bytes: Uint8Array) => Promise<string>
   chooseSavePath?: ArtifactFolderSaveDeps['chooseSavePath']
   writeFile?: ArtifactFolderSaveDeps['writeFile']
 }
@@ -46,7 +47,7 @@ export function registerArtifactIpc({
   resolve,
   readFile: read = readFile,
   sizeOf = async (path) => (await stat(path)).size,
-  docText = (bytes) => documentText(bytes).text,
+  docText = docTextInWorker,
   chooseSavePath,
   writeFile,
 }: ArtifactIpcDeps): () => void {
@@ -119,9 +120,9 @@ export function registerArtifactIpc({
       }
       try {
         if ((await sizeOf(located.path)) > FILE_PREVIEW_OFFICE_MAX_BYTES) return tooLarge
-        const bytes = new Uint8Array(await read(located.path))
+        const bytes = await read(located.path)
         if (bytes.byteLength > FILE_PREVIEW_OFFICE_MAX_BYTES) return tooLarge
-        return { ok: true, text: docText(bytes) }
+        return { ok: true, text: await docText(bytes) }
       } catch (error) {
         if (error instanceof DocTextError) {
           return {

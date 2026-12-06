@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { FeatureMissing } from '@chaeyn/maru-protocol'
 import type { Agent, Message, Run, RunStep } from '../../shared/assistant'
 import type { QuickResult } from '../../shared/quick'
@@ -10,12 +10,13 @@ import { AgentAvatar } from './Avatar'
 import { useResolvedAppearance } from './botAppearance'
 import { hasOpenDialogOrMenu, isImeComposing, isPlainEscape } from './escapeStop'
 import { Icon } from './icons'
-import { Markdown } from './Markdown'
 import { getQuickApi } from './quickClient'
 import { presentStepSummary } from './stepLabel'
 import { showToast } from './toasts'
 import { IconButton } from './ui'
 import './quick-chat.css'
+
+const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
 
 const SERVER_REFUSAL_TITLE = 'Not allowed in Quick chat'
 const SERVER_REFUSAL_REASON =
@@ -570,7 +571,9 @@ export function QuickChatPane({
                     return (
                       <div key={message.id} className="quick-chat-message" data-role="assistant">
                         <div className="quick-chat-reply">
-                          <Markdown text={message.text} />
+                          <Suspense fallback={<p className="plain-text">{message.text}</p>}>
+                            <Markdown text={message.text} />
+                          </Suspense>
                         </div>
                         {questionId && (
                           <div className="quick-chat-reply-actions">
@@ -606,7 +609,9 @@ export function QuickChatPane({
                     <LiveSteps steps={loaded.run.steps} />
                     {loaded.run.draft ? (
                       <div className="quick-chat-reply">
-                        <Markdown text={loaded.run.draft} />
+                        <Suspense fallback={<p className="plain-text">{loaded.run.draft}</p>}>
+                          <Markdown text={loaded.run.draft} />
+                        </Suspense>
                       </div>
                     ) : (
                       <p className="quick-chat-thinking">

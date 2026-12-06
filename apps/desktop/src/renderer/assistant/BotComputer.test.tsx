@@ -20,6 +20,8 @@ vi.mock('./context', async () => {
     ...actual,
     useAssistant: () => ({ workers: workersApi }),
     useAssistantState: () => ({ runs }),
+    useAssistantSelector: (select: (state: { runs: Record<string, Run> }) => unknown) =>
+      select({ runs }),
   }
 })
 

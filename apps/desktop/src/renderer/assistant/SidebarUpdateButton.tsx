@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { UpdaterSnapshot } from '../../shared/updater'
-import { useAssistantState } from './context'
+import { useAssistant } from './context'
 import { Icon } from './icons'
 import { t, useT } from '../i18n'
 import { OptionalUpdateDialog } from './ReleaseUpdate'
@@ -126,7 +126,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
   const offered = useOfferedUpdate(fake)
   const { percent } = offered
   const target = sidebarUpdateTarget(offered.update)
-  const state = useAssistantState()
+  const { store } = useAssistant()
   const [busy, setBusy] = useState(false)
   const [warning, setWarning] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -170,7 +170,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
           check: () => api.check(),
           restart: () => api.restartToUpdate(),
           onChange: (listener) => api.onChange(listener),
-          assistantRunning: assistantWorkRunning(state),
+          assistantRunning: assistantWorkRunning(store.getState()),
           workspaceRunning,
           confirmed,
         })
@@ -197,7 +197,7 @@ export function SidebarUpdateButton({ hintSide = 'top' }: { hintSide?: HintSide 
         setBusy(false)
       }
     },
-    [fake, state, target],
+    [fake, store, target],
   )
 
   if (offered.update.length === 0 && percent === null) return null

@@ -11,7 +11,7 @@ import {
 } from '../../shared/runs'
 import { useResolvedAppearance } from '../assistant/botAppearance'
 import { Conversation } from '../assistant/Conversation'
-import { useAssistant, useAssistantState } from '../assistant/context'
+import { useAssistant, useSteadyAssistantState } from '../assistant/context'
 import { selectCurrentAgent } from '../assistant/store'
 import { IconButton } from '../assistant/ui'
 import { locationLabel, runStateLabel } from '../runs/format'
@@ -249,7 +249,7 @@ function ChatPaneBody({
   onOpenAccount?(): void
 }) {
   const t = useT()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const agent = selectCurrentAgent(state)
   const appearance = useResolvedAppearance(agent?.id ?? '', agent?.name ?? '')
   const rawSessionTitle =

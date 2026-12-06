@@ -25,6 +25,16 @@ vi.mock('../assistant/context', () => ({
       routines: [],
     },
   }),
+  useSteadyAssistantState: () => ({
+    view: null,
+    rail: { open: true, tab: 'workers' },
+    index: {
+      server: { kind: 'connected' },
+      agents: [],
+      sessions: [],
+      routines: [],
+    },
+  }),
 }))
 
 vi.mock('../assistant/store', () => ({

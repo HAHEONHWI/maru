@@ -12,6 +12,7 @@ vi.mock('./openAttachment', () => ({ openAttachment }))
 vi.mock('./context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./context')>()),
   useAssistantState: () => ({}),
+  useSteadyAssistantState: () => ({}),
   useNow: () => 0,
 }))
 vi.mock('./store', () => ({

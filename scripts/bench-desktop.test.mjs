@@ -13,6 +13,7 @@ import {
   seedServer,
   SERVER_BOTS,
   streamReply,
+  treeRssMb,
 } from "./bench-desktop.mjs";
 
 test("parseArgs reads the options and keeps the defaults", () => {
@@ -124,6 +125,7 @@ const thread = (heapMb) => ({
   },
   idle5s: { taskMs: 30, scriptMs: 5, layoutMs: 0, styleMs: 0 },
   memory: {
+    rssMb: heapMb * 20,
     before: { heapMb, nodes: 900, listeners: 80 },
     heapGrowthMb: 0.5,
     nodeGrowth: 4,
@@ -149,6 +151,10 @@ test("reportLines prints the Gateway and server values on the same rows", () => 
   );
   assert.match(find("first contentful paint"), /n\/a\s+n\/a$/);
   assert.match(find("JS heap"), /20 MB\s+24 MB$/);
+  assert.match(
+    find("memory of all app processes (RSS)"),
+    /400 MB\s+480 MB$/,
+  );
   assert.match(find("startup JS"), /700 kB$/);
   assert.ok(lines.includes("Long thread (10 messages)"));
   const header = find("Gateway bot");
@@ -218,4 +224,17 @@ test("streamReply streams the reply word by word and ends the turn", async () =>
   } finally {
     await server.close();
   }
+});
+
+test("treeRssMb adds up a process and everything below it", () => {
+  const table = [
+    "  10   1  2048",
+    "  11  10  1024",
+    "  12  11  512",
+    "  20   1  4096",
+    "garbage",
+  ].join("\n");
+  assert.equal(treeRssMb(table, 10), 3.5);
+  assert.equal(treeRssMb(table, 20), 4);
+  assert.equal(treeRssMb(table, 99), 0);
 });

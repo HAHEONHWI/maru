@@ -63,6 +63,14 @@ function buildCommit(): string {
 export default defineConfig({
   main: {
     define: { __MARU_BUILD__: JSON.stringify(buildCommit()) },
+    build: {
+      rolldownOptions: {
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          docTextWorker: resolve(__dirname, 'src/main/docTextWorker.ts'),
+        },
+      },
+    },
     resolve: {
       alias: [
         {

@@ -2,7 +2,7 @@
 
 - Status: accepted (with first implementation)
 - Milestone: M2 Desktop workspace
-- Issue: #332
+- Issue: #332, #942, #1476
 - Related: `scripts/bench-desktop.mjs`, `Thread.tsx`, `stableItems.ts`, `progressiveRows.ts`, spec [0012](0012-lean-runtime-and-cleanup.md) (memory), spec [0020](0020-thread-stick-to-bottom.md)
 
 ## Goal
@@ -39,7 +39,17 @@ What it prints:
 | Idle        | Renderer main-thread time over 5 s with nothing happening                                                |
 | Memory      | JS heap, and heap / DOM node / listener growth after 20 bot switches                                     |
 
+The Memory row also prints the resident memory of the app's whole process tree (main, renderer, GPU, and utility processes, from `ps`; not on Windows).
+
 The numbers depend on the machine. Compare runs on the same machine, before and after a change. `&fakeLong=<n>` on the fake-mode URL adds the long thread for manual checks.
+
+Three more scripts find the cause behind a number:
+
+| Script                   | What it prints                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run bench:profile`  | A CPU profile of one flow in fake mode (`--scenario stream`, `switch`, `scroll`, or `idle`; `--messages <n>`), mapped back to source files: self time by file and by function, and time in app functions with what they call. `--callers <name>` lists who calls a function. `--counts` prints how often each function ran instead, which shows what re-renders. `--out` and `--profile` save and re-read a profile. |
+| `npm run bench:bundle`   | The JS files `index.html` loads before first paint, and which packages and app files they hold, from a source-map build.                                                                                                                                                                                                                                                                                             |
+| `npm run bench:doc-text` | Office text extraction of generated DOCX and XLSX files, in the calling thread and in the built worker: total time and the longest stall of the calling thread.                                                                                                                                                                                                                                                      |
 
 ## Rules
 
@@ -47,6 +57,7 @@ The numbers depend on the machine. Compare runs on the same machine, before and 
 
 - Thread rows are memoised. The timeline is rebuilt from the store on every change, so `stableItems.ts` gives a row the same object as before when its content is the same. A new row kind needs no extra work as long as its item holds plain data.
 - A component inside a row never subscribes to the whole assistant state. It uses `useAssistantSelector` with a selector that returns a stable value.
+- A component that does not show a run's draft, progress, or steps does not render for a streamed token. The sidebar, the title bar and its menus, the workspace, and the app panel read `useSteadyAssistantState`, which keeps its value while only `runs` changes; its type has no `runs`, so such a component cannot read a draft by mistake. A component that needs one fact about the runs (a bot is working, a bot's computer is in use) reads it with `useAssistantSelector`. A streamed token changes `runs` and nothing else in the state (`store.test.ts`).
 - Thread-level context (`ThreadContext`) must stay stable while only the streamed draft changes. A value derived from the timeline, such as the artifact versions map, is computed from the stable list of bubble messages, not from the whole item list, which changes with every token. `Thread.streamRenders.test.tsx` checks that delivered bubbles do not re-render while the draft grows.
 
 ### A long thread opens with its newest rows
@@ -65,9 +76,19 @@ The numbers depend on the machine. Compare runs on the same machine, before and 
 ### Heavy code loads when it is used
 
 - The Ghostty WASM module compiles once when the window opens. Each terminal still gets its own instance, because ghostty-web 0.4.0 stalls a shared instance after a terminal that held wide or emoji cells is freed. `node-pty` loads with the first terminal.
-- Markdown and its highlighter load with the first message. One highlighter instance is shared by every message.
+- Markdown and its highlighter load with the first message. One highlighter instance is shared by every message. Every screen imports `Markdown` with `React.lazy`; a static import from a pane puts the 380 kB chunk back in front of first paint.
+- Saving or copying a page as Markdown loads its code (and the `yaml` package) when the menu item is chosen.
+- `renderer/startupImports.test.ts` follows the static imports from the renderer entry and fails if they reach Markdown, the highlighter, `yaml`, the terminal engine, or CodeMirror.
 - The document editor (CodeMirror, Lezer, the Yjs bindings, and the artifact pane styles) loads with the first artifact pane. The in-memory documents fake still loads Yjs at startup because `getDocumentsApi` is synchronous.
 - The renderer bundle is minified.
+
+### Formatting a date does not build a formatter
+
+- `formatDateTime` keeps its `Intl.DateTimeFormat` objects by locale, options, and the current UTC offset, for at most a minute. The timeline formats a time for every message each time it is rebuilt, and building a formatter cost more than everything else in that rebuild. The minute and the offset in the key bound how long a changed system time zone can show the old zone.
+
+### The main process does not parse documents
+
+- The main thread serves every window, IPC reply, and terminal. Work that can take longer than a frame on a file the user did not write (office text extraction) runs in a worker thread (spec [0061](0061-file-pane.md)).
 
 ## Measurements
 
@@ -131,19 +152,23 @@ After the change the module compiles once at window start (about 1 ms to compile
 
 Dev builds log `terminal open <key>: keyPress … firstPaint … ms`.
 
-The issue #942 pass (November 2026) found and fixed a regression in streaming cost; its before and after numbers are in [docs/perf/2026-11.md](../perf/2026-11.md).
+The issue #942 pass (November 2026) found and fixed a regression in streaming cost; its before and after numbers are in [docs/perf/2026-11.md](../perf/2026-11.md). The issue #1476 pass (December 2026) moved office text extraction off the main thread, stopped the app chrome from rendering for every streamed token, and took Markdown and `yaml` back out of the startup JS; its numbers are in [docs/perf/2026-12.md](../perf/2026-12.md).
 
 ## Test plan
 
 - `stableItems.test.ts`, `progressiveRows.test.ts`: the row-identity and chunk arithmetic.
 - `Thread.test.tsx`, `MessageActions.test.tsx`: unchanged thread behavior (stick-to-bottom, pill, keyboard, actions).
 - `Thread.streamRenders.test.tsx`: delivered bubbles keep their render while a reply streams.
-- `scripts/bench-desktop.test.mjs`: option parsing, bundle accounting, the side-by-side rows, the fake server's seed, and the streamed reply.
+- `context.steady.test.tsx`, `store.test.ts`: the steady state keeps its value while a reply streams, and a token changes only `runs`.
+- `startupImports.test.ts`: the renderer's static imports stay clear of code that loads on first use.
+- `shared/i18n/runtime.test.ts`: one date formatter per locale and options, rebuilt after a minute.
+- `scripts/bench-desktop.test.mjs`: option parsing, bundle accounting, the side-by-side rows, the fake server's seed, the streamed reply, and the process-tree memory sum.
+- `scripts/bench-profile.test.mjs`, `scripts/bench-bundle.test.mjs`, `scripts/bench-doc-text.test.mjs`: the arithmetic of each script on small made-up inputs.
 
 ## Open questions
 
 1. **Real macOS numbers.** The benchmark ran under software rendering. Startup, scroll smoothness with the vibrancy material, and `content-visibility` behavior with a trackpad need a run on the packaged macOS app.
 2. **Full virtualization.** A 600-message thread still holds every row in the DOM (about 100k nodes, 110 MB heap). Unmounting off-screen rows would cut both but changes focus, find, and scroll handling.
 3. **Streaming Markdown.** Each token re-parses the whole draft. This is small next to the costs above, but grows with very long replies.
-4. **Whole-state subscribers.** The sidebar, title bar, and right rail still render on every streamed token because they read the whole assistant state. Moving them to `useAssistantSelector` is the next step for streaming cost.
+4. **Whole-state subscribers.** Done for the sidebar, title bar, workspace, and app panel in the December 2026 pass (`useSteadyAssistantState`). `Conversation` still reads the whole state and rebuilds the timeline for every token; the composer and the right rail render with it.
 5. **Startup order.** The main process spends about 40 ms of its own work before it creates the window (about 20 ms of that loading the Gateway settings and device key). On macOS the Keychain read may make that larger; creating the window first needs the connection IPC to be ready before the renderer asks.
