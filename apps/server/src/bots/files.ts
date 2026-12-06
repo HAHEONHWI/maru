@@ -1,4 +1,4 @@
-import { closeSync, existsSync, lstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { chmod, lstat, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { BotFile } from "@chaeyn/maru-protocol";
@@ -170,6 +170,31 @@ export function readTurnSources(dataDir: string, botId: string): TurnSources {
       facts: facts.truncated,
     },
   };
+}
+
+export type MemoryFileName = "facts.md" | "superseded.md";
+
+export function readMemoryText(dataDir: string, botId: string, name: MemoryFileName): string {
+  const root = botFolder(dataDir, botId);
+  return readCapped(join(root, "memory", name), memoryRoot(root)).text;
+}
+
+export function writeMemoryText(dataDir: string, botId: string, name: MemoryFileName, text: string): boolean {
+  const root = botFolder(dataDir, botId);
+  if (!existsSync(root)) return false;
+  const folder = join(root, "memory");
+  const file = join(folder, name);
+  try {
+    mkdirSync(folder, { recursive: true, mode: DIRECTORY_MODE });
+    if (!contained(file, [memoryRoot(root)])) return false;
+    const staged = `${file}.${String(process.pid)}.tmp`;
+    writeFileSync(staged, text, { encoding: "utf8", mode: FILE_MODE });
+    chmodSync(staged, FILE_MODE);
+    renameSync(staged, file);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function requireDirectory(located: Located): Promise<void> {

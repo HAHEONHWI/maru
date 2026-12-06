@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FACTS_SOFT_CAP, fitBudget, noteWithUnread, PROFILE_SOFT_CAP, TURN_BUDGET_CHARS } from "./budget.js";
 
 describe("fitBudget", () => {
-  it("drops oldest decisions, then the brief, then the tail of facts", () => {
+  it("drops oldest decisions, then the brief, then the oldest facts", () => {
     const fitted = fitBudget({
       instructions: "i".repeat(3000),
       profile: "p".repeat(5000),
@@ -13,12 +13,12 @@ describe("fitBudget", () => {
     });
     expect(fitted.decisions).toBe("");
     expect(fitted.brief).toBe("");
-    expect(fitted.facts).toBe("f".repeat(10000));
+    expect(fitted.facts).toBe("f".repeat(9400));
     expect(fitted.profile).toBe("p".repeat(5000));
     expect(fitted.commands).toBe("c".repeat(2000));
     expect(fitted.instructions).toBe("i".repeat(3000));
     expect(fitted.note).toBe(
-      "[cut] decisions: dropped 4 oldest lines; brief: removed; facts: kept 10000 of 15000 characters",
+      "[cut] decisions: dropped 4 oldest lines; brief: removed; facts: kept 9400 of 15000 characters",
     );
   });
 
@@ -81,8 +81,8 @@ describe("fitBudget", () => {
   });
 
   it("says the true length is unknown when the read stopped early", () => {
-    const note = noteWithUnread("[cut] facts: kept 10000 of 15000 characters", [{ kind: "facts", kept: 10000 }]);
-    expect(note).toBe("[cut] facts: kept 10000 of more than 15000 characters");
+    const note = noteWithUnread("[cut] facts: kept 9400 of 15000 characters", [{ kind: "facts", kept: 10000 }]);
+    expect(note).toBe("[cut] facts: kept 9400 of more than 15000 characters");
     expect(noteWithUnread("", [{ kind: "facts", kept: 20 }])).toBe("[cut] facts: kept 20 of more than 20 characters");
   });
 });

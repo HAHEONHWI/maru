@@ -2,6 +2,7 @@ import { SOUL_HEADINGS, SOUL_SECTIONS, type SoulSection } from "@chaeyn/maru-pro
 import { providerAccountFor } from "../accounts/accounts.js";
 import type { StoredMessage } from "../conversations/messages.js";
 import type { LoopHost } from "../loop/engine.js";
+import { CAPTURE_RULES, memoryPrompt, parseMemories, relatedItems, storeMemories } from "../memory/capture.js";
 import { backgroundTarget } from "../models/tasks.js";
 import { readBot } from "./bots.js";
 import { readTurnSources } from "./files.js";
@@ -37,7 +38,8 @@ const COMPACT_SYSTEM = [
   "Each proposal replaces the whole section, so write the section in full and keep it short.",
   "Never copy secrets or another person's data. Write in your own words.",
   `Give at most ${String(PROPOSAL_LIMIT)} proposals, or none.`,
-  'Answer with JSON only: {"proposals":[{"section":"<section id>","text":"..."}]}',
+  CAPTURE_RULES,
+  'Answer with JSON only: {"proposals":[{"section":"<section id>","text":"..."}],"memories":[{"text":"...","replaces":null}]}',
 ].join("\n");
 
 const background = new Set<Promise<unknown>>();
@@ -77,8 +79,10 @@ export async function proposeFromHistory(
   const lines = historyLines(host, fold);
   if (!lines.person) return 0;
   const soul = readSoul(hostFor(host), botId);
-  const prompt = `Current SOUL:\n${soul.text.trim().length === 0 ? "(empty)" : soul.text.trim()}\n\nHistory being dropped:\n${lines.text}`;
+  const shown = relatedItems(host.dataDir, botId, lines.text);
+  const prompt = `Current SOUL:\n${soul.text.trim().length === 0 ? "(empty)" : soul.text.trim()}\n\n${memoryPrompt(shown)}\n\nHistory being dropped:\n${lines.text}`;
   const answer = await askFast(host, target, COMPACT_SYSTEM, prompt);
+  storeMemories(host.dataDir, botId, parseMemories(answer), shown, host.now());
   return apply(host, botId, parseProposals(answer, SOUL_SECTIONS), "compaction");
 }
 

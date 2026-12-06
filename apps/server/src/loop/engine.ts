@@ -60,6 +60,7 @@ import { recordCorrection, recordToolEvidence } from "../skills/evidence.js";
 import { redactStoredText } from "../tools/redact.js";
 import type { VaultHost } from "../vault/host.js";
 import { inBackground, proposeFromHistory } from "../bots/soul-fast.js";
+import { attachRecall } from "../memory/attach.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary, WORKER_TURN_NOTE } from "./context.js";
 import { quietAnswer } from "./quiet-answer.js";
@@ -906,6 +907,7 @@ async function collect(
   if (chain !== null) {
     await compactTurn(compactionRequest(host, active, chain.account, chain.model, turnSignal, "near-window", lines));
   }
+  if (active.trigger === "user" && !quick) attachRecall(host.db, host.dataDir, active);
   const compaction = readCompaction(host.db, active.conversationId);
   const base = withSummary(systemFor(host, active.botId, lines, quick ? active.conversationId : undefined) ?? "", compaction.text);
   const replayPrompt =

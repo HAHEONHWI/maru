@@ -42,6 +42,7 @@ Define the procedure for privately importing the memory, user facts, and skills 
 - The shared profile is one `profile.md` in the data folder, and every bot refers to it. There are no copies (spec 0027 §3.1).
 - When a preference changes, the old item is marked superseded and a new item is written. Two contradicting active items never exist.
 - The Chief of Staff writes memory itself. There is no separate memory agent. (spec 0001)
+- Since spec [0062](0062-long-term-memory.md), Maru also saves lasting facts when history is folded, retires a replaced item to `memory/superseded.md`, and reminds a bot of matching memory from its other chats.
 - The journal is not summarized automatically. Dreaming was removed; a user who wants it creates an ordinary routine (spec 0027 §1 item 30).
 
 ### What does not go into memory

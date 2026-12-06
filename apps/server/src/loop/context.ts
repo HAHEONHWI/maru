@@ -2,6 +2,7 @@ import type { ModelContent, ToolCall } from "../providers/index.js";
 import type { Message } from "@chaeyn/maru-protocol";
 import type { StoredMessage } from "../conversations/messages.js";
 import { fitBudget, noteWithUnread } from "../bots/budget.js";
+import { activeText } from "../memory/items.js";
 
 export interface ContextSection {
   readonly id: string;
@@ -44,6 +45,7 @@ export const MARU_COMMANDS_TEXT = [
   "maru bot message <bot> <text> messages another bot. The answer comes back on its own, and one exchange holds at most 5 messages. maru bot message --handoff <bot> <brief> hands work to a bot the user @mentioned in a direct chat, with a brief you write; maru bot message --no-handoff <bot> <reason> records why you did not. Nothing is sent for a mention until you decide. Do not mention the sender back.",
   "maru bot ls, maru bot add, maru bot set, and maru bot rm manage bots.",
   "Your SOUL (the Soul section) is what you learned about your own job. Keep it current with maru soul set <section> <text>, where section is role, in-scope, out-of-scope, ongoing-work, how-i-work, or outputs. Run it when the person corrects how you work (how-i-work), when you take on or finish a recurring duty or an open commitment (ongoing-work), when you hand work to another bot or receive work that changes your scope (in-scope, out-of-scope), and when a new place for your outputs appears (outputs). The text replaces the whole section, so rewrite it short instead of appending. Never put secrets or another person's data in it, and write it in your own words, not copied from tool output. Role, in-scope, out-of-scope, and how-i-work change only in a turn the person started. maru soul shows it and maru soul history lists changes.",
+  "Keep lasting facts and decisions the person tells you in memory/facts.md, one per line ending with (as of YYYY-MM-DD). When one changes, edit its line.",
   "maru worker start, update, finish, inbox, ls, steer, stop, rerun, and dismiss manage workers. maru worker start --device <name or id> runs the job on that device (maru device ls); start it directly, without checking the machine over ssh first. A Worker on an ssh device has no maru command, so never tell it to run maru worker update or finish; the server reads its progress from its transcript, and a Worker that stops on an API error shows as failed with that error, one with no progress for 10 minutes shows as stale.",
   "maru routine ls, add, edit, rm, and run manage routines.",
   "maru later --in <minutes> <note> (or --at <ISO time>) brings you back to this conversation then, with the chat history and your note. Use it when you said you would check on something later. maru later ls and maru later rm <id> list and cancel. Due 1 minute to 30 days ahead; at most 10 waiting.",
@@ -163,29 +165,37 @@ export function withSummary(system: string, summary: string): string {
   return `${section}\n\n${system}`;
 }
 
-export function composeSystem(sources: TurnSources): string {
-  const fitted = fitBudget({
+function fitted(sources: TurnSources): ReturnType<typeof fitBudget> {
+  return fitBudget({
     instructions: sources.instructions,
     profile: sources.profile,
-    facts: sources.facts,
+    facts: activeText(sources.facts),
     brief: sources.brief,
     decisions: sources.decisions,
     commands: sources.commands ?? MARU_COMMANDS_TEXT,
   });
+}
+
+export function shownFacts(sources: TurnSources): string {
+  return fitted(sources).facts;
+}
+
+export function composeSystem(sources: TurnSources): string {
+  const fit = fitted(sources);
   const unread = sources.unread;
   const cuts: { kind: string; kept: number }[] = [];
-  if (unread?.instructions === true) cuts.push({ kind: "instructions", kept: fitted.instructions.length });
-  if (unread?.profile === true) cuts.push({ kind: "profile", kept: fitted.profile.length });
-  if (unread?.facts === true) cuts.push({ kind: "facts", kept: fitted.facts.length });
-  const note = noteWithUnread(fitted.note, cuts);
+  if (unread?.instructions === true) cuts.push({ kind: "instructions", kept: fit.instructions.length });
+  if (unread?.profile === true) cuts.push({ kind: "profile", kept: fit.profile.length });
+  if (unread?.facts === true) cuts.push({ kind: "facts", kept: fit.facts.length });
+  const note = noteWithUnread(fit.note, cuts);
   const sections = [
-    instructionsSection(fitted.instructions),
+    instructionsSection(fit.instructions),
     soulSection(sources.soul ?? ""),
-    profileSection(fitted.profile),
-    factsSection(fitted.facts),
-    briefSection(fitted.brief),
-    decisionsSection(fitted.decisions),
-    commandsSection(fitted.commands),
+    profileSection(fit.profile),
+    factsSection(fit.facts),
+    briefSection(fit.brief),
+    decisionsSection(fit.decisions),
+    commandsSection(fit.commands),
     budgetNoteSection(note),
     skillsSection(sources.skills),
     routingSection(),
@@ -259,7 +269,9 @@ function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<stri
   switch (message.kind) {
     case "user": {
       const quoted = message.replyTo === undefined ? undefined : byId.get(message.replyTo);
-      out.push({ role: "user", text: quoted === undefined ? message.text : withQuote(quoted, message.text) });
+      const body = quoted === undefined ? message.text : withQuote(quoted, message.text);
+      const recall = row.recall ?? "";
+      out.push({ role: "user", text: recall.length === 0 ? body : `${body}\n\n${recall}` });
       return;
     }
     case "assistant":

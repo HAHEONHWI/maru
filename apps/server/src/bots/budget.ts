@@ -1,6 +1,9 @@
+import { selectFacts } from "../memory/items.js";
+
 export const TURN_BUDGET_CHARS = 20_000;
 export const PROFILE_SOFT_CAP = 4_000;
 export const FACTS_SOFT_CAP = 12_000;
+export const RECALL_ROOM = 600;
 
 export interface BudgetParts {
   readonly instructions: string;
@@ -96,7 +99,7 @@ export function fitBudget(parts: BudgetParts): FittedBudget {
     const excess = total() - TURN_BUDGET_CHARS;
     const removed = original - target;
     if (excess > removed) target = Math.max(0, target - (excess - removed));
-    kept[key] = kept[key].slice(0, target);
+    kept[key] = key === "facts" ? selectFacts(kept[key], Math.max(0, target - RECALL_ROOM)).text : kept[key].slice(0, target);
     notes.push(`${key}: kept ${String(kept[key].length)} of ${String(original)} characters`);
   }
 }

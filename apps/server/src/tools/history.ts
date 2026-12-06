@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { int, text, textOrNull, type Row } from "../db/rows.js";
+import { text } from "../db/rows.js";
 import type { ToolOutcome } from "../loop/engine.js";
+import { ftsQuery } from "../memory/rank.js";
+import { searchMemory, type MemoryHit } from "../memory/recall.js";
 import { redactStoredText } from "./redact.js";
 
 const DEFAULT_LIMIT = 5;
@@ -8,25 +10,20 @@ const MAX_LIMIT = 20;
 const TEXT_CLIP = 500;
 const SUMMARY_LIMIT = 200;
 
-const SEARCH = `
-  SELECT m.seq AS seq, m.kind AS kind, m.text AS text
-  FROM messages_fts
-  JOIN messages AS m ON m.rowid = messages_fts.rowid
-  WHERE messages_fts MATCH ? AND m.conversation_id = ? AND m.replaced_by IS NULL
-    AND NOT (m.kind = 'user' AND COALESCE(json_extract(m.data, '$.route.hidden'), 0) = 1)
-  ORDER BY m.seq DESC
-  LIMIT ?
-`;
-
-export function searchHistory(db: DatabaseSync, conversationId: string, query: string, limit = DEFAULT_LIMIT): ToolOutcome {
-  const words = query.match(/\p{L}+|\p{N}+/gu) ?? [];
-  if (words.length === 0) return failed("The query is empty.");
-  const found = matchPhrase(db, `"${words.join(" ")}"`, conversationId, clampLimit(limit));
-  if (found === null) return failed("The history search failed.");
-  const lines = found.map((row) => {
-    const body = textOrNull(row, "text") ?? "";
-    const clipped = body.length <= TEXT_CLIP ? body : body.slice(0, TEXT_CLIP);
-    return `${String(int(row, "seq"))} ${text(row, "kind")} ${clipped}`;
+export function searchHistory(
+  db: DatabaseSync,
+  conversationId: string,
+  query: string,
+  limit = DEFAULT_LIMIT,
+  dataDir?: string,
+): ToolOutcome {
+  if (ftsQuery(query) === null) return failed("The query is empty.");
+  const owner = db.prepare("SELECT bot_id FROM conversations WHERE id = ?").get(conversationId);
+  if (owner === undefined) return failed("The history search failed.");
+  const hits = searchMemory({ db, dataDir, botId: text(owner, "bot_id"), conversationId }, query, clampLimit(limit));
+  const lines = hits.map((hit) => {
+    const body = hit.text.length <= TEXT_CLIP ? hit.text : hit.text.slice(0, TEXT_CLIP);
+    return `${prefixOf(hit)} ${body}`;
   });
   const body = lines.length === 0 ? "No matches." : lines.join("\n");
   return {
@@ -36,12 +33,10 @@ export function searchHistory(db: DatabaseSync, conversationId: string, query: s
   };
 }
 
-function matchPhrase(db: DatabaseSync, phrase: string, conversationId: string, limit: number): readonly Row[] | null {
-  try {
-    return db.prepare(SEARCH).all(phrase, conversationId, limit);
-  } catch {
-    return null;
-  }
+function prefixOf(hit: MemoryHit): string {
+  if (hit.source === "here") return `${String(hit.seq ?? 0)} ${hit.kind ?? ""}`;
+  if (hit.source === "chat") return `[${hit.label} ${hit.time.slice(0, 10)}]`;
+  return `[${hit.label}]`;
 }
 
 function clampLimit(limit: number): number {
