@@ -119,7 +119,12 @@ export function replyRef(message: Message, sender: string): ReplyRef {
 export type MessageTargets = { editable: string | null; regenerable: string | null }
 
 function isOwnerPrompt(message: Message): boolean {
-  return isOwnerUserTurn(message) && !isSchedulerUserTurn(message) && !readSystemEvent(message)
+  return (
+    isOwnerUserTurn(message) &&
+    !message.team &&
+    !isSchedulerUserTurn(message) &&
+    !readSystemEvent(message)
+  )
 }
 
 export function messageTargets(messages: Message[], running: boolean): MessageTargets {

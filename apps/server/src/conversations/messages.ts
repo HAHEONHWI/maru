@@ -369,10 +369,11 @@ function toMessage(row: Row): Message {
     default:
       throw new Error(`unknown message kind ${kind}`);
   }
-  return check(message, withTeam(withExchange(value, data), row), "message");
+  return check(message, withTeam(withExchange(value, data), row, data), "message");
 }
 
-function withTeam(value: Message, row: Row): Message {
+function withTeam(value: Message, row: Row, data: Readonly<Record<string, unknown>>): Message {
+  if (data["teamPost"] === true) return { ...value, team: { conversation: value.conversation, post: value.id } };
   const stored = textOrNull(row, "team");
   return stored === null ? value : { ...value, team: check(teamTag, JSON.parse(stored), "team") };
 }

@@ -282,8 +282,10 @@ describe("teams", () => {
     const team = await read(world.a, teamId);
     const post = team.messages.find((message) => message.id === "msg-ask");
     expect(post).toMatchObject({ kind: "user", text: "@ada check the plan", turn: null });
-    expect(post?.team).toBeUndefined();
+    expect(post?.team).toEqual({ conversation: teamId, post: "msg-ask" });
     expect(turnIds(team)).toEqual([]);
+    const edit = await world.a.call("conversation.edit", { conversation: teamId, message: "msg-ask", text: "@ada check it", key: "edit-1" });
+    expect(codeOf(edit)).toBe("conflict");
 
     const ada = await read(world.a, adaMain);
     expect(ada.turns.map((turn) => turn.id)).toEqual([asked.sent.turn]);
