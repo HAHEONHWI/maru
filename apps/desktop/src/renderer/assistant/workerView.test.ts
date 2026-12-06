@@ -6,14 +6,17 @@ import type { ThreadItem } from './Thread'
 import type { Work } from './timeline'
 import {
   isLiveWorker,
+  isTeamStartedWorker,
   placeWorkerStarts,
   RECENT_WORKER_MS,
   settleWorker,
+  TEAM_FINISHED_WORKER_TTL_MS,
   workerActivityLine,
   workerDock,
   workerEndKey,
   workerEngineLabel,
   workerSections,
+  type TeamWorkerScope,
 } from './workerView'
 
 const worker = (id: string, fields: Partial<WorkerView> = {}): WorkerView => ({
@@ -368,5 +371,72 @@ describe('workerSections', () => {
     )
     expect(sections.finished.map((w) => w.id)).toEqual(['just-in'])
     expect(sections.running.map((w) => w.id)).toEqual(['long-runner'])
+  })
+
+  it('orders team Workers with team-started first, then newest start time, and drops finishes older than one day', () => {
+    const scope: TeamWorkerScope = {
+      teamId: 'team-1',
+      sessionKeys: new Set(['agent:chief:group-team-1', 'agent:writer:seat-team-1']),
+    }
+    const startAt = (hoursAgo: number) => new Date(now - hoursAgo * 3_600_000).toISOString()
+    const workers = [
+      worker('member-1on1-newer', {
+        agentId: 'writer',
+        startedAt: startAt(0.5),
+        updatedAt: startAt(0.5),
+      }),
+      worker('seat-older', {
+        agentId: 'writer',
+        parentSessionKey: 'agent:writer:seat-team-1',
+        startedAt: startAt(2),
+        updatedAt: startAt(2),
+      }),
+      worker('team-newest', {
+        agentId: 'chief',
+        teamId: 'team-1',
+        startedAt: startAt(1),
+        updatedAt: startAt(1),
+      }),
+      worker('done-team', {
+        agentId: 'chief',
+        teamId: 'team-1',
+        status: 'done',
+        startedAt: startAt(5),
+        updatedAt: startAt(4),
+      }),
+      worker('done-1on1', {
+        agentId: 'scout',
+        status: 'done',
+        startedAt: startAt(2),
+        updatedAt: startAt(1),
+      }),
+      worker('done-stale-day', {
+        agentId: 'scout',
+        status: 'done',
+        startedAt: startAt(30),
+        updatedAt: new Date(now - TEAM_FINISHED_WORKER_TTL_MS - 1_000).toISOString(),
+      }),
+    ]
+    expect(isTeamStartedWorker(workers[1]!, scope)).toBe(true)
+    expect(isTeamStartedWorker(workers[0]!, scope)).toBe(false)
+
+    const sections = workerSections(workers, now, scope)
+    expect(sections.running.map((w) => w.id)).toEqual([
+      'team-newest',
+      'seat-older',
+      'member-1on1-newer',
+    ])
+    expect(sections.finished.map((w) => w.id)).toEqual(['done-team', 'done-1on1'])
+
+    const dock = workerDock(workers, now, new Set(), scope)
+    expect(dock.kind).toBe('live')
+    if (dock.kind === 'live') {
+      expect(dock.running.map((w) => w.id)).toEqual([
+        'team-newest',
+        'seat-older',
+        'member-1on1-newer',
+      ])
+      expect(dock.finished.map((w) => w.id)).toEqual(['done-team', 'done-1on1'])
+    }
   })
 })
