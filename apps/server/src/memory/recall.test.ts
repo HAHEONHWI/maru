@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { editMessage } from "../conversations/edit.js";
 import { listStoredMessages } from "../conversations/messages.js";
 import { removeTempDirs } from "../db/temp-database.test-util.js";
 import { toContents } from "../loop/context.js";
@@ -91,6 +92,15 @@ describe("attachRecall", () => {
     say(made, made.main, "person", "Correction, the Orchid launch date is April 9.", "2026-11-28");
     attachRecall(made.db, made.dataDir, turn);
     expect(toContents(listStoredMessages(made.db, made.seat)).at(-1)).toEqual(first);
+  });
+
+  it("drops the note when the person edits the message", async () => {
+    const made = await world();
+    say(made, made.main, "person", "We moved the Orchid launch date to March 3.", "2026-11-20");
+    const asked = ask(made, made.seat, "What is the Orchid launch date?");
+    attachRecall(made.db, made.dataDir, { id: asked.turnId, conversationId: made.seat, botId: BOT });
+    editMessage(made.db, { conversationId: made.seat, messageId: asked.messageId, text: "Write a haiku about rain.", now: "2026-12-01T10:05:00.000Z" });
+    expect(toContents(listStoredMessages(made.db, made.seat)).at(-1)?.text).toBe("Write a haiku about rain.");
   });
 
   it("stores an empty note when nothing matches and leaves the text alone", async () => {

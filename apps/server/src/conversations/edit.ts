@@ -26,9 +26,11 @@ export function editMessage(
     throw new MethodError("conflict", "that message cannot be edited");
   }
   if (input.attachments === undefined) {
-    db.prepare("UPDATE messages SET text = ? WHERE id = ?").run(input.text, input.messageId);
+    db.prepare("UPDATE messages SET text = ?, data = json_remove(data, '$.recall') WHERE id = ?").run(input.text, input.messageId);
   } else {
-    const data = { ...dataOf(row), attachments: bindAttachments(db, input.conversationId, input.attachments) };
+    const { recall: _recall, ...kept } = dataOf(row);
+    void _recall;
+    const data = { ...kept, attachments: bindAttachments(db, input.conversationId, input.attachments) };
     db.prepare("UPDATE messages SET text = ?, data = ? WHERE id = ?").run(input.text, JSON.stringify(data), input.messageId);
   }
   const marked = db
