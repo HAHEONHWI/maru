@@ -1,5 +1,41 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { composeSystem, connectionSection, instructionsSection, skillsSection, withSummary } from "./context.js";
+import { shippedSkillsRoot } from "../skills/skills.js";
+import { composeSystem, connectionSection, instructionsSection, MARU_COMMANDS_TEXT, skillsSection, withSummary } from "./context.js";
+
+const COMMAND_FAMILIES = [
+  "maru send",
+  "maru ask --option",
+  "maru ask --run",
+  "maru ask --secret",
+  "maru device exec",
+  "maru react",
+  "maru doc text",
+  "maru bot message",
+  "maru bot ls",
+  "maru soul set",
+  "maru worker",
+  "maru routine",
+  "maru later",
+  "maru hook",
+  "maru device",
+  "maru agent",
+  "maru account",
+  "maru model",
+  "maru settings",
+  "maru import",
+  "maru backup",
+] as const;
+
+describe("the commands text", () => {
+  const skill = readFileSync(join(shippedSkillsRoot() ?? "missing", "maru", "SKILL.md"), "utf8");
+
+  it.each(COMMAND_FAMILIES)("names %s, and skill:maru describes it", (family) => {
+    expect(MARU_COMMANDS_TEXT).toContain(family);
+    expect(skill).toContain(`\`${family}`);
+  });
+});
 
 describe("composeSystem", () => {
   it("puts each section in order and leaves an empty one out", () => {
@@ -18,7 +54,7 @@ describe("composeSystem", () => {
     expect(system).toContain("The sky is green.");
     expect(system).toContain("- `maru`: Commands a bot can run.");
     expect(system).toContain("skill:<name>");
-    expect(system).toContain("window.maru.sendPrompt(text)");
+    expect(system).toContain("skill:maru has the full syntax of every command below.");
     expect(system).toContain("In replies and progress notes, avoid using a middle dot (·)");
     expect(system).toContain("stored as a document the person edits");
     expect(system).not.toContain("# Brief");
