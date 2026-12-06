@@ -262,8 +262,7 @@ function engineOf(engine: string | null | undefined): WorkerEngine | null {
 }
 
 function assertTakesEnv(db: DatabaseSync, caller: Caller, params: Params<"worker.start">): void {
-  const launching = launchesOnStart(params);
-  if (!launching || isAcpWorker({ engine: params.engine ?? null }) || isSdkWorkerEngine(params.engine)) {
+  if (!launchesOnStart(params)) {
     throw new MethodError("invalid_params", "--env goes only to a terminal or local-agent Worker that Maru launches");
   }
   assertLendable(db, params.env ?? [], caller.kind === "bot" ? { botId: caller.botId } : null);

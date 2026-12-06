@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Message, Worker } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
+import { putEnvSetting } from "../envsettings/env-settings.js";
 import { systemPath } from "../test/system-path.test-util.js";
+import { filesHolding } from "../test/files-holding.test-util.js";
 import { watchAcpProgress } from "./acp-workers.js";
 import { STALL_MS } from "./stall.js";
 import { readWorker, settleWorker } from "./workers.js";
@@ -32,6 +34,7 @@ const remoteEnv = {
   ACP_FAKE_MARK: marks,
   TMUX_TMPDIR: tmuxDir,
   ...(process.env.ACP_FAKE_STREAM === undefined ? {} : { ACP_FAKE_STREAM: process.env.ACP_FAKE_STREAM }),
+  ...(process.env.ACP_FAKE_ENV === undefined ? {} : { ACP_FAKE_ENV: process.env.ACP_FAKE_ENV }),
 };
 
 if (command === "sh -s") {
@@ -243,6 +246,31 @@ function noticeCount(world: CopilotWorld, id: string): number {
 }
 
 describe("ACP Workers on an ssh device", () => {
+  it("lends an env setting named with --env to the remote agent and leaves it in no remote file", async () => {
+    const value = "test-lent-canary-8b3f-27ac";
+    const world = await bootCopilotWorld(false, "hang", "grok", { ACP_FAKE_ENV: "TEST_TOKEN" });
+    installSsh(world, true);
+    expect((await run(["unlock"], { ...world.cli, stdinText: "passphrase-canary-0d9e-61f3" })).exitCode).toBe(0);
+    await putEnvSetting(world.services.db, world.services.secrets, "TEST_TOKEN", "bot-1", value, new Date().toISOString());
+    await callMethod(world.daemon.socketPath, "worker.start", {
+      id: "wrk-ssh-env",
+      title: "Lent over ssh",
+      kind: "local-agent",
+      prompt: "TOOL please",
+      bot: "bot-1",
+      engine: "grok",
+      folder: world.work,
+      device: "dev-ssh",
+      env: ["TEST_TOKEN"],
+    });
+    await until(() => mark(world, "env"), (seen) => seen !== null, "the remote agent to read its environment");
+    expect(mark(world, "env")).toBe(value);
+    const done = await settled(world, "wrk-ssh-env", (worker) => worker.status === "done", "the turn to end");
+    expect(JSON.stringify([done, await transcript(world, "wrk-ssh-env"), world.logs])).not.toContain(value);
+    expect(JSON.stringify(world.services.db.prepare("SELECT * FROM workers").all())).not.toContain(value);
+    expect(filesHolding(join(world.box, "remote-home"), value)).toEqual([]);
+  }, 60_000);
+
   it("runs grok over ssh, stores the transcript, and steers, stops, and reruns", async () => {
     const world = await bootCopilotWorld(false, "hang", "grok");
     installSsh(world, true);

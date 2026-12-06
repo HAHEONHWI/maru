@@ -176,6 +176,7 @@ function agentScript(target: Pick<SshAcpTarget, "folder" | "command" | "remoteEn
     .join("\n");
   const dir = runDir(target.window);
   return `set -u
+rm -f "$0"
 _maru_saved=$(sed -n '1p' ${dir}/shell 2>/dev/null || true)
 if [ -n "\${_maru_saved:-}" ]; then SHELL="$_maru_saved"; export SHELL; fi
 unset _maru_saved
