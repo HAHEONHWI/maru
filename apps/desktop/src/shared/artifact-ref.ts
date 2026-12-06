@@ -1,4 +1,5 @@
 import { artifactMediaId, isArtifactUrl } from './artifacts'
+import { filePreviewTargetFromRef } from './file-preview'
 
 export function fileArtifactRef(url: string): string {
   return `file:${url}`
@@ -51,13 +52,14 @@ export function paneKeepsGuest(
   return pane.kind === 'browser' || fileUrlFromRef(pane.ref) !== null
 }
 
-export type ArtifactPaneBranch = 'file' | 'document' | 'list' | 'notes' | 'missing'
+export type ArtifactPaneBranch = 'file' | 'attachment' | 'document' | 'list' | 'notes' | 'missing'
 
 export function artifactPaneBranch(pane: { kind: string; ref: string | null }): ArtifactPaneBranch {
   if (pane.kind !== 'artifact') return 'missing'
   if (pane.ref === 'list') return 'list'
   if (pane.ref === NOTES_REF || notePathFromRef(pane.ref)) return 'notes'
   if (fileUrlFromRef(pane.ref)) return 'file'
+  if (filePreviewTargetFromRef(pane.ref)) return 'attachment'
   if (documentIdFromRef(pane.ref)) return 'document'
   return 'missing'
 }

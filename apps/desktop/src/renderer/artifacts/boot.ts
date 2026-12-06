@@ -1,6 +1,12 @@
 import { startCatalog } from './catalog'
 import { getDocumentsApi, getDocumentsMemory, documentsAreFake } from './client'
-import { openDocumentWhenReady, openArtifactsHomeWhenReady, setDocumentAlert } from './commands'
+import {
+  openDocumentWhenReady,
+  openArtifactsHomeWhenReady,
+  openFilePreviewWhenReady,
+  setDocumentAlert,
+} from './commands'
+import { fixtureTarget, type FixtureKind } from './files/fixtures'
 import type { DocumentStatusSeed, SeedDocument } from './memory'
 
 type DocumentsAuditHook = {
@@ -8,6 +14,7 @@ type DocumentsAuditHook = {
   seed(documents: SeedDocument[]): void
   openHome(): Promise<string>
   openDocument(id: string): Promise<string>
+  openFile(kind: FixtureKind): Promise<string>
   show(status: DocumentStatusSeed): void
   warn(message: string): void
   typeLinks(text: string): void
@@ -39,6 +46,9 @@ export function bootDocuments(): void {
     },
     openDocument(id) {
       return openDocumentWhenReady(id)
+    },
+    openFile(kind) {
+      return openFilePreviewWhenReady(fixtureTarget(kind))
     },
     show(status) {
       memory.show(status)

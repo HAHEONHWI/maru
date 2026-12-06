@@ -1,5 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { nextPosition } from '../../shared/document-tree'
+import {
+  filePreviewRef,
+  filePreviewTargetFromRef,
+  type FilePreviewTarget,
+} from '../../shared/file-preview'
 import { createPane, findPaneByRef, listPanes } from '../workspace/splitTree'
 import {
   focusPane,
@@ -57,6 +62,18 @@ export function openDocumentTab(id: string, duplicate = false): string {
   return openPaneAsTab(createPane('artifact', `doc:${id}`))
 }
 
+export function openFilePreview(target: FilePreviewTarget): string {
+  const existing = listPanes(getWorkspaceState().tree).find(
+    (pane) =>
+      pane.kind === 'artifact' && filePreviewTargetFromRef(pane.ref)?.mediaId === target.mediaId,
+  )
+  if (existing) {
+    focusPane(existing.id)
+    return existing.id
+  }
+  return openPaneAsTab(createPane('artifact', filePreviewRef(target)))
+}
+
 export function openArtifactsHome(): string {
   const existing = listPanes(getWorkspaceState().tree).find(
     (pane) => pane.kind === 'artifact' && pane.ref === 'list',
@@ -71,6 +88,11 @@ export function openArtifactsHome(): string {
 export async function openArtifactsHomeWhenReady(): Promise<string> {
   await whenWorkspaceHydrated()
   return openArtifactsHome()
+}
+
+export async function openFilePreviewWhenReady(target: FilePreviewTarget): Promise<string> {
+  await whenWorkspaceHydrated()
+  return openFilePreview(target)
 }
 
 export async function openDocumentWhenReady(id: string): Promise<string> {

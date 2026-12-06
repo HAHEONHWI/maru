@@ -89,3 +89,55 @@ describe('registerArtifactIpc', () => {
     })
   })
 })
+
+describe('artifact read-bytes', () => {
+  async function readBytesOf(
+    resolve: (mediaId: string) => Promise<string | null | { error: string }>,
+    id: unknown,
+    max: unknown,
+    sender = event.sender,
+  ): Promise<unknown> {
+    const { ipc, handlers } = fakeIpc()
+    registerArtifactIpc({ ipc, getWindow: () => null, resolve })
+    return handlers.get(ARTIFACT_IPC_CHANNELS.readBytes)?.({ sender }, id, max)
+  }
+
+  it('returns the stored bytes for a media id', async () => {
+    const file = await storedFile('%PDF-1.4\n')
+    const result = (await readBytesOf(async () => file, ID, 1024)) as {
+      ok: true
+      bytes: Uint8Array
+    }
+    expect(result.ok).toBe(true)
+    expect(new TextDecoder().decode(result.bytes)).toBe('%PDF-1.4\n')
+  })
+
+  it('refuses a file above the asked limit without reading it whole', async () => {
+    const file = await storedFile('x'.repeat(20))
+    await expect(readBytesOf(async () => file, ID, 10)).resolves.toEqual({
+      ok: false,
+      error: 'This file is too large to preview.',
+      tooLarge: true,
+    })
+  })
+
+  it('refuses anything but a media id and calls from other web contents', async () => {
+    const resolve = vi.fn(async () => '/etc/hosts')
+    await expect(readBytesOf(resolve, '/etc/hosts', 10)).resolves.toEqual({
+      ok: false,
+      error: 'Unknown file.',
+    })
+    await expect(readBytesOf(resolve, ID, 10, { getType: () => 'webview' })).resolves.toEqual({
+      ok: false,
+      error: 'Not allowed.',
+    })
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it('passes on the media store error', async () => {
+    await expect(readBytesOf(async () => ({ error: 'Offline.' }), ID, 10)).resolves.toEqual({
+      ok: false,
+      error: 'Offline.',
+    })
+  })
+})

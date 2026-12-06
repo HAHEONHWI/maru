@@ -204,6 +204,12 @@ export const STATES = [
     reveal: ".cm-md-diagram",
   },
   { id: "artifacts-file", scenario: "default", enter: ["artifacts", "file"] },
+  { id: "file-pane-pdf", scenario: "default", enter: ["file-pane", "pdf"] },
+  { id: "file-pane-pdf-find", scenario: "default", enter: ["file-pane", "pdf-find"] },
+  { id: "file-pane-text", scenario: "default", enter: ["file-pane", "text"] },
+  { id: "file-pane-csv", scenario: "default", enter: ["file-pane", "csv"] },
+  { id: "file-pane-json", scenario: "default", enter: ["file-pane", "json"] },
+  { id: "file-pane-unknown", scenario: "default", enter: ["file-pane", "unknown"] },
   { id: "collection-table", scenario: "default", enter: ["artifacts", "collection-table"] },
   { id: "collection-board", scenario: "default", enter: ["artifacts", "collection-board"] },
   { id: "collection-list", scenario: "default", enter: ["artifacts", "collection-list"] },
@@ -4246,6 +4252,38 @@ export async function enterState(action, arg, mac) {
     );
     save.click();
     await wait(() => document.querySelector(".websearch-field-error"), "the refused key message");
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "file-pane") {
+    const hook = window.__maruDocuments;
+    if (!hook) throw new Error("documents audit hook is missing");
+    const kind = arg === "pdf-find" ? "pdf" : arg;
+    await hook.openFile(kind);
+    const ready = {
+      pdf: () => document.querySelectorAll(".file-pdf .textLayer span").length > 0,
+      text: () => document.querySelector(".file-text .cm-content .cm-line"),
+      csv: () => document.querySelector(".file-table td"),
+      json: () => document.querySelector(".file-json .cm-content .cm-line"),
+      unknown: () => document.querySelector(".file-card"),
+    }[kind];
+    await wait(() => (ready() ? true : null), `${kind} file pane`, 15000);
+    if (arg === "pdf-find") {
+      const input = document.querySelector(".file-pdf-find input");
+      if (!input) throw new Error("PDF find box is missing");
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(input, "budget");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(
+        () => document.querySelector(".file-pdf .textLayer .highlight"),
+        "PDF find highlight",
+        15000,
+      );
+      await wait(
+        () => /\d/.test(document.querySelector(".file-pdf-matches")?.textContent || "") || null,
+        "PDF match count",
+      );
+    }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

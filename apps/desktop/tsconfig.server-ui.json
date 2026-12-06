@@ -15,6 +15,7 @@
   "include": [
     "src/renderer/**/*.server.test.tsx",
     "src/renderer/src/env.d.ts",
+    "src/renderer/artifacts/files/pdfjs-data.d.ts",
     "src/main/server/ws.d.ts"
   ]
 }

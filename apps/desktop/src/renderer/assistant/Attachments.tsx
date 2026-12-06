@@ -16,7 +16,7 @@ import {
   parseServerMediaRef,
   PREVIEW_MAX_EDGE,
 } from '../../shared/local-files'
-import { openDocumentTab } from '../artifacts/commands'
+import { openDocumentTab, openFilePreview } from '../artifacts/commands'
 import { openArtifactVersion, openUrlInPane } from '../workspace/workspaceStore'
 import { recordArtifactOrigin, useArtifactOriginKey } from './artifactOrigins'
 import { artifactZipName, saveArtifactDownload } from './saveArtifact'
@@ -28,6 +28,7 @@ import {
   THUMB_DISPLAY_EDGE,
   thumbSourceEdge,
   fileKindOf,
+  filePreviewTargetOf,
   isPreviewable,
   localPathOf,
   previewImagesOf,
@@ -48,6 +49,11 @@ import { ThreadContext } from './thread-context'
 import { useImageCopy } from './useImageCopy'
 
 async function openAttachment(attachment: AttachmentInfo): Promise<void> {
+  const target = filePreviewTargetOf(attachment)
+  if (target) {
+    openFilePreview(target)
+    return
+  }
   const localPath = localPathOf(attachment)
   if (localPath && window.maru?.localFiles) {
     await openFile(localPath, attachment.name)
