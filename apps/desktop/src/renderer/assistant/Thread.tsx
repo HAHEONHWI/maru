@@ -387,6 +387,11 @@ function tailSignature(items: ThreadItem[]): string {
     work?.kind === 'work'
       ? work.work.steps.length + work.work.subagents.length + (work.work.progressNotes?.length ?? 0)
       : 0
+  const live = items.findLast((item) => item.kind === 'exchange')
+  const exchange =
+    live?.kind === 'exchange' && live.live
+      ? `${live.live.run?.draft.length ?? 0}/${live.live.work.reduce((sum, entry) => sum + entry.work.steps.length, 0)}`
+      : ''
   const card = last?.kind === 'briefing-card' ? last.run.output.text.length : 0
   const reply = last?.kind === 'handoff-card' ? last.message.text.length : 0
   const typing = items
@@ -398,7 +403,7 @@ function tailSignature(items: ThreadItem[]): string {
         : [],
     )
     .join(',')
-  return `${last?.key}:${draft}:${steps}:${card}:${reply}:${incoming?.key}:${typing}`
+  return `${last?.key}:${draft}:${steps}:${card}:${reply}:${incoming?.key}:${typing}:${exchange}`
 }
 
 function focusableId(item: ThreadItem): string | null {
@@ -1219,6 +1224,7 @@ export function Thread({
       typing ||
       items.some((item) => {
         if (item.kind === 'streaming-run') return item.run.state === 'running'
+        if (item.kind === 'exchange') return item.live !== null
         return (
           item.kind === 'work' &&
           (item.work.state === 'running' ||

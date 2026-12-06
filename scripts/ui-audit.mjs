@@ -1156,6 +1156,8 @@ export const STATES = [
   { id: "first-run-bot", scenario: "first-run-bot", enter: null },
   { id: "exchange-closed", scenario: "default", enter: ["exchange", "closed"], reveal: ".exchange-row" },
   { id: "exchange-open", scenario: "default", enter: ["exchange", "open"], reveal: ".exchange-row" },
+  { id: "exchange-running", scenario: "exchange-live", enter: ["exchange", "running"], reveal: ".exchange-row[data-live]" },
+  { id: "exchange-ended", scenario: "exchange-ending", enter: ["exchange", "ended"], reveal: ".exchange-row[data-state='open']" },
   {
     id: "exchange-single",
     scenario: "default",
@@ -1302,6 +1304,8 @@ export const SCENARIOS = {
   "server-settings": { messages: 0, query: { fakeServer: "1", fakeServerSettings: "1" } },
   "terminal-wait": { messages: 0, query: { fakeServer: "1", fakeTerminalWait: "1" } },
   "work-steps": { messages: 0, query: { fakeWork: "1" } },
+  "exchange-live": { messages: 0, query: { fakeExchange: "live" } },
+  "exchange-ending": { messages: 0, query: { fakeExchange: "ending" } },
   "usage-limit": { messages: 0, query: { fakeUsageLimit: "1" } },
   "memory-empty": { messages: 0, query: { fakeMemory: "empty" } },
   "memory-many": { messages: 0, query: { fakeMemory: "many" } },
@@ -4796,15 +4800,41 @@ export async function enterState(action, arg, mac) {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       return true;
     }
+    const loneWork = () =>
+      [...document.querySelectorAll(".work")].some((work) => !work.closest(".exchange-row, .system-event"));
+    if (arg === "running" || arg === "ended") {
+      await wait(
+        () =>
+          document.querySelector(".exchange-row[data-live='true'][data-state='open'] .exchange-row-work .work") &&
+          (document.querySelector(".exchange-row-line[data-live]")?.textContent || "").includes(
+            "The intro is two sentences now",
+          ),
+        "the running exchange with its work and draft",
+      );
+      if (loneWork()) throw new Error("a running exchange left a work trace outside its row");
+      if (arg === "ended") {
+        await wait(
+          () =>
+            [...document.querySelectorAll(".exchange-row[data-state='open']:not([data-live]) .exchange-row-text")].some(
+              (line) => line.textContent.includes("leads with the launch date"),
+            ),
+          "the ended exchange still open with its reply",
+        );
+        if (loneWork()) throw new Error("an ended exchange left a lone work trace");
+      }
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return true;
+    }
     const row = await wait(() => document.querySelector(".exchange-row"), "the exchange row");
     if (arg === "open") {
       const toggle = row.querySelector("button");
       if (!toggle) throw new Error("no exchange disclosure");
       toggle.click();
       await wait(
-        () => document.querySelector(".exchange-row[data-state='open']"),
-        "the open exchange row",
+        () => document.querySelector(".exchange-row[data-state='open'] .exchange-row-work .work"),
+        "the open exchange row with its work",
       );
+      if (loneWork()) throw new Error("a folded exchange left a lone work trace");
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

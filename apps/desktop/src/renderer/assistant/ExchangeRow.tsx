@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useResolvedAppearance } from './botAppearance'
 import { AgentAvatar } from './Avatar'
 import { Icon } from './icons'
 import { formatTime } from './timeline'
-import type { ExchangeItem, ExchangeParty } from './exchangeFold'
+import type { ExchangeItem, ExchangeParty, ExchangeWork } from './exchangeFold'
+import { WorkTrace } from './WorkTrace'
 import './exchange-row.css'
 import { useT } from '../i18n'
 
@@ -15,9 +16,53 @@ function usePartyName(party: ExchangeParty | undefined): string {
   return name.length > 0 ? name : party.name
 }
 
+const openExchanges = new Map<string, boolean>()
+
+type Row =
+  | { kind: 'work'; key: string; entry: ExchangeWork }
+  | { kind: 'line'; key: string; sender: string; text: string; timestamp: number | null }
+
+function rowsOf(item: ExchangeItem): Row[] {
+  const work = (entry: ExchangeWork): Row => ({ kind: 'work', key: entry.key, entry })
+  const rows = item.lines.flatMap((line): Row[] => [
+    ...line.work.map(work),
+    { kind: 'line', key: line.id, sender: line.sender, text: line.text, timestamp: line.timestamp },
+  ])
+  if (!item.live) return rows
+  const draft = item.live.run?.draft.trim() ?? ''
+  return [
+    ...rows,
+    ...item.live.work.map(work),
+    ...(draft.length > 0
+      ? [
+          {
+            kind: 'line' as const,
+            key: 'live',
+            sender: item.live.sender,
+            text: draft,
+            timestamp: null,
+          },
+        ]
+      : []),
+  ]
+}
+
 export function ExchangeRow({ item }: { item: ExchangeItem }) {
   useT()
-  const [open, setOpen] = useState(false)
+  const live = item.live !== null
+  const [open, setOpenState] = useState(() => openExchanges.get(item.key) ?? live)
+  const setOpen = (next: boolean) => {
+    openExchanges.set(item.key, next)
+    setOpenState(next)
+  }
+  const [wasLive, setWasLive] = useState(live)
+  if (live !== wasLive) {
+    setWasLive(live)
+    if (live) setOpenState(true)
+  }
+  useEffect(() => {
+    if (live) openExchanges.set(item.key, true)
+  }, [live, item.key])
   const [left, right] = item.parties
   const leftName = usePartyName(left)
   const rightName = usePartyName(right)
@@ -27,13 +72,17 @@ export function ExchangeRow({ item }: { item: ExchangeItem }) {
   ].filter((entry): entry is { party: ExchangeParty; name: string } => entry !== null)
   const label = shown.map((entry) => entry.name).join(' ↔ ')
   return (
-    <div className="exchange-row" data-state={open ? 'open' : 'closed'}>
+    <div
+      className="exchange-row"
+      data-state={open ? 'open' : 'closed'}
+      data-live={live ? 'true' : undefined}
+    >
       <button
         type="button"
         className="exchange-row-toggle"
         aria-expanded={open}
         aria-label={label}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setOpen(!open)}
       >
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
         <span className="exchange-row-label">
@@ -50,15 +99,30 @@ export function ExchangeRow({ item }: { item: ExchangeItem }) {
       </button>
       {open && (
         <ol className="exchange-row-list">
-          {item.lines.map((line) => (
-            <li key={line.id} className="exchange-row-line">
-              <span className="exchange-row-sender">{line.sender}</span>
-              <time className="exchange-row-time" dateTime={new Date(line.timestamp).toISOString()}>
-                {formatTime(line.timestamp)}
-              </time>
-              <p className="exchange-row-text">{line.text}</p>
-            </li>
-          ))}
+          {rowsOf(item).map((row) =>
+            row.kind === 'work' ? (
+              <li key={row.key} className="exchange-row-work">
+                <WorkTrace work={row.entry.work} workKey={row.entry.key} />
+              </li>
+            ) : (
+              <li
+                key={row.key}
+                className="exchange-row-line"
+                data-live={row.timestamp === null || undefined}
+              >
+                <span className="exchange-row-sender">{row.sender}</span>
+                {row.timestamp !== null && (
+                  <time
+                    className="exchange-row-time"
+                    dateTime={new Date(row.timestamp).toISOString()}
+                  >
+                    {formatTime(row.timestamp)}
+                  </time>
+                )}
+                <p className="exchange-row-text">{row.text}</p>
+              </li>
+            ),
+          )}
         </ol>
       )}
     </div>
