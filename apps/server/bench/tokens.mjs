@@ -584,6 +584,58 @@ function paragraph(index) {
 
 const read = (file) => ({ name: "read", input: { path: file } });
 const search = (query) => ({ name: "search", input: { query } });
+const write = (file, content) => ({ name: "write", input: { path: file, content } });
+
+const CHAT_ASKS = [
+  (topic, number) => `${topic} 회의 ${String(number)}번은 어떻게 됐지?`,
+  (topic, number) => `Who owns the ${topic} notes for review ${String(number)}?`,
+  (topic) => `${topic} 일정을 한 줄로 알려 줘.`,
+  (topic) => `Thanks. Anything else on ${topic}?`,
+];
+
+const MEMORY_ASKS = [
+  (topic, review) => `Which room is the ${topic} review ${String(review)} in?`,
+  (topic, review) => `${topic} review ${String(review)} 는 누가 맡고 있지?`,
+  (topic, review) => `What about the ${topic} review ${String(review)} and its notes?`,
+  (topic, review) => `${topic} review ${String(review)} 방 번호를 알려 줘.`,
+];
+
+const TOOL_TURNS = new Map([
+  [2, { text: "분기 보고서에서 launch 항목을 찾아 줘.", steps: [{ text: "보고서를 확인하겠습니다.", calls: [read("report.md")] }, { text: "launch 항목은 1, 11, 21번입니다." }] }],
+  [5, { text: "Check the budget items in the plan notes.", steps: [{ text: "Checking.", calls: [read("notes/plan.md"), search("budget")] }, { text: "The budget items are 2, 12, and 22." }] }],
+  [
+    8,
+    {
+      react: true,
+      text: "Remember that the hiring review moved to Monday.",
+      steps: [{ text: "Saving that.", calls: [write("notes/hiring.md", "The hiring review moved to Monday.\n")] }, { text: "Saved." }],
+    },
+  ],
+  [
+    11,
+    {
+      text: "roadmap 항목을 보고서와 계획 노트에서 모두 찾아 줘.",
+      steps: [{ text: "", calls: [search("roadmap")] }, { text: "", calls: [read("notes/plan.md"), read("notes/hiring.md")] }, { text: "roadmap 항목은 4, 14, 24번입니다." }],
+    },
+  ],
+  [14, { text: "What does the plan say about pricing?", steps: [{ text: "Reading the plan.", calls: [read("notes/plan.md")] }, { text: "Pricing is item 5 of the plan." }] }],
+  [
+    17,
+    {
+      react: true,
+      text: "Search the report for support and design items.",
+      steps: [{ text: "Searching.", calls: [search("support"), search("design")] }, { text: "Support is item 6 and design is item 7." }],
+    },
+  ],
+  [
+    20,
+    {
+      text: "보고서를 다시 읽고 billing 항목을 알려 줘.",
+      steps: [{ text: "", calls: [read("report.md")] }, { text: "", calls: [search("billing")] }, { text: "billing 항목은 8, 18, 28번입니다." }],
+    },
+  ],
+  [22, { text: "Note that onboarding moved to room 210.", steps: [{ text: "Writing it down.", calls: [write("notes/onboarding.md", "Onboarding moved to room 210.\n")] }, { text: "Noted." }] }],
+]);
 
 export const SCENARIOS = [
   {
@@ -655,6 +707,27 @@ export const SCENARIOS = [
       { text: "onboarding review 방 번호를 알려 줘." },
       { text: "Thanks." },
     ],
+  },
+  {
+    id: "chat-24",
+    label: "24 short turns, no tools",
+    facts: 20,
+    turns: Array.from({ length: 24 }, (_unused, index) => ({ text: CHAT_ASKS[index % CHAT_ASKS.length](TOPICS[index % TOPICS.length], index + 1) })),
+  },
+  {
+    id: "tools-24",
+    label: "24 turns, 8 with tool calls, two reactions",
+    facts: 20,
+    turns: Array.from({ length: 24 }, (_unused, index) => TOOL_TURNS.get(index) ?? { text: CHAT_ASKS[index % CHAT_ASKS.length](TOPICS[index % TOPICS.length], index + 1) }),
+  },
+  {
+    id: "memory-20",
+    label: "20 short turns with a memory file over the prompt budget",
+    facts: 150,
+    turns: Array.from({ length: 20 }, (_unused, index) => {
+      const review = ((index * 37) % 150) + 1;
+      return { text: MEMORY_ASKS[index % MEMORY_ASKS.length](TOPICS[(review - 1) % TOPICS.length], review) };
+    }),
   },
 ];
 
@@ -764,8 +837,9 @@ export function summarize(requests, flattened) {
     });
     previous = counted;
   }
-  const sum = (key) => rows.reduce((total, row) => total + row[key], 0);
+  const sum = (key, from = 0) => rows.slice(from).reduce((total, row) => total + row[key], 0);
   const input = sum("input");
+  const laterInput = sum("input", 1);
   const parts = Object.fromEntries(PARTS.map(([key]) => [key, median(rows.map((row) => row.parts[key]))]));
   const last = rows.at(-1)?.parts ?? {};
   return {
@@ -778,6 +852,8 @@ export function summarize(requests, flattened) {
     cacheHit: input === 0 ? 0 : sum("read") / input,
     cacheHitMedian: median(rows.map((row) => (row.input === 0 ? 0 : row.read / row.input))),
     repeated: input === 0 ? 0 : sum("repeated") / input,
+    hitFromSecond: laterInput === 0 ? 0 : sum("read", 1) / laterInput,
+    ceilingFromSecond: laterInput === 0 ? 0 : sum("repeated", 1) / laterInput,
     systemChanges,
     parts,
     lastParts: last,
@@ -797,6 +873,8 @@ function medianOf(results) {
     cacheHit: pick((result) => result.cacheHit),
     cacheHitMedian: pick((result) => result.cacheHitMedian),
     repeated: pick((result) => result.repeated),
+    hitFromSecond: pick((result) => result.hitFromSecond),
+    ceilingFromSecond: pick((result) => result.ceilingFromSecond),
     systemChanges: pick((result) => result.systemChanges),
     parts: partsOf("parts"),
     lastParts: partsOf("lastParts"),
@@ -824,6 +902,8 @@ function renderWire(wire, runs) {
     row("Cache hit (read / input)", (result) => percent(result.cacheHit)),
     row("Cache hit, median request", (result) => percent(result.cacheHitMedian)),
     row("Same as the request before", (result) => percent(result.repeated)),
+    row("Cache hit from the 2nd request on", (result) => percent(result.hitFromSecond)),
+    row("Ceiling from the 2nd request on", (result) => percent(result.ceilingFromSecond)),
     row("Billed input, all requests", (result) => count(result.billedTotal)),
     row("Billed input, median request", (result) => count(result.billedMedian)),
     row("System prompt changes", (result) => count(result.systemChanges)),
@@ -866,6 +946,7 @@ export function renderCompare(before, after) {
       if (was === undefined) continue;
       const now = scenario.result;
       const add = (label, read, show) => {
+        if (read(was) === undefined || read(now) === undefined) return;
         lines.push(`| ${wire.id} | ${scenario.id} | ${label} | ${show(read(was))} | ${show(read(now))} | ${show === count ? change(read(was), read(now)) : ""} |`);
       };
       add("Input tokens, all requests", (result) => result.inputTotal, count);
@@ -874,13 +955,15 @@ export function renderCompare(before, after) {
       add("Billed input, all requests", (result) => result.billedTotal, count);
       add("Billed input, median request", (result) => result.billedMedian, count);
       add("Cache hit (read / input)", (result) => result.cacheHit, percent);
+      add("Cache hit from the 2nd request on", (result) => result.hitFromSecond, percent);
+      add("Ceiling from the 2nd request on", (result) => result.ceilingFromSecond, percent);
       add("System prompt changes", (result) => result.systemChanges, count);
     }
   }
   return `${lines.join("\n")}\n`;
 }
 
-const USAGE = "Use --runs <n>, --json <file>, --scenario <id>, --wire <agent|chat>, --dump <dir>, --compare <before.json>";
+const USAGE = "Use --runs <n>, --json <file>, --scenario <id,...>, --wire <id,...>, --dump <dir>, --compare <before.json>";
 
 function parseArgs(argv) {
   const options = { runs: 3, json: null, scenario: null, wire: null, dump: null, compare: null };
@@ -903,13 +986,19 @@ function parseArgs(argv) {
   return options;
 }
 
+export function pickById(items, wanted, noun) {
+  if (wanted === null) return items;
+  const ids = wanted.split(",").map((id) => id.trim()).filter((id) => id.length > 0);
+  const unknown = ids.filter((id) => !items.some((item) => item.id === id));
+  if (ids.length === 0 || unknown.length > 0) throw new Error(`no ${noun} ${unknown.join(", ") || wanted}. Known: ${items.map((item) => item.id).join(", ")}`);
+  return items.filter((item) => ids.includes(item.id));
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!existsSync(bin)) throw new Error(`missing ${bin}. Run: npm run build -w @chaeyn/maru-server`);
-  const scenarios = SCENARIOS.filter((scenario) => options.scenario === null || scenario.id === options.scenario);
-  if (scenarios.length === 0) throw new Error(`no scenario ${String(options.scenario)}`);
-  const wires = WIRES.filter((wire) => options.wire === null || wire.id === options.wire);
-  if (wires.length === 0) throw new Error(`no wire ${String(options.wire)}`);
+  const scenarios = pickById(SCENARIOS, options.scenario, "scenario");
+  const wires = pickById(WIRES, options.wire, "wire");
   const before = options.compare === null ? null : JSON.parse(readFileSync(options.compare, "utf8"));
   if (options.dump !== null) mkdirSync(options.dump, { recursive: true });
   const home = mkdtempSync(path.join(tmpdir(), "maru-bench-tokens-home-"));
