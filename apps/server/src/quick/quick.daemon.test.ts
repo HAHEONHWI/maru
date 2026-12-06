@@ -246,7 +246,7 @@ describe("quick chat", () => {
       loadProvider,
       signal: new AbortController().signal,
       reason: "too-long" as const,
-      extraChars: 0,
+      extraTokens: 0,
     };
     const folded: number[] = [];
     expect(await compactTurn({ ...common, conversationId: quick, turnId: "none", onFolded: (fold) => folded.push(fold.length) })).toBe(false);

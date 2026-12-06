@@ -23,7 +23,7 @@ import {
 } from "../conversations/messages.js";
 import { cancelWaiting, isWaitingOnTerminal } from "../exec/registry.js";
 import { applyOnce, clearTurnRead, listQueue, noteQueueMoved, noteTurnRead, requireQueued } from "../conversations/queue.js";
-import { userReactionLines } from "../conversations/reactions.js";
+import { attachReactionLines, userReactionLines } from "../conversations/reactions.js";
 import { sendRoute } from "../conversations/teams.js";
 import { flushRoutineConnectCards, writeConnectCard, type ConnectIntent } from "../connectors/card.js";
 import { appendEvent, newestSeq, withTransaction } from "../db/database.js";
@@ -64,6 +64,7 @@ import { attachRecall } from "../memory/attach.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
 import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary, WORKER_TURN_NOTE } from "./context.js";
 import { quietAnswer } from "./quiet-answer.js";
+import { estimateTokens } from "./tokens.js";
 import { STEP_LIMIT_NOTE } from "./step-limit.js";
 import { writeTurnNotice } from "./notice.js";
 import {
@@ -731,7 +732,8 @@ async function runTurn(host: LoopHost, turnId: string, signal: AbortSignal): Pro
     const active = loadActive(host, turnId);
     if (active === null) return;
     beginTurnToken({ turnId: active.id, botId: active.botId, conversationId: active.conversationId });
-    const lines = reactionLines(host, active);
+    const noted = reactionLines(host, active);
+    const lines = attachReactionLines(host.db, active.id, noted) ? [] : noted;
     if (active.trigger === "routine" && (active.prompt === null || active.prompt.length === 0)) {
       endTurn(host, turnId, { state: "error", message: "this routine has no prompt", entry: null, label: null });
       return;
@@ -1847,7 +1849,7 @@ function compactionRequest(
     ...(host.loadProvider === undefined ? {} : { loadProvider: host.loadProvider }),
     signal,
     reason,
-    extraChars: (systemFor(host, active.botId, lines) ?? "").length,
+    extraTokens: estimateTokens(systemFor(host, active.botId, lines) ?? ""),
     onFolded: (fold) => {
       inBackground(proposeFromHistory(host, active.botId, fold));
     },

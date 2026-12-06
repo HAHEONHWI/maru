@@ -71,6 +71,7 @@ export interface StoredMessage {
   readonly output: readonly unknown[] | null;
   readonly step: StepData | null;
   readonly recall?: string;
+  readonly reactions?: string;
 }
 
 export interface NewMessage {
@@ -260,9 +261,16 @@ function toStored(row: Row): StoredMessage {
     return { message: protocol, output: null, step: stepData(data) };
   }
   const output = protocol.kind === "assistant" ? arrayOrNull(data["output"]) : null;
-  const recall = protocol.kind === "user" ? data["recall"] : undefined;
-  if (typeof recall === "string" && recall.length > 0) return { message: protocol, output, step: null, recall };
-  return { message: protocol, output, step: null };
+  if (protocol.kind !== "user") return { message: protocol, output, step: null };
+  const recall = data["recall"];
+  const reactions = data["reactions"];
+  return {
+    message: protocol,
+    output,
+    step: null,
+    ...(typeof recall === "string" && recall.length > 0 ? { recall } : {}),
+    ...(typeof reactions === "string" && reactions.length > 0 ? { reactions } : {}),
+  };
 }
 
 function toModelMessage(row: Row): Message {

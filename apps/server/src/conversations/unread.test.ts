@@ -152,7 +152,7 @@ describe("unread, reactions, and edit", () => {
     expect(world.b.events.filter((event) => event.event === "notice")).toHaveLength(1);
   });
 
-  it("puts a user reaction on the next request only, and toggles a bot reaction", async () => {
+  it("puts a user reaction on the next message of the person once, and toggles a bot reaction", async () => {
     const captured: ModelRequest[] = [];
     const world = await boot(captured, (index) => (index === 2 ? toolCall() : reply(`answer-${String(index)}`)));
     const missing = await run(["react", "msg-1", "star"], { env: { MARU_HOME: world.dataDir }, home: world.home });
@@ -182,8 +182,9 @@ describe("unread, reactions, and edit", () => {
     );
     await untilDone(world.db, second.turn);
     const line = `The user reacted star to message ${replyId}.`;
-    expect(captured[1]?.system).toContain(`# Reactions\n${line}`);
-    expect(captured[0]?.system ?? "").not.toContain("# Reactions");
+    const noted = `again\n\n[reactions]\n${line}`;
+    expect(captured[1]?.messages.at(-1)).toEqual({ role: "user", text: noted });
+    expect(JSON.stringify(captured[0])).not.toContain("The user reacted");
     await pause(50);
 
     setToolRunner((call) => {
@@ -205,26 +206,28 @@ describe("unread, reactions, and edit", () => {
     );
     await untilDone(world.db, third.turn);
     expect(captured).toHaveLength(4);
-    expect(captured[2]?.system ?? "").not.toContain(line);
-    expect(captured[3]?.system ?? "").not.toContain("The user reacted");
-    expect(captured.every((request) => !(request.system ?? "").includes("bolt"))).toBe(true);
-    expect(captured.filter((request) => (request.system ?? "").includes(line))).toEqual([captured[1]]);
+    const userTexts = (request: ModelRequest | undefined): string[] =>
+      (request?.messages ?? []).flatMap((message) => (message.role === "user" ? [message.text] : []));
+    expect(userTexts(captured[2])).toEqual(["hello", noted, "tools"]);
+    expect(userTexts(captured[3])).toEqual(["hello", noted, "tools"]);
+    expect(captured.every((request) => !JSON.stringify(request).includes("bolt"))).toBe(true);
     const during = `The user reacted heart to message ${replyId}.`;
-    expect(captured.every((request) => !(request.system ?? "").includes(during))).toBe(true);
+    expect(captured.every((request) => !JSON.stringify(request).includes(during))).toBe(true);
 
     const fourth = ok<"conversation.send">(
       await world.a.call("conversation.send", { conversation: world.conversation, id: "msg-4", text: "after" }),
     );
     await untilDone(world.db, fourth.turn);
-    expect(captured[4]?.system).toContain(`# Reactions\n${during}`);
-    expect(captured[4]?.system ?? "").not.toContain(line);
+    const notedAfter = `after\n\n[reactions]\n${during}`;
+    expect(userTexts(captured[4])).toEqual(["hello", noted, "tools", notedAfter]);
 
     const fifth = ok<"conversation.send">(
       await world.a.call("conversation.send", { conversation: world.conversation, id: "msg-5", text: "later" }),
     );
     await untilDone(world.db, fifth.turn);
-    expect(captured[5]?.system ?? "").not.toContain(during);
-    expect(captured.filter((request) => (request.system ?? "").includes(during))).toEqual([captured[4]]);
+    expect(userTexts(captured[5])).toEqual(["hello", noted, "tools", notedAfter, "later"]);
+    expect(captured.every((request) => !(request.system ?? "").includes("# Reactions"))).toBe(true);
+    expect(new Set(captured.map((request) => request.system)).size).toBe(1);
 
     await world.a.waitFor((event) => event.event === "reaction" && event.data.emoji === "bolt" && event.data.removed);
     const reactions = world.a.events.flatMap((event) => (event.event === "reaction" ? [event.data] : []));
