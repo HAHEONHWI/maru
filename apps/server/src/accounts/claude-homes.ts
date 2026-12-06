@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { DIRECTORY_MODE } from "../daemon/paths.js";
+import { errorCode } from "../daemon/errors.js";
+import { DIRECTORY_MODE, FILE_MODE } from "../daemon/paths.js";
 
 export const CLAUDE_HOMES_DIRNAME = "claude-accounts";
 
@@ -32,6 +33,66 @@ export async function createClaudeHome(accountId: string): Promise<void> {
   const path = claudeHomePath(accountId);
   if (path === null) throw new Error("Claude account folders are not set up");
   await mkdir(path, { recursive: true, mode: DIRECTORY_MODE });
+}
+
+export const CLAUDE_SETTINGS_FILENAME = "settings.json";
+export const CLAUDE_STATE_FILENAME = ".claude.json";
+
+type JsonObject = Record<string, unknown>;
+
+const DEFAULT_THEME = "auto";
+const COPIED_MAPS = ["extraKnownMarketplaces", "enabledPlugins"] as const;
+
+export async function prepareClaudeHome(accountId: string, defaultConfigDir: string): Promise<void> {
+  const path = claudeHomePath(accountId);
+  if (path === null || !existsSync(path)) return;
+  const read = await readObject(join(defaultConfigDir, CLAUDE_SETTINGS_FILENAME));
+  const defaults = read === "invalid" ? {} : read;
+  await mergeInto(join(path, CLAUDE_STATE_FILENAME), (state) => (state["hasCompletedOnboarding"] === true ? state : { ...state, hasCompletedOnboarding: true }));
+  await mergeInto(join(path, CLAUDE_SETTINGS_FILENAME), (settings) => seedSettings(settings, defaults));
+}
+
+function seedSettings(settings: JsonObject, defaults: JsonObject): JsonObject {
+  const next: JsonObject = { ...settings };
+  if (next["theme"] === undefined) next["theme"] = typeof defaults["theme"] === "string" ? defaults["theme"] : DEFAULT_THEME;
+  if (next["skipDangerousModePermissionPrompt"] === undefined) next["skipDangerousModePermissionPrompt"] = true;
+  for (const key of COPIED_MAPS) {
+    const from = defaults[key];
+    const own = next[key] ?? {};
+    if (!isObject(from) || !isObject(own)) continue;
+    const missing = Object.entries(from).filter(([name]) => !(name in own));
+    if (missing.length > 0) next[key] = { ...own, ...Object.fromEntries(missing) };
+  }
+  return next;
+}
+
+async function mergeInto(file: string, fill: (current: JsonObject) => JsonObject): Promise<void> {
+  const current = await readObject(file);
+  if (current === "invalid") return;
+  const next = fill(current);
+  if (JSON.stringify(next) === JSON.stringify(current)) return;
+  const staged = `${file}.maru-${String(process.pid)}`;
+  await writeFile(staged, `${JSON.stringify(next, null, 2)}\n`, { mode: FILE_MODE });
+  await rename(staged, file);
+}
+
+async function readObject(file: string): Promise<JsonObject | "invalid"> {
+  let text: string;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    return errorCode(error) === "ENOENT" ? {} : "invalid";
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isObject(parsed) ? parsed : "invalid";
+  } catch {
+    return "invalid";
+  }
+}
+
+function isObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export const CLAUDE_CREDENTIALS_FILENAME = ".credentials.json";

@@ -51,7 +51,7 @@ interface DeviceWorkerRow {
   readonly turnEnded: boolean;
   readonly engine: string | null;
   readonly screen: string | null;
-  readonly answered: boolean;
+  readonly answered: number;
 }
 
 const SCREEN_CLEARED = "";
@@ -99,12 +99,14 @@ async function checkScreen(db: DatabaseSync, source: RunsSource, target: TmuxTar
   const name = workerEngineName(row.engine);
   const engine = name === null ? undefined : ENGINES[name];
   if (engine?.prompts === undefined) return;
+  const prompts = engine.prompts;
   const asked = row.screen !== null;
-  const read = await readScreen(source, target, engine, row.answered, !asked).catch(() => null);
+  const read = await readScreen(source, target, engine, prompts[row.answered - 1] ?? null, !asked).catch(() => null);
   if (read === null) return;
   const screen = read.reason !== null && asked && row.turnEnded ? null : read.reason;
-  if (screen === row.screen && read.answered === row.answered) return;
-  db.prepare("UPDATE device_workers SET screen = ?, answered = ? WHERE worker = ?").run(screen, read.answered ? 1 : 0, row.worker);
+  const answered = read.answered === null ? 0 : prompts.indexOf(read.answered) + 1;
+  if (screen === row.screen && answered === row.answered) return;
+  db.prepare("UPDATE device_workers SET screen = ?, answered = ? WHERE worker = ?").run(screen, answered, row.worker);
   if (screen === row.screen) return;
   recordWorkerEvent(db, {
     worker: row.worker,
@@ -206,7 +208,7 @@ function deviceWorkerRows(db: DatabaseSync): DeviceWorkerRow[] {
     turnEnded: Number(row["turn_ended"]) !== 0,
     engine: typeof row["engine"] === "string" ? row["engine"] : null,
     screen: typeof row["screen"] === "string" ? row["screen"] : null,
-    answered: Number(row["answered"]) !== 0,
+    answered: Number(row["answered"]),
   }));
 }
 

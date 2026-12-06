@@ -20,6 +20,7 @@ import {
   windowKey,
 } from "@chaeyn/maru-runner";
 import type { LoopHost } from "../loop/engine.js";
+import { prepareClaudeHome } from "../accounts/claude-homes.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { resolveWorkerModel } from "../models/tasks.js";
@@ -34,7 +35,7 @@ import { agentsReady, recheckMissingAgent, refreshOwnAgents } from "../agents/de
 import { workerEngineName } from "../engines/followers.js";
 import { ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName } from "../engines/acp-engines.js";
 import { notInstalledText, resolveEngine } from "../engines/resolve.js";
-import { acceptKeys, ENGINES, fullAccessArgs, modelArgs, screenMatch, type WorkerEngine } from "../engines/worker.js";
+import { acceptKeys, ENGINES, fullAccessArgs, modelArgs, screenMatch, type EnginePrompt, type WorkerEngine } from "../engines/worker.js";
 import { openSource } from "../runs/runs.js";
 import { readSettings } from "../settings/settings.js";
 import { deviceAsks } from "../join/ask.js";
@@ -58,6 +59,7 @@ import {
   closeTranscriptFollows,
   followWorkerTranscript,
   forgetTranscript,
+  knownTranscript,
   takeTranscriptLimit,
   transcriptApiError,
   transcriptOffset,
@@ -93,6 +95,8 @@ const FOLLOW_UP_FILE = ".follow_up";
 const WATCH_INTERVAL_MS = 2_000;
 const FINISHED_WATCH_INTERVAL_MS = 30_000;
 const SCREEN_INTERVAL_MS = 6_000;
+const NOT_STARTED_MS = 60_000;
+export const PROMPT_NOT_STARTED = "Claude Code has not started the prompt. Open the terminal to see what it waits on.";
 const SCREEN_LINES = 40;
 const RESUME_PROMPT = "You now run on another Claude account. Continue the task where you left off.";
 const STOP_POLL_MS = 100;
@@ -119,7 +123,7 @@ const relaunching = new WeakMap<DatabaseSync, Map<string, Promise<Worker>>>();
 interface SeenScreen {
   readonly at: number;
   readonly reason: string | null;
-  readonly answered: boolean;
+  readonly answered: EnginePrompt | null;
 }
 
 const screens = new WeakMap<DatabaseSync, Map<string, SeenScreen>>();
@@ -170,7 +174,8 @@ export interface WorkerWatcher {
 
 export interface ScreenReading {
   readonly reason: string | null;
-  readonly answered: boolean;
+  readonly answered: EnginePrompt | null;
+  readonly screen: string;
 }
 
 export interface OpenRun {
@@ -394,6 +399,15 @@ function expandHome(folder: string, home: string): string {
   return folder;
 }
 
+async function prepareAccount(host: WorkerHost, account: string): Promise<void> {
+  const own = host.runEnv["CLAUDE_CONFIG_DIR"];
+  try {
+    await prepareClaudeHome(account, own === undefined || own === "" ? join(homeOf(host), ".claude") : own);
+  } catch (error) {
+    host.log?.("error", "claude-home-prepare", { account, problem: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 function problemWith(device: Device): string | null {
   if (device.revoked) return `the device ${device.name} is revoked`;
   if (device.kind !== "primary" && device.kind !== "ssh" && device.kind !== "joined") return `the device ${device.name} cannot run Workers`;
@@ -419,6 +433,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   if (isAcpWorker(worker)) return launchAcpWorker(host, worker, place);
   const engine = runEngineOf(worker.engine);
   const device = requireWorkerDevice(host.db, place.device);
+  if (worker.account !== undefined && device.kind === "primary") await prepareAccount(host, worker.account);
   const env = { ...(await readLent(host.db, host.secrets, lentNamesOf(host.db, id))), ...workerAccountEnv(worker) };
   await agentsReady(host);
   const signIn = await codexSignInNeeded(host, device, worker.engine);
@@ -1030,19 +1045,28 @@ async function watchScreen(host: WorkerHost, worker: Worker): Promise<void> {
   if (last !== undefined && now - last.at < SCREEN_INTERVAL_MS) return;
   const run = openRun(host, worker);
   if (run === null) return;
-  const read = await readScreen(run.source, run.target, engine, last?.answered === true, worker.status === "running");
+  const read = await readScreen(run.source, run.target, engine, last?.answered ?? null, worker.status === "running");
   if (read === null) return;
-  const reason = read.reason !== null && asked && (await readRunFact(host, worker))?.turnEnded === true ? null : read.reason;
+  const shown = read.reason ?? (await promptNotStarted(host, worker, read.screen));
+  const reason = shown !== null && asked && (await readRunFact(host, worker))?.turnEnded === true ? null : shown;
   seen.set(worker.id, { at: now, reason, answered: read.answered });
   if (reason !== null && worker.status === "running") settleWorker(host, worker.id, { status: "needs-input", progress: reason });
   if (reason === null && asked) settleWorker(host, worker.id, { status: "running", progress: null });
+}
+
+async function promptNotStarted(host: WorkerHost, worker: Worker, screen: string): Promise<string | null> {
+  if (workerEngineName(worker.engine) !== "claude" || worker.tmux === null) return null;
+  if (knownTranscript(host.db, worker.id, worker.tmux) !== null || readClaudeScreen(screen) === "working") return null;
+  const run = await workerRun(host, worker);
+  if (run === null || host.now().getTime() - run.startedAt < NOT_STARTED_MS) return null;
+  return PROMPT_NOT_STARTED;
 }
 
 export async function readScreen(
   source: RunsSource,
   target: TmuxTarget,
   engine: WorkerEngine,
-  answered: boolean,
+  answered: EnginePrompt | null,
   mayAnswer: boolean,
 ): Promise<ScreenReading | null> {
   const window = windowArg(target);
@@ -1050,11 +1074,11 @@ export async function readScreen(
   if (!shown.ok) return null;
   const screen = shown.stdout.split("\n").slice(-SCREEN_LINES).join("\n");
   const match = screenMatch(engine, screen);
-  if (match === null) return { reason: null, answered: false };
-  if (answered || !mayAnswer) return { reason: match.reason, answered };
+  if (match === null) return { reason: null, answered: null, screen };
+  if (answered === match || !mayAnswer) return { reason: match.reason, answered, screen };
   const keys = acceptKeys(match, screen);
-  if (keys !== null && (await source.tmux(["send-keys", "-t", window, ...keys])).ok) return { reason: null, answered: true };
-  return { reason: match.reason, answered: false };
+  if (keys !== null && (await source.tmux(["send-keys", "-t", window, ...keys])).ok) return { reason: null, answered: match, screen };
+  return { reason: match.reason, answered: null, screen };
 }
 
 function screensOf(db: DatabaseSync): Map<string, SeenScreen> {

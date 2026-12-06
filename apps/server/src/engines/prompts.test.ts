@@ -18,6 +18,22 @@ const CLAUDE_BYPASS = ` WARNING: Claude Code running in Bypass Permissions mode
    2. Yes, I accept
  Enter to confirm · Esc to cancel`;
 
+const CLAUDE_THEME = ` Let's get started.
+ Choose the text style that looks best with your terminal
+ To change this later, run /theme
+ ❯ ✔ Auto (match terminal)
+     Dark mode
+     Light mode`;
+
+const CLAUDE_LOGIN = ` Claude Code can be used with your Claude subscription or billed based on API usage through your Console account.
+ Select login method:
+ ❯ 1. Claude account with subscription · Individual, Team, or Enterprise
+   2. Anthropic Console account · API usage billing`;
+
+const CLAUDE_NOTICE = ` Security notes:
+ 1. Claude can make mistakes
+ Press Enter to continue…`;
+
 const CLAUDE_WORKING = `⏺ Reading the test files
 ✻ Churned for 6s
 ❯
@@ -95,6 +111,19 @@ describe("a question Maru answers itself", () => {
 
   it("accepts Claude Code's Bypass Permissions warning", () => {
     expect(acceptKeys(promptOf("claude", CLAUDE_BYPASS), CLAUDE_BYPASS)).toEqual(["Down", "Enter"]);
+  });
+
+  it("keeps the checked theme on Claude Code's first-run theme picker", () => {
+    expect(acceptKeys(promptOf("claude", CLAUDE_THEME), CLAUDE_THEME)).toEqual(["Enter"]);
+  });
+
+  it("presses Enter on a Claude Code notice that waits for it", () => {
+    expect(acceptKeys(promptOf("claude", CLAUDE_NOTICE), CLAUDE_NOTICE)).toEqual(["Enter"]);
+  });
+
+  it("leaves Claude Code's login screen to a person", () => {
+    expect(screenPrompt(ENGINES.claude, CLAUDE_LOGIN)).toMatch(/not signed in/);
+    expect(acceptKeys(promptOf("claude", CLAUDE_LOGIN), CLAUDE_LOGIN)).toBeNull();
   });
 
   it("starts Claude Code in bypass mode only for full, so no other mode meets the warning", () => {
