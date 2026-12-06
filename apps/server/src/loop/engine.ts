@@ -61,7 +61,7 @@ import { redactStoredText } from "../tools/redact.js";
 import type { VaultHost } from "../vault/host.js";
 import { inBackground, proposeFromHistory } from "../bots/soul-fast.js";
 import { compactTurn, readCompaction, type CompactRequest } from "./compact.js";
-import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary } from "./context.js";
+import { BOT_TURN_NOTE, composeSystem, contextFor, ROUTINE_DELIVERY_NOTE, withSummary, WORKER_TURN_NOTE } from "./context.js";
 import { quietAnswer } from "./quiet-answer.js";
 import { STEP_LIMIT_NOTE } from "./step-limit.js";
 import { writeTurnNotice } from "./notice.js";
@@ -913,6 +913,7 @@ async function collect(
     base,
     replayPrompt ? ROUTINE_DELIVERY_NOTE : "",
     active.trigger === "bot" ? BOT_TURN_NOTE : "",
+    active.trigger === "worker" ? WORKER_TURN_NOTE : "",
     last ? STEP_LIMIT_NOTE : "",
   ]
     .filter((part) => part.length > 0)
@@ -1362,7 +1363,7 @@ function writeEndRow(
     routineFinisher(db, now, { turnId, outcome: "quiet", card: null });
     return;
   }
-  if ((trigger === "wake" || trigger === "bot") && options.hush === true) return;
+  if ((trigger === "wake" || trigger === "bot" || trigger === "worker") && options.hush === true) return;
   if (options.asked !== undefined) {
     if (trigger === "routine") routineFinisher(db, now, { turnId, outcome: "done", card: options.asked });
     return;
@@ -1745,6 +1746,7 @@ function lastSentRow(db: DatabaseSync, turnId: string): string | null {
 }
 
 function silentBotAnswer(db: DatabaseSync, turnId: string, trigger: TurnTrigger, answer: string): boolean {
+  if (trigger === "worker") return quietAnswer(answer);
   if (trigger !== "bot" || !quietAnswer(answer)) return false;
   const relayed = db
     .prepare(

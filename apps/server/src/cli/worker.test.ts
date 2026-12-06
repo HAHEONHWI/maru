@@ -6,7 +6,6 @@ import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
 import { removeTempHomes, tempHome } from "../daemon/temp-home.test-util.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { openDatabase } from "../db/database.js";
-import { text } from "../db/rows.js";
 import { setToolRunner, unavailableTool } from "../loop/engine.js";
 import type { ModelEvent, Provider, ProviderAccount, Stop } from "../providers/index.js";
 import { parseArgs, run } from "./run.js";
@@ -344,28 +343,16 @@ describe("maru worker", () => {
     expect((await cli(["worker", "inbox", "--id", "wrk-1"])).stdout).toBe("");
     const finished = await cli(["worker", "finish", "--id", "wrk-1", "--status", "done"]);
     expect(finished).toEqual({ exitCode: 0, stdout: "finished wrk-1\n", stderr: "" });
-    expect((await cli(["worker", "ls", "--bot", "bot-1"])).stdout).toContain("wrk-1  done  bot-1  Job\n");
+    expect((await cli(["worker", "ls", "--bot", "bot-1"])).stdout).toContain("wrk-1  cancelled  bot-1  Job\n");
     expect(await cli(["worker", "dismiss", "--id", "wrk-1"])).toEqual({ exitCode: 0, stdout: "dismissed wrk-1\n", stderr: "" });
     expect(await cli(["worker", "rerun", "--id", "wrk-1"])).toEqual({ exitCode: 0, stdout: "reran wrk-1\n", stderr: "" });
     expect((await cli(["worker", "ls", "--bot", "bot-1"])).stdout).toContain("wrk-1  running  bot-1  Job\n");
     const missing = await cli(["worker", "start", "--title", "T", "--kind", "other", "--prompt", "p"]);
     expect(missing.exitCode).toBe(1);
     expect(missing.stderr).toBe("maru: a start needs a bot\n");
-    await untilDone(db);
+    expect(db.prepare("SELECT id FROM turns WHERE trigger = 'worker'").all()).toEqual([]);
   });
 });
-
-async function untilDone(db: DatabaseSync): Promise<void> {
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
-    const rows = db.prepare("SELECT status, error FROM turns WHERE trigger = 'worker'").all();
-    if (rows.length > 0 && rows.every((row) => text(row, "status") === "done")) return;
-    await new Promise((resolve) => {
-      setTimeout(resolve, 5);
-    });
-  }
-  throw new Error("worker turn did not finish");
-}
 
 function immediate(): Provider {
   return {

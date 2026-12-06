@@ -24,7 +24,7 @@ export function applyWorkerEvent(host: LoopHost, event: WorkerEvent): void {
   const run = runFactOf(event.run);
   if (run === null) return;
   if (event.rows !== undefined && event.rows.length > 0) relayTranscriptRows(host, event.worker, event.tmux, event.rows);
-  applyRunFact(host, event.worker, { run, turnEnded: event.turnEnded });
+  applyRunFact(host, event.worker, { run, turnEnded: event.turnEnded }, false, event.tmux);
   if (event.screen !== undefined) applyScreen(host, event.worker, event.screen);
   if (event.progress === undefined || event.progress === null || event.progress.length === 0) return;
   const progress = redactStoredText(event.progress).slice(0, PROGRESS_MAX);

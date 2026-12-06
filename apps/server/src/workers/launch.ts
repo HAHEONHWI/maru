@@ -623,7 +623,7 @@ function settleFact(
   signal: TurnSignal | null,
   detail: string | null,
 ): Worker | null {
-  const settled = applyRunFact(host, before.id, view, followUp);
+  const settled = applyRunFact(host, before.id, view, followUp, before.tmux ?? undefined);
   if (settled !== null && before.status !== "done" && settled.status === "done" && signal !== null && detail !== null) {
     const log = host.log;
     if (log !== undefined) log("info", "worker-turn-end", { worker: before.id, signal, detail });
@@ -658,7 +658,12 @@ async function settleClaude(host: WorkerHost, worker: Worker, reading: RunReadin
   });
   noteResume(host.db, worker.id, decision.resumed);
   if (decision.reopen) {
-    const settled = settleWorker(host, worker.id, { status: "running", capabilities: LIVE_CAPABILITIES });
+    const settled = settleWorker(host, worker.id, {
+      status: "running",
+      capabilities: LIVE_CAPABILITIES,
+      ...(worker.tmux === null ? {} : { run: worker.tmux }),
+      ...(held ? { followUp: true as const } : {}),
+    });
     if (settled.updatedAt !== worker.updatedAt) host.hub.flush();
     return settled;
   }
@@ -795,7 +800,7 @@ async function steerJoinedAcp(host: WorkerHost, params: Params<"worker.steer">, 
   remember(steerKeys, host.db, params.key, params.id);
   const status = nextWorkerStatus({ status: worker.status, stopRequested: worker.stopRequested, run: "running", turnEnded: false, followUp: true });
   if (status === null) return;
-  settleWorker(host, worker.id, { status });
+  settleWorker(host, worker.id, { status, followUp: true });
   host.hub.flush();
 }
 

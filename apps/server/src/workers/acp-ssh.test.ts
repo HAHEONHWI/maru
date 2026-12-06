@@ -326,7 +326,7 @@ describe("ACP Workers on an ssh device", () => {
     watchAcpProgress(host);
     expect(status()).toBe("stale");
     expect(wakes()).toBe(1);
-    expect(noticeCount(world, "wrk-quiet")).toBe(1);
+    expect(noticeCount(world, "wrk-quiet")).toBe(0);
     watchAcpProgress(host);
     expect(wakes()).toBe(1);
     at += 1000;

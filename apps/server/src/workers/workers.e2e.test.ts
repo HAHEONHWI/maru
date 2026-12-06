@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { EventFrame, MethodName, ResponseFrame, Result, Worker } from "@chaeyn/maru-protocol";
+import type { MethodName, ResponseFrame, Result, Worker } from "@chaeyn/maru-protocol";
 import { run } from "../cli/run.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { openDatabase } from "../db/database.js";
@@ -82,7 +82,7 @@ describe("Workers end to end with a dummy agent CLI", () => {
     ok<"worker.steer">(await actor.call("worker.steer", { id: "wrk-e2e", key: "k-steer-2", text: "quit" }));
     const done = await seen(watcher, "wrk-e2e", (worker) => worker.status === "done");
     expect(done).toMatchObject({ bot: "bot-1", conversation, capabilities: ["rerun"], tmux: secondTarget });
-    expect(await noticed(watcher, "Worker wrk-e2e done. Echo worker")).toMatchObject({ kind: "worker", bot: "bot-1", conversation });
+    expect(watcher.events.filter((event) => event.event === "notice" && event.data.text.includes("wrk-e2e"))).toEqual([]);
     expect(input(world)).toEqual(["follow-up one", "quit"]);
 
     expect(ok<"worker.list">(await actor.call("worker.list", { bot: "bot-1" })).workers.map((worker) => worker.id)).toEqual(["wrk-e2e"]);
@@ -162,11 +162,6 @@ async function mainConversation(client: TestClient, bot: string): Promise<string
 async function seen(client: TestClient, id: string, match: (worker: Worker) => boolean): Promise<Worker> {
   const frame = await within(client.waitFor((event) => event.event === "worker" && event.data.id === id && match(event.data)), `a worker event for ${id}`);
   if (frame.event !== "worker") throw new Error("not a worker event");
-  return frame.data;
-}
-
-async function noticed(client: TestClient, line: string): Promise<EventFrame["data"]> {
-  const frame = await within(client.waitFor((event) => event.event === "notice" && event.data.text === line), `the notice ${line}`);
   return frame.data;
 }
 

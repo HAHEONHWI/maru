@@ -23,6 +23,11 @@ describe("nextWorkerStatus", () => {
       expected: null,
     },
     {
+      name: "cancels a stopped worker whose turn end arrives first",
+      input: makeFacts({ status: "running", run: "running", turnEnded: true, stopRequested: true }),
+      expected: "cancelled",
+    },
+    {
       name: "reopens a done worker on a follow-up",
       input: makeFacts({ status: "done", run: "running", followUp: true }),
       expected: "running",

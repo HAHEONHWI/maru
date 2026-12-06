@@ -26,6 +26,7 @@ const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const stopKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const rerunKeys = new WeakMap<DatabaseSync, Map<string, string>>();
 const dismissKeys = new WeakMap<DatabaseSync, Map<string, string>>();
+const wokeFor = new WeakMap<DatabaseSync, Map<string, string>>();
 
 const COLUMNS = `id, bot_id, conversation_id, turn_id, kind, engine, prompt, status, title, progress, activity,
   stop_requested, seen, device_id, folder, placement_reason, tmux_target, transcript_conversation_id,
@@ -57,6 +58,8 @@ export interface WorkerPatch {
   readonly capabilities?: Worker["capabilities"];
   readonly stopRequested?: false;
   readonly stalled?: true;
+  readonly run?: string;
+  readonly followUp?: true;
 }
 
 interface Begun {
@@ -187,6 +190,7 @@ export function rerunWorker(host: LoopHost, caller: Caller, params: Params<"work
     requireCapability(current, "rerun");
     const now = host.now().toISOString();
     appendInbox(host.db, current.id, { kind: "rerun" });
+    wokeFor.get(host.db)?.delete(current.id);
     if (!FINISHED_WORKER_STATUSES.has(current.status)) return current;
     host.db
       .prepare("UPDATE workers SET status = 'running', stop_requested = 0, seen = 1, updated_at = ? WHERE id = ?")
@@ -241,15 +245,14 @@ export function readWorker(db: DatabaseSync, id: string): Worker | null {
 export function workerNotice(
   db: DatabaseSync,
   workerId: string,
-): { kind: "worker" | "failed" | "input"; bot: string; conversation: string; seq: number; title: string; text: string } | null {
+): { kind: "input"; bot: string; conversation: string; seq: number; title: string; text: string } | null {
   const worker = readWorker(db, workerId);
   if (worker === null) return null;
-  const kind = noticeKind(worker.status);
-  if (kind === null) return null;
+  if (worker.status !== "needs-input") return null;
   const bot = readBot(db, worker.bot);
   if (bot === null) return null;
   return {
-    kind,
+    kind: "input",
     bot: bot.id,
     conversation: worker.conversation,
     seq: messageSeq(db, worker.conversation),
@@ -296,12 +299,15 @@ function insertWorker(db: DatabaseSync, caller: Caller, params: Params<"worker.s
   const worker = readRequired(db, params.id);
   writeStartedStep(db, worker, owner.turnId, now);
   appendEvent(db, { type: "worker", ref: worker.id, createdAt: now });
-  if (worker.status !== "stale" && noticeKind(worker.status) !== null) appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
+  if (worker.status === "needs-input") appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
   return { worker, start: ENDED.has(worker.status) ? { conversationId: worker.conversation, prompt: endedLine(worker) } : null };
 }
 
 function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now: string, ownCancel = false): Begun {
-  const status = patch.status ?? current.status;
+  if (patch.run !== undefined && patch.run !== current.tmux) return { worker: current, start: null };
+  const stopRequested = patch.stopRequested ?? current.stopRequested;
+  const asked = patch.status ?? current.status;
+  const status = stopRequested && (asked === "done" || asked === "failed") ? "cancelled" : asked;
   const title = patch.title ?? current.title;
   const progress = patch.progress === undefined ? current.progress : patch.progress;
   const activity = patch.activity === undefined ? current.activity : patch.activity;
@@ -312,7 +318,6 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
   const model = patch.model ?? current.model ?? null;
   const tmux = patch.tmux === undefined ? current.tmux : patch.tmux;
   const capabilities = patch.capabilities ?? current.capabilities;
-  const stopRequested = patch.stopRequested ?? current.stopRequested;
   const quiet = status === "cancelled" && (ownCancel || stopRequested);
   const same =
     status === current.status &&
@@ -327,6 +332,7 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
     tmux === current.tmux &&
     stopRequested === current.stopRequested &&
     JSON.stringify(capabilities) === JSON.stringify(current.capabilities);
+  if (patch.followUp === true || tmux !== current.tmux) wokeFor.get(db)?.delete(current.id);
   if (same) return { worker: current, start: null };
   db.prepare(
     `UPDATE workers SET status = ?, title = ?, progress = ?, activity = ?, links = ?, device_id = ?, folder = ?,
@@ -352,13 +358,23 @@ function patchWorker(db: DatabaseSync, current: Worker, patch: WorkerPatch, now:
   const worker = readRequired(db, current.id);
   let start: Begun["start"] = null;
   if (status !== current.status && !quiet) {
+    if (status === "needs-input") appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
     const stalled = status === "stale" && patch.stalled === true;
-    if (stalled || (status !== "stale" && noticeKind(status) !== null)) {
-      appendEvent(db, { type: "worker-notice", ref: worker.id, createdAt: now });
+    if ((stalled || ENDED.has(status)) && !ENDED.has(current.status) && firstWake(db, worker)) {
+      start = { conversationId: worker.conversation, prompt: endedLine(worker) };
     }
-    if ((stalled || ENDED.has(status)) && !ENDED.has(current.status)) start = { conversationId: worker.conversation, prompt: endedLine(worker) };
   }
   return { worker, start };
+}
+
+function firstWake(db: DatabaseSync, worker: Worker): boolean {
+  if (worker.tmux === null || !ENDED.has(worker.status)) return true;
+  const woke = wokeFor.get(db) ?? new Map<string, string>();
+  if (!wokeFor.has(db)) wokeFor.set(db, woke);
+  const key = `${worker.tmux}\n${worker.status}`;
+  if (woke.get(worker.id) === key) return false;
+  woke.set(worker.id, key);
+  return true;
 }
 
 function patchFrom(params: Params<"worker.update">): WorkerPatch {
@@ -488,13 +504,6 @@ function seenBit(status: string): number {
 
 function boolBit(value: boolean): number {
   return value ? 1 : 0;
-}
-
-function noticeKind(status: string): "worker" | "failed" | "input" | null {
-  if (status === "done" || status === "cancelled" || status === "stale") return "worker";
-  if (status === "failed") return "failed";
-  if (status === "needs-input") return "input";
-  return null;
 }
 
 function endedLine(worker: Worker): string {
