@@ -5,6 +5,7 @@ import type { SshScript } from "../agents/ssh.js";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { listAccounts } from "../accounts/accounts.js";
 import { setClaudeHomesRoot } from "../accounts/claude-homes.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
@@ -22,7 +23,7 @@ function setup(
   installed: readonly string[],
   outputs: Readonly<Record<string, string>> = OUTPUTS,
   errors: Readonly<Record<string, string>> = {},
-  extra: Partial<Pick<UsageDeps, "claudeControl" | "grokBilling" | "codexRateLimits" | "antigravityQuota">> = {},
+  extra: Partial<Pick<UsageDeps, "claudeControl" | "grokBilling" | "codexRateLimits" | "antigravityQuota" | "exec">> = {},
 ) {
   const db = openDatabase(":memory:");
   migrate(db);
@@ -593,7 +594,11 @@ describe("a plan reading releases a Claude usage limit that is not there", () =>
         ...(windows.model === undefined ? {} : { model_scoped: [{ display_name: "Fable", utilization: windows.model }] }),
       },
     };
-    const base = setup(["claude"], {}, {}, { claudeControl: () => Promise.resolve(control) });
+    const base = setup(["claude"], {}, {}, {
+      claudeControl: () => Promise.resolve(control),
+      exec: (_path: string, args: readonly string[]) =>
+        Promise.resolve(args[0] === "auth" ? JSON.stringify({ loggedIn: true, email: "first@example.com" }) : ""),
+    });
     const db = base.services.db;
     mkdirSync(join(dir, "claude-accounts", "second"), { recursive: true });
     for (const id of ["first", "second"]) {
@@ -629,6 +634,25 @@ describe("a plan reading releases a Claude usage limit that is not there", () =>
       expect(account(services, id)).toEqual({ status: "signed-in", skip_until: null, error: null });
       expect(skips(services, id)).toBe(0);
     }
+    const listed = listAccounts(services.db, services.now()).accounts;
+    expect(listed.find((entry) => entry.id === "first")).toMatchObject({
+      identity: "first@example.com",
+      usage: {
+        windows: [
+          { id: "five-hour", label: "5-hour limit", usedPercent: 0.4 },
+          { id: "seven-day", label: "Weekly limit", usedPercent: 11 },
+        ],
+      },
+    });
+    expect(listed.find((entry) => entry.id === "second")).toMatchObject({
+      identity: "second@example.com",
+      usage: {
+        windows: [
+          { id: "five-hour", label: "5-hour limit", usedPercent: 0.4 },
+          { id: "seven-day", label: "Weekly limit", usedPercent: 11 },
+        ],
+      },
+    });
     expect(frames.length).toBeGreaterThan(0);
   });
 

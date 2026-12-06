@@ -685,7 +685,7 @@ export const accountUsage = object({
 });
 export type AccountUsage = Infer<typeof accountUsage>;
 
-const accountOptional = { usage: nullable(accountUsage) };
+const accountOptional = { usage: nullable(accountUsage), identity: string({ min: 3, max: 200 }) };
 
 export const account = tagged("kind", {
   "api-key": object(

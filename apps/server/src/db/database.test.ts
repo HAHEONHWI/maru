@@ -174,11 +174,13 @@ describe("migrate from an empty file", () => {
         { version: 60, name: "team_seat" },
         { version: 61, name: "hot_path_indexes" },
         { version: 62, name: "turn_usage" },
+        { version: 63, name: "account_identity" },
       ]);
-      expect(SCHEMA_VERSION).toBe(62);
+      expect(SCHEMA_VERSION).toBe(63);
       expect(tableNames(db).has("web_search_providers")).toBe(true);
       expect(columnNames(db, "devices")).toEqual(expect.arrayContaining(["update_target", "machine_id", "device_requests"]));
       expect(columnNames(db, "agents")).toContain("identity");
+      expect(columnNames(db, "accounts")).toContain("identity");
       expect(names.has("import_sources")).toBe(true);
       expect(columnNames(db, "reactions")).toEqual(expect.arrayContaining(["id", "removed_at"]));
       expect(names.has("plugins")).toBe(true);
@@ -413,6 +415,7 @@ describe("migrate from an empty file", () => {
         { version: 60, name: "team_seat" },
         { version: 61, name: "hot_path_indexes" },
         { version: 62, name: "turn_usage" },
+        { version: 63, name: "account_identity" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -580,6 +583,7 @@ describe("migrate from an empty file", () => {
         { version: 60, name: "team_seat" },
         { version: 61, name: "hot_path_indexes" },
         { version: 62, name: "turn_usage" },
+        { version: 63, name: "account_identity" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

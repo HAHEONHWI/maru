@@ -35,11 +35,60 @@ export function setClaudeLoginCommand(command: readonly string[] | null, env: Re
 }
 
 let logoutCommand: readonly string[] | null = null;
+let statusCommand: readonly string[] | null = null;
 
 export const LOGOUT_TIMEOUT_MS = 20_000;
+export const STATUS_TIMEOUT_MS = 5_000;
 
 export function setClaudeLogoutCommand(command: readonly string[] | null): void {
   logoutCommand = command;
+}
+
+export function setClaudeStatusCommand(command: readonly string[] | null): void {
+  statusCommand = command;
+}
+
+export async function readClaudeAccountIdentity(accountId: string, runEnv: NodeJS.ProcessEnv = process.env): Promise<string | null> {
+  const [bin, ...args] = statusCommand ?? [ENGINES.claude.bin, "auth", "status"];
+  if (bin === undefined) return null;
+  const env = { ...childEnv(runEnv), ...claudeAccountEnv(accountId) };
+  const found = await requireEngineCommand({ ...ENGINES.claude, bin }, env).catch(() => null);
+  if (found === null) return null;
+  const stdout = await new Promise<string | null>((resolve) => {
+    const child = spawn(found.path, args, { env: found.env, stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    let settled = false;
+    const finish = (value: string | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      finish(null);
+    }, STATUS_TIMEOUT_MS);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      out += chunk;
+    });
+    child.on("error", () => {
+      finish(null);
+    });
+    child.on("close", (code) => {
+      finish(code === 0 ? out : null);
+    });
+  });
+  if (stdout === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    const email = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>)["email"] : null;
+    if (typeof email !== "string") return null;
+    const trimmed = email.trim();
+    return trimmed.length >= 3 && trimmed.length <= 200 ? trimmed : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function logOutClaudeFolder(folder: string, runEnv: NodeJS.ProcessEnv = process.env): Promise<void> {

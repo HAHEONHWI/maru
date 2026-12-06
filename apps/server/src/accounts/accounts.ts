@@ -19,7 +19,7 @@ import type { SecretStore } from "../secrets/store.js";
 import { claudeMainRoute } from "../engines/claude-route.js";
 import { CHAT_ENGINES, agentProvider, chatEngineName, closeAgentProcess, subscriptionSignIn } from "../providers/agent/index.js";
 import { AgentError } from "../providers/agent/error.js";
-import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, logOutClaudeFolder, startClaudeLogin } from "./claude-login.js";
+import { cancelClaudeLogin, claudeSignInProgress, finishClaudeLogin, logOutClaudeFolder, readClaudeAccountIdentity, startClaudeLogin } from "./claude-login.js";
 import { claudeHomePath, createClaudeHome, hasClaudeHome, removeClaudeHome, signOutClaudeHome } from "./claude-homes.js";
 import { engineAuthMethod, engineTokenEnv } from "./engine-token.js";
 import { SILENT_PROGRESS, type SignInProgress } from "./sign-in.js";
@@ -50,7 +50,7 @@ import {
 } from "@chaeyn/maru-sign-in";
 import { OAuthError, verifyIdToken, type IdTokenClaims } from "./oauth.js";
 
-const COLUMNS = "id, provider, kind, label, base_url, status, error, skip_until, client_id, subject";
+const COLUMNS = "id, provider, kind, label, base_url, status, error, skip_until, client_id, subject, identity";
 const REFRESH_WINDOW_MS = 60_000;
 const USAGE_LIMIT_MS = 10 * 60 * 1000;
 
@@ -64,17 +64,17 @@ export function setSubscriptionSignInReader(next: SignInReader | null): void {
 
 const refreshTail = new Map<string, Promise<void>>();
 
-export function listAccounts(db: DatabaseSync): { accounts: Account[] } {
+export function listAccounts(db: DatabaseSync, now: Date = new Date()): { accounts: Account[] } {
   const accounts = db
     .prepare(`SELECT ${COLUMNS} FROM accounts ORDER BY label, id`)
     .all()
-    .map((row) => toAccount(db, row));
+    .map((row) => toAccount(db, row, now));
   return { accounts };
 }
 
-export function readAccount(db: DatabaseSync, id: string): Account | null {
+export function readAccount(db: DatabaseSync, id: string, now: Date = new Date()): Account | null {
   const row = db.prepare(`SELECT ${COLUMNS} FROM accounts WHERE id = ?`).get(id);
-  return row === undefined ? null : toAccount(db, row);
+  return row === undefined ? null : toAccount(db, row, now);
 }
 
 export async function providerAccountFor(
@@ -126,9 +126,10 @@ export async function addAccount(
   params: Params<"account.add">,
   now: string,
   fetchImpl: FetchLike,
+  runEnv?: NodeJS.ProcessEnv,
 ): Promise<Account> {
   if (params.kind === "chatgpt") return addChatGpt(db, secrets, params, now, fetchImpl);
-  if (params.kind === "subscription") return addSubscription(db, secrets, params, now);
+  if (params.kind === "subscription") return addSubscription(db, secrets, params, now, runEnv);
   if (params.provider === "openai-compatible" && params.baseUrl === undefined) {
     throw new MethodError("unavailable", "an openai-compatible account needs a base URL");
   }
@@ -209,6 +210,7 @@ export async function testAccount(
   id: string,
   now: string,
   log?: AccountLog,
+  runEnv?: NodeJS.ProcessEnv,
 ): Promise<Result<"account.test">> {
   const row = readRow(db, id);
   if (row === undefined) throw new MethodError("not_found", `no account ${id}`);
@@ -221,6 +223,10 @@ export async function testAccount(
       return { outcome: "failed", error: checked.reason ?? "signed out" };
     }
     recordStatus(db, id, "signed-in", null, now);
+    if (row.provider === "claude") {
+      const identity = await readClaudeAccountIdentity(id, runEnv).catch(() => null);
+      if (identity !== null) recordAccountIdentity(db, id, identity, now);
+    }
   }
   const loaded = await providerAccountFor(db, secrets, id, { fetch: fetchImpl, now: new Date(now) });
   try {
@@ -263,6 +269,7 @@ export async function signInAccountCode(
   id: string,
   code: string,
   now: () => string,
+  runEnv?: NodeJS.ProcessEnv,
 ): Promise<Result<"account.signIn.code">> {
   requireAgentRow(db, id);
   const progress = claudeSignInProgress(id) ?? SILENT_PROGRESS;
@@ -276,7 +283,10 @@ export async function signInAccountCode(
     progress.emit("failed", { reason: error });
     return { outcome: "failed", error };
   }
-  recordStatus(db, id, "signed-in", null, now());
+  const at = now();
+  const identity = await readClaudeAccountIdentity(id, runEnv).catch(() => null);
+  recordStatus(db, id, "signed-in", null, at);
+  if (identity !== null) recordAccountIdentity(db, id, identity, at);
   progress.emit("done");
   return { outcome: "ok" };
 }
@@ -388,6 +398,24 @@ export function usageLimitUntil(now: string): string {
   return new Date(Date.parse(now) + USAGE_LIMIT_MS).toISOString();
 }
 
+export function recordAccountIdentity(db: DatabaseSync, id: string, identity: string, now: string): boolean {
+  const cleaned = cleanIdentity(identity);
+  if (cleaned === null) return false;
+  return withTransaction(db, () => {
+    const row = readRow(db, id);
+    if (row === undefined || row.identity === cleaned) return false;
+    db.prepare("UPDATE accounts SET identity = ? WHERE id = ?").run(cleaned, id);
+    appendEvent(db, { type: "account", ref: id, createdAt: now });
+    return true;
+  });
+}
+
+function cleanIdentity(value: string | null): string | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  return trimmed.length >= 3 && trimmed.length <= 200 ? trimmed : null;
+}
+
 function recordStatus(db: DatabaseSync, id: string, status: string | undefined, error: string | null, now: string): void {
   withTransaction(db, () => {
     const row = readRow(db, id);
@@ -450,6 +478,7 @@ type StoredAccount = {
   readonly skipUntil: string | null;
   readonly clientId: string | null;
   readonly subject: string | null;
+  readonly identity: string | null;
 };
 
 type SealedChatGpt = {
@@ -512,18 +541,20 @@ function readRow(db: DatabaseSync, id: string): StoredAccount | undefined {
     skipUntil: textOrNull(row, "skip_until"),
     clientId: textOrNull(row, "client_id"),
     subject: textOrNull(row, "subject"),
+    identity: cleanIdentity(textOrNull(row, "identity")),
   };
 }
 
-function toAccount(db: DatabaseSync, row: Row): Account {
+function toAccount(db: DatabaseSync, row: Row, now: Date = new Date()): Account {
   const id = text(row, "id");
   const label = text(row, "label");
   const skipUntil = timeOrNull(textOrNull(row, "skip_until"), id);
   const error = textOrNull(row, "error");
   const stored = text(row, "status");
   const kind = text(row, "kind");
-  const usage = readAccountUsage(db, id, new Date());
-  const known = usage === null ? {} : { usage };
+  const usage = readAccountUsage(db, id, now);
+  const identity = cleanIdentity(textOrNull(row, "identity"));
+  const known = { ...(usage === null ? {} : { usage }), ...(identity === null ? {} : { identity }) };
   if (kind === "agent") {
     const provider = AGENT_ENGINES.find((item) => item === text(row, "provider"));
     if (provider === undefined) throw new Error(`stored account ${id} has an unknown engine`);
@@ -603,6 +634,7 @@ async function addSubscription(
   secrets: SecretStore,
   params: Extract<Params<"account.add">, { kind: "subscription" }>,
   now: string,
+  runEnv?: NodeJS.ProcessEnv,
 ): Promise<Account> {
   const engine = chatEngineName(params.engine);
   if (engine === null) throw new MethodError("unavailable", "Codex is not an engine of the agent wire");
@@ -633,8 +665,11 @@ async function addSubscription(
   }
   const { signedIn } = await subscriptionCheck(await engineAccount(db, secrets, params.id, engine));
   const status = signedIn ? "signed-in" : "signed-out";
+  const identity = signedIn && engine === "claude" ? await readClaudeAccountIdentity(params.id, runEnv).catch(() => null) : null;
   withTransaction(db, () => {
-    if (status !== "signed-out") db.prepare("UPDATE accounts SET status = ? WHERE id = ?").run(status, params.id);
+    if (status !== "signed-out" || identity !== null) {
+      db.prepare("UPDATE accounts SET status = ?, identity = COALESCE(?, identity) WHERE id = ?").run(status, identity, params.id);
+    }
     appendEvent(db, { type: "account", ref: params.id, createdAt: now });
   });
   const account = readAccount(db, params.id);

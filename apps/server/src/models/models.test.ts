@@ -433,4 +433,33 @@ describe("model.list and model.refresh", () => {
     const otherAfter = await oneList(second.socketPath, "goog");
     expect(otherAfter.state).toBe("failed");
   });
+
+  it("retries a failed signed-out model list automatically once the account becomes signed in", async () => {
+    const script = scriptedFetch();
+    const first = await freshBoot(script.fetch);
+    await unlockAndAdd(first);
+    await waitFor("initial fetch", async () => (await oneList(first.daemon.socketPath)).state === "fresh");
+    const dataDir = first.dataDir;
+    await first.daemon.close();
+
+    const db = openDatabase(join(dataDir, DATABASE_FILENAME));
+    db.prepare("DELETE FROM models WHERE account_id = 'work'").run();
+    db.prepare("UPDATE accounts SET status = 'ok', model_list_state = 'failed', model_list_error = 'signed out' WHERE id = 'work'").run();
+    db.prepare("INSERT INTO events (type, ref, created_at) VALUES ('model', 'work', ?)").run(new Date().toISOString());
+    db.close();
+
+    const nextScript = scriptedFetch();
+    const second = await startDaemon({
+      dataDir,
+      home: first.home,
+      port: 0,
+      env: {},
+      fetch: nextScript.fetch,
+      stderr: () => undefined,
+    });
+    running.push(second);
+    expect((await run(["unlock"], { env: { MARU_HOME: dataDir }, home: first.home, stdinText: PASSPHRASE })).exitCode).toBe(0);
+    await waitFor("retried signed-out list", async () => (await oneList(second.socketPath)).state === "fresh");
+    expect(nextScript.calls.length).toBe(1);
+  });
 });

@@ -6,13 +6,15 @@ import { readDevice, readPrimary } from "../devices/devices.js";
 import { ACP_ENGINES, ACP_ENGINE_NAMES, acpEngineEntry, acpEngineName } from "../engines/acp-engines.js";
 import { installEngine } from "../engines/install.js";
 import { ENGINES, type WorkerEngine } from "../engines/worker.js";
-import { noteAccountAdded } from "../models/refresh.js";
+import { noteAccountSignedIn } from "../models/refresh.js";
 import { MethodError } from "../protocol/errors.js";
 import type { Hub } from "../protocol/hub.js";
 import type { FetchLike } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 import { loadNodePty } from "../terminal/attach.js";
+import { usageChanged } from "../usage/list.js";
 import { cancelSignInAccount, lockedError, noteEngineSignedIn, rethrowSeal, signInAccount, signInAccountCode } from "./accounts.js";
+import { hasClaudeHome } from "./claude-homes.js";
 import { CODEX_DEVICE_CODE, signInCodexWithKey } from "./codex-login.js";
 import {
   cancelDeviceCodeLogin,
@@ -66,7 +68,7 @@ async function chatAccountSignedIn(services: SignInServices, engine: string): Pr
   const id = await noteEngineSignedIn(services.db, engine, services.now().toISOString());
   if (id === null) return;
   services.hub.flush();
-  noteAccountAdded(services, id);
+  noteAccountSignedIn(services, id);
 }
 
 function currentEngine<T extends { readonly engine?: Params<"account.signIn">["engine"] }>(params: T): Omit<T, "engine"> & { readonly engine: Exclude<T["engine"], "cursor"> } {
@@ -159,7 +161,14 @@ export async function signInCode(services: SignInServices, raw: Params<"account.
   if (params.engine !== undefined && !isAccountEngine(params.engine)) {
     throw new MethodError("invalid_params", `the ${engineOf(params.engine).label} device sign-in takes no code; wait for it with account.signIn.wait`);
   }
-  return signInAccountCode(services.db, params.id, params.code, () => services.now().toISOString());
+  const result = await signInAccountCode(services.db, params.id, params.code, () => services.now().toISOString(), services.runEnv);
+  if (result.outcome === "ok") {
+    services.hub.flush();
+    noteAccountSignedIn(services, params.id);
+    if (!hasClaudeHome(params.id)) await refreshOwnAgents(services).catch(() => undefined);
+    usageChanged(services);
+  }
+  return result;
 }
 
 export async function signInWait(services: SignInServices, raw: Params<"account.signIn.wait">): Promise<Result<"account.signIn.wait">> {

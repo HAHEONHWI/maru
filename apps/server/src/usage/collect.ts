@@ -24,7 +24,7 @@ export type UsageServices = {
   readonly dataDir?: string;
   readonly ssh?: SshScript;
   readonly asks?: Pick<DeviceAsks, "ask" | "online">;
-  readonly hub?: Pick<Hub, "pass">;
+  readonly hub?: Pick<Hub, "pass"> & { readonly flush?: () => void };
 };
 
 export type Seat = {
@@ -114,7 +114,11 @@ export async function readSeat(seat: Seat, services: UsageServices, local: Usage
     const deps = services.accountUsage?.(env) ?? services.usage ?? systemUsageDeps(env, services.now);
     return { reading: await readSafely(seat.agent, deps), offline: false, identity: await readClaudeIdentity(deps) };
   }
-  if (place === null || place.kind === "primary") return { reading: await readSafely(seat.agent, local), offline: false };
+  if (place === null || place.kind === "primary") {
+    const reading = await readSafely(seat.agent, local);
+    const identity = seat.agent === "claude" ? (seat.identity ?? (await readClaudeIdentity(local))) : undefined;
+    return { reading, offline: false, ...(identity === undefined ? {} : { identity }) };
+  }
   if (place.kind === "ssh" && place.sshAlias !== null && place.sshAlias.length > 0) {
     const deps = sshUsageDeps(place.sshAlias, services.ssh ?? sshFrom(services), services.now);
     return { reading: await readSafely(seat.agent, deps), offline: false };

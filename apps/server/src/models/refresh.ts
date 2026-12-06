@@ -24,6 +24,7 @@ import {
   readHeader,
   refreshInFlight,
   setRefreshInFlight,
+  type ListHeader,
 } from "./store.js";
 
 export const DEFAULT_MODEL_REFRESH_TIMEOUT_MS = 20_000;
@@ -90,6 +91,15 @@ export function noteSecretsUnlocked(deps: ModelDeps): void {
 export function noteAccountAdded(deps: ModelDeps, id: string): void {
   if (sessionFor(deps.db).stopped) return;
   if (!isDue(deps.db, id, deps.now())) return;
+  const run = refreshOne(deps, id).then(
+    () => undefined,
+    () => undefined,
+  );
+  void run;
+}
+
+export function noteAccountSignedIn(deps: ModelDeps, id: string): void {
+  if (sessionFor(deps.db).stopped) return;
   const run = refreshOne(deps, id).then(
     () => undefined,
     () => undefined,
@@ -276,8 +286,13 @@ function isDue(db: DatabaseSync, id: string, now: Date): boolean {
   if (header === undefined) return false;
   if (header.state === "refreshing") return !refreshInFlight(db, id);
   if (header.state === "stale") return true;
-  if (header.state === "failed") return older(lastModelEventAt(db, id), now);
+  if (header.state === "failed") return readyAfterSignedOut(header) || older(lastModelEventAt(db, id), now);
   return older(latestFetchedAt(db, id), now);
+}
+
+function readyAfterSignedOut(header: ListHeader): boolean {
+  if (agentListBlocked(header.accountStatus) !== null) return false;
+  return header.error === "signed out" || header.error === "needs sign-in";
 }
 
 function older(iso: string | null, now: Date): boolean {

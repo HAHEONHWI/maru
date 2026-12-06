@@ -14,7 +14,13 @@ import { setAgentStatusTimeoutMs } from "../providers/agent/pool.js";
 import type { Subscriber } from "../protocol/hub.js";
 import { KEY_BYTES } from "../secrets/format.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
-import { cancelAllClaudeLogins, loginUrlIn, setClaudeLoginCommand, setClaudeLogoutCommand } from "./claude-login.js";
+import {
+  cancelAllClaudeLogins,
+  loginUrlIn,
+  setClaudeLoginCommand,
+  setClaudeLogoutCommand,
+  setClaudeStatusCommand,
+} from "./claude-login.js";
 
 const FAKE_AGENT = fileURLToPath(new URL("../providers/agent/fake-agent.ts", import.meta.url));
 const FAKE_LOGIN = fileURLToPath(new URL("./fake-claude-login.ts", import.meta.url));
@@ -27,6 +33,7 @@ afterEach(async () => {
   cancelAllClaudeLogins();
   setClaudeLoginCommand(null);
   setClaudeLogoutCommand(null);
+  setClaudeStatusCommand(null);
   setAgentRuntime(null);
   setAgentStatusTimeoutMs(null);
   await closeAgentProcesses();
@@ -42,6 +49,7 @@ async function boot(env: Record<string, string> = {}) {
   setAgentRuntime({ command: [process.execPath, FAKE_AGENT], env: { MARU_FAKE_DIR: fakeDir }, idleMs: 60_000 });
   setClaudeLoginCommand([process.execPath, FAKE_LOGIN], { MARU_FAKE_DIR: fakeDir });
   setClaudeLogoutCommand([process.execPath, FAKE_LOGIN, "logout"]);
+  setClaudeStatusCommand([process.execPath, FAKE_LOGIN, "status"]);
   const { home, dataDir } = tempHome();
   const frames: EventFrame[] = [];
   const logs: string[] = [];
@@ -100,6 +108,15 @@ async function status(daemon: RunningDaemon): Promise<string | undefined> {
   return accounts.find((account) => account.id === "claude")?.status;
 }
 
+async function waitFor(label: string, check: () => Promise<boolean>, timeoutMs = 5_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`timed out waiting for ${label}`);
+}
+
 describe("Claude subscription sign-in driven by Maru Server", () => {
   it("finds the code-paste URL in the CLI output, hyperlinks and colour included", () => {
     expect(loginUrlIn(`visit:\n\u001b]8;;${URL_SHOWN}\u0007\u001b[94m${URL_SHOWN}\u001b[39m\u001b]8;;\u0007\nPaste code`)).toBe(URL_SHOWN);
@@ -118,6 +135,43 @@ describe("Claude subscription sign-in driven by Maru Server", () => {
     expect(await status(daemon)).toBe("signed-in");
     expect(await callMethod(daemon.socketPath, "account.test", { id: "claude" }, 30_000)).toEqual({ outcome: "ok" });
   });
+
+  it("refreshes a failed signed-out model list and records email identity on sign-in without manual Retry", async () => {
+    const { fakeDir, daemon } = await boot();
+    writeFileSync(join(fakeDir, "email"), "alice@example.com\n");
+    await waitFor("initial signed-out model list failure", async () => {
+      const { accounts } = await callMethod(daemon.socketPath, "model.list", { account: "claude" });
+      return accounts[0]?.state === "failed" && accounts[0].error === "signed out";
+    });
+
+    await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    const finished = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" }, 30_000);
+    expect(finished).toEqual({ outcome: "ok" });
+
+    await waitFor("fresh Claude model list after sign-in", async () => {
+      const { accounts } = await callMethod(daemon.socketPath, "model.list", { account: "claude" });
+      return accounts[0]?.state === "fresh" && accounts[0].models.length > 0;
+    });
+    const { accounts: modelLists } = await callMethod(daemon.socketPath, "model.list", { account: "claude" });
+    expect(modelLists[0]?.state).toBe("fresh");
+    expect(modelLists[0]?.models.length).toBeGreaterThan(0);
+
+    const { accounts } = await callMethod(daemon.socketPath, "account.list", {});
+    expect(accounts.find((account) => account.id === "claude")).toMatchObject({
+      status: "signed-in",
+      identity: "alice@example.com",
+    });
+
+    writeFileSync(join(fakeDir, "email"), "bob@example.com\n");
+    await callMethod(daemon.socketPath, "account.signIn", { id: "claude" });
+    const again = await callMethod(daemon.socketPath, "account.signIn.code", { id: "claude", code: "good-code#s1" }, 30_000);
+    expect(again).toEqual({ outcome: "ok" });
+    const afterAgain = await callMethod(daemon.socketPath, "account.list", {});
+    expect(afterAgain.accounts.find((account) => account.id === "claude")).toMatchObject({
+      status: "signed-in",
+      identity: "bob@example.com",
+    });
+  }, 30_000);
 
   it("ends account.test on an adapter that never answers, leaves no adapter, and still signs in with its phases", async () => {
     const { fakeDir, daemon, frames, logs } = await boot();
@@ -289,6 +343,11 @@ describe("several Claude subscriptions", () => {
     const folder = join(dataDir, "claude-accounts", "claude-second");
     expect(existsSync(folder)).toBe(true);
     expect(second).toMatchObject({ status: "signed-out" });
+    writeFileSync(join(folder, "email"), "second@example.com\n");
+    await waitFor("second account signed-out failure", async () => {
+      const { accounts } = await callMethod(daemon.socketPath, "model.list", { account: "claude-second" });
+      return accounts[0]?.state === "failed" && accounts[0].error === "signed out";
+    });
 
     const started = await callMethod(daemon.socketPath, "account.signIn", { id: "claude-second" });
     expect(started).toMatchObject({ url: URL_SHOWN });
@@ -297,9 +356,15 @@ describe("several Claude subscriptions", () => {
     expect(readFileSync(join(folder, "auth"), "utf8")).toBe("authenticated\n");
     expect(readFileSync(join(fakeDir, "auth"), "utf8")).toBe("unauthenticated\n");
 
+    await waitFor("second account fresh model list after sign-in", async () => {
+      const { accounts } = await callMethod(daemon.socketPath, "model.list", { account: "claude-second" });
+      return accounts[0]?.state === "fresh" && accounts[0].models.length > 0;
+    });
+
     const listed = await callMethod(daemon.socketPath, "account.list", {});
     const statuses = Object.fromEntries(listed.accounts.map((account) => [account.id, account.status]));
     expect(statuses).toMatchObject({ claude: "signed-out", "claude-second": "signed-in" });
+    expect(listed.accounts.find((account) => account.id === "claude-second")).toMatchObject({ identity: "second@example.com" });
 
     mkdirSync(join(folder, "projects"));
     writeFileSync(join(folder, "projects", "history.jsonl"), "{}\n");
