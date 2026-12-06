@@ -56,6 +56,7 @@ Split each bot's memory and artifacts into typed folders the user can inspect an
 ```text
 memory/
   facts.md            # durable facts / decisions (~12 KB soft cap) — was MEMORY.md
+  superseded.md       # items Maru retired (spec 0062); never loaded into the prompt
   episodic/YYYY-MM-DD.md
   sites/<domain-or-tool>.md
   imported/<source>/… # durable import (spec 0041); never loaded into the prompt
