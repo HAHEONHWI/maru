@@ -39,6 +39,11 @@ vi.mock('../assistant/context', async (importOriginal) => {
       rail: { open: true, tab: 'workers' },
       index: { server: { kind: 'connected' }, agents: [], sessions: [], routines: [] },
     }),
+    useSteadyAssistantState: () => ({
+      view: null,
+      rail: { open: true, tab: 'workers' },
+      index: { server: { kind: 'connected' }, agents: [], sessions: [], routines: [] },
+    }),
   }
 })
 

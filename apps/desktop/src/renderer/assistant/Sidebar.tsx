@@ -28,7 +28,7 @@ import {
 } from './botOrder'
 import { botPresence, useBotWorking } from './avatarActivity'
 import { AgentAvatar, CountBadge } from './Avatar'
-import { shortcutLabel, useAssistant, useAssistantState, usePortalContainer } from './context'
+import { shortcutLabel, useAssistant, useSteadyAssistantState, usePortalContainer } from './context'
 import { DeleteBotDialog } from './DeleteBotDialog'
 import { BotComputerMark } from './BotComputer'
 import { ConnectAppsDialog } from './ConnectApps'
@@ -515,7 +515,7 @@ function PinnedRow({
   onDelete(): void
 }) {
   useT()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
@@ -618,7 +618,7 @@ function UnpinnedRow({
   onDelete(): void
 }) {
   useT()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const pending = selectAgentPending(state, agent.id)
   const appearance = useResolvedAppearance(agent.id, agent.name)
   const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
@@ -849,7 +849,7 @@ export function Sidebar({
 }: Props) {
   const t = useT()
   const { store } = useAssistant()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const agents = useMemo(() => selectAgents(state), [state])
   const agentIds = useMemo(() => agents.map((agent) => agent.id), [agents])
   const jobSubtitles = useJobSubtitles(agentIds)

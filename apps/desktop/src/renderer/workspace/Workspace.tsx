@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { useAssistant, useAssistantState } from '../assistant/context'
+import { useAssistant, useSteadyAssistantState } from '../assistant/context'
 import { mainSessionKey } from '../../shared/assistant'
 import { openSessionKey, selectAgents } from '../assistant/store'
 import { PANE_SHOWN_EVENT } from '../assistant/stickToBottom'
@@ -266,7 +266,7 @@ export function Workspace({
 }) {
   const t = useT()
   const workspace = useWorkspaceState()
-  const assistant = useAssistantState()
+  const assistant = useSteadyAssistantState()
   const { store } = useAssistant()
   const [resizing, setResizing] = useState(false)
   const tabDrag = useTabDrag()

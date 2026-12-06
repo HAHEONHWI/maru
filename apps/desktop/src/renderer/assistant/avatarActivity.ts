@@ -1,5 +1,5 @@
 import type { Run } from '../../shared/assistant'
-import { useAssistantState } from './context'
+import { useAssistantSelector } from './context'
 import { t } from '../i18n'
 
 export function botHasRunningTurn(
@@ -13,8 +13,7 @@ export function botHasRunningTurn(
 }
 
 export function useBotWorking(agentId: string): boolean {
-  const { runs } = useAssistantState()
-  return botHasRunningTurn(Object.values(runs), agentId)
+  return useAssistantSelector((state) => botHasRunningTurn(Object.values(state.runs), agentId))
 }
 
 export function botPresence(

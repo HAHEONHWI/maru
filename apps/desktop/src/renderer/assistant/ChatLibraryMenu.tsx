@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useState } from 'react'
 import { useT, type MessageKey } from '../i18n'
-import { useAssistantState, useNow } from './context'
+import { useSteadyAssistantState, useNow } from './context'
 import { formatAge, formatBytes } from './format'
 import { Icon } from './icons'
 import { openAttachment } from './openAttachment'
@@ -24,7 +24,7 @@ export function ChatLibraryMenu({
   trigger?: boolean
 } = {}) {
   const t = useT()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const [uncontrolled, setUncontrolled] = useState(false)
   const [filter, setFilter] = useState<LibraryFilter>('all')
   const open = openProp ?? uncontrolled

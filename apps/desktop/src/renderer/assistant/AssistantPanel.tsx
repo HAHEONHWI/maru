@@ -17,7 +17,7 @@ import { createAndOpenDocument, searchDocuments } from '../artifacts/commands'
 import {
   AssistantContext,
   useAssistant,
-  useAssistantState,
+  useSteadyAssistantState,
   type AssistantEnvironment,
 } from './context'
 import { Workspace } from '../workspace/Workspace'
@@ -67,7 +67,7 @@ type Overlay =
 
 function Panel() {
   const { store, platform, connection, workspaceLayout } = useAssistant()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const serverView = useMaruServerView(connection?.maruServer)
   const [collapsed, setCollapsed] = useState(false)
   const [resizing, setResizing] = useState(false)

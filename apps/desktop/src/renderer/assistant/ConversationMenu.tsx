@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { ChatArtifactsMenu } from '../artifacts/ChatArtifactsMenu'
 import { useArtifactListSupport } from '../artifacts/useArtifactList'
 import { ChatLibraryMenu } from './ChatLibraryMenu'
-import { useAssistant, useAssistantState, usePortalContainer } from './context'
+import { useAssistant, useSteadyAssistantState, usePortalContainer } from './context'
 import { conversationMarkdown, exportConversationFile } from './conversationExport'
 import { selectTranscript } from './store'
 import { IconButton } from './ui'
@@ -12,7 +12,7 @@ import { useT } from '../i18n'
 export function ConversationMenu() {
   const t = useT()
   const { store } = useAssistant()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const container = usePortalContainer()
   const support = useArtifactListSupport()
   const sessionKey = state.view?.session?.kind === 'existing' ? state.view.session.key : null

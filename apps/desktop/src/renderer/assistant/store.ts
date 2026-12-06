@@ -186,6 +186,8 @@ export type AssistantState = {
   synced: boolean
 }
 
+export type SteadyAssistantState = Omit<AssistantState, 'runs'>
+
 export type LocalEvent =
   | { type: 'snapshot'; index: AssistantIndex; runs: Run[]; subagents?: Subagent[] }
   | { type: 'select-agent'; agentId: string }
@@ -466,8 +468,11 @@ function pruneRuns(runs: Record<string, Run>): Record<string, Run> {
 function applyRun(state: AssistantState, run: Run): AssistantState {
   const runs = pruneRuns({ ...state.runs, [run.runId]: run })
   let streaming = state.streaming
-  if (run.state === 'running') streaming = { ...streaming, [run.sessionKey]: run.runId }
-  else if (streaming[run.sessionKey] === run.runId) streaming = omit(streaming, run.sessionKey)
+  if (run.state === 'running') {
+    if (streaming[run.sessionKey] !== run.runId) {
+      streaming = { ...streaming, [run.sessionKey]: run.runId }
+    }
+  } else if (streaming[run.sessionKey] === run.runId) streaming = omit(streaming, run.sessionKey)
   let stopping = state.stopping
   const currentStopping = stopping[run.sessionKey]
   if (currentStopping !== undefined) {
@@ -657,7 +662,7 @@ function mapViewSession(
   return session === view.session ? view : { ...view, session }
 }
 
-export function selectIndex(state: AssistantState): AssistantIndex {
+export function selectIndex(state: SteadyAssistantState): AssistantIndex {
   return projectIndex(state.index, state.optimistic ?? emptyOptimistic)
 }
 
@@ -1010,18 +1015,18 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
   }
 }
 
-export function openSessionKey(state: AssistantState): string | null {
+export function openSessionKey(state: SteadyAssistantState): string | null {
   return state.view?.session?.key ?? null
 }
 
-function openMainAgent(state: AssistantState): string | null {
+function openMainAgent(state: SteadyAssistantState): string | null {
   const view = state.view
   return view?.kind === 'agent' && view.session?.key === mainSessionKey(view.agentId)
     ? view.agentId
     : null
 }
 
-function unreadShown(state: AssistantState, sessions: readonly Session[]): number {
+function unreadShown(state: SteadyAssistantState, sessions: readonly Session[]): number {
   const open = openSessionKey(state)
   const mainAgent = openMainAgent(state)
   const shown = (session: Session) =>
@@ -1029,7 +1034,7 @@ function unreadShown(state: AssistantState, sessions: readonly Session[]): numbe
   return sessions.reduce((sum, session) => sum + (shown(session) ? 0 : session.unreadCount), 0)
 }
 
-export function selectAgents(state: AssistantState): Agent[] {
+export function selectAgents(state: SteadyAssistantState): Agent[] {
   const index = selectIndex(state)
   const activity = state.chatActivity ?? {}
   const order = state.rosterOrder ?? []
@@ -1056,7 +1061,7 @@ export function selectAgents(state: AssistantState): Agent[] {
   })
 }
 
-export function selectAgentPending(state: AssistantState, agentId: string): boolean {
+export function selectAgentPending(state: SteadyAssistantState, agentId: string): boolean {
   const overlay = state.optimistic ?? emptyOptimistic
   return (
     isPending(overlay, pendingAgentKey(agentId)) ||
@@ -1077,7 +1082,7 @@ export function selectAgentSessions(state: AssistantState, agentId: string): Ses
     .sort(byNewest)
 }
 
-export function selectCurrentAgent(state: AssistantState): Agent | null {
+export function selectCurrentAgent(state: SteadyAssistantState): Agent | null {
   const view = state.view
   if (!view) return null
   const agentId =
@@ -1209,7 +1214,7 @@ export function selectRunningSubagentCount(
   return selectSubagents(state, parentKey).filter((subagent) => subagent.state === 'running').length
 }
 
-export function selectTranscript(state: AssistantState): Transcript | null {
+export function selectTranscript(state: SteadyAssistantState): Transcript | null {
   const key = openSessionKey(state)
   return key ? (state.transcripts[key] ?? null) : null
 }

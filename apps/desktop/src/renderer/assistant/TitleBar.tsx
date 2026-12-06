@@ -6,9 +6,9 @@ import { useResolvedAppearance } from './botAppearance'
 import { AgentAvatar, Avatar } from './Avatar'
 import { BotComputerStatus } from './BotComputer'
 import { ConversationMenu } from './ConversationMenu'
-import { shortcutLabel, useAssistant, useAssistantState } from './context'
+import { shortcutLabel, useAssistant, useSteadyAssistantState } from './context'
 import { getBotTeam, loadBotTeams, subscribeBotTeams } from './teams'
-import { selectCurrentAgent, type AssistantState } from './store'
+import { selectCurrentAgent, type SteadyAssistantState } from './store'
 import { resolveTheme, useAppearance } from './settings'
 import { GlassButton, IconButton } from './ui'
 import { useT } from '../i18n'
@@ -21,7 +21,7 @@ function ContextChip({
   railOpen,
   onToggleRail,
 }: {
-  state: AssistantState
+  state: SteadyAssistantState
   agent: Agent | null
   railOpen: boolean
   onToggleRail?: () => void
@@ -116,7 +116,7 @@ export function TitleBar({
 }: Props) {
   const t = useT()
   const { platform } = useAssistant()
-  const state = useAssistantState()
+  const state = useSteadyAssistantState()
   const workspace = useWorkspaceState()
   const titlebar = useRef<HTMLElement>(null)
   const chatPaneId = focusedChatPane(
