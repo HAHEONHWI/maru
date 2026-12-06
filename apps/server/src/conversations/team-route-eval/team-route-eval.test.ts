@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { CASES, TEAMS, type RouteTag } from "./cases.test-util.js";
+import { report, runCase, totals, type CaseResult } from "./run.test-util.js";
+
+const KEY = process.env["TYPESAFE_API_KEY"] ?? "";
+const RUNS = Number(process.env["TEAM_ROUTE_EVAL_RUNS"] ?? "1");
+const REQUIRED: readonly RouteTag[] = ["small-talk", "follow-up", "reply-to", "touches-work", "mention", "korean", "multi-topic"];
+
+describe("team route test set", () => {
+  it("covers every kind of post with members of its own team", () => {
+    expect(CASES.length).toBeGreaterThanOrEqual(24);
+    expect(new Set(CASES.map((item) => item.id)).size).toBe(CASES.length);
+    for (const tag of REQUIRED) expect(CASES.filter((item) => item.tags.includes(tag)).length, tag).toBeGreaterThanOrEqual(2);
+    for (const item of CASES) {
+      const ids: readonly string[] = TEAMS[item.team].members.map((member) => member.id);
+      const used = [...item.answer, ...(item.orAnswer ?? []), ...item.readers, ...(item.attention ?? []), ...item.workers, ...(item.quoted === undefined ? [] : [item.quoted])];
+      expect(used.filter((bot) => !ids.includes(bot)), item.id).toEqual([]);
+      expect((item.attention ?? []).filter((bot) => !item.readers.includes(bot)), item.id).toEqual([]);
+      expect(item.readers.length, item.id).toBeLessThanOrEqual(2);
+      if (item.tags.includes("small-talk")) expect(item.readers, item.id).toEqual([]);
+    }
+  });
+
+  it.skipIf(KEY.length === 0)(
+    "routes the set through Jev with few readers and one call per post",
+    async () => {
+      const results: CaseResult[] = [];
+      for (let run = 0; run < RUNS; run += 1) for (const item of CASES) results.push(await runCase(item, KEY));
+      process.stdout.write(`\n${report(results)}\n`);
+      const all = totals(results);
+      expect(results.every((result) => result.calls === 1)).toBe(true);
+      expect(all.maxReaders).toBeLessThanOrEqual(2);
+      expect(all.smallTalkReaders).toBe(0);
+    },
+    300_000,
+  );
+});
