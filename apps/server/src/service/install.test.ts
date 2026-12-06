@@ -9,7 +9,8 @@ import { freePort, removeTempHomes, tempHome } from "../daemon/temp-home.test-ut
 import { run } from "../cli/run.js";
 import type { CommandResult, CommandRunner } from "../secrets/command.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
-import { installService, launchdRestartScript, LAUNCHD_LABEL, SERVICE_RESTART_LOG, SYSTEMD_UNIT, type InstallServiceOptions } from "./install.js";
+import { installService, launchdRestartScript, LAUNCHD_LABEL, SERVICE_MARKER, SERVICE_RESTART_LOG, SYSTEMD_UNIT, type InstallServiceOptions } from "./install.js";
+import { runEnvOf } from "../daemon/run-env.js";
 import { loginShellPath, servicePath, SYSTEM_PATH } from "./login-path.js";
 
 const EXEC = "/usr/bin/node";
@@ -217,6 +218,7 @@ describe("maru service install", () => {
     expect(plist).not.toContain(`<string>${node}</string>`);
     expect(plist).toContain("<key>AssociatedBundleIdentifiers</key>\n<array>\n<string>com.chaeyn.maru</string>");
     expect(plist).toContain(`<string>${SCRIPT}</string>`);
+    expect(plist).toContain(`<key>${SERVICE_MARKER}</key>\n<string>${LAUNCHD_LABEL}</string>`);
     expect(await readFile(helper, "utf8")).toBe("#!node\n");
     const info = await readFile(join(app, "Contents", "Info.plist"), "utf8");
     expect(info).toContain("<string>com.chaeyn.maru.server</string>");
@@ -620,6 +622,77 @@ describe("maru service install run from inside its own service", () => {
     expect(installed.summary).toContain(`restart: this runs inside ${LAUNCHD_LABEL}`);
     expect(installed.summary).toContain(logPath);
     expect(installed.summary).not.toContain("enable: launchctl bootstrap");
+  });
+
+  it("takes the detached path through device exec, where macOS shows node XPC_SERVICE_NAME=0 but the daemon's marker survives", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const detached: string[] = [];
+    const execEnv = runEnvOf({ XPC_SERVICE_NAME: LAUNCHD_LABEL, PATH: "/usr/bin:/bin" });
+    expect(execEnv[SERVICE_MARKER]).toBe(LAUNCHD_LABEL);
+    const installed = await installService({
+      ...(await mac(home, dataDir, recordingRunner(calls))),
+      env: { ...execEnv, XPC_SERVICE_NAME: "0" },
+      join: "https://maru.example.com",
+      detach: (script) => {
+        detached.push(script);
+      },
+    });
+
+    expect(calls.some((call) => call.command === "launchctl")).toBe(false);
+    expect(detached).toEqual([launchdRestartScript("gui/501", installed.unitPath)]);
+  });
+
+  it("does not mark run environments outside the Maru launchd job", () => {
+    expect(runEnvOf({ XPC_SERVICE_NAME: "0", PATH: "/usr/bin" })[SERVICE_MARKER]).toBeUndefined();
+    expect(runEnvOf({ XPC_SERVICE_NAME: "application.com.apple.Terminal" })[SERVICE_MARKER]).toBeUndefined();
+  });
+
+  it("retries bootstrap in this process while launchd still tears the old job down (error 5)", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const waits: number[] = [];
+    const base = recordingRunner(calls);
+    let refusals = 2;
+    const run: CommandRunner = async (command, args, input) => {
+      const result = await base(command, args, input);
+      if (command === "launchctl" && args[0] === "bootstrap" && refusals > 0) {
+        refusals -= 1;
+        return { status: 5, stdout: Buffer.alloc(0), stderr: Buffer.from("Bootstrap failed: 5: Input/output error") };
+      }
+      return result;
+    };
+    const installed = await installService({
+      ...(await mac(home, dataDir, run)),
+      env: { XPC_SERVICE_NAME: "application.com.apple.Terminal" },
+      wait: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+
+    expect(calls.filter((call) => call.command === "launchctl").map((call) => call.args[0])).toEqual(["bootout", "bootstrap", "bootstrap", "bootstrap", "enable"]);
+    expect(waits).toEqual([1000, 1000]);
+    expect(installed.summary).toContain("enable: launchctl bootstrap gui/501");
+  });
+
+  it("gives up after about ten seconds of bootstrap refusals and says so", async () => {
+    const { home, dataDir } = tempHome();
+    const calls: Call[] = [];
+    const base = recordingRunner(calls);
+    const run: CommandRunner = async (command, args, input) => {
+      const result = await base(command, args, input);
+      if (command === "launchctl" && args[0] === "bootstrap") {
+        return { status: 5, stdout: Buffer.alloc(0), stderr: Buffer.from("Bootstrap failed: 5: Input/output error") };
+      }
+      return result;
+    };
+    await expect(installService({
+      ...(await mac(home, dataDir, run)),
+      env: {},
+      wait: () => Promise.resolve(),
+    })).rejects.toThrow("launchctl bootstrap failed: Bootstrap failed: 5");
+    expect(calls.filter((call) => call.command === "launchctl" && call.args[0] === "bootstrap")).toHaveLength(10);
   });
 
   it("keeps bootout, bootstrap and enable in this process when another launchd job runs it", async () => {

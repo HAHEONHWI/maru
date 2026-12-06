@@ -294,6 +294,9 @@ describe("install detection", () => {
     expect(
       runningService("darwin", { XPC_SERVICE_NAME: "com.apple.Terminal" }),
     ).toBeNull();
+    expect(
+      runningService("darwin", { XPC_SERVICE_NAME: "0", MARU_SERVICE: "com.maru.server" }),
+    ).toBe("launchd");
   });
 });
 

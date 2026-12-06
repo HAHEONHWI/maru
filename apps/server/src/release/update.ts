@@ -9,6 +9,7 @@ import {
 } from "@chaeyn/maru-protocol";
 import { MethodError } from "../protocol/errors.js";
 import { LAUNCHD_LABEL, SYSTEMD_UNIT } from "../service/install.js";
+import { insideLaunchdJob } from "../service/marker.js";
 
 /** How long the restart helper waits for the new server to answer before it puts the old one back. */
 export const UPDATE_HEALTH_WAIT_SECONDS = 90;
@@ -207,7 +208,7 @@ export function installedServerDir(
   return exists(join(dir, "install.sh")) ? dir : null;
 }
 
-/** systemd sets `INVOCATION_ID` and launchd sets `XPC_SERVICE_NAME` for the job. */
+/** systemd sets `INVOCATION_ID` for the job; Maru marks its launchd job with `MARU_SERVICE` (see marker.ts). */
 export function runningService(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
@@ -218,7 +219,7 @@ export function runningService(
     env.INVOCATION_ID.length > 0
   )
     return "systemd";
-  if (platform === "darwin" && env.XPC_SERVICE_NAME === LAUNCHD_LABEL)
+  if (platform === "darwin" && insideLaunchdJob(env))
     return "launchd";
   return null;
 }

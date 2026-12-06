@@ -5,17 +5,20 @@ import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DaemonError, errorCode } from "../daemon/errors.js";
 import { DIRECTORY_MODE, LOG_DIRNAME } from "../daemon/paths.js";
-import { redact, runCommand, type CommandRunner } from "../secrets/command.js";
+import { redact, runCommand, type CommandResult, type CommandRunner } from "../secrets/command.js";
 import { KEY_BYTES } from "../secrets/format.js";
 import { CREDENTIAL_NAME } from "../secrets/names.js";
 import { DESKTOP_BUNDLE_ID, HELPER_NAME, installHelperApp } from "./helper-app.js";
 import { servicePath, type PathCapture } from "./login-path.js";
+import { insideLaunchdJob, LAUNCHD_LABEL, SERVICE_MARKER } from "./marker.js";
+
+export { LAUNCHD_LABEL, SERVICE_MARKER };
 
 export const SYSTEMD_UNIT = "maru.service";
-export const LAUNCHD_LABEL = "com.maru.server";
 export const SERVICE_RESTART_LOG = "service-restart.log";
 const RESTART_DELAY_SECONDS = 2;
 const BOOTSTRAP_TRIES = 10;
+const BOOTSTRAP_RETRY_MS = 1000;
 
 export type DetachedRun = (script: string, logPath: string) => void;
 
@@ -32,6 +35,7 @@ export interface InstallServiceOptions {
   readonly capturePath?: PathCapture;
   readonly shippedHelpers?: readonly string[];
   readonly detach?: DetachedRun;
+  readonly wait?: (ms: number) => Promise<void>;
 }
 
 export interface InstallResult {
@@ -154,7 +158,7 @@ async function installLaunchd(
   await chmod(unitPath, 0o644);
 
   const domain = `gui/${String(uid)}`;
-  const inside = env.XPC_SERVICE_NAME === LAUNCHD_LABEL;
+  const inside = insideLaunchdJob(env);
   let restart: string;
   if (inside) {
     const logDir = join(options.dataDir, LOG_DIRNAME);
@@ -164,7 +168,7 @@ async function installLaunchd(
     restart = `restart: this runs inside ${LAUNCHD_LABEL}, so a separate process reloads it in ${String(RESTART_DELAY_SECONDS)} seconds (log: ${logPath})`;
   } else {
     await run("launchctl", ["bootout", `${domain}/${LAUNCHD_LABEL}`]);
-    const bootstrap = await run("launchctl", ["bootstrap", domain, unitPath]);
+    const bootstrap = await bootstrapAfterBootout(run, domain, unitPath, options.wait ?? delay);
     if (bootstrap.status !== 0) {
       throw new DaemonError("refused", failed("launchctl bootstrap", bootstrap.stderr));
     }
@@ -187,6 +191,25 @@ async function installLaunchd(
       ...(moved ? ["moved from plain node to Maru Server.app: macOS may ask for each permission once more, now under the Maru name"] : []),
     ].join("\n"),
   };
+}
+
+/** launchd refuses bootstrap (error 5) while the old job is still being torn down, so retry for about ten seconds. */
+async function bootstrapAfterBootout(
+  run: CommandRunner,
+  domain: string,
+  unitPath: string,
+  wait: (ms: number) => Promise<void>,
+): Promise<CommandResult> {
+  let result = await run("launchctl", ["bootstrap", domain, unitPath]);
+  for (let tries = 1; result.status !== 0 && tries < BOOTSTRAP_TRIES; tries += 1) {
+    await wait(BOOTSTRAP_RETRY_MS);
+    result = await run("launchctl", ["bootstrap", domain, unitPath]);
+  }
+  return result;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((done) => setTimeout(done, ms));
 }
 
 export function launchdRestartScript(domain: string, unitPath: string): string {
@@ -295,6 +318,8 @@ function launchdPlist(options: InstallServiceOptions, path: string, executable: 
     `<dict>`,
     `<key>MARU_HOME</key>`,
     `<string>${xml(options.dataDir)}</string>`,
+    `<key>${SERVICE_MARKER}</key>`,
+    `<string>${LAUNCHD_LABEL}</string>`,
     `<key>PATH</key>`,
     `<string>${xml(path)}</string>`,
     `</dict>`,
