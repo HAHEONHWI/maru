@@ -30,11 +30,11 @@ Replace Settings → Account with a Models page. Providers is one card: each con
 
 One `.settings-card`. One row per grouped account (same identity on two devices is one row).
 
-The row shows a monochrome mark in `currentColor` at one size, the short provider name, and `Subscription` or `API key`. When that provider key appears more than once, the kind line adds the email, or the plan when the label is not an email and is not the provider name. A single account does not show a stored label such as "Anthropic backup".
+The row shows a monochrome mark in `currentColor` at one size, the short provider name, and `Subscription` or `API key`. When that provider key appears more than once, the kind line adds the email (from `account.identity` or the label), or the plan when the label is not an email and is not the provider name. A single account does not show a stored label such as "Anthropic backup". A signed-in Claude or Antigravity account with a known identity shows "Signed in as <email>" when no usage percentage replaces the status label.
 
 The right side is a status label in a fixed column, so labels of different lengths share one edge and a long label stays on one line. A usage ring sits in a fixed slot beside that label only when a fraction is known, and the label is the percent. An API key or a plan with no reported usage shows the status label and no ring. `needs-sign-in`, `signed-out`, `unusable`, and `plan-sharing-not-granted` show the status and no ring. An error with no usage shows the error. `usage-limit-reached` can still show the ring when a fraction is known.
 
-The `⋯` menu is Sign in again, Sign out, Usage, and Remove. Sign in again is off for an API key and while a sign-in is open. Sign out is off for an API key and when every device is signed out. Usage lists windows with `formatUsageWindow`, or "No usage reported yet." Remove hides an agent-engine row; other accounts use `account.remove`.
+The `⋯` menu is Sign in again, Sign out, Usage, and Remove. Sign in again is off for an API key and while a sign-in is open. Sign out is off for an API key and when every device is signed out. Usage lists windows with `formatUsageWindow` from the account snapshot or the live Usage feed for that account, or "No usage reported yet." Remove hides an agent-engine row; other accounts use `account.remove`.
 
 A ChatGPT account is a row like any other subscription (issue #1061): the ChatGPT mark, "ChatGPT", `Subscription`, the status, the ring, and the same `⋯` menu as the Claude row. Each account is its own row, signed in with Sign in with ChatGPT, and its models then appear in Available models, Chat model, and the composer picker. The row never says OpenAI or Codex.
 
