@@ -57,6 +57,30 @@ describe('SOUL tab', () => {
     expect(await screen.findByText(/Maru\/Operations\/ in the vault/)).toBeTruthy()
   })
 
+  it('opens the unified diff dialog from a history row', async () => {
+    setSoulApi(createFakeSoulApi())
+    render(
+      <Tooltip.Provider>
+        <SoulPanel bot="bot-1" />
+      </Tooltip.Provider>,
+    )
+    const viewButtons = await screen.findAllByRole('button', { name: 'View' })
+    expect(viewButtons).toHaveLength(3)
+    const [, howView, roleView] = viewButtons
+    if (!howView || !roleView) throw new Error('missing View buttons')
+    fireEvent.click(howView)
+    expect(await screen.findByText('SOUL: How I work')).toBeTruthy()
+    expect(screen.getByLabelText('1 added, 1 removed')).toBeTruthy()
+    expect(document.querySelector('del mark')?.textContent).toBe('at the end')
+    expect(document.querySelector('ins mark')?.textContent).toBe('first')
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(roleView)
+    expect(await screen.findByText('SOUL: Role')).toBeTruthy()
+    expect(screen.getByLabelText('1 added, 0 removed')).toBeTruthy()
+    expect(document.querySelectorAll('.soul-diff-line[data-kind="added"]')).toHaveLength(1)
+    expect(document.querySelector('.soul-diff-body')?.textContent).not.toContain('Empty')
+  })
+
   it('shows the update notice without asking a server that does not list bot.soul.get', async () => {
     connectedTo(['hello', 'app.version', 'bot.list'])
     const asked: string[] = []
@@ -78,7 +102,7 @@ describe('SOUL tab', () => {
 })
 
 describe('SOUL change row', () => {
-  it('shows the change with View and Revert, and opens the before and after', async () => {
+  it('shows the change with View and Revert, opens a unified diff, and toggles full view', async () => {
     setSoulApi(createFakeSoulApi())
     render(
       <Tooltip.Provider>
@@ -90,7 +114,53 @@ describe('SOUL change row', () => {
     expect(screen.getByText('Updated SOUL: How I work')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Revert' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
-    expect(await screen.findByText('- Short reports')).toBeTruthy()
+    expect(await screen.findByLabelText('1 added, 1 removed')).toBeTruthy()
+    expect(document.querySelector('del mark')?.textContent).toBe('at the end')
+    expect(document.querySelector('ins mark')?.textContent).toBe('first')
+    fireEvent.click(screen.getByRole('button', { name: 'Before / After' }))
+    expect(screen.getByText('Before')).toBeTruthy()
+    expect(screen.getByText('After')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Diff' }))
+    expect(document.querySelector('.soul-diff-lines')).toBeTruthy()
+  })
+
+  it('expands collapsed unchanged lines on click', async () => {
+    const api = createFakeSoulApi()
+    const longBefore = ['Line 1', 'Line 2', 'Line 3', 'Line 4', 'Line 5', 'Line 6', 'Old end'].join(
+      '\n',
+    )
+    const longAfter = ['Line 1', 'Line 2', 'Line 3', 'Line 4', 'Line 5', 'Line 6', 'New end'].join(
+      '\n',
+    )
+    setSoulApi({
+      ...api,
+      async get(bot) {
+        const res = await api.get(bot)
+        if (!res.ok) return res
+        return {
+          ok: true,
+          value: {
+            ...res.value,
+            changes: res.value.changes.map((row) =>
+              row.id === 'soul-2' ? { ...row, before: longBefore, after: longAfter } : row,
+            ),
+          },
+        }
+      },
+    })
+    render(
+      <Tooltip.Provider>
+        <SoulChangeRow
+          event={{ bot: 'bot-1', change: 'soul-2', section: 'how-i-work', status: 'applied' }}
+        />
+      </Tooltip.Provider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    const expand = await screen.findByRole('button', { name: '4 unchanged lines' })
+    expect(screen.queryByText('Line 1')).toBeNull()
+    fireEvent.click(expand)
+    expect(screen.getByText('Line 1')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '4 unchanged lines' })).toBeNull()
   })
 
   it('offers no Revert on a change that waits for approval', () => {

@@ -1,10 +1,8 @@
-import * as Dialog from '@radix-ui/react-dialog'
 import { SOUL_HEADINGS, type SoulEvent } from '@chaeyn/maru-protocol'
 import { useState } from 'react'
 import { useT } from '../i18n'
-import { usePortalContainer } from './context'
+import { SoulDiffDialog } from './SoulDiffDialog'
 import { changeSoul, useSoul } from './soulClient'
-import { IconButton } from './ui'
 
 const LINE = {
   applied: 'chat.soul.updated',
@@ -43,46 +41,18 @@ export function SoulChangeRow({ event }: { event: SoulEvent }) {
 }
 
 function SoulDiff({ event, onClose }: { event: SoulEvent; onClose(): void }) {
-  const t = useT()
-  const container = usePortalContainer()
   const { loaded } = useSoul(event.bot)
   const change =
     loaded.state === 'ready'
       ? loaded.view.changes.find((row) => row.id === event.change)
       : undefined
-  const section = SOUL_HEADINGS[event.section]
   return (
-    <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal container={container}>
-        <Dialog.Overlay className="scrim" data-align="center">
-          <Dialog.Content className="modal soul-diff" aria-describedby={undefined}>
-            <header className="modal-header">
-              <Dialog.Title className="modal-title">
-                {t('chat.soul.title', { section })}
-              </Dialog.Title>
-              <Dialog.Close asChild>
-                <IconButton label={t('common.close')} icon="close" iconSize={16} />
-              </Dialog.Close>
-            </header>
-            {change ? (
-              <div className="soul-diff-body">
-                <h4>{t('chat.soul.before')}</h4>
-                <p className="soul-diff-text" data-side="before">
-                  {change.before || t('sidebar.info.soulEmpty')}
-                </p>
-                <h4>{t('chat.soul.after')}</h4>
-                <p className="soul-diff-text" data-side="after">
-                  {change.after || t('sidebar.info.soulEmpty')}
-                </p>
-              </div>
-            ) : (
-              <p className="bot-info-note">
-                {loaded.state === 'failed' ? loaded.result.error : t('sidebar.info.soulLoading')}
-              </p>
-            )}
-          </Dialog.Content>
-        </Dialog.Overlay>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <SoulDiffDialog
+      section={event.section}
+      change={change}
+      error={loaded.state === 'failed' ? loaded.result.error : undefined}
+      missing={loaded.state === 'ready' && !change}
+      onClose={onClose}
+    />
   )
 }
