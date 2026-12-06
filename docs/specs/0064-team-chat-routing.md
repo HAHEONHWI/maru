@@ -87,7 +87,7 @@ The turn's team tag carries the role: `team = { conversation, post, role }`. `ro
 
 The team post (the user row in the team conversation) carries the decision as `teamRoute`:
 
-```
+```text
 teamRoute: {
   backend: "jev" | "leader" | "rules",
   roles: [{ bot, role: "answer" | "work" | "read" }],
@@ -102,7 +102,7 @@ teamRoute: {
 
 - **Routing row.** One muted line under the post: "Ada answers · Lead reads · Scout works", answerers first, then workers, then readers. The tooltip names the backend: "Routed by Jev", "Routed by the leader", or "Routed by the team's rules". Seats have no view of their own (the team thread is their merged view), so names are not links.
 - **Read receipts.** After the routing row, small overlapping avatars of the members in `done`, in that order, with the tooltip "Read by Ada, Lead". Issue #1490's avatar stack is not merged, so this is a minimal stack of the existing avatar at `--size-avatar-xs`.
-- **Correction.** The routing row ends with "Let … answer", a menu of the members that do not answer. Choosing one calls `team.reroute { post, bot, key }` (`maru team reroute <post> <bot>`): the member gets an answer delivery in its seat, members that answered become readers (their running turns go on), and `corrections` records the choice. A member that already answers is a no-op. `team.reroute` is a new method, so the menu shows only when `useServerFeature("team.reroute")` is true.
+- **Correction.** The routing row ends with "Let another bot answer", a menu of the members that do not answer ("Let Scout answer instead"). Choosing one calls `team.reroute { post, bot, key }` (`maru team reroute <post> <bot>`): the member gets an answer delivery in its seat, members that answered become readers (their running turns go on), and `corrections` records the choice. A member that already answers is a no-op. `team.reroute` is a new method, so the menu shows only when `useServerFeature("team.reroute")` is true.
 
 ### The TypeSafe key
 
