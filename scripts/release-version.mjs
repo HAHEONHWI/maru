@@ -72,6 +72,20 @@ export function nextStableVersion(day, latestTag) {
   return assertReleaseVersion(next, latestTag);
 }
 
+export function manifestVersion(text) {
+  const version = JSON.parse(String(text))["."];
+  if (typeof version !== "string") throw new Error('the manifest has no version for "."');
+  return version;
+}
+
+export function assertManifestVersion(text, expected) {
+  const found = manifestVersion(text);
+  if (found !== expected) {
+    throw new Error(`the release pull request is ${found}, not the chosen version ${expected}`);
+  }
+  return found;
+}
+
 export function assertReleaseVersion(requested, latestTag) {
   const parsed = parseDateVersion(requested);
   if (!parsed || parsed.channel !== "stable") {
@@ -94,6 +108,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       console.log(displayVersion(read("--display") ?? ""));
     } else if (args.includes("--headings")) {
       process.stdout.write(displayHeadings(readFileSync(0, "utf8"), read("--headings") ?? ""));
+    } else if (args.includes("--check-manifest")) {
+      console.log(assertManifestVersion(readFileSync(0, "utf8"), read("--check-manifest") ?? ""));
     } else if (args.includes("--next")) {
       console.log(nextStableVersion(read("--day") ?? releaseDay(), read("--latest") ?? ""));
     } else {

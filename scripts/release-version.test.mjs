@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import {
+  assertManifestVersion,
   assertReleaseVersion,
   compareVersions,
   displayHeadings,
@@ -67,4 +69,29 @@ test("cli prints the next version for a given day", () => {
   });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, "20261204.1.0\n");
+});
+
+test("the release pull request must carry the chosen version", () => {
+  assert.equal(assertManifestVersion('{\n  ".": "20261206.1.0"\n}\n', "20261206.1.0"), "20261206.1.0");
+  assert.throws(() => assertManifestVersion('{".": "0.3.0"}', "20261206.0.0"), /0\.3\.0, not the chosen version 20261206\.0\.0/);
+  assert.throws(() => assertManifestVersion("{}", "20261206.0.0"), /no version/);
+});
+
+test("cli fails when the release pull request has another version", () => {
+  const run = (version) =>
+    spawnSync(process.execPath, [script, "--check-manifest", version], {
+      input: '{\n  ".": "0.3.0"\n}\n',
+      encoding: "utf8",
+    });
+  assert.equal(run("0.3.0").status, 0);
+  const res = run("20261206.0.0");
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /not the chosen version/);
+});
+
+test("the release run opens the pull request with the release-please cli and the chosen version", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/release-please.yml", import.meta.url), "utf8");
+  assert.match(workflow, /release-please@\d+\.\d+\.\d+ release-pr[\s\S]*--release-as "\$\{VERSION\}"/);
+  assert.match(workflow, /--check-manifest "\$\{VERSION\}"/);
+  assert.doesNotMatch(workflow, /^\s+release-as:/m);
 });

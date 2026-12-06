@@ -76,20 +76,65 @@ jobs:
               --data '{"state":"closed"}' \
               "${api}/pulls/${number}"
           done
-      - uses: googleapis/release-please-action@v5
-        id: release
-        with:
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-          release-as: ${{ steps.version.outputs.version }}
-          skip-github-pull-request: ${{ github.event_name != 'workflow_dispatch' }}
+      - name: Open the release PR with the chosen version
+        id: pr
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          npx --yes release-please@17.12.0 release-pr \
+            --token "${GH_TOKEN}" \
+            --repo-url "${{ github.repository }}" \
+            --target-branch main \
+            --config-file release-please-config.json \
+            --manifest-file .release-please-manifest.json \
+            --release-as "${VERSION}"
+          number="$(curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/pulls?state=open&head=${{ github.repository_owner }}:release-please--branches--main" |
+            node -e 'const prs = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(prs.length ? String(prs[0].number) : "")')"
+          if [ -z "${number}" ]; then
+            echo "::error::release-please opened no release PR for ${VERSION}"
+            exit 1
+          fi
+          echo "Release PR #${number}"
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
-        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        if: ${{ steps.pr.outputs.number != '' }}
         with:
           ref: release-please--branches--main
           path: release-pr
+      - name: Check that the release PR carries the chosen version
+        if: ${{ steps.pr.outputs.number != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          if node release-version-check/scripts/release-version.mjs --check-manifest "${VERSION}" < release-pr/.release-please-manifest.json; then
+            exit 0
+          fi
+          api="https://api.github.com/repos/${{ github.repository }}"
+          curl --fail-with-body --silent --show-error --output /dev/null \
+            --request POST \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            --data "{\"body\":\"Closed: this PR does not carry the chosen version ${VERSION}.\"}" \
+            "${api}/issues/${NUMBER}/comments"
+          curl --fail-with-body --silent --show-error --output /dev/null \
+            --request PATCH \
+            --header "Authorization: Bearer ${GH_TOKEN}" \
+            --header "Accept: application/vnd.github+json" \
+            --data '{"state":"closed"}' \
+            "${api}/pulls/${NUMBER}"
+          echo "::error::release PR #${NUMBER} does not carry ${VERSION}; closed it"
+          exit 1
       - name: Show the short version in the release PR changelog
-        if: ${{ steps.release.outputs.prs_created == 'true' }}
+        if: ${{ steps.pr.outputs.number != '' }}
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -100,6 +145,13 @@ jobs:
           git -C release-pr -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit --quiet --all --message "chore: show ${VERSION} as $(node release-version-check/scripts/release-version.mjs --display "${VERSION}")"
           git -C release-pr push --quiet origin HEAD:release-please--branches--main
+      - uses: googleapis/release-please-action@v5
+        id: release
+        if: ${{ github.event_name == 'push' }}
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
       - name: Title the release with the short version
         if: ${{ steps.release.outputs.release_created == 'true' }}
         env:
