@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentAccount, AgentToolResult, ChatEngineName, ModelContent, Provider, ProviderCallOptions, Usage } from "../types.js";
+import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 import { closeAgentProcesses, createAgentProvider } from "./index.js";
+import { STEP_LIMIT_CONTINUES } from "./pool.js";
 
 const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 const MARU_TOOL_TITLES: Readonly<Record<Exclude<ChatEngineName, "claude">, string>> = {
@@ -75,6 +77,75 @@ describe("Antigravity thinking level", () => {
     const account: AgentAccount = { id: "engine:antigravity", provider: "antigravity", wire: "agent" };
     await turn(fixture.provider, account, [user("hello")], () => Promise.resolve({ text: "ran", isError: false }), { model: "synthetic-claude", effort: "high" });
     expect(lines(fixture.fakeDir, "config.log")).toEqual(["model=synthetic-claude"]);
+  });
+});
+
+describe("Antigravity step limit", () => {
+  const account: AgentAccount = { id: "engine:antigravity", provider: "antigravity", wire: "agent" };
+
+  it("continues on the same session when agy stops with max_turn_requests and keeps the session for the next turn", async () => {
+    const fixture = setup();
+    const calls: string[] = [];
+    const runTool = (call: { readonly name: string }): Promise<AgentToolResult> => {
+      calls.push(call.name);
+      return Promise.resolve({ text: "worker state", isError: false });
+    };
+    const asked = user("MARU_FAKE_STEP_LIMIT 1 MARU_FAKE_STEP_TOOL");
+    const first = await turn(fixture.provider, account, [asked], runTool);
+    expect(first.text).toBe("continued answer");
+    expect(first.usage).toEqual({ input: 32, output: 7, cacheRead: 10, cacheWrite: null });
+    expect(calls).toEqual(["read"]);
+    const methods = lines(fixture.fakeDir, "methods.log");
+    expect(methods.filter((method) => method === "session/new")).toHaveLength(1);
+    expect(methods.filter((method) => method === "session/prompt")).toHaveLength(2);
+    const second = await turn(fixture.provider, account, [asked, assistant("continued answer"), user("next")], runTool);
+    expect(second.text).toBe("ok");
+    expect(lines(fixture.fakeDir, "methods.log").filter((method) => method === "session/new")).toHaveLength(1);
+  });
+
+  it("continues on the same session when agy rejects a prompt with a step-limit RPC error", async () => {
+    const fixture = setup();
+    const reply = await turn(fixture.provider, account, [user("MARU_FAKE_STEP_LIMIT_RPC 2")], () => Promise.resolve({ text: "ran", isError: false }));
+    expect(reply.text).toBe("continued after rpc");
+    const methods = lines(fixture.fakeDir, "methods.log");
+    expect(methods.filter((method) => method === "session/new")).toHaveLength(1);
+    expect(methods.filter((method) => method === "session/prompt")).toHaveLength(3);
+  });
+
+  it("fails with a plain-English error after repeated step-limit stops", async () => {
+    const fixture = setup();
+    await expect(
+      turn(fixture.provider, account, [user(`MARU_FAKE_STEP_LIMIT ${String(STEP_LIMIT_CONTINUES + 2)}`)], () => Promise.resolve({ text: "ran", isError: false })),
+    ).rejects.toThrow("Antigravity stopped after too many steps in one turn");
+    const methods = lines(fixture.fakeDir, "methods.log");
+    expect(methods.filter((method) => method === "session/new")).toHaveLength(1);
+    expect(methods.filter((method) => method === "session/prompt")).toHaveLength(STEP_LIMIT_CONTINUES + 1);
+  });
+
+  it("wraps up on the same session when Maru's own tool limit cancels an Antigravity prompt", async () => {
+    const fixture = setup();
+    let calls = 0;
+    const reply = await turn(fixture.provider, account, [user("MARU_FAKE_LIMIT")], () => {
+      calls += 1;
+      if (calls >= 3) return Promise.resolve({ text: STEP_LIMIT_NOTE, isError: true });
+      return Promise.resolve({ text: "ran", isError: false });
+    });
+    expect(reply.text).toBe("wrapped up after limit");
+    const methods = lines(fixture.fakeDir, "methods.log");
+    expect(methods.filter((method) => method === "session/new")).toHaveLength(1);
+    expect(methods.filter((method) => method === "session/prompt")).toHaveLength(2);
+  });
+
+  it("fails with the readable error when Antigravity still calls tools during the limit wrap-up", async () => {
+    const fixture = setup();
+    let calls = 0;
+    await expect(
+      turn(fixture.provider, account, [user("MARU_FAKE_LIMIT_STUBBORN")], () => {
+        calls += 1;
+        if (calls >= 3) return Promise.resolve({ text: STEP_LIMIT_NOTE, isError: true });
+        return Promise.resolve({ text: "ran", isError: false });
+      }),
+    ).rejects.toThrow("Antigravity stopped after too many steps in one turn");
   });
 });
 

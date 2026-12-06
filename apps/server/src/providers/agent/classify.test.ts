@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Cancelled } from "../types.js";
 import { classifyAgent } from "./classify.js";
-import { AgentError } from "./error.js";
+import { AgentError, stepLimitExceededError } from "./error.js";
 
 describe("classify agent", () => {
   it("stops on cancel and does not retry", () => {
@@ -76,6 +76,18 @@ describe("classify agent", () => {
     const failure = classifyAgent(new AgentError("invalid request: the step limit was reached", null, null));
     expect(failure.failure).toBe("invalid_request");
     expect(failure.action).toBe("stop");
+  });
+
+  it("skips Antigravity for the turn with a readable error after a step-limit stop", () => {
+    const expected = {
+      failure: "invalid_request",
+      action: "skip",
+      retryAfterSeconds: null,
+      message: "Antigravity stopped after too many steps in one turn",
+      skip: "none",
+    };
+    expect(classifyAgent(stepLimitExceededError({ name: "antigravity", label: "Antigravity" }))).toEqual(expected);
+    expect(classifyAgent(new AgentError("invalid request: the step limit was reached", -32602, null, undefined, "antigravity"))).toEqual(expected);
   });
 
   it("retries a transport failure and refuses a normal stop", () => {

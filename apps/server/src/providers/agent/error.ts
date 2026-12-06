@@ -1,4 +1,7 @@
 export const STEP_LIMIT_FAILURE = "invalid request: the step limit was reached";
+export const STEP_LIMIT_STOP = "max_turn_requests";
+
+const STEP_LIMIT_TEXT = /\bstep limit\b|\bmax_turn_requests\b|\btoo many steps\b|\bmaximum (?:number of )?steps\b/i;
 
 export class AgentError extends Error {
   readonly code: number | null;
@@ -14,6 +17,22 @@ export class AgentError extends Error {
     this.data = data;
     this.engine = engine;
   }
+}
+
+export function isStepLimitStop(stopReason: string): boolean {
+  return stopReason === STEP_LIMIT_STOP || stopReason === "max_steps" || stopReason === "step_limit";
+}
+
+export function isStepLimitText(message: string): boolean {
+  return STEP_LIMIT_TEXT.test(message);
+}
+
+export function stepLimitMessage(label: string): string {
+  return `${label} stopped after too many steps in one turn`;
+}
+
+export function stepLimitExceededError(engine: { readonly name: string; readonly label: string }): AgentError {
+  return new AgentError(stepLimitMessage(engine.label), null, STEP_LIMIT_STOP, undefined, engine.name);
 }
 
 export function fromEngine(error: unknown, engine: string): unknown {

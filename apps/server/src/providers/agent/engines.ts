@@ -31,6 +31,7 @@ export type ChatEngine = {
   readonly maruTool: (title: string) => boolean;
   readonly afterReply: AfterReply | null;
   readonly omitsCachedReads: boolean;
+  readonly continueOnStepLimit: boolean;
 };
 
 const MCP = CLAUDE_ENGINE.mcpServerName;
@@ -59,6 +60,7 @@ function acpChatEngine(
       ? { usage: entry.replyEndsWithUsage === true, background: entry.deferWhileBackground === true, quiet: entry.continueAfterSettle === true }
       : null,
     omitsCachedReads: entry.usageOmitsCachedReads === true,
+    continueOnStepLimit: entry.continueOnStepLimit === true,
   };
 }
 
@@ -79,6 +81,7 @@ export const CHAT_ENGINES: Readonly<Record<ChatEngineName, ChatEngine>> = {
     maruTool: (title) => title.startsWith(CLAUDE_ENGINE.toolPrefix),
     afterReply: null,
     omitsCachedReads: false,
+    continueOnStepLimit: false,
   },
   antigravity: acpChatEngine("antigravity", new RegExp(`^Run(?:ning)? mcp_${MCP}_\\S+?\\??$`)),
   grok: acpChatEngine("grok", new RegExp(`^${MCP}__\\S+$`)),
