@@ -73,10 +73,10 @@ export function userReactionLines(db: DatabaseSync, conversationId: string, turn
          AND r.actor = 'user'
          AND r.removed_at IS NULL
          AND r.created_at < ?
-         AND (? IS NULL OR r.created_at > ?)
+         AND r.created_at > ?
        ORDER BY r.created_at, r.message_id, r.emoji`,
     )
-    .all(conversationId, turnStartedAt, after, after)
+    .all(conversationId, turnStartedAt, after ?? "")
     .map((row) => `The user reacted ${text(row, "emoji")} to message ${text(row, "message_id")}.`);
 }
 

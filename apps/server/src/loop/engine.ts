@@ -615,8 +615,9 @@ export function resumeAfterRestart(host: LoopHost, enabled: boolean): readonly s
     const resumed: string[] = [];
     const conversations = host.db
       .prepare(
-        `SELECT DISTINCT conversation_id FROM turns
-         WHERE (status = 'interrupted' AND interrupt_reason = 'restart') OR (status = 'running' AND queued = 1)`,
+        `SELECT conversation_id FROM turns WHERE status = 'interrupted' AND interrupt_reason = 'restart'
+         UNION
+         SELECT conversation_id FROM turns WHERE status = 'running' AND queued = 1`,
       )
       .all()
       .map((row) => text(row, "conversation_id"));
@@ -918,9 +919,7 @@ async function collect(
   ]
     .filter((part) => part.length > 0)
     .join("\n\n");
-  const storedRows = listStoredMessages(host.db, active.conversationId);
-  const throughSeq = compaction.throughSeq;
-  const rows = throughSeq === null ? storedRows : storedRows.filter((row) => row.message.seq > throughSeq);
+  const rows = listStoredMessages(host.db, active.conversationId, compaction.throughSeq);
   const contextRows = replayPrompt ? rows.filter((row) => row.message.turn === active.id) : rows;
   const newest = rows.at(-1);
   if (!replayPrompt && newest !== undefined) noteTurnRead(host.db, active.conversationId, newest.message.seq);
