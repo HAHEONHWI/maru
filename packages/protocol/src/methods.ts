@@ -1,5 +1,6 @@
 import { featureList } from "./features.js";
 import {
+  teamRoute,
   account,
   AGENT_ENGINES,
   allowlist,
@@ -475,6 +476,10 @@ export const METHODS = {
   "team.delete": {
     params: object({ id, key }),
     result: empty,
+  },
+  "team.reroute": {
+    params: object({ post: id, bot: id, key }),
+    result: teamRoute,
   },
   "message.react": {
     params: object({ message: id, emoji, key }, { remove: boolean }),

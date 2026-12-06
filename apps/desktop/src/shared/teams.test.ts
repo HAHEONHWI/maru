@@ -196,14 +196,19 @@ describe('team seats', () => {
 
   it('draws a member answer from its seat and leaves the seat copy of the post out', () => {
     const tag = { conversation: 'desk', post: 't1', turn: 'turn-1' }
+    const passive = { conversation: 'desk', post: 't2', turn: null }
     const thread = mergeTeamThread({
       team: seatTeam,
       members: ROSTER,
-      teamMessages: [row('t1', 'user', '@scout status?', 1000)],
+      teamMessages: [
+        row('t1', 'user', '@scout status?', 1000),
+        row('t2', 'user', 'deadline moved to Monday', 2500),
+      ],
       memberMessages: {
         scout: [
           { ...row('s1', 'user', '@scout status?', 1001), team: tag },
           { ...row('s2', 'assistant', 'On track.', 2000), team: tag },
+          { ...row('s-read', 'user', 'deadline moved to Monday', 2501), team: passive },
           row('s3', 'assistant', 'Which file?', 3000),
         ],
       },
@@ -214,8 +219,14 @@ describe('team seats', () => {
     ).toEqual([
       ['t1', null, seatTeam.sessionKey],
       ['s2', 'scout', 'agent:scout:seat-desk'],
+      ['t2', null, seatTeam.sessionKey],
       ['s3', 'scout', 'agent:scout:seat-desk'],
     ])
+    expect([
+      ...teamTurnIds([
+        { ...row('s-read', 'user', 'deadline moved to Monday', 2501), team: passive },
+      ]),
+    ]).toEqual([])
   })
 
   it('lists the team and its seats as the chat keys, and never a member main', () => {

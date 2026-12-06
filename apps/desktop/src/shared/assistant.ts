@@ -3,6 +3,7 @@ import type {
   HandoffMode,
   HandoffRoute,
   SoulEvent,
+  TeamRoute,
   WebSearchSuggestions,
 } from '@chaeyn/maru-protocol'
 import type { BotTemplateView } from './bot-templates'
@@ -327,7 +328,10 @@ export type Message = {
   queuePosition?: number
   soul?: SoulEvent
   route?: HandoffRoute
+  teamRoute?: TeamRoute
 }
+
+export type TeamRerouteResult = { ok: true; route: TeamRoute } | { ok: false; error: string }
 
 export type TeamPostRef = { conversation: string; post: string; turn: string | null }
 
@@ -481,6 +485,7 @@ export interface AssistantApi extends Partial<MediaUploadApi> {
   createTeam?(input: SaveTeamInput): Promise<TeamResult>
   updateTeam?(input: SaveTeamInput): Promise<TeamResult>
   deleteTeam?(id: string): Promise<TeamResult>
+  rerouteTeamPost?(post: string, bot: string): Promise<TeamRerouteResult>
   modelChains?(): Promise<ModelChainsView>
   saveModelChain?(input: SaveModelChainInput): Promise<SaveModelChainResult>
   subscribe(listener: (push: AssistantPush) => void): () => void
@@ -514,6 +519,7 @@ export const ASSISTANT_CHANNELS = {
   createTeam: 'assistant:create-team',
   updateTeam: 'assistant:update-team',
   deleteTeam: 'assistant:delete-team',
+  rerouteTeamPost: 'assistant:reroute-team-post',
   modelChains: 'assistant:model-chains',
   saveModelChain: 'assistant:save-model-chain',
   push: 'assistant:push',

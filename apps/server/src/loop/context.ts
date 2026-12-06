@@ -80,6 +80,21 @@ export const WORKER_TURN_NOTE = [
   "When there is nothing worth telling, run maru send --quiet: no message is shown and the turn ends.",
 ].join(" ");
 
+export const TEAM_PASSIVE_READ_LINE = "[Team post shared for context; another member answers it.]";
+
+export const TEAM_READ_NOTE = [
+  "The last team post is shared with you for context only. Another member answers it, so do not answer in its place.",
+  "Update your memory or notes if the post changes what you know. End with no text.",
+  "Only if you find a conflict with your work or a blocker, reply in one or two lines that start with [conflict] or [blocker].",
+].join(" ");
+
+export const TEAM_WORK_NOTE = [
+  "The last team post asks you to start or continue a task. Do the work instead of chatting about it.",
+  "Do not answer the post as a chat reply. When the work is done or blocked, end with one short report of what changed or what blocks it.",
+].join(" ");
+
+export const TEAM_FLAG = /^\s*\[(conflict|blocker)\]/i;
+
 export function instructionsSection(text: string): ContextSection {
   return headed("instructions", "Instructions", text);
 }
@@ -248,7 +263,7 @@ export function toContents(stored: readonly StoredMessage[]): ModelContent[] {
       pushSteps(out, group);
       continue;
     }
-    pushRow(out, row, byId);
+    pushRow(out, row, byId, runningTurn);
     index += 1;
   }
   return out;
@@ -279,15 +294,17 @@ export function contextFor(
 
 export const QUOTE_LIMIT = 1000;
 
-function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<string, Message>): void {
+function pushRow(out: ModelContent[], row: StoredMessage, byId: ReadonlyMap<string, Message>, runningTurn?: string): void {
   const message = row.message;
   switch (message.kind) {
     case "user": {
       const quoted = message.replyTo === undefined ? undefined : byId.get(message.replyTo);
       const body = quoted === undefined ? message.text : withQuote(quoted, message.text);
+      const prefixed =
+        message.team?.role === "read" && message.turn !== runningTurn ? `${TEAM_PASSIVE_READ_LINE}\n${body}` : body;
       const reactions = row.reactions ?? "";
       const recall = row.recall ?? "";
-      const noted = reactions.length === 0 ? body : `${body}\n\n${REACTIONS_HEADER}\n${reactions}`;
+      const noted = reactions.length === 0 ? prefixed : `${prefixed}\n\n${REACTIONS_HEADER}\n${reactions}`;
       out.push({ role: "user", text: recall.length === 0 ? noted : `${noted}\n\n${recall}` });
       return;
     }

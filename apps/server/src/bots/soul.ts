@@ -116,7 +116,7 @@ export function soulPromptText(dataDir: string, botId: string): string {
 
 export function soulScope(dataDir: string, botId: string, name: string, instructions: string): string {
   const parsed = parseSoul(readSoulText(dataDir, botId, PROMPT_READ_CAP));
-  const parts = (["role", "in-scope", "out-of-scope"] as const)
+  const parts = (["role", "in-scope", "ongoing-work", "out-of-scope"] as const)
     .filter((section) => parsed.sections[section].length > 0)
     .map((section) => `${SOUL_HEADINGS[section]}: ${parsed.sections[section]}`);
   if (parts.length > 0) return parts.join("\n");

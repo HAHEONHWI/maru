@@ -249,6 +249,11 @@ export function startAssistant(
       ? chat.deleteTeam(id)
       : { ok: false, error: 'Invalid team' },
   )
+  ipcMain.handle(ASSISTANT_CHANNELS.rerouteTeamPost, (_event, post: unknown, bot: unknown) =>
+    typeof post === 'string' && post !== '' && typeof bot === 'string' && bot !== ''
+      ? chat.rerouteTeamPost(post, bot)
+      : { ok: false, error: 'Invalid team post' },
+  )
   ipcMain.handle(ASSISTANT_CHANNELS.modelChains, () => ({
     ok: true,
     chains: controls.chains(),

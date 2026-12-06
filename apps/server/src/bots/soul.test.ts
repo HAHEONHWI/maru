@@ -71,8 +71,10 @@ describe("SOUL file", () => {
   it("gives the scope from SOUL, or the name and the start of the instructions", () => {
     const { dataDir, botId } = seed();
     expect(soulScope(dataDir, botId, "Dev", "Writes code for the app.")).toBe("Dev\nWrites code for the app.");
-    writeSoul(dataDir, botId, "## Role\nWrites code.\n\n## Out of scope\n- School work\n");
-    expect(soulScope(dataDir, botId, "Dev", "Writes code for the app.")).toBe("Role: Writes code.\nOut of scope: - School work");
+    writeSoul(dataDir, botId, "## Role\nWrites code.\n\n## Ongoing work\n- Fix login\n\n## Out of scope\n- School work\n");
+    expect(soulScope(dataDir, botId, "Dev", "Writes code for the app.")).toBe(
+      "Role: Writes code.\nOngoing work: - Fix login\nOut of scope: - School work",
+    );
   });
 });
 

@@ -48,6 +48,7 @@ Production (non-dev) npm dependencies that ship with Maru product packages (`app
 | `@radix-ui/react-use-size` | 1.1.5 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-size](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/use-size) |
 | `@radix-ui/react-visually-hidden` | 1.2.13 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/react/visually-hidden](https://github.com/radix-ui/primitives/tree/HEAD/packages/react/visually-hidden) |
 | `@radix-ui/rect` | 1.1.3 | MIT | [https://github.com/radix-ui/primitives/tree/HEAD/packages/core/rect](https://github.com/radix-ui/primitives/tree/HEAD/packages/core/rect) |
+| `@typesafe-ai/sdk` | 0.7.0 | MIT | [https://github.com/typesafe-ai/typesafe-sdk-js](https://github.com/typesafe-ai/typesafe-sdk-js) |
 | `@upsetjs/venn.js` | 2.0.0 | MIT | [https://github.com/upsetjs/venn.js](https://github.com/upsetjs/venn.js) |
 | `aria-hidden` | 1.2.6 | MIT | [https://github.com/theKashey/aria-hidden](https://github.com/theKashey/aria-hidden) |
 | `cose-base` | 1.0.3 | MIT | [https://github.com/iVis-at-Bilkent/cose-base](https://github.com/iVis-at-Bilkent/cose-base) |
@@ -115,6 +116,7 @@ Copyright notices:
 - Copyright (c) 2025 Colin McDonnell
 - Copyright (c) 2026 Espen Hovlandsdal <espen@hovlandsdal.com>
 - Copyright (c) 2026 Kelvin Zhang
+- Copyright (c) 2026 TypeSafe
 - Copyright (c) Anton Korzunov
 - Copyright (c) Meta Platforms, Inc. and affiliates.
 - Copyright (c) Vladimir Krivosheev

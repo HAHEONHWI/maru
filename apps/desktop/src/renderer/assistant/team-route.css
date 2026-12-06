@@ -1,0 +1,42 @@
+.team-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  max-width: 100%;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading);
+  color: var(--text-secondary);
+}
+
+.team-route-line {
+  overflow-wrap: anywhere;
+}
+
+.team-route-receipts {
+  display: inline-flex;
+  align-items: center;
+}
+
+.team-route .team-route-fix {
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
+  text-decoration: underline;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--easing);
+}
+
+.message:hover .team-route-fix,
+.team-route-fix:focus-visible,
+.team-route-fix[aria-expanded='true'] {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .team-route .team-route-fix {
+    opacity: 1;
+  }
+}

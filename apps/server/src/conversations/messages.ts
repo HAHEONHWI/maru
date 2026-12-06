@@ -22,6 +22,8 @@ import {
   secretCard,
   soulEvent,
   teamTag,
+  teamRoute,
+  type TeamRoute,
   type Message,
   type Schema,
   type Turn,
@@ -169,7 +171,8 @@ export function listStoredMessages(db: DatabaseSync, conversationId: string, aft
   return db
     .prepare(
       `SELECT ${MESSAGE_COLUMNS} FROM messages
-       WHERE conversation_id = ? AND seq > ? AND replaced_by IS NULL AND json_extract(data, '$.teamPost') IS NULL
+       WHERE conversation_id = ? AND seq > ? AND replaced_by IS NULL
+         AND (json_extract(data, '$.teamPost') IS NULL OR json_extract(data, '$.leaderRead') = 1)
        ORDER BY seq ASC`,
     )
     .all(conversationId, afterSeq ?? 0)
@@ -263,10 +266,18 @@ function toStored(row: Row): StoredMessage {
   }
   const output = protocol.kind === "assistant" ? arrayOrNull(data["output"]) : null;
   if (protocol.kind !== "user") return { message: protocol, output, step: null };
+  const storedMessage =
+    data["leaderRead"] === true
+      ? {
+          ...protocol,
+          text: typeof data["leaderReadText"] === "string" ? data["leaderReadText"] : protocol.text,
+          team: { conversation: protocol.conversation, post: protocol.id, role: "read" as const },
+        }
+      : protocol;
   const recall = data["recall"];
   const reactions = data["reactions"];
   return {
-    message: protocol,
+    message: storedMessage,
     output,
     step: null,
     ...(typeof recall === "string" && recall.length > 0 ? { recall } : {}),
@@ -303,6 +314,7 @@ function toMessage(row: Row): Message {
         text: body,
         attachments: attachmentsOf(data["attachments"]),
         ...(replyTo === null ? {} : { replyTo }),
+        ...(parse(teamRoute, data["teamRoute"]).ok ? { teamRoute: data["teamRoute"] as TeamRoute } : {}),
       };
       break;
     }
@@ -390,7 +402,8 @@ function toMessage(row: Row): Message {
 function withTeam(value: Message, row: Row, data: Readonly<Record<string, unknown>>): Message {
   if (data["teamPost"] === true) return { ...value, team: { conversation: value.conversation, post: value.id } };
   const stored = textOrNull(row, "team");
-  return stored === null ? value : { ...value, team: check(teamTag, JSON.parse(stored), "team") };
+  if (stored !== null) return { ...value, team: check(teamTag, JSON.parse(stored), "team") };
+  return data["team"] === undefined ? value : { ...value, team: check(teamTag, data["team"], "team") };
 }
 
 function stepFields(step: StepData): { arguments?: string; result?: string } {

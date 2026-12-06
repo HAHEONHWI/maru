@@ -18,25 +18,29 @@ export type TeamArgs =
       readonly coordinator?: string;
       readonly members?: readonly string[];
     }
-  | { readonly action: "rm"; readonly id: string };
+  | { readonly action: "rm"; readonly id: string }
+  | { readonly action: "reroute"; readonly post: string; readonly bot: string };
 
 export const TEAM_USAGE = `  team add <id> --title <title> --coordinator <bot> --member <bot> [--member <bot> ...]
                                        add a team
   team set <id> [--title <title>] [--coordinator <bot>] [--member <bot> ...]
                                        change a team
   team rm <id>                         delete a team
+  team reroute <post> <bot>            let another member answer a team post
 `;
 
 const ADD_USAGE = "usage: maru team add <id> --title <title> --coordinator <bot> --member <bot>";
 const SET_USAGE = "usage: maru team set <id> [--title <title>] [--coordinator <bot>] [--member <bot>]";
 const RM_USAGE = "usage: maru team rm <id>";
+const REROUTE_USAGE = "usage: maru team reroute <post> <bot>";
 
 export function parseTeamArgs(argv: readonly string[]): TeamArgs {
   const [action, ...rest] = argv;
   if (action === "add") return parseAdd(rest);
   if (action === "set") return parseSet(rest);
   if (action === "rm") return parseRm(rest);
-  throw new UsageError("usage: maru team add | set | rm");
+  if (action === "reroute") return parseReroute(rest);
+  throw new UsageError("usage: maru team add | set | rm | reroute");
 }
 
 export async function runTeam(args: TeamArgs, socketPath: string, env?: NodeJS.ProcessEnv): Promise<string> {
@@ -70,6 +74,10 @@ export async function runTeam(args: TeamArgs, socketPath: string, env?: NodeJS.P
       env,
     );
     return formatTeam(conversation);
+  }
+  if (args.action === "reroute") {
+    const route = await callMethod(socketPath, "team.reroute", { post: args.post, bot: args.bot, key: randomUUID() }, undefined, env);
+    return route.roles.map((item) => `${item.bot}  ${item.role}\n`).join("");
   }
   await callMethod(socketPath, "team.delete", { id: args.id, key: randomUUID() }, undefined, env);
   return `removed ${args.id}\n`;
@@ -106,6 +114,14 @@ function parseRm(argv: readonly string[]): TeamArgs {
   const [id, ...extra] = argv;
   if (id === undefined || id.startsWith("-") || extra.length > 0) throw new UsageError(RM_USAGE);
   return { action: "rm", id };
+}
+
+function parseReroute(argv: readonly string[]): TeamArgs {
+  const [post, bot, ...extra] = argv;
+  if (post === undefined || bot === undefined || post.startsWith("-") || bot.startsWith("-") || extra.length > 0) {
+    throw new UsageError(REROUTE_USAGE);
+  }
+  return { action: "reroute", post, bot };
 }
 
 interface Flags {

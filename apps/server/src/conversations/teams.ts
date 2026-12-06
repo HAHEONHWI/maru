@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { Conversation, Params, TeamMember } from "@chaeyn/maru-protocol";
+import type { Conversation, Params, TeamMember, TeamPostRole } from "@chaeyn/maru-protocol";
 import { readBot, readConversation } from "../bots/bots.js";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
@@ -54,39 +54,77 @@ export function namedMembers(text: string, members: readonly TeamRosterMember[])
   return found;
 }
 
+export interface TeamAssignment {
+  readonly bot: string;
+  readonly role: TeamPostRole;
+  readonly turn?: boolean;
+}
+
+export interface TeamPostFacts {
+  readonly roster: readonly TeamRosterMember[];
+  readonly leader: string;
+  readonly named: readonly string[];
+  readonly quoted: QuotedRow | null;
+  readonly author: { readonly botId: string; readonly inSeat: boolean } | null;
+}
+
 export interface TeamDelivery {
+  readonly bot: string;
   readonly conversationId: string;
   readonly text: string;
   readonly replyTo: string | undefined;
+  readonly role: TeamPostRole;
+  readonly turn: boolean;
 }
 
-export type SendRoute =
-  | { readonly kind: "direct"; readonly conversationId: string }
-  | { readonly kind: "team"; readonly team: string; readonly replyToMember: boolean; readonly deliveries: readonly TeamDelivery[] };
+export interface TeamPlan {
+  readonly leaderInTeam: boolean;
+  readonly deliveries: readonly TeamDelivery[];
+}
 
-export function sendRoute(
+export function teamPostFacts(db: DatabaseSync, teamId: string, body: string, replyTo: string | undefined): TeamPostFacts {
+  const roster = teamRoster(db, teamId);
+  const leader = roster[0]?.id;
+  if (leader === undefined) throw new MethodError("not_found", `team ${teamId} has no members`);
+  const quoted = replyTo === undefined ? null : quotedRow(db, replyTo);
+  if (replyTo !== undefined && quoted === null) throw new MethodError("not_found", `no message ${replyTo} in this conversation`);
+  const author = quoted === null ? null : memberOf(db, teamId, quoted.conversationId, roster);
+  return { roster, leader, named: namedMembers(body, roster), quoted, author };
+}
+
+export function rulesRoles(facts: TeamPostFacts): TeamAssignment[] {
+  const named = facts.named.filter((botId) => botId !== facts.author?.botId);
+  const answerers = facts.author === null ? named : [facts.author.botId, ...named];
+  if (answerers.length === 0) return [{ bot: facts.leader, role: "answer" }];
+  return answerers.map((bot) => ({ bot, role: "answer" }));
+}
+
+export function teamPlan(
   db: DatabaseSync,
-  conversationId: string,
-  kind: string,
+  teamId: string,
+  facts: TeamPostFacts,
+  roles: readonly TeamAssignment[],
   body: string,
   replyTo: string | undefined,
   now: string,
-): SendRoute {
-  if (kind !== "team") return { kind: "direct", conversationId };
-  const roster = teamRoster(db, conversationId);
-  const quoted = replyTo === undefined ? null : quotedRow(db, replyTo);
-  const author = quoted === null ? null : memberOf(db, conversationId, quoted.conversationId, roster);
-  const named = namedMembers(body, roster);
-  const members = author === null ? named : [author.botId, ...named.filter((botId) => botId !== author.botId)];
-  if (members.length === 0) return { kind: "direct", conversationId };
-  const deliveries = members.map((botId) => {
-    const seat = seatOf(db, conversationId, botId, now);
-    if (quoted === null || (author !== null && botId === author.botId && author.inSeat)) {
-      return { conversationId: seat, text: body, replyTo: author !== null && botId === author.botId ? replyTo : undefined };
-    }
-    return { conversationId: seat, text: `${quoteLines(quoted)}${body}`, replyTo: undefined };
-  });
-  return { kind: "team", team: conversationId, replyToMember: author !== null, deliveries };
+): TeamPlan {
+  const leaderInTeam =
+    facts.author === null &&
+    !facts.named.includes(facts.leader) &&
+    roles.some((item) => item.bot === facts.leader && item.role === "answer");
+  const deliveries = roles
+    .filter((item) => !(leaderInTeam && item.bot === facts.leader))
+    .map(({ bot, role, turn }): TeamDelivery => {
+      const seat = seatOf(db, teamId, bot, now);
+      const run = role !== "read" || turn !== false;
+      const author = facts.author;
+      const own = author !== null && bot === author.botId;
+      if (facts.quoted === null || (own && author.inSeat)) {
+        return { bot, conversationId: seat, text: body, replyTo: own ? replyTo : undefined, role, turn: run };
+      }
+      return { bot, conversationId: seat, text: `${quoteLines(facts.quoted)}${body}`, replyTo: undefined, role, turn: run };
+    });
+  return { leaderInTeam, deliveries };
 }
 
 export function seatOf(db: DatabaseSync, teamId: string, botId: string, now: string): string {
