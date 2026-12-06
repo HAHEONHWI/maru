@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { assertOutsideUserData, createCache, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, summarize } from "./tokens.mjs";
+import { assertOutsideUserData, createCache, isPromptSuggestion, mismatchText, pickById, renderCompare, reportedSummary, SCENARIOS, summarize } from "./tokens.mjs";
 
 const SPEC_0063_SCENARIOS = "c905bfd40cb14ab4623a12dfc8774e0f1398c3133303d788fda5304ee1091c7b";
 
@@ -168,5 +168,16 @@ describe("the bench data folder", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("a live Claude Code session's prompt suggestion", () => {
+  const suggestion = "[SUGGESTION MODE: Suggest what the user might naturally type next into Claude Code.]\n\nReply with ONLY the suggestion.";
+  const body = (messages) => ({ model: "claude-sonnet-5-5", tools: [{ name: "mcp__maru__read" }], messages });
+
+  it("is told apart from a turn request by its last user message", () => {
+    expect(isPromptSuggestion(body([{ role: "user", content: "hi" }, { role: "assistant", content: "Answer 1" }, { role: "user", content: [{ type: "text", text: suggestion }] }]))).toBe(true);
+    expect(isPromptSuggestion(body([{ role: "user", content: "hi" }]))).toBe(false);
+    expect(isPromptSuggestion(body([{ role: "user", content: suggestion }, { role: "assistant", content: "ok" }, { role: "user", content: "next" }]))).toBe(false);
   });
 });

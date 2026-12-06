@@ -149,7 +149,7 @@ export function requestBlocks(body) {
 export function createCache() {
   const stored = new Set();
   return {
-    account(body) {
+    account(body, store = true) {
       const blocks = requestBlocks(body);
       const marks = blocks.some((block) => block.mark);
       const hash = createHash("sha256");
@@ -180,11 +180,18 @@ export function createCache() {
       const through = lastMark >= 0 ? sums[lastMark] : 0;
       const write = marks && through > read && through >= CACHE_MIN_TOKENS ? through - read : 0;
       blocks.forEach((block, index) => {
-        if ((block.mark || !marks) && sums[index] >= CACHE_MIN_TOKENS) stored.add(prefixes[index]);
+        if (store && (block.mark || !marks) && sums[index] >= CACHE_MIN_TOKENS) stored.add(prefixes[index]);
       });
       return { total, read, write, fresh: total - read - write, prefixes, sums, marks };
     },
   };
+}
+
+const SUGGESTION_MODE = "[SUGGESTION MODE:";
+
+export function isPromptSuggestion(body) {
+  const last = normalize(body).messages.at(-1);
+  return last?.role === "user" && last.blocks.some((block) => block.kind === "text" && block.text.startsWith(SUGGESTION_MODE));
 }
 
 export function repeatedTokens(previous, current) {
@@ -367,6 +374,8 @@ function chatReply(body, step, usage, serial) {
 
 export async function startRecordingModel(dumpDir = null) {
   const turnRequests = [];
+  const suggestions = [];
+  let lastRequestAt = Date.now();
   let background = 0;
   let plan = [];
   let cache = createCache();
@@ -387,16 +396,24 @@ export async function startRecordingModel(dumpDir = null) {
       req.on("end", () => {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         serial += 1;
-        const isTurn = Array.isArray(body.tools) && body.tools.length > 0;
+        lastRequestAt = Date.now();
+        const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
+        const kind = !hasTools ? "background" : isPromptSuggestion(body) ? "suggestion" : "turn";
         let step = { text: "Noted." };
         let usage = { total: 0, fresh: 0, read: 0, write: 0 };
-        if (isTurn) {
+        if (kind === "turn") {
           step = plan.shift() ?? { text: "Done." };
           usage = cache.account(body);
           turnRequests.push({ body, counted: usage, output: outputTokens(step) });
-          if (dumpDir !== null) writeFileSync(path.join(dumpDir, `${String(serial).padStart(4, "0")}.json`), `${JSON.stringify(body, null, 2)}\n`);
+        } else if (kind === "suggestion") {
+          usage = cache.account(body, false);
+          suggestions.push({ body, counted: usage, output: outputTokens(step) });
         } else {
           background += 1;
+        }
+        if (dumpDir !== null && kind !== "background") {
+          const name = `${String(serial).padStart(4, "0")}${kind === "suggestion" ? "-suggestion" : ""}.json`;
+          writeFileSync(path.join(dumpDir, name), `${JSON.stringify(body, null, 2)}\n`);
         }
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
         res.end(chat ? chatReply(body, step, usage, serial) : messagesReply(body, step, usage, serial));
@@ -419,8 +436,14 @@ export async function startRecordingModel(dumpDir = null) {
     },
     planLeft: () => plan.length,
     drain: () => turnRequests.splice(0, turnRequests.length),
+    drainSuggestions: () => suggestions.splice(0, suggestions.length),
+    quiet: async (ms, longest = 10_000) => {
+      const deadline = Date.now() + longest;
+      while (Date.now() - lastRequestAt < ms && Date.now() < deadline) await sleep(50);
+    },
     reset: () => {
       turnRequests.splice(0, turnRequests.length);
+      suggestions.splice(0, suggestions.length);
       cache = createCache();
     },
     backgroundCount: () => background,
@@ -784,6 +807,7 @@ export const WIRES = [
     flattened: true,
     reports: "turn",
     cacheWrite: true,
+    model: "fake-model",
     account: { kind: "api-key", provider: "anthropic" },
   },
   {
@@ -792,14 +816,41 @@ export const WIRES = [
     flattened: false,
     reports: "request",
     cacheWrite: false,
+    model: "fake-model",
     account: { kind: "api-key", provider: "openai-compatible" },
   },
+  {
+    id: "subscription",
+    label: "Claude subscription (a live Claude Code session)",
+    flattened: true,
+    reports: "turn",
+    cacheWrite: true,
+    model: "claude-sonnet-5-5",
+    account: { kind: "subscription", engine: "claude" },
+  },
 ];
+
+function subscriptionEnv(baseUrl) {
+  return { ANTHROPIC_BASE_URL: baseUrl.replace(/\/v1\/?$/, ""), CLAUDE_CODE_OAUTH_TOKEN: "bench-not-a-token" };
+}
+
+async function addAccount(socketPath, wire, baseUrl) {
+  const named = { ...wire.account, id: `bench-${wire.id}`, label: `Bench ${wire.id}` };
+  if (wire.account.kind !== "subscription") {
+    await rpc(socketPath, "account.add", { ...named, apiKey: "bench-not-a-key", baseUrl });
+    return;
+  }
+  const added = await rpc(socketPath, "account.add", named);
+  if (added.status !== "signed-in") {
+    throw new Error(`the ${wire.id} wire is ${String(added.status)} after account.add${added.error ? `: ${String(added.error)}` : ""}`);
+  }
+}
 
 async function runScenario(context, wire, scenario, run) {
   const { socketPath, dataDir, model } = context;
   const bot = `bench-${wire.id}-${scenario.id}-${String(run)}`;
-  await rpc(socketPath, "bot.create", { id: bot, name: "Bench Bot", chain: [{ account: `bench-${wire.id}`, model: "fake-model" }] });
+  await rpc(socketPath, "bot.create", { id: bot, name: "Bench Bot", chain: [{ account: `bench-${wire.id}`, model: wire.model }] });
+  await rpc(socketPath, "bot.update", { id: bot, key: `bench-handoff-${bot}`, handoff: "off" });
   seedBot(dataDir, bot, scenario);
   const listed = await rpc(socketPath, "bot.list", {});
   const conversation = listed.conversations.find((item) => item.bot === bot)?.id;
@@ -817,19 +868,34 @@ async function runScenario(context, wire, scenario, run) {
     model.plan(steps);
     const sent = await rpc(socketPath, "conversation.send", { conversation, id: `${bot}-turn-${String(index)}`, text: turn.text });
     const done = await turnDone(socketPath, conversation, sent.turn);
-    if (done.row.state !== "done") throw new Error(`${scenario.id} turn ${String(index + 1)} ended ${String(done.row.state)}`);
+    if (done.row.state !== "done") {
+      const errors = (done.row.attempts ?? []).map((attempt) => attempt.error).filter((error) => typeof error === "string");
+      throw new Error(`${scenario.id} turn ${String(index + 1)} ended ${String(done.row.state)}${errors.length > 0 ? `: ${errors.join("; ")}` : ""}`);
+    }
     if (model.planLeft() !== 0) throw new Error(`${scenario.id} turn ${String(index + 1)} left ${String(model.planLeft())} planned steps unused`);
     turns.push({ id: sent.turn, requests: model.drain() });
     const replies = done.page.messages.filter((message) => message.kind === "assistant");
     lastReply = replies.at(-1)?.id ?? lastReply;
   }
+  await model.quiet(SETTLE_MS);
+  const suggestions = model.drainSuggestions();
   const stored = await storedUsage(socketPath, conversation);
   const own = summarize(
     turns.flatMap((turn) => turn.requests),
     wire.flattened,
   );
-  return { ...own, reported: reportedSummary(turns.map((turn) => ({ requests: turn.requests, stored: stored.get(turn.id) ?? null })), wire) };
+  return {
+    ...own,
+    suggestions: {
+      requests: suggestions.length,
+      input: suggestions.reduce((total, request) => total + request.counted.total, 0),
+      read: suggestions.reduce((total, request) => total + request.counted.read, 0),
+    },
+    reported: reportedSummary(turns.map((turn) => ({ requests: turn.requests, stored: stored.get(turn.id) ?? null })), wire),
+  };
 }
+
+const SETTLE_MS = 1000;
 
 async function storedUsage(socketPath, conversation) {
   const usage = new Map();
@@ -950,6 +1016,11 @@ function medianOf(results) {
     cacheWriteTotal: Math.round(pick((result) => result.reported.counted.cacheWrite ?? 0)),
     parts: partsOf("parts"),
     lastParts: partsOf("lastParts"),
+    suggestions: {
+      requests: pick((result) => result.suggestions.requests),
+      input: Math.round(pick((result) => result.suggestions.input)),
+      read: Math.round(pick((result) => result.suggestions.read)),
+    },
     reported: medianReported(results.map((result) => result.reported)),
   };
 }
@@ -1009,6 +1080,9 @@ function renderWire(wire, runs) {
     row("Provider-reported cache write", (result) => reportedCount(result.reported.cacheWrite)),
     row("Provider-reported hit from the 2nd request on", (result) => `${percent(result.reported.hitFromSecond)}${result.reported.fromSecondTurn ? " †" : ""}`),
     row("Provider-reported equals the bench", (result) => (result.reported.mismatches.length === 0 ? "yes" : `no, ${String(result.reported.mismatches.length)} differences`)),
+    row("Prompt suggestion requests, not in the turn's usage", (result) => count(result.suggestions.requests)),
+    row("Prompt suggestion input tokens", (result) => count(result.suggestions.input)),
+    row("Prompt suggestion cache read", (result) => count(result.suggestions.read)),
     "",
     ...head("Median request, by part"),
     ...shown.map(([key, label]) => row(label, (result) => count(result.parts[key]))),
@@ -1032,7 +1106,7 @@ export function renderMarkdown(report) {
     ...report.wires.flatMap((wire) => renderWire(wire, report.runs)),
     `Billed input counts a cache write as ${String(CACHE_WRITE_PRICE)} and a cache read as ${String(CACHE_READ_PRICE)} of an input token. The fake model keeps a cache by the provider's rules. With \`cache_control\` marks in the request, a prefix is stored at each mark when it has ${String(CACHE_MIN_TOKENS)} tokens or more, and a request reads the longest stored prefix that ends within ${String(CACHE_LOOKBACK_BLOCKS)} blocks before one of its marks. With no marks, the longest prefix of ${String(CACHE_MIN_TOKENS)} tokens or more that an earlier request also began with is read, and nothing is charged for a write. No entry expires during a run.`,
     "",
-    "Provider-reported rows sum the usage that the server stored for each turn, read back through `conversation.read`. The fake model fills the usage fields of each wire from its own cache model, so they equal the bench's count when every report reaches the database unchanged. The Claude Agent SDK and a live Claude session report once per turn and the HTTP wires once per request. Chat completions has no cache write field. † The first turn makes more than one request and a turn's stored usage is a sum, so this hit is from the 2nd turn on; the bench's own count for the same turns is the same.",
+    "Provider-reported rows sum the usage that the server stored for each turn, read back through `conversation.read`. The fake model fills the usage fields of each wire from its own cache model, so they equal the bench's count when every report reaches the database unchanged. The Claude Agent SDK and a live Claude session report once per turn and the HTTP wires once per request. Chat completions has no cache write field. A live Claude Code session also asks the model for a suggestion of the person's next message after a turn; those requests are not part of the turn, the adapter leaves them out of the turn's usage, and they get rows of their own (counted as cache reads only, with nothing stored). † The first turn makes more than one request and a turn's stored usage is a sum, so this hit is from the 2nd turn on; the bench's own count for the same turns is the same.",
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -1067,7 +1141,7 @@ export function renderCompare(before, after) {
   return `${lines.join("\n")}\n`;
 }
 
-const USAGE = "Use --runs <n>, --json <file>, --scenario <id,...>, --wire <id,...>, --dump <dir>, --compare <before.json>";
+const USAGE = "Use --runs <n>, --json <file>, --scenario <id,...>, --wire <agent,chat,subscription>, --dump <dir>, --compare <before.json>";
 
 function parseArgs(argv) {
   const options = { runs: 3, json: null, scenario: null, wire: null, dump: null, compare: null };
@@ -1122,6 +1196,7 @@ async function main() {
     DISABLE_TELEMETRY: "1",
   };
   const model = await startRecordingModel(options.dump);
+  if (wires.some((wire) => wire.account.kind === "subscription")) Object.assign(env, subscriptionEnv(model.baseUrl));
   let serve;
   try {
     serve = await startServe(env);
@@ -1129,13 +1204,7 @@ async function main() {
     seedSkills(dataDir);
     const report = { runs: options.runs, wires: [] };
     for (const wire of wires) {
-      await rpc(socketPath, "account.add", {
-        ...wire.account,
-        id: `bench-${wire.id}`,
-        label: `Bench ${wire.id}`,
-        apiKey: "bench-not-a-key",
-        baseUrl: model.baseUrl,
-      });
+      await addAccount(socketPath, wire, model.baseUrl);
       const measured = { id: wire.id, label: wire.label, scenarios: [] };
       for (const scenario of scenarios) {
         const results = [];
@@ -1155,6 +1224,9 @@ async function main() {
       process.stderr.write(`bench:tokens: the stored provider usage differs from the bench's count:\n${mismatches.map((line) => `  ${line}`).join("\n")}\n`);
       process.exitCode = 1;
     }
+  } catch (error) {
+    if (serve !== undefined) process.stderr.write(`bench:tokens: the daemon log ends with\n${serve.stderr.slice(-6000)}\n`);
+    throw error;
   } finally {
     if (serve !== undefined) await stopServe(serve);
     await model.close();
