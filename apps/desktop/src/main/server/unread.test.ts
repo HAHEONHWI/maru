@@ -296,4 +296,33 @@ describe('Maru Server notices', () => {
       sessionKey: 'agent:atlas:main',
     })
   })
+  it('opens the team chat from a team member notice, and follows that team being open or muted', async () => {
+    const { server, one } = await setup()
+    server.createBot('helper', 'Helper')
+    server.createTeam('desk', 'Desk', 'scout', ['helper'])
+    server.updateConversation('desk', { seats: [{ bot: 'helper', conversation: 'seat-helper' }] })
+    await vi.waitFor(() =>
+      expect(one.client.roster().conversations.some((entry) => entry.id === 'seat-helper')).toBe(
+        true,
+      ),
+    )
+    const teamKey =
+      serverSessions(one.client.roster()).find((entry) => entry.key.includes('desk'))?.key ?? ''
+    expect(teamKey).not.toBe('')
+    one.state.focused = false
+
+    server.notice('reply', 'seat-helper', 'Tests pass')
+    await vi.waitFor(() => expect(one.shown).toHaveLength(1))
+    expect(one.shown[0]).toMatchObject({ title: 'Helper', sessionKey: teamKey })
+
+    one.state.focused = true
+    one.unread.open(teamKey)
+    server.notice('reply', 'seat-helper', 'While open')
+    one.state.settings = { ...NOTIFICATION_DEFAULTS, mutedTeams: [teamKey] }
+    one.unread.open(null)
+    server.notice('reply', 'seat-helper', 'While muted')
+    server.notice('reply', CONVERSATION, 'Personal')
+    await vi.waitFor(() => expect(one.shown).toHaveLength(2))
+    expect(one.shown[1]).toMatchObject({ body: 'Personal', sessionKey: KEY })
+  })
 })
