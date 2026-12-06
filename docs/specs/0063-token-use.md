@@ -60,9 +60,9 @@ The system prompt comes before the history, so a change in it misses the cache f
 
 ### Tool results of earlier turns
 
-A tool result is stored in full as before. When history is built for the model, a result of a turn other than the running one is shortened if it is longer than 4,000 characters: the first 3,000 and the last 1,000 characters are kept, with one line between them that says how many characters were left out and that the tool can be run again.
+A tool result is stored in full as before. When history is built for the model, a result of a turn other than the running one is shortened if it is longer than 4,000 characters: the first 3,000 and the last 800 characters are kept, with one line between them that says how many characters were left out and that the tool can be run again. The shortened text is under the limit, so it is never shortened twice.
 
-- Results of the running turn are never shortened, so a tool loop reads what it just fetched.
+- Results of the running turn are never shortened, so a tool loop reads what it just fetched. A retried or resumed turn is a new turn, so it gets the short form of what the stopped turn fetched and runs a tool again when it needs the rest.
 - The rule depends only on the row and on which turn is running. A row is therefore sent the same way on every later turn, the prefix stays stable, and a live session is not restarted by it.
 - A live Claude session still holds the full result in its own context; the shortened form is what a new session, the Claude Agent SDK, and the HTTP wires get.
 - The compaction count uses the shortened length, so history is folded later than before, not earlier.

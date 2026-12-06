@@ -50,6 +50,7 @@ export const PARTS = [
   ["systemOther", "System: engine text and other notes"],
   ["flat", "History as one text block (agent wire)"],
   ["user", "History: person's messages"],
+  ["reactionNotes", "History: reaction notes"],
   ["recall", "History: recall notes"],
   ["assistant", "History: bot replies"],
   ["toolCalls", "History: tool calls"],
@@ -58,6 +59,7 @@ export const PARTS = [
 ];
 
 const RECALL_HEADER = "[memory] ";
+const REACTIONS_HEADER = "[reactions]";
 const ENGINE_BILLING_LINE = "x-anthropic-billing-header:";
 
 export function estimateTokens(text) {
@@ -230,13 +232,12 @@ export function composition(body, flattened) {
     if (message.role === "user" && message.blocks.some((block) => block.kind !== "tool_result")) turnStart = index;
   });
   const userText = (text) => {
-    const at = text.indexOf(`\n\n${RECALL_HEADER}`);
-    if (at === -1) {
-      add("user", text);
-      return;
-    }
-    add("user", text.slice(0, at));
-    add("recall", text.slice(at + 2));
+    const recallAt = text.indexOf(`\n\n${RECALL_HEADER}`);
+    const beforeRecall = recallAt === -1 ? text : text.slice(0, recallAt);
+    if (recallAt !== -1) add("recall", text.slice(recallAt + 2));
+    const reactionsAt = beforeRecall.indexOf(`\n\n${REACTIONS_HEADER}\n`);
+    if (reactionsAt !== -1) add("reactionNotes", beforeRecall.slice(reactionsAt + 2));
+    add("user", reactionsAt === -1 ? beforeRecall : beforeRecall.slice(0, reactionsAt));
   };
   let first = true;
   request.messages.forEach((message, index) => {
