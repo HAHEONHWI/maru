@@ -3,7 +3,7 @@ import type { ShellExec } from '@chaeyn/maru-runner'
 import type { MaruServerPairResult, MaruServerReach } from '../../shared/connection'
 import type { MacServerRole } from '../../shared/mac-server'
 import { issuePairCode } from '../setup/server-install'
-import { lastLine, serverLayout, type RunResult } from './install'
+import { lastLine, serverLayout, type RunResult, type StepResult } from './install'
 
 export type RoleServer = {
   connected(): boolean
@@ -20,7 +20,7 @@ export type RoleDeps = {
   readonly server: RoleServer
   readonly signal: AbortSignal
   run(command: string, args: readonly string[]): Promise<RunResult>
-  restart(): Promise<RunResult>
+  installService(): Promise<StepResult>
   computerName(): Promise<string>
   sleep?(ms: number): Promise<void>
 }
@@ -80,6 +80,7 @@ export async function joinThisMac(deps: RoleDeps): Promise<RoleOutcome> {
     code,
   ])
   if (joined.code !== 0) return { ok: false, step: 'join', reason: lastLine(joined) }
-  await deps.restart()
+  const started = await deps.installService()
+  if (!started.ok) return { ok: false, step: 'join', reason: started.reason }
   return { ok: true, role: 'joined' }
 }

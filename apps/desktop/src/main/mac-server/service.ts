@@ -19,6 +19,7 @@ import {
   hasLeftover,
   readInstalled,
   recoverLeftover,
+  serviceInstall,
   startServer,
   swapServer,
   type MacServerHost,
@@ -191,7 +192,7 @@ export function createMacServerManager(deps: MacServerManagerDeps): MacServerMan
       server: deps.link,
       signal: controller.signal,
       run: (command, args) => host.run(command, args),
-      restart: () => host.restart(),
+      installService: () => serviceInstall(host),
     }
     return role === 'connect' ? connectThisMac(roleDeps) : joinThisMac(roleDeps)
   }

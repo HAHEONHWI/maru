@@ -50,9 +50,9 @@ function fake(options: Fake = {}) {
       calls.push(['run', command, ...args])
       return options.join ?? { code: 0, stdout: '', stderr: '' }
     },
-    restart: async () => {
-      calls.push(['restart'])
-      return { code: 0, stdout: '', stderr: '' }
+    installService: async () => {
+      calls.push(['service install'])
+      return { ok: true }
     },
     computerName: async () => 'Test Mac',
   }
@@ -90,13 +90,13 @@ describe('connectThisMac', () => {
 })
 
 describe('joinThisMac', () => {
-  it('asks the primary for a joined code, runs maru join, then restarts', async () => {
+  it('asks the primary for a joined code, runs maru join, then reinstalls the service so it serves as joined', async () => {
     const { deps, calls } = fake()
     expect(await joinThisMac(deps)).toEqual({ ok: true, role: 'joined' })
     expect(calls).toEqual([
       ['device.add', 'Test Mac'],
       ['run', `${DIR}/bin/maru`, 'join', 'ssh:test-box:8787', '--code', 'JOIN-456'],
-      ['restart'],
+      ['service install'],
     ])
   })
 
@@ -128,7 +128,7 @@ describe('joinThisMac', () => {
     expect(calls.some((call) => call[0] === 'run')).toBe(false)
   })
 
-  it('fails with the refusal of maru join and does not restart', async () => {
+  it('fails with the refusal of maru join and does not reinstall the service', async () => {
     const { deps, calls } = fake({
       join: {
         code: 1,
@@ -142,7 +142,7 @@ describe('joinThisMac', () => {
       step: 'join',
       reason: 'This Mac holds conversations. Move the main device in Settings → Devices instead.',
     })
-    expect(calls.some((call) => call[0] === 'restart')).toBe(false)
+    expect(calls.some((call) => call[0] === 'service install')).toBe(false)
   })
 })
 

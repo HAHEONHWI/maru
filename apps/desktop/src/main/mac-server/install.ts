@@ -193,7 +193,7 @@ async function waitForVersion(host: MacServerHost, version: string): Promise<boo
   }
 }
 
-async function serviceInstall(host: MacServerHost): Promise<StepResult> {
+export async function serviceInstall(host: MacServerHost): Promise<StepResult> {
   const layout = serverLayout(host.dir)
   const result = await host.run(host.bundledNode, [layout.cli(layout.app), 'service', 'install'])
   return result.code === 0

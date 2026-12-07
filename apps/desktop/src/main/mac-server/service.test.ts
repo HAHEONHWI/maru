@@ -263,7 +263,12 @@ describe('createMacServerManager', () => {
     expect(world.calls).toEqual([
       ['device.add', 'Test Mac'],
       [join(dir, 'bin', 'maru'), 'join', 'ssh:test-box:8787', '--code', 'JOIN-456'],
-      ['kickstart'],
+      [
+        '/Applications/Maru.app/node',
+        join(dir, 'app', 'apps', 'server', 'dist', 'cli', 'bin.js'),
+        'service',
+        'install',
+      ],
     ])
     expect(manager.ownsServer()).toBe(false)
   })
