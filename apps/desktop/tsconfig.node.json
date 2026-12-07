@@ -4,7 +4,7 @@
     "composite": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.node.tsbuildinfo",
     "lib": ["ES2023"],
-    "types": ["node"],
+    "types": ["node", "electron-vite/node"],
     "paths": {
       "@chaeyn/maru-jobs": ["../../packages/maru-jobs/src/index.ts"],
       "@chaeyn/maru-protocol": ["../../packages/protocol/src/index.ts"],

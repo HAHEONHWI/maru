@@ -22,6 +22,9 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import colorIconPath from '../../build/icon.png?asset'
+import outlineIconPath from '../../build/app-icons/outline.png?asset'
+import { APP_ICON_CHANNEL, isAppIcon, type AppIcon } from '../shared/app-icon'
 import { LOCAL_ACCOUNT_NAME_CHANNEL } from '../shared/bridge'
 import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
 import { WINDOW_FULLSCREEN_CHANNELS } from '../shared/window-fullscreen'
@@ -981,6 +984,25 @@ async function runApp(): Promise<void> {
     const window = BrowserWindow.fromWebContents(event.sender)
     if (window && !window.isDestroyed())
       applyWindowMaterial(window, material, theme, process.platform)
+  })
+  const appIconPaths: Record<AppIcon, string> = { color: colorIconPath, outline: outlineIconPath }
+  let appliedAppIcon: AppIcon | undefined
+  ipcMain.handle(APP_ICON_CHANNEL, ({ sender, senderFrame }, icon: unknown) => {
+    const window = mainWindow
+    if (
+      !app.dock ||
+      !window ||
+      window.isDestroyed() ||
+      sender !== window.webContents ||
+      senderFrame !== sender.mainFrame ||
+      !isAppIcon(icon) ||
+      icon === appliedAppIcon
+    )
+      return
+    const image = nativeImage.createFromPath(appIconPaths[icon])
+    if (image.isEmpty()) return
+    app.dock.setIcon(image)
+    appliedAppIcon = icon
   })
   await createMainWindow()
   const dockBadge = createDockBadge((count) => app.setBadgeCount(count))

@@ -39,6 +39,7 @@ import type { UsageApi } from './usage'
 import type { WorkspaceLayoutApi } from './workspace-layout'
 import type { LanguageApi } from './i18n/ipc'
 import type { WindowFullscreenApi } from './window-fullscreen'
+import type { AppIcon } from './app-icon'
 import type { ResolvedTheme, WindowMaterial } from './window-material'
 
 export const LOCAL_ACCOUNT_NAME_CHANNEL = 'local-account:name'
@@ -93,5 +94,6 @@ export interface MaruBridge {
   readonly clipboard: ClipboardApi
   readonly language?: LanguageApi
   readonly windowFullscreen?: WindowFullscreenApi
+  setAppIcon(icon: AppIcon): Promise<void>
   setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
 }

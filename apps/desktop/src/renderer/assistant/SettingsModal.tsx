@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
+import * as RadioGroup from '@radix-ui/react-radio-group'
 import * as Tabs from '@radix-ui/react-tabs'
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
@@ -6,6 +7,9 @@ import { CleanupSettings } from '../runs/CleanupSettings'
 import { MediaSizeSettings } from '../runs/MediaSizeSettings'
 import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
+import colorIcon from '../../../build/icon.png?url'
+import outlineIcon from '../../../build/app-icons/outline.png?url'
+import { APP_ICONS, isAppIcon, type AppIcon } from '../../shared/app-icon'
 import { Icon, type IconName } from './icons'
 import { MacComputerSettings } from './MacComputerSettings'
 import { SetupCheckSettings } from './SetupCheckSettings'
@@ -57,6 +61,8 @@ const MATERIALS: { id: WindowMaterial; label: MessageKey }[] = [
   { id: 'transparent', label: 'settings.material.transparent' },
 ]
 
+const APP_ICON_IMAGES: Record<AppIcon, string> = { color: colorIcon, outline: outlineIcon }
+
 const LANGUAGES: { id: LanguagePreference; label: MessageKey }[] = [
   { id: 'system', label: 'settings.language.system' },
   { id: 'en', label: 'settings.language.en' },
@@ -102,6 +108,7 @@ const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
           'settings.language',
           'settings.theme',
           'settings.transparency',
+          'settings.appIcon',
           'system.defaults.title',
           'system.discord.show',
         ],
@@ -192,7 +199,9 @@ function searchText(value: string) {
 }
 
 function matchesSearch(item: NavigationItem, terms: string[], t: T) {
-  const labels = [item.label, ...(item.keywords ?? [])].map((key) => searchText(t(key)))
+  const labels = [item.label, ...(item.keywords ?? [])]
+    .filter((key) => key !== 'settings.appIcon' || window.maru?.platform === 'darwin')
+    .map((key) => searchText(t(key)))
   return terms.every((term) => labels.some((label) => label.includes(term)))
 }
 
@@ -279,6 +288,26 @@ function General() {
             }}
           />
         </Row>
+        {window.maru?.platform === 'darwin' && (
+          <Row label={t('settings.appIcon')} description={t('settings.appIconDescription')}>
+            <RadioGroup.Root
+              aria-label={t('settings.appIcon')}
+              className="settings-app-icons"
+              orientation="horizontal"
+              value={appearance.appIcon}
+              onValueChange={(appIcon) => {
+                if (isAppIcon(appIcon)) appearanceStore.set({ ...appearanceStore.get(), appIcon })
+              }}
+            >
+              {APP_ICONS.map((icon) => (
+                <RadioGroup.Item className="settings-app-icon" key={icon} value={icon}>
+                  <img src={APP_ICON_IMAGES[icon]} alt="" width={44} height={44} />
+                  {t(`settings.appIcon.${icon}`)}
+                </RadioGroup.Item>
+              ))}
+            </RadioGroup.Root>
+          </Row>
+        )}
       </Group>
       <ServerDefaults />
       <DiscordPresenceSettings />
