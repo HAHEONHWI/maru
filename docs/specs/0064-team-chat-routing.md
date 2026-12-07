@@ -1,7 +1,7 @@
 # 0064. Team chat routing: answer, work, or read, by context
 
 - Status: accepted
-- Issue: #1487, #1549, #1552 (the Settings section for the key)
+- Issue: #1487, #1549, #1552 (the Settings section for the key), #1583 (explicit mentions)
 - Related: specs [0018](0018-bot-first-conversations.md) (team chat), [0027](0027-maru-server.md) §2.3, [0055](0055-bot-soul-and-handoff.md) (SOUL scope), [0053](0053-secret-card.md) (secret card), [0048](0048-joint-update.md) (features), [ADR 0033](../adr/0033-typesafe-sdk-for-team-routing.md)
 
 ## Goal
@@ -50,7 +50,7 @@ The router reads, per post:
    - `answerer`: a `choice` over the members (keys `m0`…`m5`, each described by the bot's name) plus `none`. The question says that a follow-up goes to the member the person has been talking to, a post about one member's area goes to that member, and small talk, greetings, and general questions go to the leader;
    - for each member `i`: `read_i`, a `noul` "Does the latest post change, contradict, or block a task <bot> is working on right now?", and `work_i`, a `noul` "Does this post give <bot> a task to do?".
 
-   The answerer is the chosen member when its probability is at least **0.6**. Below that, or when the call fails or takes longer than **3 s**, Jev is unsure and the next backend runs. A post that names members is never unsure: the named members answer, and Jev's pick is added only when it is sure. `none` with probability at least 0.6 means no member answers. A member is a worker when `work_i` is at least **0.7**. Else it is a reader when `read_i` is at least **0.45**, and the reader gets a turn when `read_i` is at least **0.7**. Readers are ranked by `read_i`, highest first. The client retries nothing (`maxRetries: 0`).
+   The answerer is the chosen member when its probability is at least **0.6**. Below that, or when the call fails or takes longer than **3 s**, Jev is unsure and the next backend runs. A post that names members is never unsure: only the named members answer, and Jev's `answerer` pick is not added (other members, including the leader, may still get `work` or `read`). `none` with probability at least 0.6 means no member answers. A member is a worker when `work_i` is at least **0.7**. Else it is a reader when `read_i` is at least **0.45**, and the reader gets a turn when `read_i` is at least **0.7**. Readers are ranked by `read_i`, highest first. The client retries nothing (`maxRetries: 0`).
 
    The wording and the thresholds come from the labelled test set (`apps/server/src/conversations/team-route-eval`, `npm run eval:team-route`). The first wording, "Should <bot> read this post as context?", scored every member 0.5 to 0.9 on every post, small talk too.
 2. **The leader as router.** One request to the leader bot's first usable model (its model chain, as a turn would use it) with the same inputs and one tool, `team_route { answer, work, read, alert }`: `answer` is a member id or null, `work`, `read`, and `alert` are lists of member ids. `read` lists members whose own ongoing work the post changes, most affected first. `alert` lists the readers whose work in progress the post contradicts or blocks; they get a turn. The prompt gives the leader the same rules as Jev's questions: small talk has no reader and no worker, and most posts have no reader. Only a call of that tool counts; free text, an unknown id, or no answer within **8 s** is a failure. The request writes no row and starts no turn.
@@ -58,7 +58,7 @@ The router reads, per post:
 
 After a router answers, the server applies fixed rules in this order:
 
-- every named member gets at least **answer**;
+- when the post names members, only the named members get **answer** (the router's `answer` pick is ignored, so an unmentioned member — including the leader — does not also answer, though it may still get **work** or **read**);
 - a member has one role: answer beats work, work beats read;
 - at most **3** workers, in roster order (leader first), and at most **2** readers, in the router's order;
 - a decision in which no member answers or works counts as a failure, and the next backend runs.
@@ -161,6 +161,7 @@ With a key, each team post, the clipped thread, and member scopes go to TypeSafe
 ## Test plan
 
 - With a faked Jev client: a post with no names after a thread with a member, a post naming one bot after a thread with another, and a reply to a member's message each route as the thread points.
+- Explicit mentions (both Jev and leader backends): when a post names members and the router still picks the leader (or another unmentioned member) as `answer`, only the named members answer and the leader gets no answer turn even while busy; the leader may still get `read` when the post touches its work.
 - Without Jev: the same three cases through a faked leader `team_route` result give the same roles.
 - Both routers failing gives today's rules.
 - A reader gets a row and no turn, and its next turn reads the row and marks the post read. A reader's turn, when one runs, ends silently unless flagged; a worker's acknowledgement writes no row.
