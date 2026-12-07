@@ -208,6 +208,9 @@ export const STATES = [
   { id: "file-pane-pdf-find", scenario: "default", enter: ["file-pane", "pdf-find"] },
   { id: "file-pane-pdf-wide", scenario: "default", enter: ["file-pane", "pdf-wide"] },
   { id: "file-pane-text", scenario: "default", enter: ["file-pane", "text"] },
+  { id: "selection-chat", scenario: "wide", enter: ["selection", "chat"] },
+  { id: "selection-file-pdf", scenario: "default", enter: ["selection", "pdf"] },
+  { id: "selection-file-text", scenario: "default", enter: ["selection", "text"] },
   { id: "file-pane-csv", scenario: "default", enter: ["file-pane", "csv"] },
   { id: "file-pane-json", scenario: "default", enter: ["file-pane", "json"] },
   { id: "file-pane-unknown", scenario: "default", enter: ["file-pane", "unknown"] },
@@ -4475,6 +4478,78 @@ export async function enterState(action, arg, mac) {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
+  if (action === "selection") {
+    if (arg === "pdf" || arg === "text") await enterState("file-pane", arg, mac);
+    const sel = getSelection();
+    const textIn = (selector) => {
+      const el = document.querySelector(selector);
+      const walker = el && document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker?.nextNode(); node; node = walker.nextNode())
+        if (/\w{4}/.test(node.textContent)) return node;
+      throw new Error(`no text in ${selector}`);
+    };
+    const selected = (selector) => {
+      const range = document.createRange();
+      range.selectNodeContents(textIn(selector));
+      sel.removeAllRanges();
+      sel.addRange(range);
+      const text = sel.toString();
+      sel.removeAllRanges();
+      return text;
+    };
+    const content = {
+      chat: [".bubble", ".markdown pre code"],
+      pdf: [".file-pdf .textLayer"],
+      text: [".file-text .cm-line"],
+    }[arg];
+    const chrome = {
+      chat: [".bot-row-name", ".titlebar", ".day-stamp"],
+      pdf: [".file-pane-name"],
+      text: [".file-pane-name"],
+    }[arg];
+    for (const selector of [...content, ...chrome])
+      await wait(() => {
+        try {
+          return textIn(selector);
+        } catch {
+          return null;
+        }
+      }, selector);
+    for (const selector of content) {
+      const expected = textIn(selector).textContent.trim();
+      if (selected(selector).trim() !== expected)
+        throw new Error(`${selector} text cannot be selected`);
+      const cursor = getComputedStyle(textIn(selector).parentElement).cursor;
+      if (cursor !== "auto" && cursor !== "text")
+        throw new Error(`${selector} shows the ${cursor} cursor over text`);
+    }
+    for (const selector of chrome) {
+      if (selected(selector) !== "")
+        throw new Error(`${selector} text can be selected`);
+      const cursor = getComputedStyle(textIn(selector).parentElement).cursor;
+      if (cursor === "auto" || cursor === "text")
+        throw new Error(`${selector} shows the text cursor`);
+    }
+    if (arg === "chat") {
+      const input = document.querySelector(".composer-input");
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(input, "Copy this draft");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(() => !input.matches(":placeholder-shown"), "typed draft");
+      if (getComputedStyle(input).userSelect === "none")
+        throw new Error("typed draft cannot be selected");
+      setter.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      sel.collapse(textIn(".bubble"), 1);
+      document.execCommand("selectAll");
+      const all = sel.toString();
+      sel.removeAllRanges();
+      const sidebarName = textIn(".bot-row-name").textContent.trim();
+      if (!all.includes(textIn(".bubble").textContent) || all.includes(sidebarName))
+        throw new Error(`Select All took chrome text: ${all.slice(0, 80)}`);
+    }
+    return;
+  }
   if (action === "file-pane") {
     const hook = window.__maruDocuments;
     if (!hook) throw new Error("documents audit hook is missing");
@@ -5461,6 +5536,22 @@ function inspect() {
       `document is ${document.documentElement.scrollWidth}px wide in a ${vw}px window`,
     );
 
+  const content = [...document.styleSheets]
+    .flatMap((sheet) => {
+      try {
+        return [...sheet.cssRules];
+      } catch {
+        return [];
+      }
+    })
+    .find(
+      (rule) =>
+        rule.selectorText?.startsWith(":where(") &&
+        rule.style.userSelect === "text",
+    )?.selectorText;
+  if (!content)
+    add("selectable-chrome", document.body, "no rule opts content into selection");
+
   const all = [...document.body.querySelectorAll("*")];
   for (const el of all) {
     if (
@@ -5487,6 +5578,19 @@ function inspect() {
     const ownText = [...el.childNodes].some(
       (node) => node.nodeType === 3 && node.textContent.trim(),
     );
+    if (
+      content &&
+      ownText &&
+      !el.closest(content) &&
+      (style.cursor === "text" ||
+        (style.userSelect !== "none" && style.userSelect !== "all"))
+    )
+      add(
+        "selectable-chrome",
+        el,
+        `UI text has user-select ${style.userSelect} and cursor ${style.cursor}`,
+      );
+
     if (
       ownText &&
       /(hidden|clip)/.test(style.overflowX) &&
