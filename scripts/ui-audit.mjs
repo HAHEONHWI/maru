@@ -988,7 +988,7 @@ export const STATES = [
     enter: ["devices", "done"],
   },
   { id: "settings-connectors", scenario: "server", enter: ["connectors", "list"] },
-  { id: "connect-apps", scenario: "server", enter: ["connect-apps"] },
+  { id: "connect-apps", scenario: "server", enter: ["connect-apps", "marks"] },
   { id: "connect-apps-open", scenario: "server", enter: ["connect-apps", "open"] },
   {
     id: "connect-apps-all-apps",
@@ -3947,6 +3947,33 @@ export async function enterState(action, arg, mac) {
       () => document.querySelector("input[aria-label='Search apps and skills']"),
       "search apps",
     );
+    const assertUnframedMark = (mark, name) => {
+      const style = getComputedStyle(mark);
+      if (
+        style.backgroundColor !== "rgba(0, 0, 0, 0)" ||
+        style.borderRadius !== "0px" ||
+        style.boxShadow !== "none"
+      ) {
+        throw new Error(`${name} mark should have no background or rounded clipping`);
+      }
+      return style;
+    };
+    if (arg === "marks") {
+      for (const name of ["Gmail", "Google Calendar", "Google Drive", "Code hosting"]) {
+        const mark = await wait(
+          () => document.querySelector(`.connect-app-open[aria-label="${name}"] svg.app-mark-logo`),
+          `${name} mark`,
+        );
+        const style = assertUnframedMark(mark, name);
+        if (name === "Code hosting") {
+          const dark = document.documentElement.dataset.theme === "dark";
+          const expectedFill = dark ? style.color : "rgb(24, 23, 23)";
+          if (style.fill !== expectedFill) {
+            throw new Error("GitHub mark should use a contrasting fill in each theme");
+          }
+        }
+      }
+    }
     if (arg === "open") {
       await new Promise((resolve) => setTimeout(resolve, 600));
       const close = document.querySelector(".connect-apps button[aria-label='Close']");
@@ -4201,10 +4228,13 @@ export async function enterState(action, arg, mac) {
         "Team wiki icon row",
       );
       row.click();
-      await wait(
+      const mark = await wait(
         () => document.querySelector("[data-view=detail] .connect-apps-hero img.app-mark-image"),
         "Team wiki icon",
       );
+      if (assertUnframedMark(mark, "Team wiki").objectFit !== "contain") {
+        throw new Error("custom connector image should fit without stretching");
+      }
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

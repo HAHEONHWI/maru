@@ -2,8 +2,9 @@
 
 These SVGs identify a service in the desktop app. The path geometry is copied
 unmodified. Grey settings marks use `currentColor`, which the app paints with
-the `icon/secondary` token. Colour app marks keep the published brand colours,
-on a light tile. No file loads an image from the network.
+the `icon/secondary` token. Colour app marks keep the published brand colours.
+The renderer uses the primary text colour for Apple and GitHub in dark mode.
+No file loads an image from the network.
 
 ## Official app marks
 
