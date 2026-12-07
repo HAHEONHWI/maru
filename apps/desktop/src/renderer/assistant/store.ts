@@ -557,6 +557,8 @@ function groupView(
 }
 
 function sessionView(state: AssistantState, sessionKey: string): View | null {
+  const team = state.index.serverTeams?.find((candidate) => candidate.sessionKey === sessionKey)
+  if (team) return groupView(state, team.id, team.coordinatorId, sessionKey)
   const session = state.index.sessions.find((candidate) => candidate.key === sessionKey)
   if (session?.briefing) return agentView(state, session.agentId)
   if (session) {

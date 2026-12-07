@@ -162,6 +162,27 @@ describe('server team chat', () => {
     expect(bubbles(store.getState()).map(([id]) => id)).toEqual(['s1'])
   })
 
+  it('opens a team notice as the team chat, not the leader chat', async () => {
+    const { api, push } = teamApi({ [TEAM_KEY]: [row('t1', 'assistant', 'Done.', 100)] })
+    const store = createAssistantStore(api)
+    store.start()
+    await vi.waitFor(() => expect(store.getState().index.serverTeams).toEqual([team]))
+    store.dispatch({ type: 'select-agent', agentId: 'scout' })
+    push({ type: 'open-session', sessionKey: TEAM_KEY })
+    expect(store.getState().view).toMatchObject({
+      kind: 'group',
+      groupId: 'desk',
+      coordinatorId: 'lead',
+      session: { key: TEAM_KEY },
+    })
+    push({ type: 'open-session', sessionKey: 'agent:scout:main' })
+    expect(store.getState().view).toMatchObject({
+      kind: 'agent',
+      agentId: 'scout',
+      session: { key: 'agent:scout:main' },
+    })
+  })
+
   it('shows a handed-over team once, as the server team with the session key', () => {
     const stored = seedGroup({
       name: 'Ops',
