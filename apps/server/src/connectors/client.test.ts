@@ -21,6 +21,7 @@ import {
   definitionHash,
   nextConnectionState,
   readConnection,
+  readConnector,
   replaceCachedTools,
   testConnection,
   updateConnector,
@@ -138,6 +139,37 @@ describe("connection state", () => {
     await testConnection(db, secrets, auto, "auto-1", T0);
     expect(readConnection(db, "auto-1")?.toolsFetchedAt).toBe(fetchedAt);
     expect(eventsAfter(db, again)).toHaveLength(2);
+  });
+
+  it("stores the icon a custom connector's server declares, over the current and legacy handshakes", async () => {
+    const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+    const fixture = await listenMcp(() => {
+      const server = new McpServer({
+        name: "fixture",
+        version: "1.0.0",
+        icons: [
+          { src: "data:image/svg+xml,%3Csvg%2F%3E", theme: "dark" },
+          { src: "data:image/jpeg;base64,iVBORw0KGgoAAAANSUhEUg==", mimeType: "image/jpeg" },
+        ],
+      });
+      server.registerTool("echo", { title: "Echo", description: "echo" }, () => ({ content: [{ type: "text", text: "pong" }] }));
+      return server;
+    });
+    const db = open();
+    const secrets = memorySecrets();
+    const auto = createMcpClient();
+    const legacy = createMcpClient({ negotiation: "legacy" });
+    closers.push(() => auto.close?.() ?? Promise.resolve(), () => legacy.close?.() ?? Promise.resolve());
+    addConnector(db, httpTarget("notes", fixture.url), T0);
+    addConnector(db, httpTarget("notes-old", fixture.url), T0);
+    await addConnection(db, secrets, { id: "auto-1", connector: "notes", label: "auto" }, T0);
+    await addConnection(db, secrets, { id: "legacy-1", connector: "notes-old", label: "legacy" }, T0);
+
+    expect(await testConnection(db, secrets, auto, "auto-1", T0)).toEqual({ outcome: "ok", tools: 1 });
+    expect(await testConnection(db, secrets, legacy, "legacy-1", T0)).toEqual({ outcome: "ok", tools: 1 });
+
+    expect(readConnector(db, "notes")?.icon).toBe(png);
+    expect(readConnector(db, "notes-old")?.icon).toBe(png);
   });
 
   it("keeps the tools it can store and names each one it leaves out", async () => {

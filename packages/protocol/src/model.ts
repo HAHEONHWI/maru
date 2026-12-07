@@ -1056,20 +1056,23 @@ export const connection = object(
 );
 export type Connection = Infer<typeof connection>;
 
-export const connector = object({
-  id: slug,
-  title: label,
-  plugin: nullable(id),
-  target: connectorTarget,
-  auth: connectorAuth,
-  keyFields: array(keyField, { max: 16 }),
-  guidelines: boundedText(8000),
-  toolRules: array(toolRule, { max: 200 }),
-  trustReadOnly: boolean,
-  defaultConnection: nullable(id),
-  enabled: boolean,
-  connections: array(connection),
-});
+export const connector = object(
+  {
+    id: slug,
+    title: label,
+    plugin: nullable(id),
+    target: connectorTarget,
+    auth: connectorAuth,
+    keyFields: array(keyField, { max: 16 }),
+    guidelines: boundedText(8000),
+    toolRules: array(toolRule, { max: 200 }),
+    trustReadOnly: boolean,
+    defaultConnection: nullable(id),
+    enabled: boolean,
+    connections: array(connection),
+  },
+  { icon: nullable(string({ max: 100_000 })) },
+);
 export type Connector = Infer<typeof connector>;
 
 const skillName = string({

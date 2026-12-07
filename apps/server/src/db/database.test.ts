@@ -175,8 +175,10 @@ describe("migrate from an empty file", () => {
         { version: 61, name: "hot_path_indexes" },
         { version: 62, name: "turn_usage" },
         { version: 63, name: "account_identity" },
+        { version: 64, name: "connector_icon" },
       ]);
-      expect(SCHEMA_VERSION).toBe(63);
+      expect(SCHEMA_VERSION).toBe(64);
+      expect(columnNames(db, "connectors")).toEqual(expect.arrayContaining(["icon", "icon_checked_at"]));
       expect(tableNames(db).has("web_search_providers")).toBe(true);
       expect(columnNames(db, "devices")).toEqual(expect.arrayContaining(["update_target", "machine_id", "device_requests"]));
       expect(columnNames(db, "agents")).toContain("identity");
@@ -416,9 +418,30 @@ describe("migrate from an empty file", () => {
         { version: 61, name: "hot_path_indexes" },
         { version: 62, name: "turn_usage" },
         { version: 63, name: "account_identity" },
+        { version: 64, name: "connector_icon" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
+    } finally {
+      db.close();
+    }
+  });
+
+  it("adds the icon columns to a database that already has a custom connector, with no icon", () => {
+    const filename = tempDatabaseFile();
+    const db = openDatabase(filename);
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 63),
+      );
+      db.prepare(
+        "INSERT INTO connectors (id, title, plugin_id, transport, url, auth) VALUES ('wiki', 'Team wiki', NULL, 'http', 'https://wiki.example.com/mcp', 'none')",
+      ).run();
+      migrate(db);
+      expect(db.prepare("SELECT id, icon, icon_checked_at FROM connectors").all()).toEqual([
+        { id: "wiki", icon: null, icon_checked_at: null },
+      ]);
     } finally {
       db.close();
     }
@@ -584,6 +607,7 @@ describe("migrate from an empty file", () => {
         { version: 61, name: "hot_path_indexes" },
         { version: 62, name: "turn_usage" },
         { version: 63, name: "account_identity" },
+        { version: 64, name: "connector_icon" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

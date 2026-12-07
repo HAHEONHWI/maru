@@ -508,6 +508,7 @@ export const sampleConnector: Connector = {
   defaultConnection: "notes-work",
   enabled: true,
   connections: [sampleConnection],
+  icon: null,
 };
 
 const sampleStdioConnector: Connector = {
@@ -523,6 +524,7 @@ const sampleStdioConnector: Connector = {
   defaultConnection: null,
   enabled: true,
   connections: [],
+  icon: "data:image/png;base64,iVBORw0KGgo=",
 };
 
 const samplePlugin = {

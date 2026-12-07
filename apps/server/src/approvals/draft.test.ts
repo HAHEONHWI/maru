@@ -210,6 +210,7 @@ async function boot(): Promise<World> {
     platform: "linux",
     stderr: () => undefined,
     mcp,
+    fetch: () => Promise.reject(new TypeError("offline")),
     loadProvider: () => Promise.resolve({ provider: scripted(), account: account() }),
   });
   running.push(daemon);

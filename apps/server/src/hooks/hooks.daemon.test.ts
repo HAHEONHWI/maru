@@ -417,6 +417,7 @@ async function boot(options: {
       lines.push(line);
     },
     ...(options.mcp === undefined ? {} : { mcp: options.mcp }),
+    fetch: () => Promise.reject(new TypeError("offline")),
     loadProvider: () => Promise.resolve({ provider, account: ACCOUNT }),
   });
   running.push(daemon);

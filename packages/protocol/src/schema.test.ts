@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { METHODS, pairRequest, pairResponse } from "./methods.js";
-import { account, chain, connectionTool, conversation, id, MAX_CHAIN_ENTRIES, MAX_USAGE_WINDOWS, message, slug, timestamp } from "./model.js";
+import { account, chain, connectionTool, connector, conversation, id, MAX_CHAIN_ENTRIES, MAX_USAGE_WINDOWS, message, slug, timestamp } from "./model.js";
 import { array, jsonValue, jsonValueOf, nullable, object, parse, string, tagged } from "./schema.js";
 
 describe("field rules", () => {
@@ -84,6 +84,31 @@ describe("field rules", () => {
     expect(parse(message, row).ok).toBe(true);
     expect(parse(message, { ...row, reason: "later" }).ok).toBe(false);
     expect(parse(message, { ...row, plugin: null, connector: null }).ok).toBe(true);
+  });
+
+  it("takes a connector with a data URL icon, a null icon, or no icon from an older server", () => {
+    const row = {
+      id: "wiki",
+      title: "Team wiki",
+      plugin: null,
+      target: { transport: "http", url: "https://wiki.example.com/mcp" },
+      auth: "none",
+      keyFields: [],
+      guidelines: "",
+      toolRules: [],
+      trustReadOnly: false,
+      defaultConnection: null,
+      enabled: true,
+      connections: [],
+    };
+    expect(parse(connector, row).ok).toBe(true);
+    expect(parse(connector, { ...row, icon: null }).ok).toBe(true);
+    expect(parse(connector, { ...row, icon: "data:image/png;base64,iVBORw0KGgo=" })).toEqual({
+      ok: true,
+      value: { ...row, icon: "data:image/png;base64,iVBORw0KGgo=" },
+    });
+    expect(parse(connector, { ...row, icon: 1 }).ok).toBe(false);
+    expect(parse(connector, { ...row, icon: "x".repeat(100_001) }).ok).toBe(false);
   });
 
   it("takes a team tag on any message row, and a row without one from an older server", () => {

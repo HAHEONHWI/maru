@@ -1751,6 +1751,14 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
     name: "account_identity",
     sql: "ALTER TABLE accounts ADD COLUMN identity TEXT;",
   },
+  {
+    version: 64,
+    name: "connector_icon",
+    sql: `
+ALTER TABLE connectors ADD COLUMN icon TEXT;
+ALTER TABLE connectors ADD COLUMN icon_checked_at TEXT;
+`,
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);
