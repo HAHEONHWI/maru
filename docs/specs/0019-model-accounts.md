@@ -68,6 +68,8 @@ An API key is sealed in `secrets.enc` (AES-256-GCM) under the account id, and th
 
 Settings → **Account** → Model accounts (DESIGN.md; renamed in spec 0018 phase 4). Account rows show provider, account id (masked label), health tone, bots that select that provider's models, Test, Remove, and Sign in again when the account kind allows it. Add account is a stacked form: provider, method (API key, ChatGPT subscription, or Claude subscription), optional base URL, write-only key field, Test, Save.
 
+The account default picker on the Models page uses `model.list` for connected accounts before the first bot exists.
+
 ### IPC
 
 | Channel | Direction | Payload |

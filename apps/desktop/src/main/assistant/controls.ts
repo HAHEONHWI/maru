@@ -42,6 +42,9 @@ export function parseSettingsPatch(raw: unknown): SettingsPatch | null {
 
 export function parseControlsTarget(raw: unknown): ControlsTarget | null {
   if (!isRecord(raw)) return null
+  if (raw.agentId === null && raw.sessionKey === null) {
+    return { agentId: null, sessionKey: null, ...(raw.refresh === true ? { refresh: true } : {}) }
+  }
   const agentId = str(raw.agentId)
   if (!agentId) return null
   const refresh = raw.refresh === true ? { refresh: true } : {}

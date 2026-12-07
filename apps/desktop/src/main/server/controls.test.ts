@@ -108,6 +108,18 @@ describe('models for a new bot', () => {
 })
 
 describe('Maru Server chat controls', () => {
+  it('returns the account model list and effort levels without a bot target', async () => {
+    const h = await setup()
+    const view = await h.controls.controls({ agentId: null, sessionKey: null })
+    expect(view.models).toMatchObject([
+      {
+        ref: 'work/claude-sonnet',
+        thinkingLevels: [{ id: 'low' }, { id: 'high' }],
+      },
+    ])
+    expect(h.sent('model.list')).toContainEqual({})
+  })
+
   it('lists each account’s models with their efforts and the bot’s defaults', async () => {
     const h = await setup()
     h.server.updateBot('scout', {

@@ -37,11 +37,16 @@ describe('send input', () => {
 })
 
 describe('controls target', () => {
-  it('needs an agent and takes a session key or null for a new chat', () => {
+  it('accepts a bot or an account-wide request without a session', () => {
     expect(parseControlsTarget({ agentId: 'chief', sessionKey: null })).toEqual({
       agentId: 'chief',
       sessionKey: null,
     })
+    expect(parseControlsTarget({ agentId: null, sessionKey: null })).toEqual({
+      agentId: null,
+      sessionKey: null,
+    })
+    expect(parseControlsTarget({ agentId: null, sessionKey: 'agent:chief:x' })).toBeNull()
     expect(parseControlsTarget({ agentId: 'chief', sessionKey: '' })).toBeNull()
     expect(parseControlsTarget({ sessionKey: 'agent:chief:x' })).toBeNull()
   })
