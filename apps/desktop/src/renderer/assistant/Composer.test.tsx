@@ -1086,6 +1086,8 @@ describe('Composer voice input', () => {
       expect(within(notice).getByRole('button', { name: 'Setup guide' })).toBeTruthy()
 
       await act(() => vi.advanceTimersByTimeAsync(3_000))
+      expect(within(host).getAllByRole('status')).toHaveLength(1)
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
       expect(within(host).queryByRole('status')).toBeNull()
       expect(notice.hasAttribute('data-dismissing')).toBe(true)
       await act(() => vi.advanceTimersByTimeAsync(250))
