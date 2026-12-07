@@ -20,6 +20,7 @@ describe('appearance settings', () => {
   it.each([
     [{ theme: 'dark', material: 'transparent' }, 'color'],
     [{ theme: 'dark', material: 'transparent', appIcon: 'outline' }, 'outline'],
+    [{ theme: 'dark', material: 'transparent', appIcon: 'dark-outline' }, 'dark-outline'],
     [{ theme: 'dark', material: 'transparent', appIcon: 'unsupported' }, 'color'],
   ])('applies the saved Dock icon on startup (%j)', async (saved, expected) => {
     window.localStorage.setItem('maru.appearance', JSON.stringify(saved))
