@@ -117,7 +117,7 @@ The engine `whisper-cpp` is in the `local` backend. It runs the `whisper-cli` pr
 - The server finds `whisper-cli` at `MARU_VOICE_WHISPER_CLI`, or in the same folders it searches for engine CLIs. A missing program gives `not_installed`.
 - The model is the file at `MARU_VOICE_WHISPER_MODEL`. Without that variable the server uses the first of `ggml-large-v3-turbo.bin` and `ggml-large-v3-turbo-q5_0.bin` that exists in `<data folder>/voice/`. A missing model gives `no_model`.
 - For each utterance the server starts `whisper-cli`, writes the audio to its standard input as a WAV stream (`-f -`), and reads the transcript from its standard output (`-otxt`). No audio file is created.
-- whisper.cpp prints markers such as `[BLANK_AUDIO]` for silence. The engine removes a transcript that has only such markers.
+- whisper.cpp prints markers such as `[BLANK_AUDIO]` for silence, one segment to a line. The engine drops each segment that has only such markers, so a silent recording gives an empty transcript and a pause inside speech leaves no marker in the draft.
 - A run is stopped after 120 seconds plus twice the length of the audio, and then counts as a failure. A CPU with no GPU acceleration needs more time than the audio lasts.
 
 ### Desktop composer
