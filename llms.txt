@@ -8,29 +8,23 @@ This file is also served at https://maru.chaeyn.com/llms.txt. Links to the repos
 
 The installer is https://maru.chaeyn.com/install.sh. It always installs the newest stable release from https://releases.maru.chaeyn.com/desktop/0/latest/ and needs no GitHub access. Run `sh install.sh --help` for every option.
 
-Requirements: the desktop app needs macOS on Apple Silicon (arm64). Maru Server needs macOS or Linux with Node.js 24 or newer and npm; on Linux also `make`, `python3`, and a C++ compiler (the installer builds `node-pty`). On a Mac without Node: `brew install node`.
+Requirements: the desktop app needs macOS on Apple Silicon (arm64). On a Mac the app installs and runs Maru Server itself, with no Node or npm. Maru Server on Linux needs Node.js 24 or newer, npm, `make`, `python3`, and a C++ compiler (the installer builds `node-pty`).
 
-Desktop app and server on one Mac:
-
-```sh
-curl -fsSL https://maru.chaeyn.com/install.sh | sh && curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service && ~/.local/bin/maru device pair "My Mac"
-```
-
-Server only (Linux or macOS), then pair the app on another Mac:
-
-```sh
-curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service && ~/.local/bin/maru device pair "<device name>"
-```
-
-Desktop app only (macOS arm64):
+Desktop app and server on one Mac: install the app, open it, and Get started sets up Maru Server on this Mac. On a Mac, `install.sh --server` only says so.
 
 ```sh
 curl -fsSL https://maru.chaeyn.com/install.sh | sh
 ```
 
-Then open Maru, go to Settings → Connection, and enter the server address (`127.0.0.1:8787` on the same machine) and the pairing code that `maru device pair` printed.
+Server only (Linux), then pair the app on a Mac:
 
-- `--service` runs `maru service install`: a systemd user service on Linux, launchd on macOS. The server listens on `127.0.0.1:8787` and keeps its data in `~/.maru`.
+```sh
+curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service && ~/.local/bin/maru device pair "<device name>"
+```
+
+Then open Maru, pick that computer in Get started, or go to Settings → Connection, and enter the server address and the pairing code that `maru device pair` printed.
+
+- `--service` runs `maru service install`, a systemd user service. The server listens on `127.0.0.1:8787` and keeps its data in `~/.maru`. On a Mac the app runs it as a launchd agent, and links `~/.local/bin/maru`.
 - The Beta line: put `MARU_CHANNEL=beta` before `sh`, for example `curl -fsSL https://maru.chaeyn.com/install.sh | MARU_CHANNEL=beta sh -s -- --server --service`.
 - Check: `~/.local/bin/maru --version` prints the installed version, and `curl -s 127.0.0.1:8787/healthz` answers `{"ok":true,...}`.
 - Updates: the update button in the app's sidebar updates the paired server first, then the app.

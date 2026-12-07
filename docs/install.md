@@ -7,7 +7,7 @@ Using an AI coding agent? Give it the repository link and ask it to install Maru
 ## What you need
 
 - A Mac with Apple Silicon (M1 or newer). The desktop app is built for macOS arm64 only.
-- For the server: macOS or Linux, Node 24 or newer with npm, tmux 3.2 or newer, and 1 GB of free disk. On Linux also `make`, `python3`, and a C++ compiler.
+- For a server on Linux: Node 24 or newer with npm, `make`, `python3`, a C++ compiler, tmux 3.2 or newer, and 1 GB of free disk. On a Mac the app brings Maru Server and its Node.
 
 ## 1. Install the tools
 
@@ -33,14 +33,9 @@ Prefer to download it yourself? Get the stable DMG from the [latest release](htt
 
 Maru Server holds your bots and conversations and keeps working while the app is closed. Pick one place.
 
-**This Mac.** Good for trying Maru. Bots stop when the Mac sleeps.
+**This Mac.** Nothing to install: the app installs and runs Maru Server on this Mac when it first opens (step 5). Bots stop when the Mac sleeps. On a Mac, `install.sh --server` only says so.
 
-```sh
-curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service
-~/.local/bin/maru status
-```
-
-**Another computer over ssh.** Recommended when a computer stays on. Make sure `ssh <host>` works with a key and no prompt, then run the same installer there:
+**Another computer over ssh.** Recommended when a computer stays on. Make sure `ssh <host>` works with a key and no prompt, then run the installer there. On a Mac host, install the Maru app there instead.
 
 ```sh
 ssh <host> 'curl -fsSL https://maru.chaeyn.com/install.sh | sh -s -- --server --service'
@@ -49,7 +44,7 @@ ssh <host> '~/.local/bin/maru status'
 
 On a Linux host, run `sudo loginctl enable-linger $USER` there once so the server keeps running after you sign out.
 
-The installer builds the server into `~/.local/share/maru-server`, links `~/.local/bin/maru`, and with `--service` starts it as a user service (launchd on macOS, systemd on Linux). `maru status` prints `status: running` when it works. The server listens on `127.0.0.1:8787` only. Its data is in `~/.maru`.
+The installer builds the server into `~/.local/share/maru-server`, links `~/.local/bin/maru`, and with `--service` starts it as a systemd user service. The Mac app uses the same directory and link, and a launchd agent. `maru status` prints `status: running` when it works. The server listens on `127.0.0.1:8787` only. Its data is in `~/.maru`.
 
 ## 4. From a checkout
 
@@ -74,7 +69,7 @@ To pair by hand instead, run `maru device pair "My Mac"` on the server. It print
 
 The app updates itself. **Settings → Updates** has a **Channel** switch between Stable and Beta.
 
-To update the server, run the server install command again. For a checkout install, pull the source first:
+On a Mac, the app brings the next Maru Server with each update and swaps it in when it starts. To update a server on another computer, run the server install command again, or use the update button in the sidebar. For a checkout install, pull the source first:
 
 ```sh
 git -C "$HOME/maru-source" pull --ff-only

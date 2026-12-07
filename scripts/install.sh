@@ -34,14 +34,15 @@ Env (--server only):
   MARU_CHANNEL         stable (default) or beta: the server source of the newest release of that line
   MARU_SERVER_DIR      server install directory (default: ~/.local/share/maru-server)
   MARU_BIN_DIR         directory that gets the maru command (default: ~/.local/bin)
-  MARU_SERVER_SOURCE   build from this local source directory instead of a release
+  MARU_SERVER_SOURCE   build from this local source directory instead of a release (also on macOS)
   MARU_SERVER_SHA256   expected SHA-256 of the source archive (optional pin)
-  MARU_SERVER_KEEP_PREVIOUS  1 keeps the replaced build as app.previous
+  MARU_SERVER_KEEP_PREVIOUS  1 keeps the replaced build as app.previous (the self-update; also on macOS)
 
 Flags:
   --dry-run            print the plan; do not download, install, or change packages
   --no-deps            turn off the background install of host tools (tmux, cua-driver)
-  --server             install Maru Server instead of the desktop app (needs Node 24+ and npm)
+  --server             install Maru Server instead of the desktop app (needs Node 24+ and npm).
+                       On macOS the app installs and runs Maru Server, so this only says so
   --service            with --server: run "maru service install" after the install
 EOF
 }
@@ -387,6 +388,10 @@ host_tools_step() {
 }
 
 install_server() {
+  if [ "${os}" = "Darwin" ] && [ "${MARU_SERVER_KEEP_PREVIOUS}" != "1" ] && [ -z "${MARU_SERVER_SOURCE}" ]; then
+    info "On a Mac, Maru Server comes with the Maru app. Install it with: sh install.sh"
+    return 0
+  fi
   case "${os}" in
     Darwin | Linux) ;;
     *) die "unsupported OS for Maru Server: ${os} (supported: macOS, Linux)" ;;
