@@ -22,6 +22,7 @@ export type MacServerHost = {
   verifyBundle(): Promise<string | null>
   agentLoaded(): Promise<boolean>
   restart(): Promise<RunResult>
+  stopAgent(): Promise<void>
   health(): Promise<ServerHealth | null>
   sleep(ms: number): Promise<void>
   now(): number

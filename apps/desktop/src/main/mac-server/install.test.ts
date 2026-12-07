@@ -74,6 +74,9 @@ function fakeHost(options: FakeOptions = {}) {
       calls.push(['kickstart'])
       return OK
     },
+    stopAgent: async () => {
+      calls.push(['bootout'])
+    },
     health: async () => (options.health ? options.health() : { version: B, workers: 0 }),
     sleep: async (ms) => {
       clock += ms

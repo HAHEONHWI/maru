@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Device } from '@chaeyn/maru-protocol'
 import { afterEach, describe, expect, it } from 'vitest'
-import { findThisMac, joinRecordDevice, type ThisMacPlace } from './this-mac'
+import { findThisMac, joinRecordDevice, readJoinRecord, type ThisMacPlace } from './this-mac'
 
 const AT = '2026-11-02T03:04:05.000Z'
 const capacity = { cores: 8, load: 0, totalMemory: 1, freeMemory: 1, workers: 0, reportedAt: AT }
@@ -78,5 +78,23 @@ describe('this Mac for iCloud', () => {
     expect(await joinRecordDevice({ MARU_HOME: root })()).toBe('dev-mac')
     writeFileSync(join(root, 'join.json'), '{"device": "../bad"}')
     expect(await joinRecordDevice({ MARU_HOME: root })()).toBeNull()
+  })
+
+  it('reads the primary and the ssh reach from the join record', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'maru-this-mac-'))
+    dirs.push(root)
+    writeFileSync(
+      join(root, 'join.json'),
+      JSON.stringify({
+        primary: 'ws://127.0.0.1:41234',
+        device: 'dev-mac',
+        reach: { kind: 'ssh', host: 'test-box', port: 8787 },
+      }),
+    )
+    expect(await readJoinRecord({ MARU_HOME: root })()).toEqual({
+      device: 'dev-mac',
+      primary: 'ws://127.0.0.1:41234',
+      reach: { kind: 'ssh', host: 'test-box', port: 8787 },
+    })
   })
 })

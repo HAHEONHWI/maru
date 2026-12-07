@@ -113,6 +113,7 @@ import {
   type ServerDevicesApi,
   type ServerDevicesSnapshot,
 } from '../shared/server-devices'
+import { MAC_SERVER_CHANNELS, type MacServerApi, type MacServerView } from '../shared/mac-server'
 import {
   SERVER_CONNECTORS_CHANNELS,
   type ServerConnectorsApi,
@@ -473,6 +474,15 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
   }
 }
 
+const macServer: MacServerApi = {
+  view: () => ipcRenderer.invoke(MAC_SERVER_CHANNELS.view),
+  retry: () => ipcRenderer.invoke(MAC_SERVER_CHANNELS.retry),
+  setRun: (run) => ipcRenderer.invoke(MAC_SERVER_CHANNELS.setRun, run),
+  linkCli: () => ipcRenderer.invoke(MAC_SERVER_CHANNELS.linkCli),
+  addToPath: () => ipcRenderer.invoke(MAC_SERVER_CHANNELS.addToPath),
+  onChange: (listener) => listen<MacServerView>(MAC_SERVER_CHANNELS.changed, listener),
+}
+
 const browser: BrowserApi = {
   historyList: () => ipcRenderer.invoke(BROWSER_CHANNELS.historyList),
   historyRecord: (url, title) => ipcRenderer.invoke(BROWSER_CHANNELS.historyRecord, url, title),
@@ -711,6 +721,7 @@ const bridge: MaruBridge = {
   handoff,
   quick,
   serverDevices,
+  macServer,
   linuxDesktop,
   macComputer,
   import: importApi,
