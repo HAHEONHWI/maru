@@ -410,9 +410,15 @@ export const STATES = [
     hover: ".composer-row button[aria-label='Attach files']",
   },
   {
-    id: "composer-voice-notice",
+    id: "composer-voice-recording",
     scenario: "default",
-    enter: ["composer-voice-notice"],
+    enter: ["composer-voice", "recording"],
+    localizedEntry: true,
+  },
+  {
+    id: "composer-voice-unavailable",
+    scenario: "voice-unavailable",
+    enter: ["composer-voice", "notice"],
     localizedEntry: true,
     reveal: ".toast-host[data-placement='titlebar'] .toast",
   },
@@ -1356,6 +1362,7 @@ export const SCENARIOS = {
   soul: { messages: 0, query: { fakeSoul: "1" } },
   "web-search-empty": { messages: 0, query: { fakeWebSearch: "empty" } },
   "web-search-outdated": { messages: 0, query: { fakeWebSearch: "outdated" } },
+  "voice-unavailable": { messages: 0, query: { fakeVoice: "unavailable" } },
   "search-suggestions": { messages: 0, query: { fakeSuggestions: "1" } },
   "handoff-one": { messages: 0, query: { fakeHandoff: "one" } },
   "handoff-two": { messages: 0, query: { fakeHandoff: "two" } },
@@ -3185,13 +3192,20 @@ export async function enterState(action, arg, mac) {
     await wait(() => document.querySelector(".toast[data-tone='error']"), "open file toast");
     return true;
   }
-  if (action === "composer-voice-notice") {
+  if (action === "composer-voice") {
     const voice = await wait(() => document.querySelector(".composer-voice-button"), "voice button");
     voice.click();
-    await wait(
-      () => document.querySelector(".toast-host[data-placement='titlebar'] .toast[role='status']"),
-      "voice notice",
-    );
+    if (arg === "recording") {
+      await wait(
+        () => document.querySelector(".composer-voice[data-phase='recording'] .composer-voice-time"),
+        "voice recording",
+      );
+    } else {
+      await wait(
+        () => document.querySelector(".toast-host[data-placement='titlebar'] .toast[role='status']"),
+        "voice notice",
+      );
+    }
     return true;
   }
   if (action === "usage-limit") {
