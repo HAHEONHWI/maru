@@ -17,6 +17,7 @@ export const READ_METHODS = [
   "account.list",
   "model.list",
   "websearch.get",
+  "typesafe.get",
   "voice.status",
   "skill.list",
   "skill.evidence.list",

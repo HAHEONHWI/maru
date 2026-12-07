@@ -1,5 +1,6 @@
 import type { LoopHost } from "../../loop/engine.js";
-import { decideTeamRoute, setTeamRouters, type JevAnswer, type TeamRouteInput } from "../team-route.js";
+import { decideTeamRoute, setTeamRouters, type TeamRouteInput } from "../team-route.js";
+import type { JevAnswer } from "../typesafe.js";
 import { namedMembers, type TeamAssignment, type TeamPostFacts } from "../teams.js";
 import { TEAMS, type RouteCase } from "./cases.test-util.js";
 
