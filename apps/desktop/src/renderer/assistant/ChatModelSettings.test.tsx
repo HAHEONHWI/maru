@@ -9,10 +9,13 @@ import type { TaskModelsApi } from '../../shared/task-models'
 import { ChatModelSettings } from './ChatModelSettings'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantStore } from './store'
+import { ToastHost } from './ToastHost'
+import { resetToasts } from './toasts'
 import { UiProvider } from './ui'
 
 afterEach(() => {
   cleanup()
+  resetToasts()
   setCurrentLanguage('en')
 })
 
@@ -81,6 +84,7 @@ function setup({
       }
     >
       <UiProvider container={null}>
+        <ToastHost />
         <ChatModelSettings taskModels={taskModels} serverSettings={serverSettings} />
       </UiProvider>
     </AssistantContext.Provider>,
@@ -132,7 +136,7 @@ describe('ChatModelSettings', () => {
   it.each([
     ['en', /^Account default model:/, 'Couldn’t load models.'],
     ['ko', /^계정 기본 모델:/, '모델을 불러오지 못했어요.'],
-  ] as const)('shows a single load failure in %s', async (language, menu, message) => {
+  ] as const)('shows a single load failure toast in %s', async (language, menu, message) => {
     setCurrentLanguage(language)
     setup({
       chains: { ...CHAINS, chains: [] },
@@ -141,7 +145,9 @@ describe('ChatModelSettings', () => {
       },
     })
     await openMenu(menu)
-    expect((await screen.findByRole('status')).textContent).toBe(message)
+    expect(await screen.findByText(message)).toBeTruthy()
+    expect(screen.getAllByText(message)).toHaveLength(1)
+    expect(screen.getByText(message).closest('.toast')?.getAttribute('data-tone')).toBe('error')
   })
 
   it('saves the account default on the Default tier and the account effort', async () => {
