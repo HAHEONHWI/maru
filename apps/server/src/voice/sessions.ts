@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { VOICE_SESSION_MAX_BYTES, type SttEngineState } from "@chaeyn/maru-protocol";
+import { VOICE_SESSION_MAX_BYTES, type VoiceEngineState } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { MethodError } from "../protocol/errors.js";
 import { engineStates, noEngineError, readyEngines, survey, transcribe, type SttEngine, type Transcript } from "./registry.js";
@@ -16,7 +16,7 @@ export interface VoiceOptions {
 }
 
 export interface Voice {
-  status(): Promise<{ stt: SttEngineState[] }>;
+  status(): Promise<{ stt: VoiceEngineState[] }>;
   open(connection: object, language: string | null): Promise<{ session: string }>;
   push(connection: object, session: string, audio: Uint8Array): void;
   close(connection: object, session: string): Promise<Transcript>;

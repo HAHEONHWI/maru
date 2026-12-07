@@ -25,7 +25,9 @@ import {
   webSearchState,
   typesafeState,
   WEB_SEARCH_PROVIDERS,
-  sttEngineState,
+  voiceStatus,
+  ttsText,
+  ttsPiece,
   sttTranscript,
   voiceAudio,
   voiceLanguage,
@@ -742,7 +744,7 @@ export const METHODS = {
 
   "voice.status": {
     params: empty,
-    result: object({ stt: array(sttEngineState, { max: 32 }) }),
+    result: voiceStatus,
   },
   "voice.stt.open": {
     params: object({ language: nullable(voiceLanguage) }),
@@ -759,6 +761,22 @@ export const METHODS = {
   "voice.stt.cancel": {
     params: object({ session: id }),
     result: empty,
+  },
+  "voice.tts.open": {
+    params: object({ text: ttsText }),
+    result: object({ session: id }),
+  },
+  "voice.tts.read": {
+    params: object({ session: id }),
+    result: ttsPiece,
+  },
+  "voice.tts.cancel": {
+    params: object({ session: id }),
+    result: empty,
+  },
+  "voice.gpu.set": {
+    params: object({ url: nullable(url) }),
+    result: voiceStatus,
   },
 
   "model.list": {

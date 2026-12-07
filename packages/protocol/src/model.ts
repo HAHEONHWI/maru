@@ -419,6 +419,8 @@ export const VOICE_SAMPLE_RATE = 16_000;
 export const VOICE_PUSH_MAX_BYTES = 131_072;
 export const VOICE_SESSION_MAX_BYTES = 9_600_000;
 export const VOICE_TRANSCRIPT_MAX = 100_000;
+export const VOICE_TTS_TEXT_MAX = 20_000;
+export const VOICE_TTS_READ_MAX_BYTES = 262_144;
 
 const voiceName = string({ min: 1, max: 64 });
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
@@ -428,29 +430,45 @@ function base64Bytes(value: string): number {
   return (value.length / 4) * 3 - padding;
 }
 
-export const voiceAudio: Schema<string> = {
-  check: (value, path, issues) => {
-    const fits =
-      typeof value === "string" &&
-      value.length <= Math.ceil(VOICE_PUSH_MAX_BYTES / 3) * 4 &&
-      BASE64.test(value) &&
-      base64Bytes(value) <= VOICE_PUSH_MAX_BYTES;
-    if (fits) return true;
-    issues.push({ path, message: `must be base64 of at most ${String(VOICE_PUSH_MAX_BYTES)} bytes` });
-    return false;
-  },
-};
+function voiceAudioOf(max: number): Schema<string> {
+  return {
+    check: (value, path, issues) => {
+      const fits =
+        typeof value === "string" && value.length <= Math.ceil(max / 3) * 4 && BASE64.test(value) && base64Bytes(value) <= max;
+      if (fits) return true;
+      issues.push({ path, message: `must be base64 of at most ${String(max)} bytes` });
+      return false;
+    },
+  };
+}
+
+export const voiceAudio = voiceAudioOf(VOICE_PUSH_MAX_BYTES);
 
 export const voiceLanguage = string({ min: 2, max: 2, pattern: /^[a-z]{2}$/, message: "must be a two-letter language code" });
 
-export const sttEngineState = object({
+export const voiceEngineState = object({
   engine: voiceName,
   backend: voiceName,
   remote: boolean,
   ready: boolean,
   reason: nullable(voiceName),
 });
-export type SttEngineState = Infer<typeof sttEngineState>;
+export type VoiceEngineState = Infer<typeof voiceEngineState>;
+
+export const voiceStatus = object(
+  { stt: array(voiceEngineState, { max: 32 }) },
+  { tts: array(voiceEngineState, { max: 32 }), gpuServer: nullable(url) },
+);
+export type VoiceStatus = Infer<typeof voiceStatus>;
+
+export const ttsText = string({ min: 1, max: VOICE_TTS_TEXT_MAX });
+
+export const ttsPiece = object({
+  audio: voiceAudioOf(VOICE_TTS_READ_MAX_BYTES),
+  rate: integer({ min: 8_000, max: 192_000 }),
+  done: boolean,
+});
+export type TtsPiece = Infer<typeof ttsPiece>;
 
 export const sttTranscript = object({ text: string({ max: VOICE_TRANSCRIPT_MAX }), engine: voiceName });
 export type SttTranscript = Infer<typeof sttTranscript>;

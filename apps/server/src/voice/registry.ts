@@ -1,4 +1,4 @@
-import type { SttEngineState } from "@chaeyn/maru-protocol";
+import type { VoiceEngineState } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { MethodError } from "../protocol/errors.js";
 import { whisperCpp } from "./whisper-cpp.js";
@@ -65,7 +65,7 @@ export function readyEngines(surveyed: readonly Surveyed[]): readonly SttEngine[
   return surveyed.flatMap(({ engine, check }) => (check.ready ? [engine] : []));
 }
 
-export function engineStates(surveyed: readonly Surveyed[]): SttEngineState[] {
+export function engineStates(surveyed: readonly Surveyed[]): VoiceEngineState[] {
   return surveyed.map(({ engine, check }) => ({
     engine: engine.id,
     backend: engine.backend,

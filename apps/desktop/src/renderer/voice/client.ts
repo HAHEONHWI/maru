@@ -1,4 +1,4 @@
-import type { SttEngineState } from '@chaeyn/maru-protocol'
+import type { VoiceEngineState } from '@chaeyn/maru-protocol'
 import type { VoiceApi } from '../../shared/voice'
 import { isFake } from '../assistant/demoMode'
 import { microphoneCapture, type VoiceCapture } from './capture'
@@ -6,7 +6,7 @@ import type { VoiceInputDeps } from './voiceInput'
 
 type FakeVariant = 'ready' | 'unavailable'
 
-const WHISPER: SttEngineState = {
+const WHISPER: VoiceEngineState = {
   engine: 'whisper-cpp',
   backend: 'local',
   remote: false,
@@ -17,7 +17,7 @@ const WHISPER: SttEngineState = {
 export const FAKE_TRANSCRIPT = 'Draft a short reply to the design review'
 
 export function createFakeVoice(variant: FakeVariant): VoiceApi {
-  const engine: SttEngineState =
+  const engine: VoiceEngineState =
     variant === 'ready' ? WHISPER : { ...WHISPER, ready: false, reason: 'not_installed' }
   return {
     status: async () => ({ ok: true, value: { stt: [engine] } }),

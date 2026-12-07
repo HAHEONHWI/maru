@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ATTACHMENT_MAX_BYTES, type Attachment, type SttEngineState } from '@chaeyn/maru-protocol'
+import { ATTACHMENT_MAX_BYTES, type Attachment, type VoiceEngineState } from '@chaeyn/maru-protocol'
 import { setCurrentLanguage } from '../../shared/i18n'
 import type { VoiceApi } from '../../shared/voice'
 import {
@@ -767,7 +767,7 @@ describe('Composer Esc stops running turn', () => {
   })
 })
 
-const WHISPER: SttEngineState = {
+const WHISPER: VoiceEngineState = {
   engine: 'whisper-cpp',
   backend: 'local',
   remote: false,

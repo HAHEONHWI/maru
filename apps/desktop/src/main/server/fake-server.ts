@@ -62,7 +62,7 @@ import {
   type Schedule,
   type SecretCard,
   type Settings,
-  type SttEngineState,
+  type VoiceEngineState,
   type Turn,
   type WebSearchProvider,
   type WebSearchProviderName,
@@ -380,7 +380,7 @@ export class FakeMaruServer {
   features: readonly string[] | null = null
   readonly withoutMethods = new Set<string>()
   webSearch: WebSearchProvider[] = []
-  voiceEngines: SttEngineState[] = [
+  voiceEngines: VoiceEngineState[] = [
     { engine: 'whisper-cpp', backend: 'local', remote: false, ready: true, reason: null },
   ]
   voiceTranscript = 'Hello there'
