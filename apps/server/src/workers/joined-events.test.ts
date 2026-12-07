@@ -13,8 +13,8 @@ import { tempHome } from "../daemon/temp-home.test-util.js";
 import { deviceAsks } from "../join/ask.js";
 import { startJoinedDaemon, type JoinedDaemon } from "../join/daemon.js";
 import { readWorkerEvents } from "../join/worker-events.js";
-import { readWorker } from "../workers/workers.js";
-import { pullWorkerEvents, readWorkerCursor } from "./joined-events.js";
+import { readWorker, settleWorker, startWorker } from "../workers/workers.js";
+import { devicesWithRunningWorker, pullWorkerEvents, readWorkerCursor } from "./joined-events.js";
 import { AGENT_SCRIPT, bootTmuxWorld, closeTmuxWorlds, tmuxWindows, until, type TmuxWorld } from "./tmux-world.test-util.js";
 import { roomyReading } from "../test/capacity.test-util.js";
 import { systemPath } from "../test/system-path.test-util.js";
@@ -337,4 +337,20 @@ describe("the primary applies a joined device's Worker events", () => {
       "the device outbox to empty",
     );
   }, 90_000);
+
+  it("keeps polling a joined device with a stale worker even without stop capability", async () => {
+    const world = await bootTmuxWorld();
+    world.services.db
+      .prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'joined', ?)")
+      .run("dev-stale", "StaleBox", "2026-01-02T03:04:05.000Z");
+    startWorker(
+      world.services,
+      { kind: "local" },
+      { id: "wrk-joined-stale", title: "Stale", kind: "local-agent", prompt: "SLOW", bot: "bot-1", engine: "grok", folder: world.work },
+    );
+    settleWorker(world.services, "wrk-joined-stale", { device: "dev-stale", tmux: "acp-stale", status: "stale", capabilities: ["rerun"] });
+    expect(devicesWithRunningWorker(world.services.db)).toEqual(["dev-stale"]);
+    settleWorker(world.services, "wrk-joined-stale", { status: "done", capabilities: ["rerun"] });
+    expect(devicesWithRunningWorker(world.services.db)).toEqual([]);
+  }, 30_000);
 });

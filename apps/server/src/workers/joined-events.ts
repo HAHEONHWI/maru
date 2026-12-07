@@ -79,7 +79,7 @@ export function devicesWithRunningWorker(db: DatabaseSync): string[] {
        WHERE devices.kind = 'joined' AND devices.revoked_at IS NULL
          AND workers.tmux_target IS NOT NULL
          AND (
-           workers.status IN ('running', 'needs-input')
+           workers.status IN ('running', 'stale', 'needs-input')
            OR (
              workers.tmux_target LIKE 'acp-%'
              AND EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'stop')
