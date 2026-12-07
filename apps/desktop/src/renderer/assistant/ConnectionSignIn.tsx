@@ -4,6 +4,8 @@ import {
   googleMcpEnabled,
   isGoogleAccountUrl,
   isGoogleWorkspaceUrl,
+  parseGatewayUrl,
+  placeholderProduct,
 } from '../../shared/google-workspace'
 import { useT } from '../i18n'
 import {
@@ -27,12 +29,14 @@ export function SignInForm({
   api,
   connector,
   target,
+  gateway = '',
   disabled,
   onDone,
 }: {
   api: ServerConnectorsApi
   connector: ServerConnector
   target: SignInTarget
+  gateway?: string
   disabled: boolean
   onDone(notice: Notice | null): void
 }) {
@@ -79,12 +83,19 @@ export function SignInForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!ready) return
+    const typed =
+      existing === null && placeholderProduct(connector.target) !== null ? gateway.trim() : ''
+    if (typed !== '' && parseGatewayUrl(typed) === null) {
+      setNotice({ tone: 'error', text: t('connectors.google.gatewayInvalid') })
+      return
+    }
     setBusy(true)
     setNotice(null)
     const result = await api.connect({
       connector: connector.id,
       label,
       ...(existing ? { connection: existing.id } : {}),
+      ...(typed !== '' ? { gateway: typed } : {}),
       ...(connector.auth === 'key'
         ? {
             fields: connector.keyFields.map((field) => ({

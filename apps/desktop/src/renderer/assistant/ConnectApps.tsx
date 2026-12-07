@@ -648,6 +648,7 @@ function AppDetail({
     )
   const hideConnect = repair || custom
   const viaGateway = onMac || hideConnect ? null : gatewayConnector(plugin)
+  const gatewayShown = viaGateway !== null && !connected
   const gatewayTyped = viaGateway !== null && gateway.trim() !== ''
   const connector =
     onMac || hideConnect ? null : gatewayTyped ? viaGateway : passwordConnector(plugin)
@@ -702,7 +703,7 @@ function AppDetail({
           })}
         </div>
       ) : null}
-      {viaGateway !== null && !connected ? (
+      {gatewayShown ? (
         <div className="connect-apps-fields connect-apps-gateway">
           <label>
             {t('connectors.google.gatewayUrl')}
@@ -816,6 +817,7 @@ function AppDetail({
         connectors={linkedConnectors}
         parts={plugin.parts}
         focus={focus}
+        gateway={gatewayShown ? gateway : ''}
         disabled={offline}
       />
       <Fold

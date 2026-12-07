@@ -367,6 +367,76 @@ describe('Connect apps dialog', () => {
     expect(urls).toEqual(['https://gateway.example.com/mcp/gmail'])
   })
 
+  it('adds a first gateway account from the account section with the typed gateway', async () => {
+    const urls: string[] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        urls.push(input.serverUrl)
+        return {
+          ok: true,
+          credential: {
+            ...CREDENTIAL,
+            issuer: 'https://gateway.example.com',
+            resource: input.serverUrl,
+          },
+        }
+      }),
+    )
+    expect((await api.install('gmail')).ok).toBe(true)
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    fireEvent.change(await view.findByLabelText('Gateway URL'), {
+      target: { value: 'gateway.example.com' },
+    })
+    await click(await view.findByRole('button', { name: 'Add Gmail account' }))
+    await click(view.getByRole('button', { name: 'Sign in' }))
+    expect(
+      await view.findByText(
+        "Enter the gateway's https address, such as https://gateway.example.com.",
+      ),
+    ).toBeTruthy()
+    expect(urls).toEqual([])
+    fireEvent.change(view.getByLabelText('Gateway URL'), {
+      target: { value: 'https://gateway.example.com' },
+    })
+    fireEvent.change(view.getByLabelText('Add a Gmail account'), { target: { value: 'work' } })
+    await click(view.getByRole('button', { name: 'Sign in' }))
+    await vi.waitFor(() => {
+      expect(server.connectionAdds.at(-1)).toMatchObject({ connector: 'gmail', label: 'work' })
+    })
+    expect(urls).toEqual(['https://gateway.example.com/mcp/gmail'])
+  })
+
+  it('still refuses a first gateway account from the account section with no gateway typed', async () => {
+    const urls: string[] = []
+    const server = await startServer()
+    const api = apiOf(
+      await openClient(server, async (input) => {
+        urls.push(input.serverUrl)
+        return { ok: true, credential: { ...CREDENTIAL, resource: input.serverUrl } }
+      }),
+    )
+    expect((await api.install('gmail')).ok).toBe(true)
+    const view = openWindow(
+      <ConnectAppsDialog api={api} open onOpenChange={() => undefined} />,
+      api,
+    )
+    await view.findByRole('button', { name: 'Gmail' })
+    await click(view.getByRole('button', { name: 'Gmail' }))
+    await click(await view.findByRole('button', { name: 'Add Gmail account' }))
+    await click(view.getByRole('button', { name: 'Sign in' }))
+    expect(
+      await view.findByText('Gmail: Connect it from Connect apps with a gateway URL first.'),
+    ).toBeTruthy()
+    expect(urls).toEqual([])
+    expect(server.connectionAdds).toEqual([])
+  })
+
   it('opens Gmail with the gateway of an invite link filled', async () => {
     const server = await startServer()
     const api = apiOf(
