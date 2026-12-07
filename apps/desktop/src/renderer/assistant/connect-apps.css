@@ -239,7 +239,9 @@
   object-fit: contain;
 }
 
-:root[data-theme='dark'] .app-mark-slot:is([data-mark='apple'], [data-mark='github']) > .app-mark-logo {
+:root[data-theme='dark']
+  .app-mark-slot:is([data-mark='apple'], [data-mark='github'])
+  > .app-mark-logo {
   fill: var(--text-primary);
 }
 
