@@ -1285,7 +1285,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ outcome: "ok" }, { outcome: "failed", error: "401 key rejected" }],
   },
   "account.signIn": {
-    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "auggie" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }, { id: "dev-primary", engine: "cursor" }],
+    params: [{ id: "acct-claude" }, { id: "acct-claude", engine: "claude" }, { id: "dev-primary", engine: "codex" }, { id: "dev-primary", engine: "copilot" }, { id: "dev-primary", engine: "auggie" }, { id: "dev-primary", engine: "kiro" }, { id: "dev-primary", engine: "grok" }, { id: "dev-primary", engine: "antigravity" }, { id: "dev-primary", engine: "opencode" }, { id: "dev-primary", engine: "cursor" }],
     result: [
       { url: "https://claude.ai/oauth/authorize?code=true&client_id=test" },
       { url: "https://auth.example.com/codex/device", userCode: "TEST-CODE1" },
