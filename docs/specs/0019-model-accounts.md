@@ -62,11 +62,13 @@ An API key is sealed in `secrets.enc` (AES-256-GCM) under the account id, and th
 5. Claude sign-in runs Claude Code's login flow on the primary device (`account.signIn` / `account.signIn.code`) and records the account's signed-in status and email identity (`accounts.identity`, optional `identity` on the protocol account) from `claude auth status`.
 6. Completing sign-in (or Sign in again) refreshes that account's model list right away. Any model list that failed with `signed out` or `needs sign-in` is due again as soon as the account becomes signed in, without waiting for the 24-hour refresh window or a manual Retry.
 7. The composer model picker reads `model.list`. Healthy accounts make models available; a missing key surfaces as the list's `reason` or `error` (spec 0009).
-8. A fresh or changed model list also fills task models (spec 0043). A tier the person set by hand is left in place.
+8. A fresh or changed model list also fills task models (spec 0043). A tier the person set by hand is left in place while its chosen model remains available. A manifest model shown in `model.list` is backed by one or more IDs reported by that account.
 
 ### UI
 
 Settings → **Account** → Model accounts (DESIGN.md; renamed in spec 0018 phase 4). Account rows show provider, account id (masked label), health tone, bots that select that provider's models, Test, Remove, and Sign in again when the account kind allows it. Add account is a stacked form: provider, method (API key, ChatGPT subscription, or Claude subscription), optional base URL, write-only key field, Test, Save.
+
+The account default picker on the Models page uses `model.list` for connected accounts before the first bot exists.
 
 ### IPC
 

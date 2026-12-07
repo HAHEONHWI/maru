@@ -18,19 +18,25 @@ export type Loaded =
 
 export type MenuStatus = { tone: 'error' | 'notice'; text: string; onRetry?: () => void }
 
-export function modelListStatus(loaded: Loaded, onRetry: () => void): MenuStatus | null {
-  if (loaded.status === 'failed') {
-    return { tone: 'error', text: t('composer.modelsLoadFailed', { error: loaded.error }), onRetry }
-  }
-  if (loaded.status !== 'ready') return null
-  if (loaded.view.modelsError) {
+export function modelListStatus(loaded: Loaded, onRetry?: () => void): MenuStatus | null {
+  if (loaded.status === 'loading') return null
+  const retry = onRetry === undefined ? {} : { onRetry }
+  const error = loaded.status === 'failed' ? loaded.error : loaded.view.modelsError
+  if (error != null) {
+    const detail = errorText(error).trim()
+    const fallback = t('models.couldNotLoadModels')
     return {
       tone: 'error',
-      text: t('composer.modelsLoadFailed', { error: loaded.view.modelsError }),
-      onRetry,
+      text:
+        detail.length === 0 || detail === fallback
+          ? fallback
+          : t('composer.modelsLoadFailed', { error: detail }),
+      ...retry,
     }
   }
-  if (loaded.view.modelsNotice) return { tone: 'notice', text: loaded.view.modelsNotice, onRetry }
+  if (loaded.status === 'ready' && loaded.view.modelsNotice) {
+    return { tone: 'notice', text: loaded.view.modelsNotice, ...retry }
+  }
   return null
 }
 

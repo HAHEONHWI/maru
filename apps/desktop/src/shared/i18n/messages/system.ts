@@ -283,9 +283,9 @@ export const system = defineMessages(
       'When Maru Server restarts mid-task, the bot picks the work back up by itself.',
     'system.defaults.soul': 'SOUL changes',
     'system.defaults.soulDescription':
-      'How a change a bot makes to its own SOUL takes effect. Each change shows in its chat and can be reverted.',
+      'How a change a bot makes to its own SOUL takes effect. Every change is recorded in Bot info → SOUL and can be reverted.',
     'system.defaults.soulName': 'SOUL changes',
-    'system.defaults.soulAuto': 'Apply and show them',
+    'system.defaults.soulAuto': 'Apply automatically',
     'system.defaults.soulApprove': 'Ask me first',
     'system.defaults.handoff': 'Out-of-scope requests',
     'system.defaults.handoffDescription':
@@ -738,9 +738,9 @@ export const system = defineMessages(
       'Maru Server가 작업 중에 다시 시작되면 봇이 하던 일을 스스로 이어서 해요.',
     'system.defaults.soul': 'SOUL 변경',
     'system.defaults.soulDescription':
-      '봇이 자기 SOUL을 고칠 때 적용하는 방식이에요. 변경은 모두 채팅에 표시되고 되돌릴 수 있어요.',
+      '봇이 자기 SOUL을 고칠 때 적용하는 방식이에요. 변경은 모두 봇 정보 → SOUL에 기록되고 되돌릴 수 있어요.',
     'system.defaults.soulName': 'SOUL 변경',
-    'system.defaults.soulAuto': '바로 적용하고 알려 주기',
+    'system.defaults.soulAuto': '자동으로 적용',
     'system.defaults.soulApprove': '먼저 물어보기',
     'system.defaults.handoff': '범위 밖 요청',
     'system.defaults.handoffDescription':

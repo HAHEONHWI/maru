@@ -461,7 +461,7 @@ export async function launchWorker(host: WorkerHost, id: string, place: WorkerPl
   const problem = local.problem ?? agentProblem(host.db, device, worker.engine);
   const opened = openSource(device, host.dataDir, host.runEnv);
   const known = engineOf(worker.engine);
-  const model = resolveWorkerModel(host.db, worker.model);
+  const model = resolveWorkerModel(host.db, worker.model, worker.account);
   const args = [
     ...(known === null ? [] : [...fullAccessArgs(known), ...modelArgs(known, model)]),
     ...(resume === undefined ? [] : ["--resume", resume]),

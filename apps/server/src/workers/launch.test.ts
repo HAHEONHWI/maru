@@ -11,6 +11,7 @@ import { run } from "../cli/run.js";
 import { DaemonError } from "../daemon/errors.js";
 import { applyReport, refreshSshCapacity, type CapacityProbe } from "../devices/capacity.js";
 import { MethodError } from "../protocol/errors.js";
+import { updateSettings } from "../settings/settings.js";
 import {
   ENGINE_MEMORY_FLOOR,
   WORKER_RUN_ENGINES,
@@ -161,6 +162,29 @@ describe("launchWorker and checkWorker", () => {
     const gone = await until(() => checkWorker(world.services, "wrk-1"), (worker) => worker?.capabilities.length === 1, "the window to go");
     expect(gone).toMatchObject({ status: "done", capabilities: ["rerun"], tmux, bot: "bot-1" });
     expect(await checkWorker(world.services, "wrk-1", true)).toEqual(gone);
+  }, 60_000);
+
+  it("passes the reported Claude model to a Worker using a saved task model", async () => {
+    const world = await bootTmuxWorld();
+    const { db } = world.services;
+    db.prepare("INSERT INTO accounts (id, provider, kind, label, status, model_list_state) VALUES ('acct-claude', 'claude', 'agent', 'Claude', 'signed-in', 'fresh')").run();
+    db.prepare(
+      `INSERT INTO models (account_id, model_id, name, effort_levels, context_size, fetched_at)
+       VALUES ('acct-claude', 'sonnet', 'sonnet', '[]', NULL, ?)`,
+    ).run(PAIRED_AT);
+    updateSettings(db, {
+      key: "model", task: { tier: "default", model: { account: "acct-claude", model: "claude-sonnet-5-5" } },
+    }, PAIRED_AT);
+    const bin = (world.runEnv.PATH ?? "").split(delimiter)[0] ?? "";
+    const argsLog = join(world.work, "model-args.log");
+    const script = AGENT_SCRIPT.replace('prompt=""', String.raw`case " $* " in *" --model "*) printf '%s\n' "$@" > model-args.log ;; esac
+prompt=""`);
+    writeFileSync(join(bin, "claude"), script, { mode: 0o755 });
+    await record(world, "wrk-model", "claude", "default");
+    const launched = await launchWorker(world.services, "wrk-model", { device: world.primary, folder: world.work });
+    expect(launched.status).toBe("running");
+    await until(() => existsSync(argsLog), Boolean, "the fake CLI arguments");
+    expect(readFileSync(argsLog, "utf8")).toContain("--model\nsonnet\n");
   }, 60_000);
 
   it("ends a Worker by the agent's exit code and never reopens a failed one", async () => {
@@ -749,7 +773,7 @@ printf '\\033[2J\\033[Hready\\n'
 while IFS= read -r line; do :; done
 `;
 
-async function record(world: TmuxWorld, id: string, engine: string): Promise<Worker> {
+async function record(world: TmuxWorld, id: string, engine: string, model?: string): Promise<Worker> {
   return callMethod(world.daemon.socketPath, "worker.start", {
     id,
     title: "Hello",
@@ -758,6 +782,7 @@ async function record(world: TmuxWorld, id: string, engine: string): Promise<Wor
     bot: "bot-1",
     engine,
     status: "queued",
+    ...(model === undefined ? {} : { model }),
   });
 }
 

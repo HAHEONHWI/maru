@@ -8,7 +8,7 @@ import { AssistantContext } from './context'
 import { NOTIFICATION_DEFAULTS } from '../../shared/notifications'
 import { BOT_ORDER_KEY, loadBotOrder, resetBotOrderCache } from './botOrder'
 import { resetBotTeamsCache, seedBotTeams } from './teams'
-import { loadHiddenBots, resetHiddenBotsCache } from './hiddenBots'
+import { hideBot, loadHiddenBots, resetHiddenBotsCache } from './hiddenBots'
 import { notificationSettingsStore } from './notificationPrefs'
 import { SIDEBAR_WIDTH } from './panelWidths'
 import {
@@ -110,6 +110,7 @@ async function renderSidebar(
     collapsed?: boolean
     onCollapseToRail?: () => void
     onNewBot?: () => void
+    onOpenQuickChat?: (agentId: string) => void
     onWidthChange?: (width: number) => void
     index?: AssistantIndex
   } = {},
@@ -119,6 +120,7 @@ async function renderSidebar(
     collapsed = false,
     onCollapseToRail = () => {},
     onNewBot = () => {},
+    onOpenQuickChat,
     onWidthChange = () => {},
   } = options
   const api = stubApi(options.index)
@@ -142,6 +144,7 @@ async function renderSidebar(
         <Sidebar
           collapsed={isCollapsed}
           onOpenSettings={() => {}}
+          onOpenQuickChat={onOpenQuickChat}
           onNewBot={onNewBot}
           width={width}
           widthMin={SIDEBAR_WIDTH.min}
@@ -326,15 +329,79 @@ describe('Sidebar roster', () => {
     expect(within(bots).getByRole('button', { name: /Research/ })).toBeTruthy()
   })
 
-  it('renames a bot from the context menu with the name field focused', async () => {
+  it('edits a bot from the context menu with the name field focused', async () => {
     await renderSidebar()
     fireEvent.contextMenu(screen.getByRole('button', { name: /Research/ }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename bot' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit bot' }))
     const dialog = await screen.findByRole('dialog')
     const input = within(dialog).getByDisplayValue('Research')
     await vi.waitFor(() => expect(document.activeElement).toBe(input))
     fireEvent.keyDown(input, { key: 'Escape' })
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('orders bot menu items cleanly without Open or Move up/down across expanded and rail layouts', async () => {
+    pinBot('chief')
+    hideBot('writing')
+    const { setCollapsed } = await renderSidebar({ onOpenQuickChat: () => {} })
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Research/ }))
+    const menu = await screen.findByRole('menu')
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Pin',
+      'Quick chat',
+      'Hide bot',
+      'Mute notifications',
+      'Bot info',
+      'Edit bot',
+      'Delete bot',
+    ])
+    const separator = within(menu).getByRole('separator')
+    expect(separator.nextElementSibling?.textContent).toBe('Delete bot')
+    expect(within(menu).queryByRole('menuitem', { name: 'Open' })).toBeNull()
+    expect(within(menu).queryByRole('menuitem', { name: 'Move up' })).toBeNull()
+    expect(within(menu).queryByRole('menuitem', { name: 'Move down' })).toBeNull()
+    expect(within(menu).queryByRole('menuitem', { name: 'Rename bot' })).toBeNull()
+    fireEvent.keyDown(menu, { key: 'Escape' })
+
+    fireEvent.click(screen.getByRole('button', { name: /Hidden bots 1/ }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
+    const hiddenMenu = await screen.findByRole('menu')
+    expect(
+      within(hiddenMenu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Pin',
+      'Quick chat',
+      'Show in roster',
+      'Mute notifications',
+      'Bot info',
+      'Edit bot',
+      'Delete bot',
+    ])
+    fireEvent.keyDown(hiddenMenu, { key: 'Escape' })
+
+    setCollapsed(true)
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Chief/ }))
+    const railMenu = await screen.findByRole('menu')
+    expect(
+      within(railMenu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Unpin',
+      'Quick chat',
+      'Hide bot',
+      'Mute notifications',
+      'Bot info',
+      'Edit bot',
+      'Delete bot',
+    ])
   })
 
   it('marks Delete bot with the danger tone', async () => {
@@ -824,16 +891,75 @@ describe('Sidebar roster', () => {
     expect(await screen.findByRole('dialog', { name: 'New team' })).toBeTruthy()
   })
 
-  it('hides bots under a collapsible Hidden bots row', async () => {
-    await renderSidebar({ width: 272 })
+  it('hides bots under a standard collapsible Hidden bots section placed last and not draggable', async () => {
+    seedBotTeams([
+      {
+        id: 'desk',
+        name: 'Desk',
+        coordinatorId: 'chief',
+        memberIds: ['chief', 'research'],
+        sessionKey: 'agent:chief:group-desk',
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ])
+    const { setCollapsed } = await renderSidebar({ width: 272 })
     fireEvent.contextMenu(screen.getByRole('button', { name: /Writing/ }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide bot' }))
     expect(loadHiddenBots()).toEqual(['writing'])
-    const toggle = screen.getByRole('button', { name: /Hidden bots 1/ })
+
+    const hiddenGroup = screen.getByRole('group', { name: 'Hidden bots' })
+    expect(hiddenGroup.className).toContain('sidebar-category')
+    const header = hiddenGroup.querySelector('.sidebar-section-header')
+    expect(header).not.toBeNull()
+    expect(header?.getAttribute('draggable')).toBeNull()
+
+    const toggle = within(hiddenGroup).getByRole('button', { name: /Hidden bots 1/ })
+    expect(toggle.className).toContain('sidebar-section-toggle')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('button', { name: /Writing/ })).toBeNull()
+
+    const sectionOrder = () =>
+      Array.from(
+        screen
+          .getByRole('navigation', { name: 'Bots' })
+          .querySelectorAll('.sidebar-section-toggle'),
+        (button) => button.textContent,
+      )
+    expect(sectionOrder()).toEqual(['Bots', 'Teams', 'Hidden bots 1'])
+
+    const createdToggle = screen.getByRole('button', { name: 'Bots' })
+    const groupsToggle = screen.getByRole('button', { name: 'Teams' })
+    const createdCategory = createdToggle.closest('.sidebar-category')
+    const groupsHeader = groupsToggle.closest('.sidebar-section-header')
+    if (!createdCategory || !groupsHeader) throw new Error('Sidebar categories are missing')
+
+    fireEvent.dragStart(groupsHeader)
+    fireEvent.dragOver(hiddenGroup)
+    expect(hiddenGroup.getAttribute('data-drop-target')).toBeNull()
+    fireEvent.drop(hiddenGroup)
+    expect(sectionOrder()).toEqual(['Bots', 'Teams', 'Hidden bots 1'])
+
+    fireEvent.dragOver(createdCategory)
+    fireEvent.drop(createdCategory)
+    expect(sectionOrder()).toEqual(['Teams', 'Bots', 'Hidden bots 1'])
+
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: /Writing/ })).toBeTruthy()
+
+    setCollapsed(true)
+    const railLists = Array.from(
+      screen.getByRole('navigation', { name: 'Bots' }).querySelectorAll('ul.bot-rail-stack'),
+      (list) => list.getAttribute('aria-label'),
+    )
+    expect(railLists).toEqual(['Bots', 'Teams', 'Hidden bots'])
+    expect(screen.getByRole('button', { name: /Writing/ })).toBeTruthy()
+
+    setCollapsed(false)
+    expect(
+      screen.getByRole('button', { name: /Hidden bots 1/ }).getAttribute('aria-expanded'),
+    ).toBe('true')
     expect(screen.getByRole('button', { name: /Writing/ })).toBeTruthy()
   })
 

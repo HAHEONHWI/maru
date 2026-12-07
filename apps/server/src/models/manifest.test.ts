@@ -97,6 +97,7 @@ describe("resolveAccountModels", () => {
     expect(resolved).toEqual([
       {
         id: "claude-opus-5-5",
+        sourceIds: ["opus", "claude-opus-5-5-20260301"],
         label: "Opus",
         efforts: ["low", "high"],
         contextWindow: null,

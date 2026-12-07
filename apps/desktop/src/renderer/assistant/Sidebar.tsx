@@ -1,7 +1,6 @@
 import * as Collapsible from '@radix-ui/react-collapsible'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import {
-  Fragment,
   useEffect,
   useMemo,
   useRef,
@@ -149,10 +148,6 @@ type BotDropTarget = DragPayload & { position: BotDropPosition }
 type BotReorderProps = {
   dragging: boolean
   dropPosition?: BotDropPosition
-  canMoveUp: boolean
-  canMoveDown: boolean
-  onMoveUp(): void
-  onMoveDown(): void
   onDragStart(event: DragEvent<HTMLButtonElement>): void
   onDragOver(event: DragEvent<HTMLButtonElement>): void
   onDragLeave(event: DragEvent<HTMLButtonElement>): void
@@ -321,9 +316,6 @@ function GroupRow({
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
-            <DropdownMenu.Item className="menu-item" onSelect={onSelect}>
-              {t('common.open')}
-            </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
               {t('sidebar.renameTeam')}
             </DropdownMenu.Item>
@@ -349,15 +341,10 @@ function BotMenu({
   pinned,
   hidden,
   serverConnected,
-  onSelect,
   onQuickChat,
   onEdit,
   onInfo,
   onDelete,
-  canMoveUp,
-  canMoveDown,
-  onMoveUp,
-  onMoveDown,
   className,
   children,
 }: {
@@ -365,15 +352,10 @@ function BotMenu({
   pinned: boolean
   hidden: boolean
   serverConnected: boolean
-  onSelect(): void
   onQuickChat?(): void
   onEdit(): void
   onInfo(): void
   onDelete(): void
-  canMoveUp?: boolean
-  canMoveDown?: boolean
-  onMoveUp?(): void
-  onMoveDown?(): void
   className?: string
   children: ReactNode
 }) {
@@ -412,14 +394,6 @@ function BotMenu({
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal container={container}>
           <DropdownMenu.Content className="menu" side="bottom" align="start" sideOffset={4}>
-            <DropdownMenu.Item className="menu-item" onSelect={onSelect}>
-              {t('common.open')}
-            </DropdownMenu.Item>
-            {onQuickChat && (
-              <DropdownMenu.Item className="menu-item" onSelect={onQuickChat}>
-                {t('chat.quick.title')}
-              </DropdownMenu.Item>
-            )}
             <DropdownMenu.Item
               className="menu-item"
               onSelect={() => {
@@ -433,19 +407,10 @@ function BotMenu({
             >
               {pinned ? t('sidebar.unpin') : t('sidebar.pin')}
             </DropdownMenu.Item>
-            {onMoveUp && onMoveDown && (
-              <>
-                <DropdownMenu.Item className="menu-item" disabled={!canMoveUp} onSelect={onMoveUp}>
-                  {t('sidebar.moveUp')}
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className="menu-item"
-                  disabled={!canMoveDown}
-                  onSelect={onMoveDown}
-                >
-                  {t('sidebar.moveDown')}
-                </DropdownMenu.Item>
-              </>
+            {onQuickChat && (
+              <DropdownMenu.Item className="menu-item" onSelect={onQuickChat}>
+                {t('chat.quick.title')}
+              </DropdownMenu.Item>
             )}
             <DropdownMenu.Item
               className="menu-item"
@@ -470,7 +435,7 @@ function BotMenu({
               {t('sidebar.botInfo')}
             </DropdownMenu.Item>
             <DropdownMenu.Item className="menu-item" onSelect={onEdit}>
-              {t('sidebar.renameBot')}
+              {t('sidebar.editBot')}
             </DropdownMenu.Item>
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item
@@ -535,11 +500,6 @@ function PinnedRow({
       className={rail ? undefined : 'pinned-bot-item'}
       hidden={false}
       serverConnected={serverConnected}
-      canMoveUp={reorder.canMoveUp}
-      canMoveDown={reorder.canMoveDown}
-      onMoveUp={reorder.onMoveUp}
-      onMoveDown={reorder.onMoveDown}
-      onSelect={onSelect}
       onQuickChat={onQuickChat}
       onEdit={onEdit}
       onInfo={onInfo}
@@ -637,11 +597,6 @@ function UnpinnedRow({
       pinned={false}
       hidden={hidden}
       serverConnected={serverConnected}
-      canMoveUp={reorder?.canMoveUp}
-      canMoveDown={reorder?.canMoveDown}
-      onMoveUp={reorder?.onMoveUp}
-      onMoveDown={reorder?.onMoveDown}
-      onSelect={onSelect}
       onQuickChat={onQuickChat}
       onEdit={onEdit}
       onInfo={onInfo}
@@ -680,74 +635,6 @@ function UnpinnedRow({
               {line && <span className="bot-row-preview">{line}</span>}
             </span>
           )}
-        </button>
-      </Hint>
-    </BotMenu>
-  )
-}
-
-function HiddenRow({
-  agent,
-  selected,
-  layout,
-  preview,
-  serverConnected,
-  subtitle,
-  onSelect,
-  onQuickChat,
-  onEdit,
-  onInfo,
-  onDelete,
-}: {
-  agent: Agent
-  selected: boolean
-  layout: RosterLayout
-  preview: string
-  serverConnected: boolean
-  subtitle: string | null
-  onSelect(): void
-  onQuickChat?(): void
-  onEdit(): void
-  onInfo(): void
-  onDelete(): void
-}) {
-  useT()
-  const appearance = useResolvedAppearance(agent.id, agent.name)
-  const badgeCount = useUnreadBadgeCount(agent.id, agent.unread)
-  const working = useBotWorking(agent.id)
-  const action = botPresence(agent, working)
-  const line = subtitle ?? truncatePreview(preview, layout)
-  const hover = action ?? (line || agent.title || appearance.displayName)
-
-  return (
-    <BotMenu
-      agent={agent}
-      pinned={false}
-      hidden
-      serverConnected={serverConnected}
-      onSelect={onSelect}
-      onQuickChat={onQuickChat}
-      onEdit={onEdit}
-      onInfo={onInfo}
-      onDelete={onDelete}
-    >
-      <Hint label={hover} side="right">
-        <button
-          type="button"
-          className="bot-row"
-          aria-pressed={selected}
-          aria-label={botLabel(appearance.displayName, agent, working)}
-          onClick={onSelect}
-        >
-          <span className="bot-row-avatar">
-            <AgentAvatar id={agent.id} name={agent.name} size="md" variant="character" />
-            <BotComputerMark agent={agent} />
-            <CountBadge count={badgeCount} />
-          </span>
-          <span className="bot-row-text">
-            <span className="bot-row-name">{appearance.displayName}</span>
-            {line && <span className="bot-row-preview">{line}</span>}
-          </span>
         </button>
       </Hint>
     </BotMenu>
@@ -1056,25 +943,12 @@ export function Sidebar({
     return true
   }
 
-  const reorderPropsFor = (
-    section: BotSection,
-    agentId: string,
-    index: number,
-    total: number,
-  ): BotReorderProps => ({
+  const reorderPropsFor = (section: BotSection, agentId: string): BotReorderProps => ({
     dragging: dragging?.section === section && dragging.agentId === agentId,
     dropPosition:
       dropTarget?.section === section && dropTarget.agentId === agentId
         ? dropTarget.position
         : undefined,
-    canMoveUp: index > 0,
-    canMoveDown: index < total - 1,
-    onMoveUp: () => {
-      moveSectionBy(section, agentId, -1)
-    },
-    onMoveDown: () => {
-      moveSectionBy(section, agentId, 1)
-    },
     onDragStart: (event) => {
       const payload: DragPayload = { section, agentId }
       dragRef.current = payload
@@ -1143,7 +1017,7 @@ export function Sidebar({
       className={layout === 'rail' ? 'bot-rail-stack' : 'bot-list'}
       aria-label={t('sidebar.bots')}
     >
-      {unpinned.map((agent, index) => (
+      {unpinned.map((agent) => (
         <li key={agent.id}>
           <UnpinnedRow
             agent={agent}
@@ -1152,7 +1026,7 @@ export function Sidebar({
             preview={mainPreview(sessions, agent.id)}
             serverConnected={serverConnected}
             subtitle={jobSubtitles.get(agent.id) ?? null}
-            reorder={reorderPropsFor('unpinned', agent.id, index, unpinned.length)}
+            reorder={reorderPropsFor('unpinned', agent.id)}
             onSelect={() => selectAgent(agent.id)}
             onQuickChat={onOpenQuickChat ? () => onOpenQuickChat(agent.id) : undefined}
             onEdit={() => setEditing(agent)}
@@ -1194,30 +1068,35 @@ export function Sidebar({
     </Collapsible.Root>
   )
   const hiddenSection = hidden.length > 0 && (
-    <div
+    <Collapsible.Root
       key="hidden"
-      className="hidden-bots"
-      role="group"
-      aria-label={t('sidebar.hiddenBotsLabel')}
+      className={rail ? undefined : 'hidden-bots sidebar-category'}
+      role={rail ? undefined : 'group'}
+      aria-label={rail ? undefined : t('sidebar.hiddenBotsLabel')}
+      open={rail || hiddenOpen}
+      onOpenChange={setHiddenOpen}
     >
-      <button
-        type="button"
-        className="hidden-bots-toggle"
-        aria-expanded={hiddenOpen}
-        onClick={() => setHiddenOpen((open) => !open)}
-      >
-        <Icon name={hiddenOpen ? 'chevronDown' : 'chevronRight'} size={14} />
-        <span>{t('sidebar.hiddenBots', { count: hidden.length })}</span>
-      </button>
-      {hiddenOpen && (
-        <ul className="bot-list" aria-label={t('sidebar.hiddenBotsList')}>
+      {!rail && (
+        <div className="sidebar-section-header">
+          <Collapsible.Trigger className="sidebar-section-toggle">
+            {t('sidebar.hiddenBots', { count: hidden.length })}
+            <Icon name="chevronRight" size={12} />
+          </Collapsible.Trigger>
+        </div>
+      )}
+      <Collapsible.Content asChild>
+        <ul
+          className={rail ? 'bot-rail-stack' : 'bot-list'}
+          aria-label={rail ? t('sidebar.hiddenBotsLabel') : t('sidebar.hiddenBotsList')}
+        >
           {hidden.map((agent) => (
             <li key={agent.id}>
-              <HiddenRow
+              <UnpinnedRow
                 agent={agent}
                 selected={view?.kind === 'agent' && view.agentId === agent.id}
                 layout={layout}
                 preview={mainPreview(sessions, agent.id)}
+                hidden
                 serverConnected={serverConnected}
                 subtitle={jobSubtitles.get(agent.id) ?? null}
                 onSelect={() => selectAgent(agent.id)}
@@ -1229,35 +1108,8 @@ export function Sidebar({
             </li>
           ))}
         </ul>
-      )}
-    </div>
-  )
-  const hiddenRailSection = rail && hidden.length > 0 && (
-    <Fragment key="hidden-rail">
-      {(pinned.length > 0 || unpinned.length > 0) && (
-        <div className="bot-rail-divider" role="separator" />
-      )}
-      <ul className="bot-rail-stack" aria-label={t('sidebar.hiddenBotsLabel')}>
-        {hidden.map((agent) => (
-          <li key={agent.id}>
-            <UnpinnedRow
-              agent={agent}
-              selected={view?.kind === 'agent' && view.agentId === agent.id}
-              layout={layout}
-              preview={mainPreview(sessions, agent.id)}
-              hidden
-              serverConnected={serverConnected}
-              subtitle={jobSubtitles.get(agent.id) ?? null}
-              onSelect={() => selectAgent(agent.id)}
-              onQuickChat={onOpenQuickChat ? () => onOpenQuickChat(agent.id) : undefined}
-              onEdit={() => setEditing(agent)}
-              onInfo={() => onOpenBotInfo?.(agent.id)}
-              onDelete={() => setDeleting(agent)}
-            />
-          </li>
-        ))}
-      </ul>
-    </Fragment>
+      </Collapsible.Content>
+    </Collapsible.Root>
   )
   const groupsSection = (!rail || groups.length > 0) && (
     <Collapsible.Root
@@ -1342,7 +1194,7 @@ export function Sidebar({
             role="group"
             aria-label={t('sidebar.pinnedBots')}
           >
-            {pinned.map((agent, index) => (
+            {pinned.map((agent) => (
               <PinnedRow
                 key={agent.id}
                 agent={agent}
@@ -1350,7 +1202,7 @@ export function Sidebar({
                 layout={layout}
                 serverConnected={serverConnected}
                 subtitle={jobSubtitles.get(agent.id) ?? null}
-                reorder={reorderPropsFor('pinned', agent.id, index, pinned.length)}
+                reorder={reorderPropsFor('pinned', agent.id)}
                 onSelect={() => selectAgent(agent.id)}
                 onQuickChat={onOpenQuickChat ? () => onOpenQuickChat(agent.id) : undefined}
                 onEdit={() => setEditing(agent)}
@@ -1367,16 +1219,19 @@ export function Sidebar({
                 <div key="after-pins" className="bot-rail-divider" role="separator" />
               ),
               createdSection,
-              hiddenRailSection,
-              groups.length > 0 &&
-                (pinned.length > 0 || unpinned.length > 0 || hidden.length > 0) && (
-                  <div key="before-groups" className="bot-rail-divider" role="separator" />
-                ),
+              groups.length > 0 && (pinned.length > 0 || unpinned.length > 0) && (
+                <div key="before-groups" className="bot-rail-divider" role="separator" />
+              ),
               groupsSection,
+              hidden.length > 0 &&
+                (pinned.length > 0 || unpinned.length > 0 || groups.length > 0) && (
+                  <div key="before-hidden" className="bot-rail-divider" role="separator" />
+                ),
+              hiddenSection,
             ]
           : firstSection === 'groups'
-            ? [groupsSection, hiddenSection, createdSection]
-            : [createdSection, hiddenSection, groupsSection]}
+            ? [groupsSection, createdSection, hiddenSection]
+            : [createdSection, groupsSection, hiddenSection]}
       </nav>
 
       <div className="sidebar-bottom">

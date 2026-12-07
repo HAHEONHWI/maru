@@ -34,6 +34,7 @@ export type AccountModel = {
 
 export type ResolvedModel = {
   readonly id: string;
+  readonly sourceIds: readonly string[];
   readonly label: string | null;
   readonly efforts: readonly string[];
   readonly contextWindow: number | null;
@@ -130,6 +131,7 @@ export function resolveAccountModels(
       orderOf.set(id, orderOf.size);
       groups.set(id, group);
     }
+    group.sourceIds.push(model.id);
     mergeModel(group, model, normalizeKey(model.id) === id);
   }
   const lines = knownLines(manifest, catalog, [...groups.keys()]);
@@ -139,6 +141,7 @@ export function resolveAccountModels(
     const releasedAt = group.entry?.model.releasedAt;
     resolved.push({
       id: group.id,
+      sourceIds: group.sourceIds,
       label: group.label,
       efforts: group.efforts,
       contextWindow: group.contextWindow,
@@ -240,6 +243,7 @@ export function displayName(id: string): string {
 
 type Group = {
   id: string;
+  sourceIds: string[];
   label: string | null;
   labelFromCanonical: boolean;
   efforts: string[];
@@ -255,6 +259,7 @@ type LineVersion = {
 function emptyGroup(id: string, entry: IndexedModel | null): Group {
   return {
     id,
+    sourceIds: [],
     label: null,
     labelFromCanonical: false,
     efforts: [],

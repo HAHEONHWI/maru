@@ -79,15 +79,16 @@ describe("SOUL file", () => {
 });
 
 describe("maru soul set", () => {
-  it("applies a correction in a turn the person started, writes the file, and shows a row", async () => {
+  it("applies a correction in a turn the person started, writes the file, and leaves no chat row", async () => {
     const { host, botId, conversationId } = seed();
     const caller = turn(host.db, botId, conversationId, "user");
     const change = await updateSoul(host, caller, { section: "how-i-work", text: "- Short reports.", key: "k1" });
     expect(change).toMatchObject({ section: "how-i-work", before: "", after: "- Short reports.", source: "bot", status: "applied" });
     expect(readFileSync(soulFile(host.dataDir, botId), "utf8")).toContain("## How I work\n- Short reports.\n");
     expect(readSoul(host, botId).sections["how-i-work"]).toBe("- Short reports.");
+    expect(soulHistory(host, botId, undefined)[0]).toMatchObject({ id: change.id, section: "how-i-work", status: "applied" });
     const rows = readConversationPage(host.db, { conversation: conversationId }).messages.filter((row) => row.kind === "event");
-    expect(rows.at(-1)).toMatchObject({ type: "soul-change", text: "Updated SOUL: How I work", soul: { bot: botId, change: change.id, status: "applied" } });
+    expect(rows).toEqual([]);
     const again = await updateSoul(host, caller, { section: "how-i-work", text: "- Short reports.", key: "k1" });
     expect(again.id).toBe(change.id);
   });
@@ -137,6 +138,7 @@ describe("history and revert", () => {
     expect(reverted).toMatchObject({ source: "revert", before: "Reviews code.", after: "", status: "applied" });
     expect(readSoul(host, botId).sections.role).toBe("");
     expect(soulHistory(host, botId, undefined).find((row) => row.id === first.id)?.status).toBe("reverted");
+    expect(readConversationPage(host.db, { conversation: conversationId }).messages.filter((row) => row.kind === "event")).toEqual([]);
 
     const second = await updateSoul(host, caller, { section: "role", text: "Reviews code.", key: "k3" });
     await updateSoul(host, caller, { section: "role", text: "Reviews and merges code.", key: "k4" });
@@ -170,14 +172,24 @@ describe("soul.apply = approve", () => {
     const pending = await updateSoul(host, caller, { section: "role", text: "Reviews code.", key: "k1" });
     expect(pending.status).toBe("pending");
     expect(readSoul(host, botId).sections.role).toBe("");
+    const afterPending = readConversationPage(host.db, { conversation: conversationId }).messages.filter((row) => row.kind === "event");
+    expect(afterPending).toHaveLength(1);
+    expect(afterPending[0]).toMatchObject({
+      type: "soul-change",
+      text: "SOUL change waits for approval: Role",
+      soul: { bot: botId, change: pending.id, section: "role", status: "pending" },
+    });
     const approved = await resolveSoul(host, person, { id: botId, change: pending.id, decision: "approve", key: "k2" });
     expect(approved.status).toBe("applied");
     expect(readSoul(host, botId).sections.role).toBe("Reviews code.");
+    expect(readConversationPage(host.db, { conversation: conversationId }).messages.filter((row) => row.kind === "event")).toHaveLength(1);
 
     const denied = await updateSoul(host, caller, { section: "role", text: "Something else.", key: "k3" });
+    expect(readConversationPage(host.db, { conversation: conversationId }).messages.filter((row) => row.kind === "event")).toHaveLength(2);
     const rejected = await resolveSoul(host, person, { id: botId, change: denied.id, decision: "deny", key: "k4" });
     expect(rejected.status).toBe("rejected");
     expect(readSoul(host, botId).sections.role).toBe("Reviews code.");
+    expect(readConversationPage(host.db, { conversation: conversationId }).messages.filter((row) => row.kind === "event")).toHaveLength(2);
   });
 });
 

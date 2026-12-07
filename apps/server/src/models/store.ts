@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { modelList, parse, timestamp, type ModelInfo, type ModelList } from "@chaeyn/maru-protocol";
+import { modelList, parse, timestamp, type ChainEntry, type ModelInfo, type ModelList } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, json, text, textOrNull, type Row } from "../db/rows.js";
 import type { ModelListState } from "../db/schema.js";
@@ -157,26 +157,7 @@ function present(db: DatabaseSync, header: ListHeader, models: readonly StoredMo
   const fetchedAt = latestOf(models);
   const builtIn =
     header.builtIn || (wireForProvider(header.provider) === undefined && shippedModels(header.provider) !== null && models.length > 0);
-  const resolved = resolveAccountModels(
-    header.provider,
-    models.map((model) => ({
-      id: model.id,
-      label: model.label,
-      efforts: model.efforts,
-      contextWindow: model.contextWindow,
-    })),
-    currentManifest(),
-    now,
-  );
-  const info = resolved.map((model) => ({
-    ...decorateModel({
-      ...model,
-      efforts: model.efforts.length > 0 ? model.efforts : manifestEfforts(model.id),
-    }),
-    name: model.name,
-    status: model.status,
-    isNew: model.isNew,
-  }));
+  const info = modelChoices(header.provider, models, now).map(({ model }) => model);
   const base = { account: header.id, models: info, builtIn, fetchedAt };
   let value: ModelList;
   if (header.state === "refreshing") {
@@ -193,6 +174,41 @@ function present(db: DatabaseSync, header: ListHeader, models: readonly StoredMo
   const parsed = parse(modelList, value);
   if (!parsed.ok) throw new Error(`stored model list for ${header.id} is not valid`);
   return parsed.value;
+}
+
+type ModelChoice = {
+  readonly model: ModelInfo;
+  readonly sourceIds: readonly string[];
+};
+
+function modelChoices(provider: string, models: readonly StoredModel[], now: Date): ModelChoice[] {
+  return resolveAccountModels(provider, models, currentManifest(), now).map((resolved) => ({
+    model: {
+      ...decorateModel({
+        ...resolved,
+        efforts: resolved.efforts.length > 0 ? resolved.efforts : manifestEfforts(resolved.id),
+      }),
+      name: resolved.name,
+      status: resolved.status,
+      isNew: resolved.isNew,
+    },
+    sourceIds: resolved.sourceIds,
+  }));
+}
+
+export function readModelChoices(db: DatabaseSync, account: string): ModelChoice[] | null {
+  const header = readHeader(db, account);
+  return header === undefined ? null : modelChoices(header.provider, readModels(db, account), new Date());
+}
+
+export function findModelChoice(choices: readonly ModelChoice[], id: string): ModelChoice | undefined {
+  return choices.find((choice) => choice.model.id === id || choice.sourceIds.includes(id));
+}
+
+export function modelForExecution(db: DatabaseSync, entry: ChainEntry): string {
+  const choice = findModelChoice(readModelChoices(db, entry.account) ?? [], entry.model);
+  if (choice === undefined || choice.sourceIds.includes(entry.model)) return entry.model;
+  return choice.sourceIds[0] ?? entry.model;
 }
 
 function staleReason(fetchedAt: string | null, stored: string | null, now: Date): string {

@@ -235,6 +235,7 @@ export function createServerControls(deps: ServerControlsDeps): ServerControls {
 
   return {
     controls(target) {
+      if (target.agentId === null) return view(BLANK_BOT, null, target.refresh === true)
       const bot = botOf(target.agentId)
       const conversation = conversationOf(target.sessionKey ?? mainSessionKey(bot.id))
       return view(bot, conversation, target.refresh === true)
