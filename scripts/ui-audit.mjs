@@ -2947,6 +2947,7 @@ export async function enterState(action, arg, mac) {
         visibleSince ??= performance.now();
         return performance.now() - visibleSince >= 200;
       }, "account models without bots");
+      return true;
     } else if (arg === "chat") {
       await wait(
         () => document.querySelector(".chat-model-settings"),
