@@ -62,6 +62,7 @@ import {
   type Schedule,
   type SecretCard,
   type Settings,
+  type VoiceApiState,
   type VoiceEngineState,
   type Turn,
   type WebSearchProvider,
@@ -398,6 +399,8 @@ export class FakeMaruServer {
   readonly #ttsSessions = new Map<string, { audio: Buffer; rate: number }[]>()
   #ttsOpened = 0
   gpuServer: string | null = null
+  voiceApi: VoiceApiState = { configured: false, enabled: false }
+  voiceApiKey: string | null = null
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -1999,7 +2002,12 @@ export class FakeMaruServer {
   }
 
   #voiceStatus(): Result<'voice.status'> {
-    return { stt: this.voiceEngines, tts: this.ttsEngines, gpuServer: this.gpuServer }
+    return {
+      stt: this.voiceEngines,
+      tts: this.ttsEngines,
+      gpuServer: this.gpuServer,
+      api: this.voiceApi,
+    }
   }
 
   #call(request: RequestFrame): object {
@@ -2314,6 +2322,27 @@ export class FakeMaruServer {
       case 'voice.gpu.set':
         this.gpuServer = request.params.url
         return { ok: true, result: this.#voiceStatus() }
+      case 'voice.api.set': {
+        const { apiKey, enabled } = request.params
+        if (apiKey === null) {
+          if (enabled === true) return fail('invalid_params', 'save a Soniox API key first')
+          this.voiceApiKey = null
+          this.voiceApi = { configured: false, enabled: false }
+        } else if (apiKey !== undefined) {
+          this.voiceApiKey = apiKey
+          this.voiceApi = {
+            configured: true,
+            enabled: enabled ?? this.voiceApi.enabled,
+            ...(apiKey.length >= 12 ? { last4: apiKey.slice(-4) } : {}),
+          }
+        } else if (enabled !== undefined) {
+          if (enabled && !this.voiceApi.configured) {
+            return fail('invalid_params', 'save a Soniox API key first')
+          }
+          this.voiceApi = { ...this.voiceApi, enabled }
+        }
+        return { ok: true, result: this.#voiceStatus() }
+      }
       case 'account.add': {
         const params = request.params
         let created: Account

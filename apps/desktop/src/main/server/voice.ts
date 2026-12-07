@@ -3,7 +3,9 @@ import type { VoiceApi, VoiceResult } from '../../shared/voice'
 import { MaruServerCallError } from './client'
 import type { ServerSettingsSource } from './settings'
 
-export type VoiceSource = Pick<ServerSettingsSource, 'isConnected' | 'call'>
+export type VoiceSource = Pick<ServerSettingsSource, 'isConnected' | 'call'> & {
+  readonly onEvent?: ServerSettingsSource['onEvent']
+}
 
 const OFFLINE = { ok: false, code: 'offline', error: 'Maru Server is not connected.' } as const
 
@@ -71,5 +73,12 @@ export function createVoiceService(
         return null
       }),
     setGpu: (url) => run(() => source.call('voice.gpu.set', { url })),
+    setApi: (input) => run(() => source.call('voice.api.set', input)),
+    onPartial(listener) {
+      if (!source.onEvent) return () => undefined
+      return source.onEvent((frame) => {
+        if (frame.event === 'voice.stt.partial') listener(frame.data)
+      })
+    },
   }
 }

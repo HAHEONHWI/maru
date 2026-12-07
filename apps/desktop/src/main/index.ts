@@ -644,6 +644,7 @@ async function runApp(): Promise<void> {
     service: createVoiceService(maruServerAccountSource(maruServer), () =>
       askMicrophone(process.platform, systemPreferences),
     ),
+    getWindow: () => mainWindow,
   })
   const stopHandoffIpc = registerHandoffIpc({
     ipc: ipcMain,

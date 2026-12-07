@@ -97,4 +97,55 @@ describe('voice input uploads', () => {
     expect(onTranscript).toHaveBeenCalledExactlyOnceWith('heard')
     expect(voice.getState().phase).toBe('idle')
   })
+
+  it('tracks live partial transcripts for the active session while transcribing', async () => {
+    const hooks: {
+      emitPartial: ((partial: { session: string; text: string; engine: string }) => void) | null
+      finishClose: ((value: { ok: true; value: { text: string; engine: string } }) => void) | null
+    } = { emitPartial: null, finishClose: null }
+    const api: VoiceInputApi = {
+      status: async () => ({
+        ok: true,
+        value: {
+          stt: [{ engine: 'soniox', backend: 'api', remote: true, ready: true, reason: null }],
+        },
+      }),
+      microphone: async () => true,
+      open: async () => ({ ok: true, value: { session: 'stt-live' } }),
+      push: async () => ({ ok: true, value: null }),
+      close: () =>
+        new Promise((resolve) => {
+          hooks.finishClose = resolve
+        }),
+      cancel: async () => ({ ok: true, value: null }),
+      onPartial(listener) {
+        hooks.emitPartial = listener
+        return () => {
+          hooks.emitPartial = null
+        }
+      },
+    }
+    const capture: VoiceCapture = { start: async () => ({ stop: async () => undefined }) }
+    const voice = createVoiceInput({ api, capture }, vi.fn())
+    const transcripts: string[] = []
+    voice.onTranscript((text) => transcripts.push(text))
+
+    voice.toggle()
+    await flush()
+    voice.toggle()
+    await flush()
+    expect(voice.getState().phase).toBe('transcribing')
+
+    hooks.emitPartial?.({ session: 'stt-other', text: 'wrong', engine: 'soniox' })
+    expect(voice.getState()).toMatchObject({ phase: 'transcribing' })
+    expect((voice.getState() as { partial?: string }).partial).toBeUndefined()
+
+    hooks.emitPartial?.({ session: 'stt-live', text: '안녕', engine: 'soniox' })
+    expect(voice.getState()).toMatchObject({ phase: 'transcribing', partial: '안녕' })
+
+    hooks.finishClose?.({ ok: true, value: { text: '안녕하세요', engine: 'soniox' } })
+    await flush()
+    expect(voice.getState().phase).toBe('idle')
+    expect(transcripts).toEqual(['안녕하세요'])
+  })
 })

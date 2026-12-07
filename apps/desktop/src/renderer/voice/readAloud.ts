@@ -25,6 +25,8 @@ export type ReadAloud = {
   getState(): ReadAloudState
   subscribe(listener: () => void): () => void
   toggle(reply: string, text: string): void
+  play(reply: string, text: string): void
+  stop(): void
   leave(reply: string): void
 }
 
@@ -127,6 +129,14 @@ export function createReadAloud(
       if (!dispatch({ type: 'press', reply }) || state.phase !== 'loading') return
       run = { id: state.run, session: null, playback: null }
       void speak(run, text)
+    },
+    play(reply, text) {
+      if (!dispatch({ type: 'start', reply }) || state.phase !== 'loading') return
+      run = { id: state.run, session: null, playback: null }
+      void speak(run, text)
+    },
+    stop() {
+      dispatch({ type: 'stop' })
     },
     leave(reply) {
       dispatch({ type: 'leave', reply })

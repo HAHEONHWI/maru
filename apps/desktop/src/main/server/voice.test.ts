@@ -22,6 +22,7 @@ async function connected(prepare: (server: FakeMaruServer) => void = () => undef
   servers.push(server)
   prepare(server)
   const keys = testDevice()
+  const eventListeners = new Set<(frame: import('@chaeyn/maru-protocol').EventFrame) => void>()
   const client = connectMaruServer({
     url: server.url,
     device: server.addDevice(keys.publicKey),
@@ -29,6 +30,9 @@ async function connected(prepare: (server: FakeMaruServer) => void = () => undef
     headers: () => undefined,
     onStatus: () => undefined,
     onRoster: () => undefined,
+    onEvent: (frame) => {
+      for (const listener of eventListeners) listener(frame)
+    },
     delay: () => 5,
   })
   clients.push(client)
@@ -37,6 +41,10 @@ async function connected(prepare: (server: FakeMaruServer) => void = () => undef
     {
       isConnected: () => client.status().kind === 'connected',
       call: (method, params) => client.call(method, params),
+      onEvent: (listener) => {
+        eventListeners.add(listener)
+        return () => eventListeners.delete(listener)
+      },
     },
     async () => true,
   )
@@ -95,6 +103,7 @@ describe('voice service', () => {
         ],
         tts: [{ engine: 'supertonic', backend: 'local', remote: false, ready: true, reason: null }],
         gpuServer: null,
+        api: { configured: false, enabled: false },
       },
     })
     expect(await service.open()).toMatchObject({ ok: false, code: 'failed' })
@@ -125,6 +134,7 @@ describe('voice service', () => {
       ['voice.tts.read', () => service.ttsRead('tts-1')],
       ['voice.tts.cancel', () => service.ttsCancel('tts-1')],
       ['voice.gpu.set', () => service.setGpu('http://gpu-box:8000')],
+      ['voice.api.set', () => service.setApi({ enabled: false })],
     ] as const
     for (const [method, call] of calls) {
       expect(await call()).toEqual({
@@ -188,6 +198,24 @@ describe('voice service', () => {
     expect(await service.status()).toMatchObject({ ok: true, value: { gpuServer: null } })
   })
 
+  it('saves, enables, and removes the Soniox API settings through voice.api.set', async () => {
+    const { server, service } = await connected()
+    expect(await service.setApi({ apiKey: 'test-soniox-key-0042' })).toMatchObject({
+      ok: true,
+      value: { api: { configured: true, enabled: false, last4: '0042' } },
+    })
+    expect(server.voiceApiKey).toBe('test-soniox-key-0042')
+    expect(await service.setApi({ enabled: true })).toMatchObject({
+      ok: true,
+      value: { api: { configured: true, enabled: true, last4: '0042' } },
+    })
+    expect(await service.setApi({ apiKey: null })).toMatchObject({
+      ok: true,
+      value: { api: { configured: false, enabled: false } },
+    })
+    expect(server.voiceApiKey).toBeNull()
+  })
+
   it('maps unknown_method from a server that lists nothing to the update notice', async () => {
     const { service } = await connected((server) => {
       server.withoutMethods.add('voice.status')
@@ -224,6 +252,11 @@ describe('voice IPC', () => {
         ok: true as const,
         value: { stt: [], tts: [], gpuServer: null },
       })),
+      setApi: vi.fn(async () => ({
+        ok: true as const,
+        value: { stt: [], tts: [], gpuServer: null, api: { configured: false, enabled: false } },
+      })),
+      onPartial: vi.fn(() => () => undefined),
     } satisfies VoiceApi
     registerVoiceIpc({
       ipc: {
@@ -306,10 +339,31 @@ describe('voice IPC', () => {
       ok: false,
     })
     expect(await handlers.get(VOICE_CHANNELS.setGpu)?.(frame, null)).toMatchObject({ ok: false })
+    expect(await handlers.get(VOICE_CHANNELS.setApi)?.(frame, { enabled: false })).toMatchObject({
+      ok: false,
+    })
     expect(service.microphone).not.toHaveBeenCalled()
     expect(service.open).not.toHaveBeenCalled()
     expect(service.ttsOpen).not.toHaveBeenCalled()
     expect(service.ttsRead).not.toHaveBeenCalled()
     expect(service.setGpu).not.toHaveBeenCalled()
+    expect(service.setApi).not.toHaveBeenCalled()
+  })
+
+  it('validates API settings payloads before calling setApi', async () => {
+    const { service, invoke } = registered()
+    expect(await invoke(VOICE_CHANNELS.setApi, { apiKey: 'test-key-0001' })).toMatchObject({
+      ok: true,
+    })
+    expect(await invoke(VOICE_CHANNELS.setApi, { enabled: true })).toMatchObject({ ok: true })
+    expect(await invoke(VOICE_CHANNELS.setApi, { apiKey: null })).toMatchObject({ ok: true })
+    for (const bad of [{}, { apiKey: '' }, 'raw', null]) {
+      expect(await invoke(VOICE_CHANNELS.setApi, bad)).toEqual({
+        ok: false,
+        code: 'failed',
+        error: 'Invalid API settings.',
+      })
+    }
+    expect(service.setApi).toHaveBeenCalledTimes(3)
   })
 })

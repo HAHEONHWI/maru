@@ -16,7 +16,7 @@ import {
 
 export type VoiceInputApi = Pick<
   VoiceApi,
-  'status' | 'microphone' | 'open' | 'push' | 'close' | 'cancel'
+  'status' | 'microphone' | 'open' | 'push' | 'close' | 'cancel' | 'onPartial'
 >
 
 export type VoiceInputDeps = { readonly api: VoiceInputApi; readonly capture: VoiceCapture }
@@ -38,6 +38,7 @@ type Run = {
   bytes: number
   queued: Uint8Array[]
   sending: Promise<void> | null
+  stopPartial: (() => void) | null
 }
 
 export function unreadyNotice(engines: readonly VoiceEngineState[]): UnreadyNotice | null {
@@ -88,7 +89,15 @@ export function createVoiceInput(
     state = voiceInputReducer(state, event)
     if (state === before) return false
     if (before.phase === 'idle') {
-      run = { id: state.run, session: null, recording: null, bytes: 0, queued: [], sending: null }
+      run = {
+        id: state.run,
+        session: null,
+        recording: null,
+        bytes: 0,
+        queued: [],
+        sending: null,
+        stopPartial: null,
+      }
       void begin(run)
     } else if (state.phase === 'transcribing' && run) {
       void finish(run)
@@ -106,6 +115,8 @@ export function createVoiceInput(
 
   const discard = (target: Run) => {
     target.queued = []
+    target.stopPartial?.()
+    target.stopPartial = null
     void target.recording?.stop()
     target.recording = null
     if (target.session) void api.cancel(target.session)
@@ -176,7 +187,15 @@ export function createVoiceInput(
     while (target.sending) await target.sending
     const session = target.session
     if (!current(target.id) || !session) return
+    target.stopPartial =
+      api.onPartial?.((partial) => {
+        if (partial.session === session && current(target.id)) {
+          dispatch({ type: 'partial', run: target.id, text: partial.text })
+        }
+      }) ?? null
     const closed = await api.close(session)
+    target.stopPartial?.()
+    target.stopPartial = null
     target.session = null
     if (!closed.ok) return fail(target.id, noticeOf(closed))
     const text = closed.value.text.trim()
