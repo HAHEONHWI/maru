@@ -48,7 +48,7 @@ Under the providers card, Available models lists the models from `model.list` by
 
 ### Chat model
 
-Under Available models, Chat model sets the model and effort ahead of time. The account row is the default for a new chat: its model is saved on the Default task tier, and its effort is saved with `settings.update`. Each bot row sets that bot's primary model and effort (`bot.update`) and keeps the bot's fallbacks. Effort choices come from the model manifest. The composer does not repeat these pickers; it only overrides one conversation. With no bots, the account row reads the connected account catalog directly. A catalog load failure appears once in the model menu, with details when available.
+Under Available models, Chat model sets the model and effort ahead of time. The account row is the default for a new chat: its model is saved on the Default task tier, and its effort is saved with `settings.update`. Each bot row sets that bot's primary model and effort (`bot.update`) and keeps the bot's fallbacks. Effort choices come from the model manifest. The composer does not repeat these pickers; it only overrides one conversation. With no bots, the account row reads the connected account catalog directly. Opening the model menu after a catalog load failure shows one toast, with details when available.
 
 ## Connect
 

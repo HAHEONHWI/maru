@@ -991,7 +991,7 @@ A chat message of a kind this app does not know (sent by a newer server) is a ce
 
 When a 1:1 user turn starts a tool without an opening report, the work trace shows a localized introduction with the first tool. Existing reports and tool narration take precedence.
 
-The **Account default model** menu in **Settings → Models → Chat model** offers models and their effort choices even when the bot list is empty. The model menu shows a single localized status if the catalog cannot be loaded.
+The **Account default model** menu in **Settings → Models → Chat model** offers models and their effort choices even when the bot list is empty. Opening the model menu after a catalog load failure shows a single localized error in the existing `ToastHost`.
 
 ## Sign-in callback page
 
