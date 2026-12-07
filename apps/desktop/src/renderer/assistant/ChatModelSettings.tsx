@@ -9,7 +9,6 @@ import {
   type ControlsView,
 } from '../../shared/session-settings'
 import type { TaskModelsApi, TaskModelsSnapshot } from '../../shared/task-models'
-import { t as translate } from '../../shared/i18n'
 import { useT } from '../i18n'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
@@ -113,13 +112,19 @@ export function ChatModelSettings({
             store.controls({ agentId: chain.agentId, sessionKey: null }).catch(() => null),
           ),
         )
+        let failureDetail = ''
+        const first =
+          views.find((view): view is ControlsView => view !== null) ??
+          (await store.controls({ agentId: null, sessionKey: null }).catch((failure: unknown) => {
+            failureDetail = errorText(failure)
+            return null
+          }))
         if (!live) return
-        const first = views.find((view): view is ControlsView => view !== null) ?? null
         setModels(first)
         setLoaded(
           first
             ? { status: 'ready', view: first, saving: false }
-            : { status: 'failed', error: translate('models.couldNotLoadModels') },
+            : { status: 'failed', error: failureDetail },
         )
         const nextBots: Record<string, Draft> = {}
         listed.chains.forEach((chain, index) => {
@@ -148,7 +153,7 @@ export function ChatModelSettings({
     : saving
       ? { ok: false, reason: t('common.saving') }
       : { ok: true }
-  const status = modelListStatus(loaded, () => undefined)
+  const status = modelListStatus(loaded)
 
   const saveAccount = async (next: Draft) => {
     setAccount(next)

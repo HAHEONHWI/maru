@@ -84,7 +84,11 @@ export type ControlsView = {
   modelsNotice?: string | null
 }
 
-export type ControlsTarget = { agentId: string; sessionKey: string | null; refresh?: boolean }
+export type ControlsTarget = {
+  agentId: string | null
+  sessionKey: string | null
+  refresh?: boolean
+}
 
 export type SettingsPatch = Partial<SessionSettings>
 
