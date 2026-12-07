@@ -19,7 +19,7 @@ const EXITED: ReadonlySet<RunFact> = new Set(["succeeded", "stopped", "interrupt
 
 export function nextWorkerStatus(facts: WorkerFacts): WorkerStatus | null {
   if (FROZEN.has(facts.status)) return null;
-  if (facts.status === "stale" && facts.stalled === undefined) return null;
+  if (facts.status === "stale" && facts.stalled === undefined && facts.run === "running") return null;
   const status = targetStatus(facts);
   return status === null || status === facts.status ? null : status;
 }

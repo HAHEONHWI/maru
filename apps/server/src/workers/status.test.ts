@@ -134,5 +134,12 @@ describe("nextWorkerStatus on a stall", () => {
   it("fails a stale worker whose run failed", () => {
     expect(nextWorkerStatus(makeFacts({ status: "stale", run: "failed", stalled: true }))).toBe("failed");
   });
+
+  it("ends a stale worker whose run exited, even with no stall fact", () => {
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "interrupted" }))).toBe("done");
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "interrupted", stopRequested: true }))).toBe("cancelled");
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "gone" }))).toBe("done");
+    expect(nextWorkerStatus(makeFacts({ status: "stale", run: "running", turnEnded: true }))).toBeNull();
+  });
 });
 
