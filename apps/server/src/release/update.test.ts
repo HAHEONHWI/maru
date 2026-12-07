@@ -21,8 +21,9 @@ import { dispatch, type Caller, type Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { systemPath } from "../test/system-path.test-util.js";
 import {
+  APP_INSTALL,
   createSelfUpdate,
-  installedServerDir,
+  installedServer,
   installerEnv,
   restartCommand,
   restartScript,
@@ -46,7 +47,7 @@ function deps(
   const launched: string[] = [];
   return {
     current: () => "0.1.0",
-    serverDir: "/srv/maru-server",
+    install: { by: "install.sh", dir: "/srv/maru-server" },
     service: "systemd",
     port: () => 7420,
     runInstaller: () => Promise.resolve({ code: 0, output: "done\n" }),
@@ -128,6 +129,23 @@ describe("createSelfUpdate", () => {
     expect(fake.launched).toEqual([]);
   });
 
+  it("leaves an install the Mac app made to the app", async () => {
+    const runInstaller = vi.fn<SelfUpdateDeps["runInstaller"]>();
+    const fake = deps({
+      install: { by: "app", dir: "/Users/test/.local/share/maru-server" },
+      service: "launchd",
+      runInstaller,
+    });
+    const update = createSelfUpdate(fake);
+    await expect(update("0.2.0")).rejects.toThrow(
+      new MethodError("unavailable", APP_INSTALL),
+    );
+    await expect(update("0.2.0")).rejects.toMatchObject({ code: "unavailable" });
+    await expect(update("0.1.0")).resolves.toEqual({ from: "0.1.0", to: "0.1.0" });
+    expect(runInstaller).not.toHaveBeenCalled();
+    expect(fake.launched).toEqual([]);
+  });
+
   it("refuses a downgrade, a non-release version, and installs it cannot restart", async () => {
     await expect(createSelfUpdate(deps())("0.0.9")).rejects.toMatchObject({
       code: "invalid_params",
@@ -136,7 +154,7 @@ describe("createSelfUpdate", () => {
       code: "invalid_params",
     });
     await expect(
-      createSelfUpdate(deps({ serverDir: null }))("0.2.0"),
+      createSelfUpdate(deps({ install: null }))("0.2.0"),
     ).rejects.toThrow(/not installed with install\.sh/);
     await expect(
       createSelfUpdate(deps({ service: null }))("0.2.0"),
@@ -269,20 +287,40 @@ describe("restartScript", () => {
 });
 
 describe("install detection", () => {
+  function serverDir(files: Record<string, string>): string {
+    const dir = mkdtempSync(join(tmpdir(), "maru-server-dir-"));
+    dirs.push(dir);
+    mkdirSync(join(dir, "app", "apps", "server", "dist", "release"), {
+      recursive: true,
+    });
+    for (const [name, text] of Object.entries(files))
+      writeFileSync(join(dir, name), text);
+    return dir;
+  }
+
+  const entry = (dir: string) =>
+    join(dir, "app", "apps", "server", "dist", "release");
+
   it("finds the install.sh directory above the running build", () => {
-    const exists = (path: string) => path === "/srv/maru-server/install.sh";
-    expect(
-      installedServerDir(
-        "/srv/maru-server/app/apps/server/dist/release",
-        exists,
-      ),
-    ).toBe("/srv/maru-server");
-    expect(
-      installedServerDir("/work/maru/apps/server/src/release", exists),
-    ).toBeNull();
-    expect(
-      installedServerDir("/other/app/apps/server/dist/release", exists),
-    ).toBeNull();
+    const dir = serverDir({ "install.sh": "# Maru one-line installer\n" });
+    expect(installedServer(entry(dir))).toEqual({ by: "install.sh", dir });
+    expect(installedServer(entry(serverDir({})))).toBeNull();
+    expect(installedServer("/work/maru/apps/server/src/release")).toBeNull();
+  });
+
+  it("knows an install the Mac app made, with or without install.sh beside it", () => {
+    const app = serverDir({ "installed-by": "app\n" });
+    expect(installedServer(entry(app))).toEqual({ by: "app", dir: app });
+    const adopted = serverDir({
+      "installed-by": "app\n",
+      "install.sh": "# Maru one-line installer\n",
+    });
+    expect(installedServer(entry(adopted))).toEqual({ by: "app", dir: adopted });
+    const other = serverDir({
+      "installed-by": "someone\n",
+      "install.sh": "# Maru one-line installer\n",
+    });
+    expect(installedServer(entry(other))).toEqual({ by: "install.sh", dir: other });
   });
 
   it("knows the user service it runs under", () => {
