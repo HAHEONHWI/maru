@@ -186,6 +186,13 @@ test("every state has a unique id and a known scenario", () => {
         "devices-app-only",
         "devices-cua-warning",
         "devices-unmerged",
+        "devices-mac",
+        "devices-mac-missing",
+        "devices-mac-not-on-path",
+        "devices-mac-shadowed",
+        "devices-mac-foreign",
+        "devices-mac-failed",
+        "devices-mac-off",
         "import-conflict",
         "media-size",
         "media-size-empty",
@@ -532,6 +539,8 @@ test("every state has a unique id and a known scenario", () => {
     ["settings-devices-cua-warning", "devices-cua-warning", ["devices", "cua-warning"]],
     ["settings-devices-unmerged", "devices-unmerged", ["settings", "Devices"]],
     ["settings-devices-revoke-confirm", "devices-merged", ["devices", "revoke"]],
+    ["settings-devices-mac", "devices-mac", ["settings", "Devices"]],
+    ["settings-devices-mac-off", "devices-mac-off", ["settings", "Devices"]],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
     assert.equal(state?.scenario, scenario, id);

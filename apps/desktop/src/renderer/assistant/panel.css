@@ -8358,6 +8358,27 @@ p.subscription-add-note {
   gap: var(--space-1-5);
 }
 
+.devices-mac {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.devices-mac-action {
+  margin-left: var(--space-1-5);
+}
+
+.devices-mac-status[data-state='failed'] {
+  color: var(--text-danger-primary);
+}
+
+.devices-mac-cli[data-kind='shadowed'],
+.devices-mac-cli[data-kind='foreign'] {
+  color: var(--text-warn-primary);
+}
+
 .devices-workers-toggle {
   display: inline-flex;
   align-items: center;

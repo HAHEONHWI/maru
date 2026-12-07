@@ -931,6 +931,20 @@ export const STATES = [
     enter: ["devices", "cua-warning"],
     reveal: ".devices-row[data-merged='true']",
   },
+  ...[
+    ["settings-devices-mac", "devices-mac"],
+    ["settings-devices-mac-missing", "devices-mac-missing"],
+    ["settings-devices-mac-not-on-path", "devices-mac-not-on-path"],
+    ["settings-devices-mac-shadowed", "devices-mac-shadowed"],
+    ["settings-devices-mac-foreign", "devices-mac-foreign"],
+    ["settings-devices-mac-failed", "devices-mac-failed"],
+    ["settings-devices-mac-off", "devices-mac-off"],
+  ].map(([id, scenario]) => ({
+    id,
+    scenario,
+    enter: ["settings", "Devices"],
+    reveal: ".devices-mac",
+  })),
   {
     id: "settings-devices-unmerged",
     scenario: "devices-unmerged",
@@ -1583,6 +1597,23 @@ export const SCENARIOS = {
         messages: 0,
         empty: true,
         query: { fakeEmpty: "1", fakeConnection, fakeSubscriptions: "empty", fakeMacServer },
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    [
+      ["devices-mac", "joined", "linked"],
+      ["devices-mac-missing", "joined", "missing"],
+      ["devices-mac-not-on-path", "joined", "not-on-path"],
+      ["devices-mac-shadowed", "joined", "shadowed"],
+      ["devices-mac-foreign", "joined", "foreign"],
+      ["devices-mac-failed", "failed", "linked"],
+      ["devices-mac-off", "off", "linked"],
+    ].map(([name, fakeMacServer, fakeMacCli]) => [
+      name,
+      {
+        messages: 0,
+        query: { fakeServer: "1", fakeDevices: "merged", fakeMacServer, fakeMacCli },
       },
     ]),
   ),
