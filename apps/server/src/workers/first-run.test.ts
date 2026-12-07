@@ -62,18 +62,15 @@ async function start(world: TmuxWorld, id: string, script: string) {
 
 describe("a Claude Worker on its first-run screens", () => {
   it("answers the theme picker, the trust screen, and the Bypass Permissions warning one after another", async () => {
-    const time = clock();
-    const world = await bootTmuxWorld(["claude"], 100, time.now);
+    const world = await bootTmuxWorld();
     const started = await start(world, "wrk-first", FIRST_RUN_SCRIPT);
     expect(started.status).toBe("running");
     const log = join(world.work, "answers.log");
     const answers = await until(
-      () => {
-        time.skip(7_000);
-        return existsSync(log) ? readFileSync(log, "utf8") : "";
-      },
-      (text) => text.includes("bypass"),
+      () => existsSync(log) ? readFileSync(log, "utf8") : "",
+      (text) => text.endsWith("\n") && text.includes("bypass"),
       "every first-run screen to be answered",
+      40_000,
     );
     expect(answers.split("\n").map((row) => row.split(" ")[0])).toEqual(["theme", "trust", "bypass", ""]);
     expect(readWorker(world.services.db, "wrk-first")).toMatchObject({ status: "running", progress: null });
