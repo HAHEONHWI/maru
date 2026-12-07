@@ -978,14 +978,14 @@ describe('Sidebar roster', () => {
   })
 
   it('updates the sidebar theme attribute and surface colors live when appearance changes', async () => {
-    appearanceStore.set({ theme: 'dark', material: 'solid' })
+    appearanceStore.set({ ...appearanceStore.get(), theme: 'dark', material: 'solid' })
     await renderSidebar({ width: 272 })
     const sidebar = screen.getByRole('complementary', { name: 'Bot roster' })
     expect(sidebar.getAttribute('data-theme')).toBe('dark')
     expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(14, 14, 14)')
 
     act(() => {
-      appearanceStore.set({ theme: 'light', material: 'solid' })
+      appearanceStore.set({ ...appearanceStore.get(), theme: 'light', material: 'solid' })
     })
     expect(sidebar.getAttribute('data-theme')).toBe('light')
     expect(window.getComputedStyle(sidebar).backgroundColor).toBe('rgb(250, 250, 251)')
