@@ -11,6 +11,7 @@ function plugin(id: string, category: ServerCatalogPlugin['category']): ServerCa
     version: '1.0.0',
     installed: false,
     icon: id,
+    image: null,
     category,
     developer: 'Maru',
     website: '',

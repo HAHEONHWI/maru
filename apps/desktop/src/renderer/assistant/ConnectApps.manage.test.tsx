@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ServerConnectorsApi } from '../../shared/server-connectors'
+import type { ServerConnectorsApi, ServerConnectorsSnapshot } from '../../shared/server-connectors'
 import type { ConnectAppsTarget } from './connectAppsNav'
 import { ConnectAppsDialog } from './ConnectApps'
 import { createFakeConnectors } from './fakeConnectors'
@@ -45,6 +45,24 @@ async function snapshotOf(api: ServerConnectorsApi) {
   const snapshot = await api.snapshot()
   if (snapshot.state !== 'ready') throw new Error('not ready')
   return snapshot.connectors
+}
+
+function withWikiIcon(icon: string | null): ServerConnectorsApi {
+  const base = createFakeConnectors()
+  const marked = (snapshot: ServerConnectorsSnapshot): ServerConnectorsSnapshot =>
+    snapshot.state === 'ready'
+      ? {
+          ...snapshot,
+          connectors: snapshot.connectors.map((connector) =>
+            connector.id === 'wiki' ? { ...connector, icon } : connector,
+          ),
+        }
+      : snapshot
+  return {
+    ...base,
+    snapshot: async () => marked(await base.snapshot()),
+    onChange: (listener) => base.onChange((snapshot) => listener(marked(snapshot))),
+  }
 }
 
 describe('Connect apps, managing an app', () => {
@@ -167,6 +185,28 @@ describe('Connect apps, managing an app', () => {
     const notes = (await snapshotOf(api)).find((connector) => connector.id === 'notes')
     const tool = notes?.connections[0]?.tools.find((item) => item.name === 'create_page')
     expect(tool).toMatchObject({ effect: 'send', chosen: true })
+  })
+
+  it('draws a custom connector with the icon the server stored, on its row and its page', async () => {
+    const icon = 'data:image/png;base64,iVBORw0KGgo='
+    mount({ view: 'connected' }, withWikiIcon(icon))
+    const row = await screen.findByRole('button', { name: 'Team wiki' })
+    expect(row.querySelector('img')?.getAttribute('src')).toBe(icon)
+    expect(row.querySelector('.app-mark-fallback')).toBeNull()
+
+    fireEvent.click(row)
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-view=detail] .connect-apps-hero img')?.getAttribute('src'),
+      ).toBe(icon),
+    )
+  })
+
+  it('draws a letter for a custom connector with no stored icon', async () => {
+    mount({ view: 'connected' }, withWikiIcon(null))
+    const row = await screen.findByRole('button', { name: 'Team wiki' })
+    expect(row.querySelector('img')).toBeNull()
+    expect(row.querySelector('.app-mark-fallback')?.textContent).toBe('W')
   })
 
   it('adds a custom connector from the store and lists it', async () => {

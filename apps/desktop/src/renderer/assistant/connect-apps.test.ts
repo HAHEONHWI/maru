@@ -25,6 +25,7 @@ function plugin(id: string, change: Partial<ServerCatalogPlugin> = {}): ServerCa
     version: '1.0.0',
     installed: false,
     icon: id,
+    image: null,
     category: 'more',
     developer: 'Maru',
     website: '',
@@ -63,6 +64,7 @@ const localNotes: ServerConnector = {
   id: 'notes-local',
   title: 'Notes',
   plugin: 'notes-local',
+  icon: null,
   transport: 'stdio',
   target: 'notes',
   auth: 'local',
@@ -110,7 +112,9 @@ describe('connect apps store', () => {
       skills: [{ name: 'gmail', description: 'Read mail and leave replies as drafts.' }],
       connectors: [{ id: 'gmail', title: 'Gmail', auth: 'oauth', keyFields: [] }],
     })
-    expect(includedItems(withSkill)).toEqual([{ key: 'gmail', title: 'Gmail', icon: 'gmail' }])
+    expect(includedItems(withSkill)).toEqual([
+      { key: 'gmail', title: 'Gmail', icon: 'gmail', image: null },
+    ])
   })
 
   it('keeps a skill whose name is not a connector', () => {
@@ -123,9 +127,9 @@ describe('connect apps store', () => {
       ],
     })
     expect(includedItems(mail)).toEqual([
-      { key: 'mail', title: 'Mail', icon: 'workspace' },
-      { key: 'files', title: 'Files', icon: 'workspace' },
-      { key: 'triage', title: 'Triage', icon: 'workspace' },
+      { key: 'mail', title: 'Mail', icon: 'workspace', image: null },
+      { key: 'files', title: 'Files', icon: 'workspace', image: null },
+      { key: 'triage', title: 'Triage', icon: 'workspace', image: null },
     ])
   })
 
@@ -154,6 +158,7 @@ describe('iCloud on a Mac in the store', () => {
     version: '1.0.0',
     installed: false,
     icon: 'icloud',
+    image: null,
     category: 'productivity',
     developer: 'Maru',
     website: '',
@@ -172,8 +177,8 @@ describe('iCloud on a Mac in the store', () => {
 
   it('lists the parts under Includes and offers This Mac only on a Mac', () => {
     expect(includedItems(icloud)).toEqual([
-      { key: 'mail', title: 'Mail', icon: 'icloud-mail' },
-      { key: 'calendar', title: 'Calendar', icon: 'icloud-calendar' },
+      { key: 'mail', title: 'Mail', icon: 'icloud-mail', image: null },
+      { key: 'calendar', title: 'Calendar', icon: 'icloud-calendar', image: null },
     ])
     expect(includedItems({ ...icloud, parts: [] }).map((item) => item.title)).toEqual(['iCloud'])
     expect(macConnector(icloud, null)).toBeNull()
@@ -208,6 +213,7 @@ describe('connection attention', () => {
       id,
       title: id,
       plugin: id,
+      icon: null,
       transport: 'http',
       target: 'https://example.com/mcp',
       auth: 'oauth',
@@ -240,6 +246,23 @@ describe('connection attention', () => {
       ],
     )
     expect(found.map((item) => item.id)).toEqual(['omega', 'zeta', 'own'])
+  })
+
+  it('gives a custom connector its stored icon as the mark of its row and its Includes', () => {
+    const icon = 'data:image/png;base64,iVBORw0KGgo='
+    const [own, plain] = connectedApps(
+      [],
+      [
+        connector('team-wiki', [], { plugin: null, title: 'Team wiki', icon }),
+        connector('zz-notes', [], { plugin: null, title: 'Zz notes' }),
+      ],
+    )
+    expect(own).toMatchObject({ id: 'team-wiki', icon: 'team-wiki', image: icon })
+    expect(plain).toMatchObject({ id: 'zz-notes', image: null })
+    if (own === undefined) throw new Error('no custom app')
+    expect(includedItems(own)).toEqual([
+      { key: 'team wiki', title: 'Team wiki', icon: 'team-wiki', image: icon },
+    ])
   })
 
   it('finds the first failing connection of an app', () => {
