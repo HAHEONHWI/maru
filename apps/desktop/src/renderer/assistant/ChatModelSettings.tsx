@@ -12,6 +12,7 @@ import type { TaskModelsApi, TaskModelsSnapshot } from '../../shared/task-models
 import { useT } from '../i18n'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
+import { showToast } from './toasts'
 import { Group, Row } from './ui'
 import { modelListStatus, type Loaded } from './useChatControls'
 import './chat-model.css'
@@ -154,6 +155,10 @@ export function ChatModelSettings({
       ? { ok: false, reason: t('common.saving') }
       : { ok: true }
   const status = modelListStatus(loaded)
+  const modelNotice = status?.tone === 'notice' ? status : null
+  const notifyModelLoadFailure = () => {
+    if (status?.tone === 'error') showToast(status.text, undefined, { tone: 'error' })
+  }
 
   const saveAccount = async (next: Draft) => {
     setAccount(next)
@@ -225,7 +230,8 @@ export function ChatModelSettings({
                   name={t('models.chat.accountDefaultModel')}
                   text={modelText(models, account.model)}
                   availability={locked}
-                  status={status}
+                  status={modelNotice}
+                  onOpen={notifyModelLoadFailure}
                   items={(models?.models ?? []).map((option) => ({
                     id: option.ref,
                     label: option.name,
@@ -266,7 +272,8 @@ export function ChatModelSettings({
                         draft.model ? modelText(models, draft.model) : t('models.chat.chooseModel')
                       }
                       availability={locked}
-                      status={status}
+                      status={modelNotice}
+                      onOpen={notifyModelLoadFailure}
                       items={(models?.models ?? []).map((option) => ({
                         id: option.ref,
                         label: option.name,
