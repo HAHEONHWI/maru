@@ -114,6 +114,7 @@ test("every state has a unique id and a known scenario", () => {
     "usage-web-search",
     "chat-search-suggestions",
     "team-tagged-thread",
+    "team-reroute-menu",
     "team-answered-line",
     "team-activity-pair",
     "team-activity-pair-open",
@@ -252,6 +253,7 @@ test("every state has a unique id and a known scenario", () => {
   assert.deepEqual(reply?.enter, ["team-live-reply"]);
   for (const [id, action] of [
     ["team-tagged-thread", "team-tagged"],
+    ["team-reroute-menu", "team-reroute-menu"],
     ["team-answered-line", "team-answered"],
   ]) {
     const state = STATES.find((entry) => entry.id === id);
