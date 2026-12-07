@@ -260,6 +260,7 @@ function ConnectorAccounts({
   connector,
   heading,
   focus,
+  gateway,
   disabled,
   onSignOut,
   onRemove,
@@ -269,6 +270,7 @@ function ConnectorAccounts({
   connector: ServerConnector
   heading: boolean
   focus: string | null
+  gateway: string
   disabled: boolean
   onSignOut(connection: ServerConnection): void
   onRemove(connector: ServerConnector): void
@@ -320,6 +322,7 @@ function ConnectorAccounts({
           api={api}
           connector={connector}
           target={signIn}
+          gateway={gateway}
           disabled={disabled}
           onDone={(done) => {
             setSignIn(null)
@@ -571,12 +574,14 @@ export function ConnectAppManage({
   connectors,
   parts,
   focus,
+  gateway,
   disabled,
 }: {
   api: ServerConnectorsApi
   connectors: readonly ServerConnector[]
   parts: readonly ServerCatalogPart[]
   focus: string | null
+  gateway: string
   disabled: boolean
 }) {
   const t = useT()
@@ -612,6 +617,7 @@ export function ConnectAppManage({
             connector={connector}
             heading={several}
             focus={focus}
+            gateway={gateway}
             disabled={disabled}
             onSignOut={(connection) => setConfirm({ kind: 'sign-out', connection })}
             onRemove={(target) =>

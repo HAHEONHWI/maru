@@ -273,6 +273,11 @@ export function parseConnectInput(raw: unknown): ServerConnectInput | null {
     if (!secret) return null
     input.clientSecret = secret
   }
+  if (value.gateway !== undefined) {
+    const gateway = text(value.gateway, 2048)
+    if (gateway === null) return null
+    if (gateway.trim() !== '') input.gateway = gateway.trim()
+  }
   return input
 }
 
