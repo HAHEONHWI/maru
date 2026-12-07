@@ -12,6 +12,15 @@ const GUIDE = new Set(["started", "already_running", "not_needed"]);
 export const PERMISSION_FIX =
   "Run cua-driver permissions grant, then allow Maru Server (or CuaDriver, for a cua-driver installed on its own) in System Settings > Privacy & Security.";
 
+const DISPLAY_NAME = /^[\x20-\x7e]{1,80}$/;
+
+export function allPermissionsGranted(permissions: MacPermissions): boolean {
+  return (
+    (permissions.accessibility === "granted" || permissions.accessibility === "not_required") &&
+    (permissions.screenRecording === "granted" || permissions.screenRecording === "not_required")
+  );
+}
+
 export function parsePermissions(stdout: string): MacPermissions {
   const permissions = permissionsOf(stdout);
   return {
@@ -20,10 +29,37 @@ export function parsePermissions(stdout: string): MacPermissions {
   };
 }
 
-export function permissionText(permissions: MacPermissions): string {
+export function parsePermissionTarget(stdout: string): string | null {
+  const row = dataOf(stdout);
+  const source = row === null ? null : objectOf(row["source"]);
+  if (source === null) return null;
+  if (source["attribution"] === "driver-daemon") return "CuaDriver";
+  if (source["attribution"] !== "host") return null;
+  const bundleId = typeof source["responsible_bundle_id"] === "string" ? source["responsible_bundle_id"] : null;
+  if (bundleId === "com.chaeyn.maru.server") return "Maru Server";
+  if (bundleId === "com.chaeyn.maru") return "Maru";
+  const executable = typeof source["responsible_executable"] === "string" ? source["responsible_executable"] : null;
+  const fromExecutable = executable === null ? null : executableDisplayName(executable);
+  if (fromExecutable !== null) return fromExecutable;
+  const hostBundleId = typeof source["host_bundle_id"] === "string" ? source["host_bundle_id"] : null;
+  if (hostBundleId === "com.chaeyn.maru.server") return "Maru Server";
+  return null;
+}
+
+export function permissionFixText(target?: string | null): string {
+  if (target === "Maru Server" || target === "CuaDriver") {
+    return `Run cua-driver permissions grant, then allow ${target} in System Settings > Privacy & Security.`;
+  }
+  if (target !== null && target !== undefined && target !== "") {
+    return `Run cua-driver permissions grant, then allow ${target} in System Settings > Privacy & Security (or run maru service install so permissions belong to Maru Server).`;
+  }
+  return PERMISSION_FIX;
+}
+
+export function permissionText(permissions: MacPermissions, target?: string | null): string {
   const lines = [`accessibility ${permissions.accessibility}`, `screen recording ${permissions.screenRecording}`];
   if (permissions.accessibility === "denied" || permissions.screenRecording === "denied") {
-    lines.push(PERMISSION_FIX);
+    lines.push(permissionFixText(target));
   }
   return lines.join("\n");
 }
@@ -60,6 +96,12 @@ function stateOf(value: unknown): PermissionState {
   if (value === true) return "granted";
   if (value === false) return "denied";
   return "unknown";
+}
+
+function executableDisplayName(executable: string): string | null {
+  const appMatch = /\/([^/]+)\.app\/Contents\//.exec(executable);
+  const candidate = (appMatch?.[1] ?? executable.split("/").pop() ?? "").trim();
+  return DISPLAY_NAME.test(candidate) ? candidate : null;
 }
 
 function objectOf(value: unknown): Record<string, unknown> | null {
