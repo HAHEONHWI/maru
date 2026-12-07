@@ -86,6 +86,7 @@ export class Session {
     this.#state = { kind: "closed" };
     if (state.kind !== "live") return null;
     dropDocumentConnection(this.#services.db, state.subscriber);
+    this.#services.voice?.drop(state.subscriber);
     this.#services.hub.remove(state.subscriber);
     deviceAsks(this.#services.db).detach(state.connection);
     return state.subscriber.device;
