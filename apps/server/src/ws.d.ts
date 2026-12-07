@@ -9,9 +9,16 @@ declare module "ws" {
     static readonly OPEN: 1;
     static readonly CLOSING: 2;
     static readonly CLOSED: 3;
-    constructor(url: string, options?: { readonly perMessageDeflate?: boolean; readonly handshakeTimeout?: number });
+    constructor(
+      url: string,
+      options?: {
+        readonly perMessageDeflate?: boolean;
+        readonly handshakeTimeout?: number;
+        readonly headers?: Readonly<Record<string, string>>;
+      },
+    );
     readonly readyState: number;
-    send(data: string | Buffer, options?: { readonly binary?: boolean }): void;
+    send(data: string | Buffer | Uint8Array, options?: { readonly binary?: boolean }): void;
     close(code?: number, reason?: string): void;
     ping(): void;
     terminate(): void;
@@ -35,7 +42,7 @@ declare module "ws" {
     handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer, callback: (socket: WebSocket) => void): void;
     emit(event: "connection", socket: WebSocket, request: IncomingMessage): boolean;
     readonly clients: Set<WebSocket>;
-    on(event: "connection", listener: (socket: WebSocket) => void): void;
+    on(event: "connection", listener: (socket: WebSocket, request: IncomingMessage) => void): void;
     on(event: "error", listener: (error: Error) => void): void;
     on(event: "close", listener: () => void): void;
     close(callback?: (error?: Error) => void): void;

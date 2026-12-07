@@ -2,6 +2,7 @@ import type { IpcMain } from 'electron'
 import {
   parseGpuAddress,
   parseSpeechText,
+  parseVoiceApiSet,
   parseVoiceAudio,
   parseVoiceSession,
   VOICE_CHANNELS,
@@ -10,6 +11,25 @@ import {
 } from '../../shared/voice'
 
 type IpcMainLike = Pick<IpcMain, 'handle' | 'removeHandler'>
+
+type WindowLike = {
+  isDestroyed(): boolean
+  webContents: { send?(channel: string, ...args: unknown[]): void }
+}
+
+const HANDLE_CHANNELS = [
+  VOICE_CHANNELS.status,
+  VOICE_CHANNELS.open,
+  VOICE_CHANNELS.push,
+  VOICE_CHANNELS.close,
+  VOICE_CHANNELS.cancel,
+  VOICE_CHANNELS.microphone,
+  VOICE_CHANNELS.ttsOpen,
+  VOICE_CHANNELS.ttsRead,
+  VOICE_CHANNELS.ttsCancel,
+  VOICE_CHANNELS.setGpu,
+  VOICE_CHANNELS.setApi,
+] as const
 
 function invalid(what: string): VoiceResult<never> {
   return { ok: false, code: 'failed', error: `Invalid ${what}.` }
@@ -26,9 +46,11 @@ function fromWindow(sender: unknown): boolean {
 export function registerVoiceIpc({
   ipc,
   service,
+  getWindow,
 }: {
   ipc: IpcMainLike
   service: VoiceApi
+  getWindow?: () => WindowLike | null
 }): () => void {
   const withSession =
     (call: (session: string) => Promise<VoiceResult<unknown>>) =>
@@ -67,7 +89,17 @@ export function registerVoiceIpc({
     const address = parseGpuAddress(raw)
     return address ? service.setGpu(address.url) : invalid('GPU server address')
   })
+  ipc.handle(VOICE_CHANNELS.setApi, (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return invalid('sender')
+    const input = parseVoiceApiSet(raw)
+    return input ? service.setApi(input) : invalid('API settings')
+  })
+  const stopPartial = service.onPartial?.((partial) => {
+    const window = getWindow?.()
+    if (window && !window.isDestroyed()) window.webContents.send?.(VOICE_CHANNELS.partial, partial)
+  })
   return () => {
-    for (const channel of Object.values(VOICE_CHANNELS)) ipc.removeHandler(channel)
+    stopPartial?.()
+    for (const channel of HANDLE_CHANNELS) ipc.removeHandler(channel)
   }
 }

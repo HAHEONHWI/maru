@@ -99,7 +99,7 @@ import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
 import { SOUL_CHANNELS, type SoulApi } from '../shared/soul'
 import { WEBSEARCH_CHANNELS, type WebSearchApi } from '../shared/websearch'
 import { TYPESAFE_CHANNELS, type TypesafeApi } from '../shared/typesafe'
-import { VOICE_CHANNELS, type VoiceApi } from '../shared/voice'
+import { VOICE_CHANNELS, type VoiceApi, type VoicePartial } from '../shared/voice'
 import { HANDOFF_CHANNELS, type HandoffApi } from '../shared/handoff'
 import { QUICK_CHANNELS, type QuickApi, type QuickEvent } from '../shared/quick'
 import {
@@ -356,6 +356,16 @@ const voice: VoiceApi = {
   ttsRead: (session) => ipcRenderer.invoke(VOICE_CHANNELS.ttsRead, session),
   ttsCancel: (session) => ipcRenderer.invoke(VOICE_CHANNELS.ttsCancel, session),
   setGpu: (url) => ipcRenderer.invoke(VOICE_CHANNELS.setGpu, url),
+  setApi: (input) => ipcRenderer.invoke(VOICE_CHANNELS.setApi, input),
+  onPartial(listener) {
+    const handle = (_event: Electron.IpcRendererEvent, partial: VoicePartial) => {
+      listener(partial)
+    }
+    ipcRenderer.on(VOICE_CHANNELS.partial, handle)
+    return () => {
+      ipcRenderer.removeListener(VOICE_CHANNELS.partial, handle)
+    }
+  },
 }
 
 const handoff: HandoffApi = {

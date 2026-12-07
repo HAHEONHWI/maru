@@ -23,7 +23,7 @@ export type VoiceInputState =
       readonly since: number
       readonly held: number | null
     }
-  | { readonly phase: 'transcribing'; readonly run: number }
+  | { readonly phase: 'transcribing'; readonly run: number; readonly partial?: string }
 
 export type VoiceInputEvent =
   | { readonly type: 'start'; readonly held: number | null }
@@ -31,6 +31,7 @@ export type VoiceInputEvent =
   | { readonly type: 'release'; readonly at: number }
   | { readonly type: 'stop' }
   | { readonly type: 'limit'; readonly run: number }
+  | { readonly type: 'partial'; readonly run: number; readonly text: string }
   | { readonly type: 'cancel' }
   | { readonly type: 'transcript'; readonly run: number }
   | { readonly type: 'failure'; readonly run: number }
@@ -62,6 +63,10 @@ export function voiceInputReducer(state: VoiceInputState, event: VoiceInputEvent
     case 'limit':
       return state.phase === 'recording' && state.run === event.run
         ? { phase: 'transcribing', run: state.run }
+        : state
+    case 'partial':
+      return state.phase === 'transcribing' && state.run === event.run
+        ? { phase: 'transcribing', run: state.run, partial: event.text }
         : state
     case 'cancel':
       return state.phase === 'idle' ? state : idle(state)

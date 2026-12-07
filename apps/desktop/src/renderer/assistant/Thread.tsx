@@ -80,6 +80,7 @@ import { currentLiveStep, visibleSteps } from './work'
 import { WorkBody, WorkTrace } from './WorkTrace'
 import { t, useT } from '../i18n'
 import { useServerFeature } from '../update/useServerFeature'
+import { useAutoReadAloud } from '../voice/autoReadAloud'
 import { sharedReadAloud } from '../voice/sharedReadAloud'
 import { usageLimitText } from './usageLimit'
 import { runErrorTitle } from './runError'
@@ -918,6 +919,7 @@ export function Thread({
 
   const speech = useServerFeature('voice.tts.open')
   const readAloud = speech.kind === 'ready' ? sharedReadAloud() : null
+  useAutoReadAloud(items, readAloud, visible)
 
   const services = useMemo<ThreadServices>(() => {
     const known = new Set(ids)

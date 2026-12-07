@@ -1,6 +1,10 @@
 import type { VoiceEngineState } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { MethodError } from "../protocol/errors.js";
+import type { FetchLike } from "../providers/types.js";
+import { mlxAudio } from "./mlx-audio.js";
+import { qwen3Tts } from "./qwen3-tts.js";
+import { sonioxStt, sonioxTts } from "./soniox.js";
 import { supertonic } from "./supertonic.js";
 import { vllmStt } from "./vllm.js";
 import { whisperCpp } from "./whisper-cpp.js";
@@ -70,10 +74,31 @@ const REASON_TEXT: Readonly<Record<VoiceUnreadyReason, string>> = {
   unreachable: "unreachable",
 };
 
-export function voiceEngines(dataDir: string, env: NodeJS.ProcessEnv, gpuServer: () => string | null): VoiceEngines {
+export interface VoiceEngineConfig {
+  readonly dataDir: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly platform?: NodeJS.Platform;
+  readonly gpuServer: () => string | null;
+  readonly sonioxKey?: () => Promise<string | null>;
+  readonly fetch?: FetchLike;
+}
+
+export function voiceEngines(config: VoiceEngineConfig): VoiceEngines {
+  const { dataDir, env, gpuServer, fetch } = config;
+  const platform = config.platform ?? process.platform;
+  const sonioxKey = config.sonioxKey ?? (() => Promise.resolve(null));
   return {
-    stt: [vllmStt({ address: gpuServer }), whisperCpp({ dataDir, env })],
-    tts: [supertonic({ dataDir, env })],
+    stt: [
+      vllmStt({ address: gpuServer, ...(fetch === undefined ? {} : { fetch }) }),
+      ...(platform === "darwin" ? [mlxAudio({ dataDir, env })] : []),
+      whisperCpp({ dataDir, env }),
+      sonioxStt({ apiKey: sonioxKey, env }),
+    ],
+    tts: [
+      qwen3Tts({ address: gpuServer, env, ...(fetch === undefined ? {} : { fetch }) }),
+      supertonic({ dataDir, env }),
+      sonioxTts({ apiKey: sonioxKey, env, ...(fetch === undefined ? {} : { fetch }) }),
+    ],
   };
 }
 
@@ -112,9 +137,10 @@ export async function transcribe(
   audio: readonly Uint8Array[],
   options: SttOptions,
   log?: AccountLog,
+  onPartial?: (partial: Transcript) => void,
 ): Promise<Transcript> {
   const { value, engine } = await firstSuccess(engines, "stt", options.signal, log, (next) =>
-    finalText(next.stream(replay(audio), options)),
+    finalText(next.stream(replay(audio), options), next.id, onPartial),
   );
   return { text: value, engine: engine.id };
 }
@@ -173,10 +199,19 @@ export function replay<T>(items: readonly T[]): AsyncIterable<T> {
   };
 }
 
-async function finalText(chunks: AsyncIterable<SttChunk>): Promise<string> {
+async function finalText(
+  chunks: AsyncIterable<SttChunk>,
+  engine: string,
+  onPartial?: (partial: Transcript) => void,
+): Promise<string> {
   let text = "";
   for await (const chunk of chunks) {
-    if (chunk.final) text += chunk.text;
+    if (chunk.final) {
+      text += chunk.text;
+    } else if (onPartial !== undefined) {
+      const preview = (text + chunk.text).trim();
+      if (preview.length > 0) onPartial({ text: preview, engine });
+    }
   }
   return text.trim();
 }

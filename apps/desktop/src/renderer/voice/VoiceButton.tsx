@@ -108,7 +108,14 @@ export function VoiceButton({
         </span>
       )}
       {state.phase === 'transcribing' && (
-        <span className="spinner" role="status" aria-label={t('composer.voice.transcribing')} />
+        <>
+          {state.partial && (
+            <span className="composer-voice-partial" aria-live="polite">
+              {state.partial}
+            </span>
+          )}
+          <span className="spinner" role="status" aria-label={t('composer.voice.transcribing')} />
+        </>
       )}
       <IconButton
         className="icon-button composer-voice-button"

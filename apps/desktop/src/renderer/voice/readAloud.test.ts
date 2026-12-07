@@ -156,6 +156,31 @@ describe('read aloud playback', () => {
     await flush()
     expect(api.ttsOpen.mock.calls[0]?.[0]).toHaveLength(VOICE_TTS_TEXT_MAX)
   })
+
+  it('starts idempotently with play, switches cleanly on a new reply, and stops with stop', async () => {
+    const { api, reader, stopped } = setup([
+      piece([0, 0x40], 24_000),
+      piece([0, 0x40], 24_000),
+      piece([0, 0x40], 24_000),
+      piece([0, 0x40], 24_000),
+    ])
+    reader.play('reply-1', 'First reply')
+    await flush()
+    reader.play('reply-1', 'First reply')
+    expect(api.ttsOpen).toHaveBeenCalledTimes(1)
+    expect(reader.getState()).toMatchObject({ phase: 'playing', reply: 'reply-1' })
+
+    reader.play('reply-2', 'Second reply')
+    expect(stopped()).toBe(1)
+    expect(api.ttsCancel).toHaveBeenCalledExactlyOnceWith('tts-1')
+    await flush()
+    expect(reader.getState()).toMatchObject({ phase: 'playing', reply: 'reply-2' })
+
+    reader.stop()
+    expect(reader.getState().phase).toBe('idle')
+    expect(stopped()).toBe(2)
+    expect(api.ttsCancel).toHaveBeenLastCalledWith('tts-2')
+  })
 })
 
 describe('read aloud notices', () => {

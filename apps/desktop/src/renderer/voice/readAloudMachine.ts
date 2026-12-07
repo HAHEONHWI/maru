@@ -4,6 +4,8 @@ export type ReadAloudState =
 
 export type ReadAloudEvent =
   | { readonly type: 'press'; readonly reply: string }
+  | { readonly type: 'start'; readonly reply: string }
+  | { readonly type: 'stop' }
   | { readonly type: 'leave'; readonly reply: string }
   | { readonly type: 'sounding'; readonly run: number }
   | { readonly type: 'end'; readonly run: number }
@@ -20,6 +22,12 @@ export function readAloudReducer(state: ReadAloudState, event: ReadAloudEvent): 
       return state.phase !== 'idle' && state.reply === event.reply
         ? idle(state)
         : { phase: 'loading', run: state.run + 1, reply: event.reply }
+    case 'start':
+      return state.phase !== 'idle' && state.reply === event.reply
+        ? state
+        : { phase: 'loading', run: state.run + 1, reply: event.reply }
+    case 'stop':
+      return state.phase === 'idle' ? state : idle(state)
     case 'leave':
       return state.phase !== 'idle' && state.reply === event.reply ? idle(state) : state
     case 'sounding':

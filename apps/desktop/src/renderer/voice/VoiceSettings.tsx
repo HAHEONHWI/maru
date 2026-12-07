@@ -1,13 +1,19 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
-import type { FeatureMissing, VoiceEngineState } from '@chaeyn/maru-protocol'
-import type { VoiceApi, VoiceResult, VoiceStatus } from '../../shared/voice'
+import * as Switch from '@radix-ui/react-switch'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import type { FeatureMissing, VoiceApiState, VoiceEngineState } from '@chaeyn/maru-protocol'
+import type { VoiceApi, VoiceApiSetInput, VoiceResult, VoiceStatus } from '../../shared/voice'
+import { Row } from '../assistant/ui'
 import { useT, type MessageKey } from '../i18n'
 import { openLinkInBrowserPane } from '../links/openLink'
 import { UpdateNeeded } from '../update/UpdateNeeded'
 import { useServerFeature } from '../update/useServerFeature'
+import { SecretInput } from '../websearch/WebSearchSettings'
+import '../websearch/websearch.css'
 import { voiceApi } from './client'
 import { engineName } from './engines'
+import { sharedReadAloud } from './sharedReadAloud'
 import { VOICE_GUIDE_URL } from './VoiceButton'
+import { readRepliesAloudStore, useReadRepliesAloud } from './voicePrefs'
 import './voice.css'
 
 type Loaded =
@@ -84,6 +90,8 @@ function ErrorLine({ text }: { text: string }) {
 
 function VoicePanel({ api }: { api: VoiceApi }) {
   const t = useT()
+  const ttsFeature = useServerFeature('voice.tts.open')
+  const apiFeature = useServerFeature('voice.api.set')
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [checking, setChecking] = useState(false)
 
@@ -129,18 +137,32 @@ function VoicePanel({ api }: { api: VoiceApi }) {
     ...status.stt.map((engine) => ({ kind: 'stt' as const, engine })),
     ...(status.tts ?? []).map((engine) => ({ kind: 'tts' as const, engine })),
   ]
+  const showPlayback = ttsFeature.kind === 'ready' && status.tts !== undefined
+  const showApi = apiFeature.kind === 'ready' && status.api !== undefined
 
   return (
     <>
+      {showPlayback && <PlaybackSettings />}
       <GpuServer
         key={status.gpuServer ?? ''}
         saved={status.gpuServer ?? null}
+        showIntro={!showPlayback}
         onSave={async (url) => {
           const result = await api.setGpu(url)
           if (result.ok || result.code === 'outdated') setLoaded(loadedOf(result))
           return result.ok ? null : result.error
         }}
       />
+      {showApi && status.api && (
+        <SonioxApiSettings
+          state={status.api}
+          onChange={async (input) => {
+            const result = await api.setApi(input)
+            if (result.ok || result.code === 'outdated') setLoaded(loadedOf(result))
+            return result.ok ? null : result.error
+          }}
+        />
+      )}
       <section className="settings-group">
         <h4 className="settings-group-title">{t('voice.engines.title')}</h4>
         <ul className="settings-card voice-engines" aria-label={t('voice.engines.list')}>
@@ -171,6 +193,32 @@ function VoicePanel({ api }: { api: VoiceApi }) {
   )
 }
 
+function PlaybackSettings() {
+  const t = useT()
+  const enabled = useReadRepliesAloud()
+  return (
+    <section className="settings-group">
+      <h4 className="settings-group-title">{t('voice.playback.title')}</h4>
+      <p className="settings-lede">{t('voice.intro')}</p>
+      <div className="settings-card">
+        <Row label={t('voice.autoRead.label')} description={t('voice.autoRead.description')}>
+          <Switch.Root
+            className="switch"
+            checked={enabled}
+            onCheckedChange={(next) => {
+              readRepliesAloudStore.set(next)
+              if (!next) sharedReadAloud()?.stop()
+            }}
+            aria-label={t('voice.autoRead.label')}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+        </Row>
+      </div>
+    </section>
+  )
+}
+
 function EngineRow({ kind, engine }: { kind: keyof typeof KIND; engine: VoiceEngineState }) {
   const t = useT()
   const backend = BACKENDS[engine.backend]
@@ -192,9 +240,11 @@ function EngineRow({ kind, engine }: { kind: keyof typeof KIND; engine: VoiceEng
 
 function GpuServer({
   saved,
+  showIntro,
   onSave,
 }: {
   saved: string | null
+  showIntro: boolean
   onSave(url: string | null): Promise<string | null>
 }) {
   const t = useT()
@@ -227,7 +277,7 @@ function GpuServer({
   return (
     <section className="settings-group">
       <h4 className="settings-group-title">{t('voice.gpu.title')}</h4>
-      <p className="settings-lede">{t('voice.intro')}</p>
+      {showIntro && <p className="settings-lede">{t('voice.intro')}</p>}
       <form className="settings-card voice-gpu" noValidate onSubmit={submit}>
         <label className="voice-field-label" htmlFor={`${id}-url`}>
           {t('voice.gpu.label')}
@@ -275,6 +325,118 @@ function GpuServer({
           </p>
         )}
       </form>
+      {failure && <ErrorLine text={failure} />}
+    </section>
+  )
+}
+
+function SonioxApiSettings({
+  state,
+  onChange,
+}: {
+  state: VoiceApiState
+  onChange(input: VoiceApiSetInput): Promise<string | null>
+}) {
+  const t = useT()
+  const id = useId()
+  const field = useRef<HTMLInputElement>(null)
+  const [filled, setFilled] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const update = async (input: VoiceApiSetInput): Promise<boolean> => {
+    setBusy(true)
+    setFailure(null)
+    const error = await onChange(input)
+    setBusy(false)
+    if (error) {
+      setFailure(t('voice.api.failed', { error }))
+      return false
+    }
+    return true
+  }
+
+  const saveKey = async (event: FormEvent) => {
+    event.preventDefault()
+    const apiKey = field.current?.value.trim() ?? ''
+    if (!apiKey || busy) return
+    if ((await update({ apiKey })) && field.current) {
+      field.current.value = ''
+      setFilled(false)
+    }
+  }
+
+  const masked = state.last4 ? ` · ••••${state.last4}` : ''
+  const keyLabel = state.configured ? t('voice.api.replaceLabel') : t('voice.api.keyLabel')
+
+  return (
+    <section className="settings-group">
+      <h4 className="settings-group-title">{t('voice.api.title')}</h4>
+      <div className="settings-card voice-api-card">
+        <div className="settings-row voice-api-status">
+          <div className="settings-row-text">
+            <span
+              className="status-line voice-engine-state"
+              data-tone={state.configured ? 'ok' : 'muted'}
+            >
+              <span className="status-line-dot" aria-hidden="true" />
+              <span>
+                {state.configured ? `${t('voice.api.keySaved')}${masked}` : t('voice.api.keyNone')}
+              </span>
+            </span>
+            <span className="settings-row-description">{t('voice.api.about')}</span>
+          </div>
+          {state.configured && (
+            <div className="settings-row-actions">
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={() => void update({ apiKey: null })}
+              >
+                {t('common.remove')}
+              </button>
+            </div>
+          )}
+        </div>
+        <form className="voice-api-form" onSubmit={(event) => void saveKey(event)}>
+          <label className="voice-field-label" htmlFor={`${id}-key`}>
+            {keyLabel}
+          </label>
+          <div className="voice-gpu-row">
+            <SecretInput
+              id={`${id}-key`}
+              label={keyLabel}
+              invalid={false}
+              inputRef={field}
+              onFilled={setFilled}
+            />
+            <button
+              type="submit"
+              className="text-button"
+              data-variant="primary"
+              disabled={busy || !filled}
+            >
+              {busy ? t('common.saving') : t('common.save')}
+            </button>
+          </div>
+        </form>
+        <div className="settings-row voice-api-allow">
+          <div className="settings-row-text">
+            <span className="settings-row-label">{t('voice.api.allowLabel')}</span>
+            <span className="settings-row-description">{t('voice.api.allowDescription')}</span>
+          </div>
+          <Switch.Root
+            className="switch"
+            checked={state.enabled}
+            disabled={busy || !state.configured}
+            onCheckedChange={(enabled) => void update({ enabled })}
+            aria-label={t('voice.api.allowLabel')}
+          >
+            <Switch.Thumb className="switch-thumb" />
+          </Switch.Root>
+        </div>
+      </div>
       {failure && <ErrorLine text={failure} />}
     </section>
   )

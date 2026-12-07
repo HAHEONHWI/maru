@@ -113,4 +113,14 @@ describe("voice registry", () => {
     expect(lines[0]).toMatchObject({ engine: "whisper-cpp", outcome: "ok" });
     expect(JSON.stringify(lines)).not.toContain("secret");
   });
+
+  it("forwards partial chunks from streaming engines and falls back through gpu-server -> local -> api", async () => {
+    const partials: { text: string; engine: string }[] = [];
+    const gpu = fake("vllm", "gpu-server", { remote: true, fails: "offline" });
+    const local = fake("whisper-cpp", "local", { fails: "exit 1" });
+    const api = fake("soniox", "api", { remote: true, text: "from api" });
+    const result = await transcribe([gpu, local, api], AUDIO, options(), undefined, (partial) => partials.push(partial));
+    expect(result).toEqual({ text: "from api", engine: "soniox" });
+    expect(partials).toEqual([{ text: "partial", engine: "soniox" }]);
+  });
 });

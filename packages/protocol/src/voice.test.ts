@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EVENT_NAMES, EVENTS } from "./events.js";
 import { FeatureMissingError, supports } from "./features.js";
 import { METHODS } from "./methods.js";
 import { VOICE_PUSH_MAX_BYTES, VOICE_TTS_READ_MAX_BYTES, VOICE_TTS_TEXT_MAX } from "./model.js";
@@ -14,6 +15,7 @@ const VOICE_METHODS = [
   "voice.tts.read",
   "voice.tts.cancel",
   "voice.gpu.set",
+  "voice.api.set",
 ] as const;
 
 function base64Of(bytes: number): string {
@@ -104,5 +106,41 @@ describe("voice methods", () => {
     for (const url of ["gpu-box:8000", "ftp://gpu-box", "", "file:///etc/passwd"]) {
       expect(parse(set, { url }).ok, url).toBe(false);
     }
+  });
+
+  it("saves or clears the API key and explicit allow switch, and reads status with api state", () => {
+    const set = METHODS["voice.api.set"].params;
+    expect(parse(set, { apiKey: "test-soniox-key-0001" }).ok).toBe(true);
+    expect(parse(set, { apiKey: null }).ok).toBe(true);
+    expect(parse(set, { enabled: true }).ok).toBe(true);
+    expect(parse(set, { enabled: false }).ok).toBe(true);
+    expect(parse(set, { apiKey: "test-soniox-key-0001", enabled: false }).ok).toBe(true);
+    expect(parse(set, { apiKey: "" }).ok).toBe(false);
+    expect(parse(set, { apiKey: "x".repeat(513) }).ok).toBe(false);
+
+    const status = METHODS["voice.status"].result;
+    expect(
+      parse(status, {
+        stt: [],
+        tts: [],
+        gpuServer: null,
+        api: { configured: true, enabled: false, last4: "0001" },
+      }).ok,
+    ).toBe(true);
+    expect(
+      parse(status, {
+        stt: [],
+        api: { configured: false, enabled: false },
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("advertises voice.stt.partial in EVENT_NAMES and parses partial transcript frames", () => {
+    expect(EVENT_NAMES).toContain("voice.stt.partial");
+    const partial = EVENTS["voice.stt.partial"];
+    expect(parse(partial, { session: "stt-1", text: "Hello", engine: "soniox" }).ok).toBe(true);
+    expect(parse(partial, { session: "stt-1", text: "", engine: "vllm" }).ok).toBe(true);
+    expect(parse(partial, { session: "", text: "Hello", engine: "soniox" }).ok).toBe(false);
+    expect(parse(partial, { session: "stt-1", text: "Hello", engine: "" }).ok).toBe(false);
   });
 });

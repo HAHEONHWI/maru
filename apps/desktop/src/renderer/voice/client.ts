@@ -1,4 +1,4 @@
-import type { VoiceEngineState } from '@chaeyn/maru-protocol'
+import type { VoiceApiState, VoiceEngineState } from '@chaeyn/maru-protocol'
 import type { VoiceApi, VoiceStatus } from '../../shared/voice'
 import { isFake } from '../assistant/demoMode'
 import { microphoneCapture, type VoiceCapture } from './capture'
@@ -26,6 +26,7 @@ export const FAKE_TRANSCRIPT = 'Draft a short reply to the design review'
 export function createFakeVoice(variant: FakeVariant): VoiceApi {
   const missing = { ready: false, reason: 'not_installed' } as const
   let gpuServer: string | null = null
+  let api: VoiceApiState = { configured: false, enabled: false }
   let read = 0
   const status = (): VoiceStatus => ({
     stt: [
@@ -37,9 +38,33 @@ export function createFakeVoice(variant: FakeVariant): VoiceApi {
         reason: gpuServer === null ? 'not_chosen' : null,
       },
       variant === 'ready' ? WHISPER : { ...WHISPER, ...missing },
+      {
+        engine: 'soniox',
+        backend: 'api',
+        remote: true,
+        ready: api.configured && api.enabled,
+        reason: api.configured && api.enabled ? null : 'not_chosen',
+      },
     ],
-    tts: [variant === 'ready' ? SUPERTONIC : { ...SUPERTONIC, ...missing }],
+    tts: [
+      {
+        engine: 'qwen3-tts',
+        backend: 'gpu-server',
+        remote: true,
+        ready: gpuServer !== null,
+        reason: gpuServer === null ? 'not_chosen' : null,
+      },
+      variant === 'ready' ? SUPERTONIC : { ...SUPERTONIC, ...missing },
+      {
+        engine: 'soniox',
+        backend: 'api',
+        remote: true,
+        ready: api.configured && api.enabled,
+        reason: api.configured && api.enabled ? null : 'not_chosen',
+      },
+    ],
     gpuServer,
+    api,
   })
   return {
     status: async () => ({ ok: true, value: status() }),
@@ -71,6 +96,21 @@ export function createFakeVoice(variant: FakeVariant): VoiceApi {
       gpuServer = url
       return { ok: true, value: status() }
     },
+    setApi: async (input) => {
+      if (input.apiKey === null) {
+        api = { configured: false, enabled: false }
+      } else if (input.apiKey !== undefined) {
+        api = {
+          configured: true,
+          enabled: input.enabled ?? api.enabled,
+          ...(input.apiKey.length >= 12 ? { last4: input.apiKey.slice(-4) } : {}),
+        }
+      } else if (input.enabled !== undefined) {
+        api = { ...api, enabled: input.enabled }
+      }
+      return { ok: true, value: status() }
+    },
+    onPartial: () => () => undefined,
   }
 }
 

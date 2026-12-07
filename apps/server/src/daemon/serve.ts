@@ -70,7 +70,7 @@ import { deviceAsks } from "../join/ask.js";
 import type { Services } from "../protocol/dispatch.js";
 import type { FetchLike } from "../providers/index.js";
 import { closeAgentProcesses, removeStaleSdkSessions, setAgentLog } from "../providers/agent/index.js";
-import { Hub } from "../protocol/hub.js";
+import { Hub, type Subscriber } from "../protocol/hub.js";
 import { stopAdapters, syncAdapters } from "../workers/adapters.js";
 import { loadConfig } from "./config.js";
 import { HOST_ID_FILENAME, readOrCreateHostId } from "./host-id.js";
@@ -119,7 +119,7 @@ import { systemSelfUpdate } from "../release/update.js";
 import { serverVersion } from "../release/version.js";
 import { voiceEngines } from "../voice/registry.js";
 import { createVoice } from "../voice/sessions.js";
-import { chosenEngines, readGpuServer } from "../voice/settings.js";
+import { chosenEngines, readGpuServer, readSonioxKey, readVoiceApiEnabled, readVoiceApiState } from "../voice/settings.js";
 
 export { STOP_DEADLINE_MS } from "./listen.js";
 
@@ -356,7 +356,16 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     onSwitch: (_previous, next) => linkAllBotMemory({ db, dataDir: paths.root }, next),
   });
   const gpuServer = (): string | null => readGpuServer(db);
-  const engines = voiceEngines(paths.root, runEnv, gpuServer);
+  const platform = options.platform ?? process.platform;
+  const fetchFn = options.fetch ?? globalThis.fetch;
+  const engines = voiceEngines({
+    dataDir: paths.root,
+    env: runEnv,
+    platform,
+    gpuServer,
+    sonioxKey: () => readSonioxKey(secrets),
+    fetch: fetchFn,
+  });
   const services: Services = {
     vault,
     db,
@@ -412,7 +421,15 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       stt: engines.stt,
       tts: engines.tts,
       gpuServer,
-      chosen: () => chosenEngines(engines, gpuServer()),
+      api: () => readVoiceApiState(db, secrets),
+      chosen: () => chosenEngines(engines, gpuServer(), readVoiceApiEnabled(db)),
+      onPartial: (connection, partial) => {
+        hub.deliver(connection as Subscriber, {
+          event: "voice.stt.partial",
+          seq: newestSeq(db),
+          data: partial,
+        });
+      },
       log: (level, event, fields) => {
         logger.write(level, event, fields);
       },

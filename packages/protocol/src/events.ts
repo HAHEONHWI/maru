@@ -34,6 +34,7 @@ import {
   worker as workerRecord,
   settings,
   slug,
+  sttPartial,
   text,
   turn,
   url,
@@ -117,6 +118,7 @@ export const EVENTS = {
   "document.update": object({ id, update: yjsUpdate, origin: string({ min: 1, max: 256 }) }),
   backup: backupRun,
   usage: usageList,
+  "voice.stt.partial": sttPartial,
 } as const satisfies Record<string, Schema<unknown>>;
 
 export type Events = typeof EVENTS;
