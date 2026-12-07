@@ -15,11 +15,13 @@ import { IconButton } from './ui'
 
 type Props = {
   items: readonly QueuedMessage[]
+  names?: Readonly<Record<string, string>>
   onAction(action: QueueAction): void
 }
 
 function QueueRow({
   item,
+  waitingFor,
   index,
   total,
   dragFromRef,
@@ -30,6 +32,7 @@ function QueueRow({
   onSendNow,
 }: {
   item: QueuedMessage
+  waitingFor: string | null
   index: number
   total: number
   dragFromRef: RefObject<number | null>
@@ -65,7 +68,7 @@ function QueueRow({
   }, [editing])
 
   const startEditing = () => {
-    if (!editing) setDraft(item.text)
+    if (!editing && waitingFor === null) setDraft(item.text)
   }
 
   const finishEditing = (save: boolean) => {
@@ -113,10 +116,38 @@ function QueueRow({
     onReorder(from, index)
   }
 
+  const text = (
+    <textarea
+      ref={textRef}
+      className="message-queue-text"
+      rows={1}
+      value={value}
+      readOnly={!editing}
+      tabIndex={editing ? 0 : -1}
+      data-editing={editing || undefined}
+      aria-label={t('composer.queue.edit', { index: index + 1 })}
+      onClick={startEditing}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => finishEditing(true)}
+      onKeyDown={(event) => {
+        if (!editing || isImeComposing(event.nativeEvent)) return
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault()
+          finishEditing(true)
+        } else if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          finishEditing(false)
+        }
+      }}
+    />
+  )
+
   return (
     <div
       ref={rowRef}
       className="message-queue-item"
+      data-waiting={waitingFor === null ? undefined : true}
       role="option"
       aria-selected="false"
       aria-label={t('composer.queue.item', { index: index + 1, total })}
@@ -135,30 +166,16 @@ function QueueRow({
       >
         <Icon name="grip" size={14} />
       </button>
-      <textarea
-        ref={textRef}
-        className="message-queue-text"
-        rows={1}
-        value={value}
-        readOnly={!editing}
-        tabIndex={editing ? 0 : -1}
-        data-editing={editing || undefined}
-        aria-label={t('composer.queue.edit', { index: index + 1 })}
-        onClick={startEditing}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => finishEditing(true)}
-        onKeyDown={(event) => {
-          if (!editing || isImeComposing(event.nativeEvent)) return
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault()
-            finishEditing(true)
-          } else if (event.key === 'Escape') {
-            event.preventDefault()
-            event.stopPropagation()
-            finishEditing(false)
-          }
-        }}
-      />
+      {waitingFor === null ? (
+        text
+      ) : (
+        <div className="message-queue-body">
+          <span className="message-queue-waiting">
+            {t('composer.queue.waitingFor', { name: waitingFor })}
+          </span>
+          {text}
+        </div>
+      )}
       <div className="message-queue-actions">
         <IconButton
           label={t('composer.queue.moveUp')}
@@ -179,16 +196,22 @@ function QueueRow({
         <button type="button" className="message-queue-send-now" onClick={onSendNow}>
           {t('composer.queue.sendNow')}
         </button>
+        {waitingFor === null && (
+          <IconButton
+            label={t('composer.queue.edit', { index: index + 1 })}
+            icon="edit"
+            iconSize={14}
+            size="sm"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={startEditing}
+          />
+        )}
         <IconButton
-          label={t('composer.queue.edit', { index: index + 1 })}
-          icon="edit"
-          iconSize={14}
-          size="sm"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={startEditing}
-        />
-        <IconButton
-          label={t('composer.queue.remove')}
+          label={
+            waitingFor === null
+              ? t('composer.queue.remove')
+              : t('composer.queue.cancelFor', { name: waitingFor })
+          }
           icon="close"
           iconSize={12}
           size="sm"
@@ -199,10 +222,11 @@ function QueueRow({
   )
 }
 
-export function MessageQueue({ items: queue, onAction }: Props): ReactNode {
+export function MessageQueue({ items: queue, names, onAction }: Props): ReactNode {
   const t = useT()
   const dragFromRef = useRef<number | null>(null)
   if (queue.length === 0) return null
+  const own = queue.filter((item) => !item.waitingFor).length
   const move = (from: number, to: number) => {
     const moved = queue[from]
     if (moved && to >= 0 && to < queue.length && to !== from) {
@@ -214,15 +238,20 @@ export function MessageQueue({ items: queue, onAction }: Props): ReactNode {
     <div className="message-queue" data-testid="message-queue">
       <div className="message-queue-header">
         <span className="message-queue-title">
-          {t('composer.queue.count', { count: queue.length })}
+          {own > 0
+            ? t('composer.queue.count', { count: own })
+            : t('composer.queue.waitingCount', { count: queue.length })}
         </span>
-        <span className="message-queue-hint">{t('composer.queue.hint')}</span>
+        <span className="message-queue-hint">
+          {own > 0 ? t('composer.queue.hint') : t('composer.queue.waitingHint')}
+        </span>
       </div>
       <div className="message-queue-list" role="listbox" aria-label={t('composer.queue.label')}>
         {queue.map((item, index) => (
           <QueueRow
             key={item.turnId}
             item={item}
+            waitingFor={item.waitingFor ? (names?.[item.waitingFor] ?? item.waitingFor) : null}
             index={index}
             total={queue.length}
             dragFromRef={dragFromRef}

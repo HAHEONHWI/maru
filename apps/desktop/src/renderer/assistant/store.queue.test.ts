@@ -53,6 +53,23 @@ describe('server-owned message queue', () => {
     expect(userTexts(store)).toContain('Stop and do this')
   })
 
+  it('keeps a post another member already has in the thread while its delivery waits', async () => {
+    const { store } = await opened()
+    const transcript = store.getState().transcripts[KEY]
+    const post =
+      transcript?.status === 'ready'
+        ? transcript.messages.find((message) => message.role === 'user')
+        : undefined
+    if (!post) throw new Error('no user message')
+    const item = { turnId: 'turn-waiting', messageId: post.id, text: post.text }
+
+    store.dispatch({ type: 'queue', sessionKey: KEY, items: [{ ...item, waitingFor: 'chief' }] })
+    expect(userTexts(store)).toContain(post.text)
+
+    store.dispatch({ type: 'queue', sessionKey: KEY, items: [item] })
+    expect(userTexts(store)).not.toContain(post.text)
+  })
+
   it('puts the strip back when the server refuses a change', async () => {
     const { store } = await opened()
     await store.send('Later', [], KEY)

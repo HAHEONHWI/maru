@@ -840,7 +840,12 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
     deps.emit({
       type: 'queue',
       sessionKey,
-      items: items.map((item) => ({ turnId: item.turn, messageId: item.message, text: item.text })),
+      items: items.map((item) => ({
+        turnId: item.turn,
+        messageId: item.message,
+        text: item.text,
+        ...(item.waitingFor === undefined ? {} : { waitingFor: item.waitingFor }),
+      })),
     })
   }
 

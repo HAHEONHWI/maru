@@ -49,7 +49,12 @@ const MESSAGE_COLUMNS = `${MESSAGE_FIELDS}, (SELECT team FROM turns WHERE turns.
 const TURN_COLUMNS = `id, conversation_id, trigger, status, queued, status_text, started_at, ended_at,
   attempts, error, partial_message_id, partial_text`;
 
-const QUEUED_HIDDEN = ` AND NOT EXISTS (SELECT 1 FROM turns WHERE turns.id = messages.turn_id AND turns.status = 'running' AND turns.queued = 1 AND turns.trigger = 'user' AND messages.kind = 'user')`;
+export const DELIVERED_ELSEWHERE = `EXISTS (
+  SELECT 1 FROM turns other
+  WHERE other.id <> turns.id AND other.queued = 0
+    AND (json_extract(other.team, '$.post') = COALESCE(json_extract(turns.team, '$.post'), messages.id)
+      OR other.id = (SELECT post.turn_id FROM messages post WHERE post.id = COALESCE(json_extract(turns.team, '$.post'), messages.id))))`;
+const QUEUED_HIDDEN = ` AND NOT EXISTS (SELECT 1 FROM turns WHERE turns.id = messages.turn_id AND turns.status = 'running' AND turns.queued = 1 AND turns.trigger = 'user' AND messages.kind = 'user' AND NOT ${DELIVERED_ELSEWHERE})`;
 
 const STEP_STATUSES = ["running", "done", "failed", "denied"] as const;
 type StepStatus = (typeof STEP_STATUSES)[number];
@@ -115,15 +120,22 @@ export function insertMessage(db: DatabaseSync, input: NewMessage): Message {
 
 export function placeQueuedMessage(db: DatabaseSync, turnId: string, now: string): void {
   const row = db
-    .prepare("SELECT id, conversation_id, created_at, data FROM messages WHERE turn_id = ? AND kind = 'user' AND replaced_by IS NULL ORDER BY seq ASC LIMIT 1")
+    .prepare(
+      `SELECT messages.id, messages.conversation_id, messages.created_at, ${DELIVERED_ELSEWHERE} AS shared
+       FROM messages JOIN turns ON turns.id = messages.turn_id
+       WHERE messages.turn_id = ? AND messages.kind = 'user' AND messages.replaced_by IS NULL
+       ORDER BY messages.seq ASC LIMIT 1`,
+    )
     .get(turnId);
   if (row === undefined) return;
   const conversationId = text(row, "conversation_id");
   const id = text(row, "id");
+  const sentAt = text(row, "created_at");
+  const placedAt = int(row, "shared") === 1 ? sentAt : now;
   db.prepare("UPDATE messages SET seq = ?, created_at = ?, data = json_set(COALESCE(data, '{}'), '$.sentAt', COALESCE(json_extract(data, '$.sentAt'), ?)) WHERE id = ?").run(
     nextSeq(db, conversationId),
-    now,
-    text(row, "created_at"),
+    placedAt,
+    sentAt,
     id,
   );
   appendEvent(db, { type: "message", ref: id, createdAt: now });

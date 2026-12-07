@@ -3516,6 +3516,34 @@ button.mention-chip:focus-visible {
   cursor: grabbing;
 }
 
+.message-queue-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.message-queue-waiting {
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-queue-item[data-waiting] .message-queue-text {
+  flex: none;
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.message-queue-item[data-waiting] .message-queue-text:read-only:hover {
+  background: transparent;
+}
+
 .message-queue-text {
   flex: 1;
   min-width: 0;
