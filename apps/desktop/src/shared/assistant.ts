@@ -432,7 +432,12 @@ export type AssistantPush =
   | { type: 'send-checked'; sessionKey: string; clientKey: string; stored: boolean }
   | { type: 'queue'; sessionKey: string; items: QueuedMessage[] }
 
-export type QueuedMessage = { turnId: string; messageId: string; text: string }
+export type QueuedMessage = {
+  turnId: string
+  messageId: string
+  text: string
+  waitingFor?: string
+}
 
 export type QueueAction =
   | { kind: 'edit'; turnId: string; text: string }

@@ -227,6 +227,38 @@ describe('MessageQueue', () => {
     expect(onAction).not.toHaveBeenCalled()
   })
 
+  it('shows a team delivery that waits for one bot without offering to edit the post', () => {
+    current = [
+      {
+        turnId: 'turn-lead',
+        messageId: 'post-1',
+        text: '@ada check the plan',
+        waitingFor: 'lead',
+      },
+    ]
+    const onAction = vi.fn<(action: QueueAction) => void>()
+    render(
+      <MessageQueue
+        items={current}
+        names={{ lead: 'Lead' }}
+        onAction={(action) => onAction(action)}
+      />,
+      { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
+    )
+    expect(screen.getByText('1 delivery waiting')).toBeTruthy()
+    expect(screen.getByText('Waiting for Lead')).toBeTruthy()
+    expect(screen.queryByText('1 queued')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Edit queued message 1' })).toBeNull()
+    fireEvent.click(screen.getByRole('textbox', { name: 'Edit queued message 1' }))
+    expect(
+      screen.getByRole('textbox', { name: 'Edit queued message 1' }).hasAttribute('data-editing'),
+    ).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel for Lead' }))
+    expect(onAction).toHaveBeenCalledWith({ kind: 'remove', turnId: 'turn-lead' })
+    fireEvent.click(screen.getByRole('button', { name: 'Send now' }))
+    expect(onAction).toHaveBeenCalledWith({ kind: 'send-now', turnId: 'turn-lead' })
+  })
+
   it('hides when the queue is empty', () => {
     const { container } = render(<MessageQueue items={[]} onAction={vi.fn()} />, {
       wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider>,

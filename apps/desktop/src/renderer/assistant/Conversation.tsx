@@ -844,6 +844,7 @@ export function Conversation({
             {openKey && !(running && waitingOnTerminal(messages)) && (
               <MessageQueue
                 items={queued}
+                names={isGroup ? teamMemberDisplayNames : undefined}
                 onAction={(action) => {
                   const routed = keyedQueueAction(keyedQueue, action)
                   if (routed) void store.queue(routed.sessionKey, routed.action)

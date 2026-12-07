@@ -1170,8 +1170,8 @@ export function selectStopping(state: AssistantState, sessionKey: string | null)
 }
 
 function withoutQueued(entries: TimelineEntry[], queue: readonly QueuedMessage[]): TimelineEntry[] {
-  if (queue.length === 0) return entries
-  const ids = new Set(queue.map((item) => item.messageId))
+  const ids = new Set(queue.flatMap((item) => (item.waitingFor ? [] : [item.messageId])))
+  if (ids.size === 0) return entries
   return entries.filter(
     (entry) => !ids.has(entry.message.id) && !(entry.clientKey && ids.has(entry.clientKey)),
   )

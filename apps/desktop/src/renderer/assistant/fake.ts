@@ -2285,8 +2285,18 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
             text: 'Skip the charts for now.',
           },
         ],
+        ...(teamThread ? { [GROUP_THREAD_KEY]: seedTeamWaiting() } : {}),
       }
     : {}
+  function seedTeamWaiting(): QueuedMessage[] {
+    const text = '@Research can you check the contrast numbers too?'
+    const messageId = 'fake-team-waiting-post'
+    transcripts[GROUP_THREAD_KEY] = [
+      ...(transcripts[GROUP_THREAD_KEY] ?? []),
+      msg('user', text, Date.now() - SECOND, { id: messageId }),
+    ]
+    return [{ turnId: 'fake-team-waiting-turn', messageId, text, waitingFor: 'chief' }]
+  }
   let queuedTurns = 0
   const emitQueue = (sessionKey: string) =>
     emit({ type: 'queue', sessionKey, items: [...(queues[sessionKey] ?? [])] })

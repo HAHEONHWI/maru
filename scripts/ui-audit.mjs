@@ -494,6 +494,7 @@ export const STATES = [
     enter: ["team", "button[aria-label='Design review, 3 bots']"],
   },
   { id: "team-tagged-thread", scenario: "team", enter: ["team-tagged"] },
+  { id: "team-queue-waiting", scenario: "team-queue", enter: ["team-queue"] },
   { id: "team-reroute-menu", scenario: "team", enter: ["team-reroute-menu"] },
   {
     id: "team-reroute-menu-jev-off",
@@ -1460,6 +1461,7 @@ export const SCENARIOS = {
   team: { messages: 0, query: { fakeTeam: "1" } },
   "team-workers": { messages: 0, query: { fakeTeam: "1", fakeTeamWorkers: "1" } },
   "team-crowd": { messages: 0, query: { fakeTeam: "crowd" } },
+  "team-queue": { messages: 0, query: { fakeTeam: "1", fakeQueue: "1" } },
   demo: { messages: 0, query: { fake: "demo" } },
   server: { messages: 0, query: { fakeServer: "1" } },
   "server-settings": { messages: 0, query: { fakeServer: "1", fakeServerSettings: "1" } },
@@ -2150,6 +2152,14 @@ export async function enterState(action, arg, mac) {
           : null;
       }, "team transcript");
     });
+  }
+  if (action === "team-queue") {
+    const button = await wait(() => document.querySelector("button[aria-label='Desk, 2 bots']"), "Desk team");
+    button.click();
+    return wait(
+      () => document.querySelector(".message-queue-item[data-waiting]") && document.querySelector(".thread-scroll")?.textContent.includes("check the contrast numbers too"),
+      "waiting team delivery with its post in the thread",
+    ).then(() => true);
   }
   if (action === "team-seat") {
     const button = await wait(
