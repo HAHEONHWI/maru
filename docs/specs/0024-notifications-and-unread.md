@@ -87,7 +87,7 @@ Clicking a notice focuses the window and pushes `open-session` for the conversat
 - **Counts.** Each server conversation (main and team) is a `Session` with `unreadCount` = the server's unread count and `readThrough` = its read-through `seq`.
 - **Read marking.** `main/server/unread.ts` marks a conversation read with `conversation.markRead`.
 - **NEW divider.** The divider sits above the first assistant row with a `seq` after the `readThrough` captured when the conversation opens (`firstUnreadAfterSeq`).
-- **Notifications.** Each `notice` event passes through the same `gateNotice` (enabled, muted bot, muted team, focused and open). With preview off the body is "New message", "Reply failed", "Worker update", "Needs your input", or "Needs your approval". A click opens the notice's conversation, which lands on the NEW divider.
+- **Notifications.** Each `notice` event passes through the same `gateNotice` (enabled, muted bot, muted team, focused and open). With preview off the body is "New message", "Reply failed", "Worker update", "Needs your input", or "Needs your approval". A click opens the notice's conversation, which lands on the NEW divider. A team notice, from the leader or from a member's seat, opens the team chat with its roster and routing, not the leader's or the member's own chat.
 - **Dock badge.** The `server-unread` source is the server's unread counts of the bots the roster shows, summed with pending approvals.
 - **Reactions, edit, and resend** call `message.react`, `conversation.edit`, and `conversation.retry` (1.8d). The `reaction` event from the server is applied to the same per-actor set as the call's result, so there is no optimistic copy that has to be reconciled.
 
@@ -99,7 +99,7 @@ No new outward action. Notification bodies use text the user already receives. S
 
 - Unit: gating (off, muted bot, muted team, visible, other bot open, unfocused), plain first line, settings parser, unread count and `readThrough` from a `read` event and an index reload, Dock badge sum.
 - Unit: a quiet routine run neither notifies nor adds unread; a visible routine reply notifies with the bot's main chat as its target.
-- Renderer: sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedBots`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedBots`; a team's menu toggles `mutedTeams`.
+- Renderer: an `open-session` for a team key opens the team view; sidebar badge sums replies and routine cards, and is not drawn when the bot is in `mutedBots`; the divider uses `readThrough`; Notifications settings and the bot menu toggle `mutedBots`; a team's menu toggles `mutedTeams`.
 - Maru Server bots: two protocol clients on `FakeMaruServer` show the same count, read-through `seq`, divider, and Dock badge; a read on one updates the other from the `read` event with no new `bot.list` or `conversation.read`; a scrolled-up or unfocused reader marks nothing; a notice shows once, follows preview, sound, and mute, and its chat opens at the divider.
 - Real macOS app: notification appearance, sound, click-to-open, Dock badge, Focus mode. Agents cannot run these on Linux CI.
 
