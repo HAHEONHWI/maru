@@ -461,6 +461,23 @@
   }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .composer-voice-button[data-phase='recording'] {
+    animation: composer-voice-listen 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes composer-voice-listen {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-text) 30%, transparent);
+  }
+
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-text) 30%, transparent);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .assistant *,
   .assistant *::before,

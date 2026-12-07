@@ -4225,9 +4225,35 @@ html:lang(ko) .composer-input {
     opacity var(--duration-fast) var(--easing);
 }
 
+.composer-voice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.composer-voice-time {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .composer-voice-button[data-size='sm'] {
   border-radius: var(--radius-full);
   color: var(--text-primary);
+}
+
+.composer-voice-button[data-phase='recording'],
+.composer-voice-button[data-phase='recording']:hover {
+  background: color-mix(in srgb, var(--accent-text) 16%, transparent);
+  color: var(--accent-text);
+}
+
+.composer-voice-button[aria-disabled='true'],
+.composer-voice-button[aria-disabled='true']:hover {
+  background: none;
+  color: var(--text-quaternary);
+  opacity: 0.55;
+  cursor: default;
 }
 
 .send-button:disabled:not([data-variant='stop']) {

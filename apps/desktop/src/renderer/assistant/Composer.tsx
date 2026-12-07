@@ -43,9 +43,11 @@ import {
 import { Icon } from './icons'
 import { MentionText } from './MentionText'
 import { MentionPicker } from './MentionPicker'
-import { showToast } from './toasts'
 import { useT } from '../i18n'
 import { IconButton } from './ui'
+import { transcriptEdit } from '../voice/transcriptEdit'
+import { VoiceButton } from '../voice/VoiceButton'
+import type { VoiceInputDeps } from '../voice/voiceInput'
 
 export type ComposerHandle = {
   addFiles(files: File[]): void
@@ -83,6 +85,7 @@ type Props = {
   onEditLast?(): void
   draftKey?: string | null
   mentionMembers?: readonly TeamMemberName[]
+  voice?: VoiceInputDeps | null
 }
 
 function isWordModifier(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
@@ -112,6 +115,7 @@ export function Composer({
   onEditLast,
   draftKey = null,
   mentionMembers,
+  voice = null,
 }: Props) {
   const t = useT()
   const mentionListId = useId()
@@ -223,6 +227,18 @@ export function Composer({
     setSelection({ start: nextCursor, end: nextCursor })
     setDismissedAt(mentionTrigger.start)
     setActiveMention(0)
+  }
+
+  const insertTranscript = (transcript: string) => {
+    const element = input.current
+    if (!element) return
+    applyComposerTextEdit(
+      element,
+      transcriptEdit(element.value, element.selectionStart, element.selectionEnd, transcript),
+    )
+    setText(element.value)
+    syncSelection(element)
+    resize()
   }
 
   const focusAtEnd = () => {
@@ -657,20 +673,8 @@ export function Composer({
           {leading}
           <span className="composer-row-spacer" />
           {trailing}
-          {!compact && (
-            <IconButton
-              className="icon-button composer-voice-button"
-              label={t('composer.voiceInput')}
-              icon="mic"
-              iconSize={14}
-              size="sm"
-              onClick={() =>
-                showToast(t('composer.voiceComingSoon'), undefined, {
-                  placement: 'titlebar',
-                  icon: 'alert',
-                })
-              }
-            />
+          {!compact && voice && (
+            <VoiceButton key={draftKey} deps={voice} onTranscript={insertTranscript} />
           )}
           {running && (
             <IconButton
