@@ -1689,3 +1689,55 @@ describe('Grok Build account on an older Maru Server', () => {
     })
   })
 })
+
+describe('Qwen Code, OpenCode, and Pi accounts on Maru Server', () => {
+  it.each([
+    ['qwen', 'Qwen Code', 'Qwen Code CLI', 'qwen, then /auth', 'qwen'],
+    ['opencode', 'OpenCode', 'OpenCode CLI', 'opencode auth login', 'opencode auth login'],
+    ['pi', 'Pi', 'Pi coding agent', 'pi, then /login', 'pi'],
+  ] as const)(
+    'adds %s with a neutral status and shows the on-device sign-in the server names',
+    async (engine, label, subtitle, step, command) => {
+      const server = await startServer()
+      server.setPrimaryDevice('This Mac', 'dev-primary')
+      const { view } = await settings(server)
+
+      const [add] = await view.findAllByRole('button', { name: 'Add subscription' })
+      if (!add) throw new Error('no Add subscription button')
+      fireEvent.click(add)
+      await pick(view, /^Subscription kind/, new RegExp(`^${label}$`))
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: 'Save' }))
+      })
+
+      const card = await cardOf(view, label)
+      expect(within(card).getByText(subtitle)).toBeTruthy()
+      expect(
+        within(card).getAllByText(`Sign-in status isn't reported by ${label}`).length,
+      ).toBeGreaterThan(0)
+      expect(within(card).queryByRole('button', { name: 'Use an API key' })).toBeNull()
+
+      server.setAgent('dev-primary', engine, null)
+      await act(async () => {
+        fireEvent.click(button(card, 'Sign in'))
+      })
+
+      expect(
+        await within(card).findByText(
+          `${label} has no sign-in that Maru Server can run; run ${step} on This Mac`,
+        ),
+      ).toBeTruthy()
+      expect(within(card).getByText(/Sign in on that device/)).toBeTruthy()
+      expect((await within(card).findByLabelText('Sign-in command for This Mac')).textContent).toBe(
+        command,
+      )
+      expect(
+        server.requests.some(
+          (request) =>
+            request.method === 'account.signIn' &&
+            (request.params as { engine?: string }).engine === engine,
+        ),
+      ).toBe(true)
+    },
+  )
+})

@@ -675,6 +675,59 @@ describe('signInRowView', () => {
     expect(signInJsonSecrets('not json')).toEqual([])
   })
 
+  it('lists Qwen Code, OpenCode, and Pi after Antigravity as on-device sign-ins with an install command', () => {
+    expect(SUBSCRIPTION_ENGINE_LIST.map((spec) => spec.id).slice(-4)).toEqual([
+      'antigravity',
+      'qwen',
+      'opencode',
+      'pi',
+    ])
+    const engines = [
+      ['qwen', 'Qwen Code', 'qwen', 'npm install -g @qwen-code/qwen-code'],
+      ['opencode', 'OpenCode', 'opencode auth login', 'npm install -g opencode-ai'],
+      ['pi', 'Pi', 'pi', 'npm install -g @earendil-works/pi-coding-agent pi-acp@0.0.35'],
+    ] as const
+    for (const [engine, label, command, install] of engines) {
+      expect(SUBSCRIPTION_ENGINES[engine]).toMatchObject({
+        label,
+        storage: 'agent',
+        signIn: 'on-device',
+        codePaste: null,
+        apiKey: null,
+        onDeviceCommand: command,
+        reportsStatus: false,
+      })
+      expect(engineCliState(engine, null).installCommand).toBe(install)
+    }
+    expect(SUBSCRIPTION_ENGINES.qwen.addNote).toContain('/auth')
+    expect(SUBSCRIPTION_ENGINES.pi.addNote).toContain('/login')
+
+    const grouped = groupSubscriptions(
+      engines.map(([engine, label]) => ({
+        serverId: 'mac',
+        deviceName: 'This Mac',
+        account: {
+          kind: 'subscription',
+          id: 'primary',
+          label,
+          engine,
+          status: 'signed-out',
+          skipUntil: null,
+          error: null,
+        },
+      })),
+    )
+    expect(grouped.map((g) => [g.provider, g.tone, g.statusLabel])).toEqual([
+      ['qwen', 'muted', "Sign-in status isn't reported by Qwen Code"],
+      ['opencode', 'muted', "Sign-in status isn't reported by OpenCode"],
+      ['pi', 'muted', "Sign-in status isn't reported by Pi"],
+    ])
+    for (const group of grouped) {
+      expect(group.devices[0]?.action).toBe('sign-in')
+      expect(group.devices[0]?.canUseApiKey).toBe(false)
+    }
+  })
+
   it('lists Grok Build as the one Grok engine, with an API key route and no Cursor CLI', () => {
     expect(SUBSCRIPTION_ENGINE_LIST.filter((spec) => /grok|cursor/i.test(spec.label))).toEqual([
       SUBSCRIPTION_ENGINES.grok,

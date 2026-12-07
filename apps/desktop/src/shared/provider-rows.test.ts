@@ -452,4 +452,17 @@ describe('connect catalog', () => {
     expect(nextAccountId('Anthropic', new Set(['anthropic']))).toBe('anthropic-2')
     expect(nextAccountId('ChatGPT', new Set())).toBe('chatgpt')
   })
+
+  it('offers Qwen Code, OpenCode, and Pi as subscriptions named after their CLI', () => {
+    const subscriptions = CONNECT_ITEMS.filter((item) => item.group === 'subscription')
+    expect(subscriptions.slice(-4).map((item) => [item.engine, item.label])).toEqual([
+      ['antigravity', 'Antigravity'],
+      ['qwen', 'Qwen Code'],
+      ['opencode', 'OpenCode'],
+      ['pi', 'Pi'],
+    ])
+    expect(filterConnectItems(CONNECT_ITEMS, 'qwen').map((item) => item.label)).toEqual([
+      'Qwen Code',
+    ])
+  })
 })

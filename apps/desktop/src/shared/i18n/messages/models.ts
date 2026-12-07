@@ -133,6 +133,12 @@ export const models = defineMessages(
     'models.engine.antigravity.codePlaceholder': 'Paste the code or landing-page URL',
     'models.engine.antigravity.hint':
       'Sign in to Antigravity in your browser, then paste the authorization code or landing-page URL.',
+    'models.engine.qwen.addNote':
+      'Maru uses Qwen Code on {device}. To sign in, run qwen on that device, then /auth.',
+    'models.engine.opencode.addNote':
+      'Maru uses OpenCode on {device}. To sign in to a provider, run opencode auth login on that device.',
+    'models.engine.pi.addNote':
+      'Maru uses Pi on {device}. To sign in, run pi on that device, then /login.',
 
     'models.signIn.finishInBrowser': 'Finish in your browser',
     'models.signIn.preparing': 'Preparing…',
@@ -448,6 +454,12 @@ export const models = defineMessages(
     'models.engine.antigravity.codePlaceholder': '코드 또는 랜딩 페이지 URL 붙여넣기',
     'models.engine.antigravity.hint':
       '브라우저에서 Antigravity에 로그인한 뒤 인증 코드나 랜딩 페이지 URL을 붙여넣으세요.',
+    'models.engine.qwen.addNote':
+      'Maru는 {device}의 Qwen Code를 사용해요. 로그인하려면 그 기기에서 qwen을 실행한 뒤 /auth를 입력하세요.',
+    'models.engine.opencode.addNote':
+      'Maru는 {device}의 OpenCode를 사용해요. 제공자에 로그인하려면 그 기기에서 opencode auth login을 실행하세요.',
+    'models.engine.pi.addNote':
+      'Maru는 {device}의 Pi를 사용해요. 로그인하려면 그 기기에서 pi를 실행한 뒤 /login을 입력하세요.',
 
     'models.signIn.finishInBrowser': '브라우저에서 마무리하세요',
     'models.signIn.preparing': '준비 중…',
