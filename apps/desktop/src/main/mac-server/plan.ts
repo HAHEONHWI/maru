@@ -28,7 +28,7 @@ export type MacServerFacts =
 export type InstallStep =
   | { readonly step: 'copy' }
   | { readonly step: 'start' }
-  | { readonly step: 'swap'; readonly adopt: boolean; readonly restart: 'kickstart' | 'start' }
+  | { readonly step: 'swap'; readonly restart: 'kickstart' | 'start' }
 
 export type RoleStep = 'connect' | 'join' | 'main' | 'joined'
 
@@ -60,11 +60,11 @@ function installSteps(
     installed.version === null ? -1 : (compareReleaseVersions(installed.version, bundled) ?? -1)
   if (order > 0) return { steps: [], newer: installed.version }
   if (installed.by === 'script') {
-    return { steps: [{ step: 'swap', adopt: true, restart: 'start' }], newer: null }
+    return { steps: [{ step: 'swap', restart: 'start' }], newer: null }
   }
   if (order === 0) return { steps: installed.agent ? [] : [{ step: 'start' }], newer: null }
   return {
-    steps: [{ step: 'swap', adopt: false, restart: installed.agent ? 'kickstart' : 'start' }],
+    steps: [{ step: 'swap', restart: installed.agent ? 'kickstart' : 'start' }],
     newer: null,
   }
 }
