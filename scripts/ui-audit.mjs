@@ -487,6 +487,11 @@ export const STATES = [
   },
   { id: "team-tagged-thread", scenario: "team", enter: ["team-tagged"] },
   { id: "team-reroute-menu", scenario: "team", enter: ["team-reroute-menu"] },
+  {
+    id: "team-reroute-menu-jev-off",
+    scenario: "team",
+    enter: ["team-reroute-menu", "leader"],
+  },
   { id: "team-seat-approval-and-ask", scenario: "team", enter: ["team-seat"] },
   {
     id: "team-answered-line",
@@ -2173,7 +2178,12 @@ export async function enterState(action, arg, mac) {
     await enterState("team-tagged", undefined, mac);
     const more = await wait(() => {
       const post = [...document.querySelectorAll(".thread-scroll .message[data-role='user']")].find(
-        (el) => (el.textContent || "").includes("which short-form format should lead the launch?"),
+        (el) =>
+          (el.textContent || "").includes(
+            arg === "leader"
+              ? "Kickoff is Friday. What is still open?"
+              : "which short-form format should lead the launch?",
+          ),
       );
       return (
         post?.querySelector(
@@ -2196,13 +2206,24 @@ export async function enterState(action, arg, mac) {
     );
     sub.focus();
     sub.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    const member = arg === "leader" ? "Trends" : "Chief of Staff";
     await wait(
       () =>
         [...document.querySelectorAll("[role='menuitem']")].find((item) =>
-          (item.textContent || "").includes("Chief of Staff"),
+          (item.textContent || "").includes(member),
         ),
-      "Chief of Staff reroute item",
+      `${member} reroute item`,
     );
+    if (arg === "leader") {
+      await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find((item) => {
+            const text = item.textContent || "";
+            return text.includes("Jev routing is off") || text.includes("Jev 라우팅 꺼짐");
+          }),
+        "Jev routing hint item",
+      );
+    }
     return true;
   }
   if (action === "team-answered") {

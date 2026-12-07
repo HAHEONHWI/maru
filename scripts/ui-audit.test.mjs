@@ -115,6 +115,7 @@ test("every state has a unique id and a known scenario", () => {
     "settings-team-routing-set",
     "settings-team-routing-invalid",
     "settings-team-routing-outdated",
+    "team-reroute-menu-jev-off",
     "usage-web-search",
     "chat-search-suggestions",
     "team-tagged-thread",
@@ -256,6 +257,10 @@ test("every state has a unique id and a known scenario", () => {
     assert.deepEqual(state?.enter, ["composer-voice", arg], id);
   }
   assert.equal(SCENARIOS["voice-unavailable"]?.query?.fakeVoice, "unavailable");
+  assert.deepEqual(STATES.find((state) => state.id === "team-reroute-menu-jev-off")?.enter, [
+    "team-reroute-menu",
+    "leader",
+  ]);
   for (const variant of ["set", "invalid", "outdated"]) {
     assert.equal(SCENARIOS[`typesafe-${variant}`]?.query?.fakeTypesafe, variant);
     assert.deepEqual(
