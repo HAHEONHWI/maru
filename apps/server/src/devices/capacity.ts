@@ -192,6 +192,15 @@ function isStale(stored: unknown, now: Date): boolean {
   return !(age <= REPORT_STALE_MS);
 }
 
+export function primaryWorkers(db: DatabaseSync): number {
+  const row = db
+    .prepare(
+      "SELECT COUNT(*) AS running FROM workers WHERE device_id = (SELECT id FROM devices WHERE kind = 'primary' AND revoked_at IS NULL) AND status IN ('running', 'waiting', 'blocked')",
+    )
+    .get();
+  return row === undefined ? 0 : int(row, "running");
+}
+
 function runningWorkers(db: DatabaseSync, deviceId: string): number {
   const row = db
     .prepare("SELECT COUNT(*) AS running FROM workers WHERE device_id = ? AND status IN ('running', 'waiting', 'blocked')")

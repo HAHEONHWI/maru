@@ -3,7 +3,8 @@ import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { PROTOCOL_VERSION } from "@chaeyn/maru-protocol";
-import { fetchStatus } from "../cli/client.js";
+import { callMethod, fetchStatus } from "../cli/client.js";
+import { openDatabase } from "../db/database.js";
 import { run } from "../cli/run.js";
 import { serverVersion } from "../release/version.js";
 import { parseConfig } from "./config.js";
@@ -36,7 +37,7 @@ describe("maru serve", () => {
     expect(config).toEqual({ port: DEFAULT_PORT });
 
     const health = await fetch(`http://127.0.0.1:${String(daemon.port)}/healthz`);
-    expect(await health.json()).toEqual({ ok: true, protocol: PROTOCOL_VERSION, version: serverVersion() });
+    expect(await health.json()).toEqual({ ok: true, protocol: PROTOCOL_VERSION, version: serverVersion(), workers: 0 });
     expect((await fetch(`http://127.0.0.1:${String(daemon.port)}/status`)).status).toBe(404);
 
     const status = await fetchStatus(daemon.socketPath);
@@ -71,6 +72,30 @@ describe("maru serve", () => {
     expect((await (await fetch(`http://127.0.0.1:${String(daemon.port)}/missing`)).json()) as { ok: boolean }).toEqual(
       expect.objectContaining({ ok: false }),
     );
+  });
+
+  it("counts the Workers that run on the primary itself on /healthz", async () => {
+    const { home, dataDir } = tempHome();
+    const daemon = await startDaemon({ dataDir, port: 0, home, platform: "linux", stderr: quiet });
+    running.push(daemon);
+    await callMethod(daemon.socketPath, "bot.create", { id: "bot-a", name: "bot-a" });
+    const db = openDatabase(join(dataDir, "maru.db"));
+    try {
+      const primary = String(db.prepare("SELECT id FROM devices WHERE kind = 'primary'").get()?.id);
+      const conversation = String(db.prepare("SELECT id FROM conversations WHERE bot_id = 'bot-a'").get()?.id);
+      const worker = db.prepare(
+        "INSERT INTO workers (id, bot_id, conversation_id, kind, prompt, status, title, device_id, capabilities, started_at, updated_at) VALUES (?, 'bot-a', ?, 'terminal', 'p', ?, 't', ?, '[]', '2026-12-07T00:00:00.000Z', '2026-12-07T00:00:00.000Z')",
+      );
+      worker.run("wrk-running", conversation, "running", primary);
+      worker.run("wrk-waiting", conversation, "waiting", primary);
+      worker.run("wrk-done", conversation, "done", primary);
+      worker.run("wrk-elsewhere", conversation, "running", "dev-other");
+    } finally {
+      db.close();
+    }
+
+    const health = await fetch(`http://127.0.0.1:${String(daemon.port)}/healthz`);
+    expect(await health.json()).toMatchObject({ ok: true, workers: 2 });
   });
 
   it("refuses a non-loopback bind before listening", async () => {

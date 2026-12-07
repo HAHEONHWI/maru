@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { parseRequestFrame, PROTOCOL_VERSION, type MethodName, type RequestFrame } from "@chaeyn/maru-protocol";
-import { pathnameOf, readJson, sendError, sendJson, type Listener } from "../daemon/http.js";
-import { serverVersion } from "../release/version.js";
+import { parseRequestFrame, type MethodName, type RequestFrame } from "@chaeyn/maru-protocol";
+import { healthBody, pathnameOf, readJson, sendError, sendJson, type Listener } from "../daemon/http.js";
 import type { DaemonStatus } from "../daemon/status.js";
 import { MethodError } from "../protocol/errors.js";
 import { cachedMethod, UNREACHABLE, type SettingsCache } from "./cache.js";
@@ -13,6 +12,7 @@ const SECRET_METHODS: ReadonlySet<MethodName> = new Set(["account.add", "connect
 export interface JoinGate {
   readonly link: PrimaryLink;
   readonly cache: () => SettingsCache | null;
+  readonly workers: () => number;
 }
 
 export function handleJoinedHttp(
@@ -36,7 +36,7 @@ async function respond(
 ): Promise<void> {
   const route = `${req.method ?? ""} ${pathnameOf(req.url) ?? ""}`;
   if (route === "GET /healthz") {
-    sendJson(res, 200, { ok: true, protocol: PROTOCOL_VERSION, version: serverVersion() });
+    sendJson(res, 200, healthBody(gate.workers()));
     return;
   }
   if (listener === "unix" && route === "GET /status") {

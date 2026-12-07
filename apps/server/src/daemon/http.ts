@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { MEDIA_UPLOADS_PATH, object, pairRequest, parse, parseJson, parseRequestFrame, PROTOCOL_VERSION, string, type ErrorCode } from "@chaeyn/maru-protocol";
 import { callerFromToken, TURN_TOKEN_HEADER } from "../approvals/token.js";
+import { primaryWorkers } from "../devices/capacity.js";
 import { pairDevice, parsePublicKey } from "../devices/devices.js";
 import { HOOK_ROUTE_PREFIX, postHook } from "../hooks/route.js";
 import { isImportUploadPath, putImport, type ImportRouteContext } from "../import/agents/upload.js";
@@ -30,6 +31,10 @@ export type UnlockOutcome =
   | { readonly ok: true }
   | { readonly ok: false; readonly code: string; readonly message: string };
 
+export function healthBody(workers: number): { ok: true; protocol: number; version: string; workers: number } {
+  return { ok: true, protocol: PROTOCOL_VERSION, version: serverVersion(), workers };
+}
+
 export function handleHttp(
   snapshot: () => DaemonStatus,
   services: Services,
@@ -54,7 +59,7 @@ async function respond(
 ): Promise<void> {
   const route = `${req.method ?? ""} ${pathnameOf(req.url) ?? ""}`;
   if (route === "GET /healthz") {
-    sendJson(res, 200, { ok: true, protocol: PROTOCOL_VERSION, version: serverVersion() });
+    sendJson(res, 200, healthBody(primaryWorkers(services.db)));
     return;
   }
   if (listener === "unix" && route === "GET /status") {

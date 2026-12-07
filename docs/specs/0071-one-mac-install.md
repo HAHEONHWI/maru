@@ -77,7 +77,7 @@ A packaged app on macOS runs one plan at start and when the person turns the swi
 - **Copy** stages `app.next/` with `ditto`, runs `bin.js --help` with the helper's node, renames it to `app/`, writes `version`, `installed-by`, and the launcher.
 - **Start** runs `maru service install` with the bundled helper's node. It already copies the shipped helper to `~/Library/Application Support/Maru` and writes the LaunchAgent (spec 0058).
 - **Swap** stages and checks `app.next/` as Copy does, moves `app/` to `app.previous/` and `app.next/` to `app/`, rewrites `version`, `installed-by`, and the launcher, then restarts the LaunchAgent (`launchctl kickstart -k gui/<uid>/com.maru.server`) and waits up to 90 seconds for `GET /healthz` to report `B`. On success it deletes `app.previous/`. Otherwise it puts `app.previous/` back, restarts again, and the status is failed with the reason. This is the rollback of `server.update` (spec 0048), run by the app.
-- A swap waits while Workers run on this Mac. `GET /healthz` gains `workers`, the count `server.update` refuses on. The app checks again every 5 minutes and on the next launch. The status says how many Workers it waits for.
+- A swap waits while Workers run on this Mac. `GET /healthz` gains `workers`: on a joined device the count `device.update` refuses on, on a main device the Workers placed on it that are running, waiting, or blocked. The app checks again every 5 minutes and on the next launch. The status says how many Workers it waits for.
 - Every step is safe to repeat. A crash between steps leaves `app.next/` or `app.previous/`, which the next plan removes or puts back before it starts.
 
 **Role step.** After the install step, with the server running:

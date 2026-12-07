@@ -237,7 +237,7 @@ const healthSchema = object(
     ok: boolean,
     protocol: integer({ min: 1 }),
   },
-  { version: string({ min: 1, max: 80 }) },
+  { version: string({ min: 1, max: 80 }), workers: integer({ min: 0 }) },
 );
 
 function isHealth(value: unknown): boolean {

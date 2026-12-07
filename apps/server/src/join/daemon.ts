@@ -256,7 +256,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     ...(options.reportTimer === undefined ? {} : { timer: options.reportTimer }),
   });
-  const gate = { link, cache: () => cache };
+  const gate = { link, cache: () => cache, workers: () => countDeviceWorkers(db) };
   const base = {
     pid: process.pid,
     dataDir: paths.root,
