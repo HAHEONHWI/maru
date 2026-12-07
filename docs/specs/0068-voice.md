@@ -3,7 +3,7 @@
 - Status: accepted (slices 1 and 2 implemented)
 - Milestone: after M2
 - Issue: #1512
-- Related: [ADR 0034](../adr/0034-voice-engines-on-maru-server.md), spec [0009](0009-composer-controls.md) (composer controls), spec [0048](0048-joint-update.md) (feature lists), [Set up voice input](../voice.md)
+- Related: [ADR 0034](../adr/0034-voice-engines-on-maru-server.md), spec [0009](0009-composer-controls.md) (composer controls), spec [0048](0048-joint-update.md) (feature lists), [Set up voice](../voice.md)
 
 ## Goal
 
@@ -134,7 +134,7 @@ A later slice adds an event that carries partial text from a streaming engine. T
 
 ### whisper.cpp engine (slice 1)
 
-The engine `whisper-cpp` is in the `local` backend. It runs the `whisper-cli` program that the person installed ([Set up voice input](../voice.md)).
+The engine `whisper-cpp` is in the `local` backend. It runs the `whisper-cli` program that the person installed ([Set up voice](../voice.md)).
 
 - The server finds `whisper-cli` at `MARU_VOICE_WHISPER_CLI`, or in the same folders it searches for engine CLIs. A missing program gives `not_installed`.
 - The model is the file at `MARU_VOICE_WHISPER_MODEL`. Without that variable the server uses the first of `ggml-large-v3-turbo.bin` and `ggml-large-v3-turbo-q5_0.bin` that exists in `<data folder>/voice/`. A missing model gives `no_model`.
