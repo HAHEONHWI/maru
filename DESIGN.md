@@ -1019,12 +1019,14 @@ States: `ok`, `failed`, and `received` (the result did not reach the page within
 
 ## App icon
 
-Placeholder brand mark for packaging (electron-builder `icon`):
-
-- Source: [`apps/desktop/build/icon.svg`](apps/desktop/build/icon.svg) — original, minimal dark rounded square with a light roof and floor ("maru") line.
-- Raster: [`apps/desktop/build/icon.png`](apps/desktop/build/icon.png) (1024×1024), generated from that geometry with a small Node script (zlib PNG; ImageMagick / rsvg-convert were not available).
-
-Replace both before a public release when a final mark exists.
+The four-character Color artwork at [`apps/desktop/build/icon.png`](apps/desktop/build/icon.png)
+is the package icon. Color, [Outline](apps/desktop/build/app-icons/outline.png),
+and [Dark outline](apps/desktop/build/app-icons/dark-outline.png) share a
+1024 × 1024 transparent canvas, an 832 × 832 artwork tile, and a
+180 px corner radius. General settings on macOS shows each asset as a radio
+preview. The selected tile uses the active surface and a border. The
+selection changes the running app's Dock icon and is saved on this Mac.
+See [spec 0070](docs/specs/0070-desktop-app-icon.md).
 
 ## References
 

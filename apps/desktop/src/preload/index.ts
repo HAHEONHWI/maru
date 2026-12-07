@@ -52,6 +52,7 @@ import {
 } from '../shared/client-prefs'
 import { LANGUAGE_CHANNEL } from '../shared/i18n/ipc'
 import { WINDOW_FULLSCREEN_CHANNELS } from '../shared/window-fullscreen'
+import { APP_ICON_CHANNEL } from '../shared/app-icon'
 import { WINDOW_MATERIAL_CHANNEL } from '../shared/window-material'
 import { MARU_SERVER_CHANNELS, type ConnectionApi, type MaruServerView } from '../shared/connection'
 import {
@@ -741,6 +742,7 @@ const bridge: MaruBridge = {
     get: () => ipcRenderer.invoke(WINDOW_FULLSCREEN_CHANNELS.get),
     onChange: (listener) => listen(WINDOW_FULLSCREEN_CHANNELS.changed, listener),
   },
+  setAppIcon: (icon) => ipcRenderer.invoke(APP_ICON_CHANNEL, icon),
   setWindowMaterial: (material, theme) =>
     ipcRenderer.invoke(WINDOW_MATERIAL_CHANNEL, material, theme),
   approvals: {

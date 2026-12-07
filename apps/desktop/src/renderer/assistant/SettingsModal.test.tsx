@@ -218,6 +218,41 @@ describe('SettingsModal', () => {
     expect(setWindowMaterial).toHaveBeenCalledWith('solid', root.dataset['theme'])
   })
 
+  it('changes the Mac Dock icon and remembers the selected artwork', async () => {
+    const setAppIcon = vi.fn()
+    Object.assign(window, { maru: { platform: 'darwin', setWindowMaterial: vi.fn(), setAppIcon } })
+    await renderSettings()
+
+    const picker = within(screen.getByRole('radiogroup', { name: 'App icon' }))
+    const outline = picker.getByRole('radio', { name: 'Outline' })
+    const color = picker.getByRole('radio', { name: 'Color' })
+    const darkOutline = picker.getByRole('radio', { name: 'Dark outline' })
+    expect(color.getAttribute('aria-checked')).toBe('true')
+    expect(picker.getAllByRole('radio')).toHaveLength(3)
+
+    fireEvent.click(outline)
+    expect(outline.getAttribute('aria-checked')).toBe('true')
+    expect(savedAppearance()).toMatchObject({ appIcon: 'outline' })
+    expect(setAppIcon).toHaveBeenLastCalledWith('outline')
+
+    fireEvent.click(darkOutline)
+    expect(darkOutline.getAttribute('aria-checked')).toBe('true')
+    expect(savedAppearance()).toMatchObject({ appIcon: 'dark-outline' })
+    expect(setAppIcon).toHaveBeenLastCalledWith('dark-outline')
+
+    fireEvent.click(color)
+    expect(color.getAttribute('aria-checked')).toBe('true')
+    expect(savedAppearance()).toMatchObject({ appIcon: 'color' })
+    expect(setAppIcon).toHaveBeenLastCalledWith('color')
+  })
+
+  it('hides the Dock icon picker on other platforms', async () => {
+    Object.assign(window, { maru: { platform: 'win32' } })
+    await renderSettings()
+
+    expect(screen.queryByRole('radiogroup', { name: 'App icon' })).toBeNull()
+  })
+
   it('does not offer a permission picker for new chats', async () => {
     await renderSettings()
 

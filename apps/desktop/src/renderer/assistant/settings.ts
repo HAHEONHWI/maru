@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isPermissionMode, NO_OVERRIDES, type SessionSettings } from '../../shared/session-settings'
+import { isAppIcon, type AppIcon } from '../../shared/app-icon'
 import { THEME_SURFACES } from '../../shared/themeSurfaces'
 import { isWindowMaterial, type WindowMaterial } from '../../shared/window-material'
 
@@ -7,11 +8,12 @@ export type { WindowMaterial }
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 
-export type Appearance = { theme: ThemePreference; material: WindowMaterial }
+export type Appearance = { theme: ThemePreference; material: WindowMaterial; appIcon: AppIcon }
 
 const DEFAULT_APPEARANCE: Appearance = {
   theme: 'system',
   material: 'solid',
+  appIcon: 'color',
 }
 
 const STORAGE_KEY = 'maru.appearance'
@@ -22,10 +24,11 @@ function parseAppearance(raw: string | null): Appearance {
   if (!raw) return DEFAULT_APPEARANCE
   const value: unknown = JSON.parse(raw)
   if (typeof value !== 'object' || value === null) return DEFAULT_APPEARANCE
-  const { theme, material } = value as Record<string, unknown>
+  const { theme, material, appIcon } = value as Record<string, unknown>
   return {
     theme: theme === 'light' || theme === 'dark' || theme === 'system' ? theme : 'system',
     material: isWindowMaterial(material) ? material : 'solid',
+    appIcon: isAppIcon(appIcon) ? appIcon : DEFAULT_APPEARANCE.appIcon,
   }
 }
 
@@ -71,6 +74,10 @@ function apply(appearance: Appearance): void {
   void window.maru?.setWindowMaterial(appearance.material, theme)
 }
 
+function applyAppIcon(icon: AppIcon): void {
+  if (window.maru?.platform === 'darwin') void window.maru.setAppIcon?.(icon)
+}
+
 let current: Appearance | null = null
 let stopThemeWatch: (() => void) | null = null
 const listeners = new Set<() => void>()
@@ -81,9 +88,11 @@ export const appearanceStore = {
     return current
   },
   set(next: Appearance): void {
+    const lastIcon = appearanceStore.get().appIcon
     current = next
     saveAppearance(next)
     apply(next)
+    if (next.appIcon !== lastIcon) applyAppIcon(next.appIcon)
     for (const listener of listeners) listener()
   },
   subscribe(listener: () => void): () => void {
@@ -91,7 +100,9 @@ export const appearanceStore = {
     return () => listeners.delete(listener)
   },
   start(): () => void {
-    apply(appearanceStore.get())
+    const appearance = appearanceStore.get()
+    apply(appearance)
+    applyAppIcon(appearance.appIcon)
     stopThemeWatch?.()
     const query = window.matchMedia?.(DARK_QUERY)
     const onChange = () => {
@@ -100,8 +111,10 @@ export const appearanceStore = {
     }
     const onStorage = (event: StorageEvent) => {
       if (event.key !== STORAGE_KEY) return
+      const lastIcon = appearanceStore.get().appIcon
       current = loadAppearance()
       apply(current)
+      if (current.appIcon !== lastIcon) applyAppIcon(current.appIcon)
       for (const listener of listeners) listener()
     }
     query?.addEventListener('change', onChange)
