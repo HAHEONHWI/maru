@@ -253,10 +253,15 @@ function acpWorkerIds(db: DatabaseSync): string[] {
   const names = engines.map(() => "?").join(", ");
   const rows = db
     .prepare(
-      `SELECT id FROM workers
-       WHERE tmux_target IS NULL AND device_id IS NOT NULL AND engine IN (${names})
-         AND EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'stop')
-       ORDER BY started_at, id`,
+      `SELECT workers.id FROM workers
+       LEFT JOIN devices ON devices.id = workers.device_id
+       WHERE workers.tmux_target IS NULL AND workers.device_id IS NOT NULL AND workers.engine IN (${names})
+         AND (devices.kind IS NULL OR devices.kind != 'joined')
+         AND (
+           workers.status IN ('running', 'stale', 'needs-input')
+           OR EXISTS (SELECT 1 FROM json_each(workers.capabilities) WHERE value = 'stop')
+         )
+       ORDER BY workers.started_at, workers.id`,
     )
     .all(...engines);
   return rows.map((row) => text(row, "id"));

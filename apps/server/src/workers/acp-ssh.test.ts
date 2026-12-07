@@ -10,7 +10,7 @@ import { systemPath } from "../test/system-path.test-util.js";
 import { filesHolding } from "../test/files-holding.test-util.js";
 import { ACP_RESTART_PROGRESS, watchAcpProgress } from "./acp-workers.js";
 import { STALL_MS } from "./stall.js";
-import { readWorker, settleWorker } from "./workers.js";
+import { readWorker, settleWorker, startWorker } from "./workers.js";
 import { bootCopilotWorld, closeCopilotWorlds, restartCopilotWorld, until, type CopilotWorld } from "./copilot-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun"];
@@ -386,6 +386,57 @@ describe("ACP Workers on an ssh device", () => {
     for (const id of ["wrk-restart", "wrk-restart-stale"]) {
       expect(readWorker(world.services.db, id)).toMatchObject({ device: "dev-ssh", status: "done", capabilities: ["rerun"], progress: ACP_RESTART_PROGRESS });
     }
+  }, 60_000);
+
+  it("settles pre-stuck ACP and SDK Workers without stop capability on daemon restart", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok");
+    installSsh(world, true);
+    world.services.db
+      .prepare("INSERT INTO devices (id, name, kind, paired_at) VALUES (?, ?, 'joined', ?)")
+      .run("dev-joined", "Joined", "2026-01-02T03:04:05.000Z");
+    const seed = (
+      id: string,
+      engine: string,
+      device: string,
+      status: Worker["status"],
+      capabilities: Worker["capabilities"],
+      progress: string | null,
+    ): Worker => {
+      startWorker(world.services, { kind: "local" }, { id, title: id, kind: "local-agent", prompt: "SLOW", bot: "bot-1", engine, folder: world.work });
+      return settleWorker(world.services, id, { device, tmux: null, status, capabilities, progress });
+    };
+    seed("wrk-stuck-running", "grok", "dev-ssh", "running", ["rerun"], ACP_RESTART_PROGRESS);
+    seed("wrk-stuck-stale", "grok", "dev-ssh", "stale", ["rerun"], ACP_RESTART_PROGRESS);
+    seed("wrk-stuck-sdk", "claude-sdk", world.primary, "stale", ["rerun"], ACP_RESTART_PROGRESS);
+    seed("wrk-idle-done", "grok", "dev-ssh", "done", ["steer", "stop", "rerun"], null);
+    const alreadyDone = seed("wrk-already-done", "grok", "dev-ssh", "done", ["rerun"], "finished earlier");
+    const joinedOffline = seed("wrk-joined-offline", "grok", "dev-joined", "needs-input", [], "the device Joined is offline");
+
+    await restartCopilotWorld(world);
+    for (const id of ["wrk-stuck-running", "wrk-stuck-stale", "wrk-stuck-sdk"]) {
+      await settled(world, id, (worker) => worker.status === "done", `${id} to settle to done`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+
+    for (const id of ["wrk-stuck-running", "wrk-stuck-stale", "wrk-stuck-sdk", "wrk-idle-done"]) {
+      expect(readWorker(world.services.db, id)).toMatchObject({
+        status: "done",
+        capabilities: ["rerun"],
+        progress: ACP_RESTART_PROGRESS,
+      });
+    }
+    expect(readWorker(world.services.db, "wrk-already-done")).toMatchObject({
+      status: "done",
+      capabilities: ["rerun"],
+      progress: "finished earlier",
+      updatedAt: alreadyDone.updatedAt,
+    });
+    expect(readWorker(world.services.db, "wrk-joined-offline")).toMatchObject({
+      status: "needs-input",
+      capabilities: [],
+      progress: "the device Joined is offline",
+      updatedAt: joinedOffline.updatedAt,
+    });
   }, 60_000);
 
   it("keeps a running worker across an ssh drop and leaves a finished one unchanged", async () => {
