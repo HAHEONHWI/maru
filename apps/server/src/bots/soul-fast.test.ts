@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createBot, listBots } from "./bots.js";
 import { migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
-import { insertMessage, listStoredMessages } from "../conversations/messages.js";
+import { insertMessage, listStoredMessages, readConversationPage } from "../conversations/messages.js";
 import type { LoopHost } from "../loop/engine.js";
 import { applyTaskUpdate } from "../models/tasks.js";
 import { Hub } from "../protocol/hub.js";
@@ -45,6 +45,7 @@ describe("first SOUL draft", () => {
     expect(soul.sections["out-of-scope"]).toBe("- Billing");
     expect(soul.sections["how-i-work"]).toBe("");
     expect(soulHistory(world.soulHost, world.botId, undefined).map((change) => change.source)).toEqual(["draft", "draft", "draft"]);
+    expect(readConversationPage(world.host.db, { conversation: world.conversationId }).messages.filter((row) => row.kind === "event")).toEqual([]);
     expect(world.requests[0]?.messages.map((message) => ("text" in message ? message.text : "")).join("")).toContain("Do not touch billing.");
   });
 
@@ -55,6 +56,9 @@ describe("first SOUL draft", () => {
     expect(await draftSoul(world.host, world.botId)).toBe(1);
     expect(readSoul(world.soulHost, world.botId).sections.role).toBe("");
     expect(soulHistory(world.soulHost, world.botId, undefined)[0]).toMatchObject({ source: "draft", status: "pending" });
+    const rows = readConversationPage(world.host.db, { conversation: world.conversationId }).messages.filter((row) => row.kind === "event");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ type: "soul-change", soul: { bot: world.botId, section: "role", status: "pending" } });
   });
 
   it("does nothing without a Fast model, with a bad answer, or when SOUL already has text", async () => {
