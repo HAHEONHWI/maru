@@ -13,6 +13,7 @@ import {
   failedStage,
   finishPlaceRun,
   STAGE_LABELS,
+  STAGE_STATES,
   startPlaceRun,
   type PlaceRun,
 } from './placeRun'
@@ -24,13 +25,6 @@ const TITLES: Record<PlaceChoice, MessageKey> = {
   local: 'sidebar.getStarted.place.local',
   ssh: 'sidebar.place.title.ssh',
   address: 'sidebar.getStarted.place.address',
-}
-
-const STAGE_STATES: Record<PlaceRun['rows'][number]['state'], MessageKey> = {
-  waiting: 'sidebar.place.state.waiting',
-  running: 'sidebar.place.state.running',
-  done: 'sidebar.place.state.done',
-  failed: 'sidebar.place.state.failed',
 }
 
 function plan(place: ServerPlace): string[] {
@@ -54,7 +48,7 @@ function plan(place: ServerPlace): string[] {
   }
 }
 
-function StageMark({ state }: { state: PlaceRun['rows'][number]['state'] }) {
+export function StageMark({ state }: { state: PlaceRun['rows'][number]['state'] }) {
   if (state === 'done') return <Icon name="check" size={12} />
   if (state === 'failed') return <span aria-hidden="true">!</span>
   return null

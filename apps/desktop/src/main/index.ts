@@ -19,7 +19,7 @@ import { displayVersion } from '@chaeyn/maru-protocol'
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { homedir } from 'node:os'
+import { homedir, hostname } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import colorIconPath from '../../build/icon.png?asset'
@@ -75,7 +75,17 @@ import {
 import { APP_MENU_CHANNELS } from '../shared/app-menu'
 import { currentLanguage } from '../shared/i18n'
 import { createServerConnectorsService } from './server/connectors'
-import { joinRecordDevice } from './server/this-mac'
+import { joinRecordDevice, readJoinRecord } from './server/this-mac'
+import {
+  computerName,
+  createMacServerHost,
+  loginCommandV,
+  macServerSupported,
+  maruBinDir,
+  serverPort,
+} from './mac-server/host'
+import { registerMacServerIpc } from './mac-server/ipc'
+import { createMacServerManager, macServerLink } from './mac-server/service'
 import { registerServerConnectorsIpc } from './server/connectors-ipc'
 import { registerServerSettingsIpc } from './server/settings-ipc'
 import { createTaskModelsService } from './server/task-models'
@@ -690,6 +700,45 @@ async function runApp(): Promise<void> {
     stopServerDevicesIpc()
     serverDevices.stop()
   })
+  const home = homedir()
+  const macHost = createMacServerHost({
+    env: process.env,
+    home,
+    uid: process.getuid?.() ?? 0,
+    resources: process.resourcesPath,
+    fetch: (url, init) => net.fetch(url, init),
+  })
+  const macServer = createMacServerManager({
+    supported: macServerSupported(process.platform, app.isPackaged, process.resourcesPath),
+    host: macHost,
+    prefs: settingsFile(join(userData, 'mac-server.json')),
+    link: macServerLink(maruServer),
+    cli: {
+      link: join(maruBinDir(process.env, home), 'maru'),
+      launcher: join(macHost.dir, 'bin', 'maru'),
+      home,
+      shell: process.env['SHELL'] || '/bin/zsh',
+      commandV: loginCommandV(process.env),
+    },
+    role: {
+      port: serverPort(process.env, home),
+      deviceName: DEVICE_NAME,
+      exec: createLocalExec({ ...process.env, MARU_SERVER_DIR: macHost.dir }, OLD_MAIN_TIMEOUT_MS),
+      computerName: computerName(process.env, hostname()),
+    },
+    joinRecord: readJoinRecord(process.env, home),
+    log: (message) => log.warn('mac-server', message),
+  })
+  const stopMacServerIpc = registerMacServerIpc({
+    ipc: ipcMain,
+    manager: macServer,
+    getWindow: () => mainWindow,
+  })
+  void macServer.run()
+  app.on('will-quit', () => {
+    stopMacServerIpc()
+    macServer.stop()
+  })
   const linuxDesktop = createLinuxDesktopService({
     source: maruServerAccountSource(maruServer),
   })
@@ -911,6 +960,11 @@ async function runApp(): Promise<void> {
     createAutoUpdater: loadElectronAutoUpdater,
     readManifest: readSupportManifest,
     peer: maruServerPeer(maruServer, app.getVersion()),
+    ownServer: {
+      owns: () => macServer.ownsServer(),
+      daemon: () => macServer.ownDaemon(),
+      update: () => macServer.update(),
+    },
     onResume: (listener) => {
       powerMonitor.on('resume', listener)
       return () => powerMonitor.off('resume', listener)

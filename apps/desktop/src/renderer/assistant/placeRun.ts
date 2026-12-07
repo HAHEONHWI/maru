@@ -21,6 +21,13 @@ export interface PlaceRun {
   readonly result: 'running' | 'connected' | 'failed' | 'cancelled'
 }
 
+export const STAGE_STATES: Record<PlaceRun['rows'][number]['state'], MessageKey> = {
+  waiting: 'sidebar.place.state.waiting',
+  running: 'sidebar.place.state.running',
+  done: 'sidebar.place.state.done',
+  failed: 'sidebar.place.state.failed',
+}
+
 export const STAGE_LABELS: Record<PlaceStage, MessageKey> = {
   check: 'sidebar.place.stage.check',
   install: 'sidebar.place.stage.install',

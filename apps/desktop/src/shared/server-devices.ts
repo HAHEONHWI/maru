@@ -241,19 +241,45 @@ export const DEVICE_KIND_LABEL: Record<ServerDeviceKind, MessageKey> = {
   ssh: 'system.devices.kind.ssh',
 }
 
-export type ServerLocation = {
-  id: string
-  device: string
-  kind: 'primary' | 'ssh'
-  label: string
+export type DeviceChoice = {
+  readonly id: string
+  readonly name: string
+  readonly kind: Exclude<ServerDeviceKind, 'client'>
+  readonly self: boolean
 }
 
-export function serverLocations(devices: readonly ServerDevice[]): ServerLocation[] {
-  return devices.flatMap((device): ServerLocation[] =>
-    device.kind === 'primary' || device.kind === 'ssh'
-      ? [{ id: `device:${device.id}`, device: device.id, kind: device.kind, label: device.name }]
-      : [],
+function primaryFirst(choices: DeviceChoice[]): DeviceChoice[] {
+  return choices.sort((a, b) => Number(b.kind === 'primary') - Number(a.kind === 'primary'))
+}
+
+export function machineChoices(machines: readonly ServerMachine[]): DeviceChoice[] {
+  return primaryFirst(
+    machines.flatMap(({ name, self, daemon }): DeviceChoice[] =>
+      daemon && daemon.kind !== 'client' ? [{ id: daemon.id, name, kind: daemon.kind, self }] : [],
+    ),
   )
+}
+
+export function deviceChoices(
+  devices: readonly { id: string; kind: ServerDeviceKind; name: string; revoked?: boolean }[],
+): DeviceChoice[] {
+  return primaryFirst(
+    devices.flatMap(({ id, kind, name, revoked }): DeviceChoice[] =>
+      kind === 'client' || revoked ? [] : [{ id, name, kind, self: false }],
+    ),
+  )
+}
+
+export function snapshotChoices(snapshot: ServerDevicesSnapshot): DeviceChoice[] {
+  if (snapshot.state !== 'ready' && snapshot.state !== 'offline') return []
+  return snapshot.machines
+    ? machineChoices(snapshot.machines)
+    : deviceChoices(snapshot.devices ?? [])
+}
+
+export function choiceLabel(choice: DeviceChoice, platform: string): string {
+  if (!choice.self) return choice.name
+  return t(platform === 'darwin' ? 'system.mac.title' : 'system.thisComputer')
 }
 
 export function probeFailure(message: string): { problem: SshProbeProblem | null; error: string } {

@@ -1,5 +1,5 @@
 import type { LocationId, LocationView, RunState } from '../../shared/runs'
-import type { ServerLocation } from '../../shared/server-devices'
+import { choiceLabel, type DeviceChoice } from '../../shared/server-devices'
 import { t, type MessageKey } from '../i18n'
 
 const LOCAL_NAMES: Readonly<Record<string, MessageKey>> = {
@@ -39,12 +39,11 @@ export function serverLocationAutomaticLabel(): string {
 }
 
 export function serverLocationLabel(
-  locations: readonly ServerLocation[],
+  choices: readonly DeviceChoice[],
   device: string | null,
+  platform: string,
 ): string {
   if (device === null) return serverLocationAutomaticLabel()
-  return (
-    locations.find((location) => location.device === device)?.label ??
-    t('runs.location.removedDevice')
-  )
+  const choice = choices.find((candidate) => candidate.id === device)
+  return choice ? choiceLabel(choice, platform) : t('runs.location.removedDevice')
 }

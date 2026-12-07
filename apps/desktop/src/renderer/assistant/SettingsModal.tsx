@@ -565,6 +565,7 @@ export function SettingsModal({
                         api={importApi()}
                         bots={agents.map((agent) => ({ id: agent.id, name: agent.name }))}
                         devices={devices}
+                        platform={window.maru?.platform ?? 'linux'}
                       />
                     )}
                     {candidate.id === 'connectors' && (

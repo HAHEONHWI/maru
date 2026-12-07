@@ -30,10 +30,13 @@ import { reachLabel, useMaruServerView } from './connection'
 import { ChangeReach } from './ConnectionSettings'
 import { useNow, usePortalContainer } from './context'
 import { Icon } from './icons'
+import { MacServerSection } from './MacServerSection'
 import { MainDeviceMove } from './MainDeviceMove'
 import { requestOpenSettings } from './settingsNav'
 import { Group } from './ui'
 import { serverDevicesApi, useServerDevices } from './useServerDevices'
+import { macServerApi, useMacServer } from './useMacServer'
+import type { MacServerApi, MacServerView } from '../../shared/mac-server'
 import { t, useT, type MessageKey, type T } from '../i18n'
 import { useServerFeature } from '../update/useServerFeature'
 
@@ -520,9 +523,11 @@ function MachineRow({
   onChangeReach,
   onMakeMain,
   onOldMain,
+  mac,
 }: {
   machine: ServerMachine
   api: ServerDevicesApi | null
+  mac: { view: MacServerView; api: MacServerApi } | null
   disabled: boolean
   canStopDaemon: boolean
   reach: MaruServerReach | null
@@ -550,7 +555,7 @@ function MachineRow({
   const daemon = machine.daemon
   const isPrimary = daemon?.kind === 'primary'
   const appOnly = machine.app !== null && daemon === null
-  const canToggleWorkers = daemon?.kind === 'joined'
+  const canToggleWorkers = daemon?.kind === 'joined' && mac === null
   const canRename = machineRenameTarget(machine) !== null
   const workersLabel = machine.self
     ? t('system.devices.runWorkersThisMac')
@@ -652,7 +657,9 @@ function MachineRow({
             )}
           </span>
         )}
-        {appOnly ? (
+        {appOnly && mac ? (
+          <span className="settings-row-description">{t('system.devices.appOnly')}</span>
+        ) : appOnly ? (
           <span className="settings-row-description devices-app-only">
             <span>{t('system.devices.appOnly')}</span>
             <span className="devices-meta-sep" aria-hidden="true">
@@ -666,6 +673,7 @@ function MachineRow({
           <span className="settings-row-description">{describeMachine(machine, t)}</span>
         )}
         {isPrimary && reach && <ReachLine reach={reach} onChange={onChangeReach} />}
+        {mac && <MacServerSection view={mac.view} api={mac.api} isMain={isPrimary} />}
         {showComputer && <ComputerUse api={api} deviceId={daemon.id} deviceName={machine.name} />}
         {handover && (
           <span className="settings-row-description devices-reach">
@@ -969,14 +977,19 @@ function OldMainDialog({
 export function DevicesSettings({
   api = serverDevicesApi(),
   connection = null,
+  macApi = macServerApi(),
   onOpenSetup = () => requestOpenSettings('setup'),
 }: {
   api?: ServerDevicesApi | null
   connection?: MaruServerApi | null
+  macApi?: MacServerApi | null
   onOpenSetup?: () => void
 }) {
   const t = useT()
   const snapshot = useServerDevices(api)
+  const macView = useMacServer(macApi)
+  const mac =
+    macApi && macView.status.kind !== 'unsupported' ? { view: macView, api: macApi } : null
   const connectionView = useMaruServerView(connection)
   const machineListFeature = useServerFeature('machine.list')
   const stopDaemonFeature = useServerFeature('machine.daemon.stop')
@@ -1055,6 +1068,7 @@ export function DevicesSettings({
           key={machine.id}
           machine={machine}
           api={offline ? null : api}
+          mac={machine.self ? mac : null}
           disabled={offline}
           canStopDaemon={stopDaemonFeature.kind === 'ready'}
           reach={main?.reach ?? null}

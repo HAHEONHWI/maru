@@ -190,7 +190,6 @@ export const work = defineMessages(
 
     'work.start.signedOut': 'Signed out',
     'work.start.unavailable': 'Unavailable',
-    'work.start.primary': 'Primary',
     'work.start.runsUnder': 'Runs under {name}',
     'work.start.bot': 'Bot',
     'work.start.loading': 'Loading devices and engines…',
@@ -451,7 +450,6 @@ export const work = defineMessages(
 
     'work.start.signedOut': '로그아웃됨',
     'work.start.unavailable': '사용할 수 없음',
-    'work.start.primary': '주 기기',
     'work.start.runsUnder': '{name} 봇에서 실행',
     'work.start.bot': '봇',
     'work.start.loading': '기기와 엔진 불러오는 중…',

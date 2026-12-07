@@ -26,10 +26,26 @@ export async function findThisMac(
   return primary ? { device: primary.id, name: primary.name } : null
 }
 
-export function joinRecordDevice(
+export type JoinRecordView = {
+  readonly device: string
+  readonly primary: string
+  readonly reach: MaruServerReach | null
+}
+
+function joinReach(raw: unknown): MaruServerReach | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const { kind, url, host, port } = raw as Record<string, unknown>
+  if (kind === 'address' && typeof url === 'string') return { kind, url }
+  if (kind === 'ssh' && typeof host === 'string' && typeof port === 'number') {
+    return { kind, host, port }
+  }
+  return null
+}
+
+export function readJoinRecord(
   env: NodeJS.ProcessEnv,
   home: string = homedir(),
-): () => Promise<string | null> {
+): () => Promise<JoinRecordView | null> {
   return async () => {
     const root = env.MARU_HOME?.trim() || join(home, '.maru')
     let parsed: unknown
@@ -38,10 +54,19 @@ export function joinRecordDevice(
     } catch {
       return null
     }
-    const device =
-      typeof parsed === 'object' && parsed !== null ? (parsed as { device?: unknown }).device : null
-    return typeof device === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(device)
-      ? device
-      : null
+    if (typeof parsed !== 'object' || parsed === null) return null
+    const { device, primary, reach } = parsed as Record<string, unknown>
+    if (typeof device !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(device)) {
+      return null
+    }
+    return { device, primary: typeof primary === 'string' ? primary : '', reach: joinReach(reach) }
   }
+}
+
+export function joinRecordDevice(
+  env: NodeJS.ProcessEnv,
+  home: string = homedir(),
+): () => Promise<string | null> {
+  const read = readJoinRecord(env, home)
+  return async () => (await read())?.device ?? null
 }

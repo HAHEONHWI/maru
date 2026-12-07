@@ -187,8 +187,8 @@ const serverWorkers: readonly WorkerView[] = [
 
 const defaultStartOptions: WorkerStartOptions = {
   devices: [
-    { id: 'dev-primary', name: 'Home server', kind: 'primary' },
-    { id: 'dev-gpu', name: 'GPU box', kind: 'ssh' },
+    { id: 'dev-primary', name: 'Home server', kind: 'primary', self: false },
+    { id: 'dev-gpu', name: 'GPU box', kind: 'ssh', self: false },
   ],
   engines: [
     { id: 'claude', label: 'Claude Code', status: 'ready' },

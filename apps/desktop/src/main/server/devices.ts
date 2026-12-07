@@ -89,7 +89,7 @@ function toMachinePart(part: MachinePart): ServerMachinePart {
   }
 }
 
-function toServerMachine(machine: Machine, self: string | null): ServerMachine {
+export function toServerMachine(machine: Machine, self: string | null): ServerMachine {
   return {
     id: machine.id,
     name: machine.name,

@@ -32,6 +32,42 @@ if [ "${version}" != "${pinned}" ]; then
 fi
 echo "helper: ok (${helper_team}, node ${version})"
 
+SERVER="${APP}/Contents/Resources/server"
+SERVER_BIN="${SERVER}/app/apps/server/dist/cli/bin.js"
+[ -f "${SERVER_BIN}" ] || { echo "Expected ${SERVER_BIN}" >&2; exit 1; }
+echo "== server: native files signed by the app team =="
+natives="$(find "${SERVER}" -type f \( -name '*.node' -o -name '*.dylib' -o -name spawn-helper \))"
+[ -n "${natives}" ] || { echo "No native files under ${SERVER}" >&2; exit 1; }
+printf '%s\n' "${natives}" | while IFS= read -r native; do
+  codesign --verify --strict "${native}"
+  native_team="$(team "${native}")"
+  if [ "${native_team}" != "${app_team}" ]; then
+    echo "${native} team '${native_team}' differs from the app team '${app_team}'" >&2
+    exit 1
+  fi
+  case "${native}" in
+    */spawn-helper) codesign -dv "${native}" 2>&1 | grep -q 'flags=.*runtime' ;;
+  esac
+done
+echo "== server: maru starts under the helper's node =="
+"${HELPER}/Contents/MacOS/Maru Server" "${SERVER_BIN}" --help >/dev/null
+echo "== server: version matches the app =="
+app_version="$(node -p "require('./apps/desktop/package.json').version")"
+server_version="$(cat "${SERVER}/version")"
+case "${server_version}" in
+  "release v${app_version}" | "beta ${app_version} (commit "*")") ;;
+  *)
+    echo "Bundled server is '${server_version}', the app is ${app_version}" >&2
+    exit 1
+    ;;
+esac
+stamp="$(cat "${SERVER}/app/apps/server/release-version")"
+if [ "${stamp}" != "${app_version}" ]; then
+  echo "Bundled server stamp ${stamp} differs from the app ${app_version}" >&2
+  exit 1
+fi
+echo "server: ok (${server_version})"
+
 CUA="${APP}/Contents/Resources/cua-driver/cua-driver"
 CUA_REQUIREMENT='identifier "com.chaeyn.maru.cua-driver" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13]'
 [ -x "${CUA}" ] || { echo "Expected ${CUA}" >&2; exit 1; }

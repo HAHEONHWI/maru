@@ -1,4 +1,5 @@
 import { t } from './i18n'
+import { choiceLabel, type DeviceChoice } from './server-devices'
 
 export const IMPORT_SOURCES = ['claude-code', 'codex', 'grok-bot'] as const
 
@@ -42,7 +43,6 @@ export type ImportApi = {
 }
 
 const DEVICE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/
-const READABLE_KINDS = new Set(['primary', 'joined', 'ssh'])
 const LOCAL_PATH_MAX = 4096
 
 export function importNeedsBot(source: ImportSourceId): boolean {
@@ -52,11 +52,11 @@ export function importNeedsBot(source: ImportSourceId): boolean {
 export type ImportPlaceOption = { id: string; label: string }
 
 export function importPlaces(
-  devices: readonly { id: string; kind: string; name: string; self: boolean }[],
+  choices: readonly DeviceChoice[],
+  platform: string,
 ): ImportPlaceOption[] {
-  const readable = devices.filter((device) => READABLE_KINDS.has(device.kind))
-  const places = readable.map((device) => ({ id: device.id, label: device.name }))
-  if (!readable.some((device) => device.self)) {
+  const places = choices.map((choice) => ({ id: choice.id, label: choiceLabel(choice, platform) }))
+  if (!choices.some((choice) => choice.self)) {
     places.push({ id: IMPORT_COMPUTER, label: t('system.thisComputer') })
   }
   return places

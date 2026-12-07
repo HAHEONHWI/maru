@@ -45,6 +45,7 @@ import { HANDOFF_USAGE, parseHandoffArgs, runHandoff, type HandoffArgs } from ".
 import { parseWorkerArgs, runWorker, WORKER_USAGE, type WorkerArgs } from "./worker.js";
 import { parsePrimaryArgs, PRIMARY_USAGE, runPrimary, type PrimaryArgs } from "./primary.js";
 import { parseRunArgs, RUN_USAGE, runRuns, type RunArgs } from "./runs.js";
+import { JOIN_USAGE, parseJoinArgs, type JoinArgs } from "./join.js";
 import { parseSendArgs, runSend, SEND_USAGE, type SendArgs } from "./send.js";
 import { parseTerminalArgs, runTerminal, TERMINAL_USAGE, type TerminalArgs } from "./terminal.js";
 import { permissionNotice } from "./permission-notice.js";
@@ -52,7 +53,7 @@ import { parseSettingsArgs, runSettings, SETTINGS_USAGE, type SettingsArgs } fro
 import { parsePrefsArgs, PREFS_USAGE, runPrefs, type PrefsArgs } from "./prefs.js";
 import { parseSkillArgs, runSkill, SKILL_USAGE, type SkillArgs } from "./skill.js";
 import { DaemonError, errorCode, UsageError } from "../daemon/errors.js";
-import { dataPaths, resolveDataDir } from "../daemon/paths.js";
+import { assertDataDirAllowed, dataPaths, resolveDataDir } from "../daemon/paths.js";
 import type { Keychain } from "../secrets/keychain.js";
 import { SECRETS_FILENAME } from "../secrets/names.js";
 import type { CommandRunner } from "../secrets/command.js";
@@ -102,6 +103,7 @@ export const COMMANDS = {
   artifact: "client",
   unlock: "client",
   service: "local",
+  join: "local",
   backup: "local",
   restore: "local",
   import: "local",
@@ -115,7 +117,7 @@ export const USAGE = `usage: maru <command>
 commands:
   serve [--port <n>] [--host <addr>]   start the daemon
   serve --join <primary> [--code <c>]  run as a joined device; --code on the first start
-  status                               print daemon status
+${JOIN_USAGE}  status                               print daemon status
   doctor                               check the local daemon
 ${USAGE_COMMAND_USAGE}${MEDIA_COMMAND_USAGE}  unlock                               give the fallback passphrase
   service install                      install the user service
@@ -221,6 +223,7 @@ type Parsed =
   | { readonly command: "doc"; readonly doc: DocArgs }
   | { readonly command: "unlock" }
   | { readonly command: "service-install" }
+  | { readonly command: "join"; readonly join: JoinArgs }
   | BackupCommand
   | UsageCommand
   | MediaCommand
@@ -277,6 +280,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
   if (command === "artifact") return { command, artifact: parseArtifactArgs(argv.slice(1)) };
   if (command === "doc") return { command, doc: parseDocArgs(argv.slice(1)) };
   if (command === "service") return parseService(argv.slice(1));
+  if (command === "join") return { command, join: parseJoinArgs(argv.slice(1)) };
   if (command === "backup") return parseBackupCommand(argv.slice(1));
   if (command === "usage") return parseUsageCommand(argv.slice(1));
   if (command === "media") return parseMediaCommand(argv.slice(1));
@@ -460,6 +464,7 @@ export async function run(argv: readonly string[], options: RunOptions = {}): Pr
     }
     if (parsed.command === "unlock") return await unlockCommand(dataDir, options);
     if (parsed.command === "service-install") return await serviceInstallCommand(dataDir, home, env, options);
+    if (parsed.command === "join") return await joinCommand(parsed.join, dataDir, home, options);
     if (parsed.command === "backup") {
       const { backupData } = await import("../backup/backup.js");
       await backupData({ dataDir, file: parsed.file });
@@ -587,6 +592,24 @@ async function serviceInstallCommand(
     ...(options.runCommand === undefined ? {} : { run: options.runCommand }),
   });
   return { exitCode: 0, stdout: `${installed.summary}\n`, stderr: "" };
+}
+
+async function joinCommand(args: JoinArgs, dataDir: string, home: string, options: RunOptions): Promise<CliResult> {
+  const { enterJoined } = await import("../join/enrol.js");
+  assertDataDirAllowed(dataDir, home);
+  const entered = await enterJoined({
+    dataDir,
+    join: args.primary,
+    code: args.code,
+    now: options.now ?? new Date().toISOString(),
+    fetch: options.fetch ?? globalThis.fetch,
+  });
+  const moved = entered.movedTo === null ? "" : `moved the previous data to ${entered.movedTo}\n`;
+  return {
+    exitCode: 0,
+    stdout: `${moved}joined ${entered.record.primary} as device ${entered.record.device}\nnext: maru service install, and restart the service if it already runs\n`,
+    stderr: "",
+  };
 }
 
 async function serveCommand(

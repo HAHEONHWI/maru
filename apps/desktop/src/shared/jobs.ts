@@ -1,4 +1,5 @@
 import type { WorkerAttach, WorkerView as BaseWorkerView, WorkerWhere } from '@chaeyn/maru-jobs'
+import type { DeviceChoice } from './server-devices'
 
 export type {
   JobKind,
@@ -96,12 +97,6 @@ export type WorkerEngineOption = {
   readonly reason?: string
 }
 
-export type WorkerDeviceOption = {
-  readonly id: string
-  readonly name: string
-  readonly kind: 'primary' | 'ssh'
-}
-
 export type WorkerAccountOption = {
   readonly id: string
   readonly label: string
@@ -109,7 +104,7 @@ export type WorkerAccountOption = {
 }
 
 export type WorkerStartOptions = {
-  readonly devices: readonly WorkerDeviceOption[]
+  readonly devices: readonly DeviceChoice[]
   readonly engines: readonly WorkerEngineOption[]
   readonly accounts: readonly WorkerAccountOption[]
   readonly defaultDevice: string | null

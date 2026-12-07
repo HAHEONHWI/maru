@@ -6,7 +6,7 @@ import {
   type ServerSettingsSnapshot,
 } from '../../shared/server-settings'
 import { DEFAULT_CHOICE, thinkingLabel, type Availability } from '../../shared/session-settings'
-import { serverLocations } from '../../shared/server-devices'
+import { DEVICE_KIND_LABEL, choiceLabel, snapshotChoices } from '../../shared/server-devices'
 import { serverLocationAutomaticLabel, serverLocationLabel } from '../runs/format'
 import { ChoiceMenu } from './ChatControls'
 import { useAssistant } from './context'
@@ -32,7 +32,7 @@ function availabilityOf(snapshot: ServerSettingsSnapshot, saving: boolean): Avai
 
 export function ServerDefaults() {
   const t = useT()
-  const { serverSettings = null } = useAssistant()
+  const { serverSettings = null, platform } = useAssistant()
   const snapshot = useServerSettings(serverSettings)
   const devices = useServerDevices()
   const handoff = useServerFeature('handoff.answer')
@@ -45,9 +45,7 @@ export function ServerDefaults() {
   const defaults =
     snapshot.state === 'ready' || snapshot.state === 'offline' ? snapshot.defaults : null
   const availability = availabilityOf(snapshot, saving)
-  const locations = serverLocations(
-    devices.state === 'ready' || devices.state === 'offline' ? (devices.devices ?? []) : [],
-  )
+  const choices = snapshotChoices(devices)
 
   const save = async (patch: ServerDefaultsPatch) => {
     setSaving(true)
@@ -94,7 +92,11 @@ export function ServerDefaults() {
             name={t('system.defaults.locationName')}
             compact
             icon="computer"
-            text={defaults ? serverLocationLabel(locations, defaults.device) : t('common.loading')}
+            text={
+              defaults
+                ? serverLocationLabel(choices, defaults.device, platform)
+                : t('common.loading')
+            }
             availability={availability}
             items={[
               {
@@ -102,13 +104,10 @@ export function ServerDefaults() {
                 label: serverLocationAutomaticLabel(),
                 detail: t('system.defaults.automaticDetail'),
               },
-              ...locations.map((location) => ({
-                id: location.device,
-                label: location.label,
-                detail:
-                  location.kind === 'primary'
-                    ? t('system.devices.kind.primary')
-                    : t('system.defaults.sshDevice'),
+              ...choices.map((choice) => ({
+                id: choice.id,
+                label: choiceLabel(choice, platform),
+                detail: t(DEVICE_KIND_LABEL[choice.kind]),
               })),
             ]}
             value={defaults ? (defaults.device ?? DEFAULT_CHOICE) : ''}

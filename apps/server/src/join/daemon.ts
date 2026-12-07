@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { homedir, hostname } from "node:os";
+import { homedir } from "node:os";
 import { PROTOCOL_VERSION, type EventFrame, type MovedTo, type Reach } from "@chaeyn/maru-protocol";
 import { readMachineId, startSshForward, type SpawnPty, type SshForward } from "@chaeyn/maru-runner";
 import { migrate, openDatabase } from "../db/database.js";
@@ -33,20 +33,12 @@ import {
 } from "../daemon/paths.js";
 import type { DaemonStatus } from "../daemon/status.js";
 import { secretsFile, type SecretStore } from "../secrets/store.js";
-import {
-  fileExists,
-  newDeviceKey,
-  readDeviceKey,
-  readJoin,
-  writeDeviceKey,
-  writeJoin,
-  type JoinRecord,
-} from "./files.js";
+import { fileExists, readDeviceKey, readJoin, writeJoin, type JoinRecord } from "./files.js";
+import { pairJoined, saveJoined } from "./enrol.js";
 import { SettingsCache } from "./cache.js";
 import { handleJoinedHttp } from "./http.js";
 import { PrimaryLink } from "./link.js";
 import { createDeviceRequests, pingHandler, type DeviceRequestHandlers } from "./requests.js";
-import { pairWithPrimary } from "./pair.js";
 import { parseJoinReach, parsePrimary, reachText } from "./primary.js";
 import { answerMoved, movedTo } from "./moved.js";
 import { startCopyExpiry } from "../primary/back.js";
@@ -264,7 +256,7 @@ export async function startJoinedDaemon(options: JoinOptions): Promise<JoinedDae
     },
     ...(options.reportTimer === undefined ? {} : { timer: options.reportTimer }),
   });
-  const gate = { link, cache: () => cache };
+  const gate = { link, cache: () => cache, workers: () => countDeviceWorkers(db) };
   const base = {
     pid: process.pid,
     dataDir: paths.root,
@@ -375,20 +367,10 @@ async function joinRecord(paths: DataPaths, options: JoinOptions): Promise<JoinR
   if (options.code === undefined) {
     throw new DaemonError("refused", "this data directory has not joined a primary; add --code <code> from maru device pair <name> --joined");
   }
-  const primary = parsePrimary(options.join);
   await ensureLayout(paths);
-  const key = newDeviceKey();
-  const device = await pairWithPrimary({
-    primary,
-    code: options.code,
-    publicKey: key.publicKey,
-    name: deviceName(),
-    fetch: options.fetch ?? globalThis.fetch,
-  });
-  await writeDeviceKey(paths.root, key.privateKey);
-  const record: JoinRecord = { primary: primary.origin, device, publicKey: key.publicKey, lastSeq: null };
-  await writeJoin(paths.root, record);
-  return record;
+  const paired = await pairJoined({ join: options.join, code: options.code, fetch: options.fetch ?? globalThis.fetch });
+  await saveJoined(paths.root, paired);
+  return paired.record;
 }
 
 function forwardLink(reach: Extract<Reach, { kind: "ssh" }>, link: PrimaryLink, logger: Logger): SshForward {
@@ -400,11 +382,6 @@ function forwardLink(reach: Extract<Reach, { kind: "ssh" }>, link: PrimaryLink, 
       if (status.kind === "up") link.retarget(`ws://127.0.0.1:${String(status.port)}/`);
     },
   });
-}
-
-function deviceName(): string {
-  const name = hostname().trim().slice(0, 200);
-  return name.length > 0 ? name : "joined device";
 }
 
 interface SeqSaver {

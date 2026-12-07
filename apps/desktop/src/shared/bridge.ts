@@ -31,6 +31,7 @@ import type { ImportApi } from './import'
 import type { LinuxDesktopApi } from './linux-desktop'
 import type { MacComputerApi } from './mac-computer'
 import type { ServerDevicesApi } from './server-devices'
+import type { MacServerApi } from './mac-server'
 import type { ServerConnectorsApi } from './server-connectors'
 import type { SetupApi } from './setup'
 import type { SubscriptionsApi } from './subscriptions'
@@ -73,6 +74,7 @@ export interface MaruBridge {
   readonly handoff?: HandoffApi
   readonly quick?: QuickApi
   readonly serverDevices: ServerDevicesApi
+  readonly macServer?: MacServerApi
   readonly linuxDesktop: LinuxDesktopApi
   readonly macComputer?: MacComputerApi
   readonly import: ImportApi

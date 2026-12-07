@@ -58,6 +58,12 @@ export type UpdaterService = {
   onChange(listener: (snapshot: UpdaterSnapshot) => void): () => void
 }
 
+export type OwnServer = {
+  owns(): boolean
+  daemon(): Promise<string | null>
+  update(): Promise<UpdateRestart>
+}
+
 export type UpdaterServiceDeps = {
   eligibility: UpdateEligibility
   currentVersion: string
@@ -65,6 +71,7 @@ export type UpdaterServiceDeps = {
   createAutoUpdater: () => AutoUpdaterLike
   readManifest?: (feedUrl: string) => Promise<SupportManifest | null>
   peer?: ServerPeer
+  ownServer?: OwnServer
   clock?: JointClock
   onResume?: (listener: () => void) => () => void
   setIntervalFn?: typeof setInterval
@@ -287,12 +294,14 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     notify()
     try {
       const outcomes = await peer.updateDevices(target, only)
+      const own = await deps.ownServer?.daemon().catch(() => null)
       for (const device of asking) marks.delete(device.id)
       const started: string[] = []
       for (const outcome of outcomes) {
         const device = devices.find((item) => item.id === outcome.device)
         const result = deviceResultOf(outcome)
         if (!device || !result) continue
+        if (result.state === 'failed' && device.id === own) continue
         marks.set(device.id, { from: device.version, result })
         if (result.state === 'updating') started.push(device.id)
       }
@@ -331,7 +340,9 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     if (deps.peer) {
       publish({ kind: 'updating-server', version })
       await updateJoined(version)
-      const outcome = await updateServerTo(deps.peer, version, deps.clock ?? realClock)
+      const outcome = deps.ownServer?.owns()
+        ? ({ ok: true } as const)
+        : await updateServerTo(deps.peer, version, deps.clock ?? realClock)
       await readServer()
       publish({ kind: 'ready', version })
       if (!outcome.ok)
@@ -346,7 +357,9 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
 
   async function updateServer(): Promise<UpdateRestart> {
     if (!deps.peer) return { ok: false, message: 'No Maru Server is paired.' }
-    const outcome = await updateServerTo(deps.peer, deps.currentVersion, deps.clock ?? realClock)
+    const outcome = deps.ownServer?.owns()
+      ? await deps.ownServer.update()
+      : await updateServerTo(deps.peer, deps.currentVersion, deps.clock ?? realClock)
     await readServer()
     return outcome
   }

@@ -1,0 +1,86 @@
+import { FeatureMissingError } from '@chaeyn/maru-protocol'
+import type { ShellExec } from '@chaeyn/maru-runner'
+import type { MaruServerPairResult, MaruServerReach } from '../../shared/connection'
+import type { MacServerRole } from '../../shared/mac-server'
+import { issuePairCode } from '../setup/server-install'
+import { lastLine, serverLayout, type RunResult, type StepResult } from './install'
+
+export type RoleServer = {
+  connected(): boolean
+  reach(): MaruServerReach | null
+  addJoined(name: string): Promise<string>
+  pairAt(reach: MaruServerReach, code: string): Promise<MaruServerPairResult>
+}
+
+export type RoleDeps = {
+  readonly dir: string
+  readonly port: number
+  readonly deviceName: string
+  readonly exec: ShellExec
+  readonly server: RoleServer
+  readonly signal: AbortSignal
+  run(command: string, args: readonly string[]): Promise<RunResult>
+  installService(): Promise<StepResult>
+  computerName(): Promise<string>
+  sleep?(ms: number): Promise<void>
+}
+
+export type RoleOutcome =
+  | { readonly ok: true; readonly role: MacServerRole }
+  | { readonly ok: false; readonly step: 'connect' | 'join'; readonly reason: string }
+
+export function joinReachText(reach: MaruServerReach): string {
+  if (reach.kind === 'ssh') return `ssh:${reach.host}:${String(reach.port)}`
+  const url = new URL(reach.url)
+  return `${url.protocol}//${url.host}`
+}
+
+export async function connectThisMac(deps: RoleDeps): Promise<RoleOutcome> {
+  const code = await issuePairCode({
+    exec: deps.exec,
+    deviceName: deps.deviceName,
+    signal: deps.signal,
+    ...(deps.sleep ? { sleep: deps.sleep } : {}),
+  })
+  if (!code) {
+    return {
+      ok: false,
+      step: 'connect',
+      reason: 'Maru Server on this Mac did not give a pairing code.',
+    }
+  }
+  const paired = await deps.server.pairAt(
+    { kind: 'address', url: `ws://127.0.0.1:${String(deps.port)}` },
+    code,
+  )
+  return paired.ok
+    ? { ok: true, role: 'main' }
+    : { ok: false, step: 'connect', reason: paired.error }
+}
+
+export async function joinThisMac(deps: RoleDeps): Promise<RoleOutcome> {
+  const reach = deps.server.reach()
+  if (reach === null || !deps.server.connected()) return { ok: true, role: 'alone' }
+  let code: string
+  try {
+    code = await deps.server.addJoined(await deps.computerName())
+  } catch (error) {
+    if (error instanceof FeatureMissingError) return { ok: true, role: 'alone' }
+    const message = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      step: 'join',
+      reason: `The main device did not add this Mac: ${message}`,
+    }
+  }
+  const joined = await deps.run(serverLayout(deps.dir).launcher, [
+    'join',
+    joinReachText(reach),
+    '--code',
+    code,
+  ])
+  if (joined.code !== 0) return { ok: false, step: 'join', reason: lastLine(joined) }
+  const started = await deps.installService()
+  if (!started.ok) return { ok: false, step: 'join', reason: started.reason }
+  return { ok: true, role: 'joined' }
+}

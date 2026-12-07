@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -16,6 +16,15 @@ export const UPDATE_HEALTH_WAIT_SECONDS = 90;
 
 const BUSY_PREFIX = "busy: ";
 
+const INSTALLED_BY_FILE = "installed-by";
+
+export const APP_INSTALL = "Maru Server on this Mac updates with the Maru app.";
+
+export interface ServerInstall {
+  readonly by: "install.sh" | "app";
+  readonly dir: string;
+}
+
 /** The Worker count in a device's busy refusal, or null when the message is another one. */
 export function busyWorkers(message: string): number | null {
   if (!message.startsWith(BUSY_PREFIX)) return null;
@@ -30,8 +39,7 @@ export type InstallerRun = (
 
 export type SelfUpdateDeps = {
   readonly current: () => string;
-  /** The `install.sh --server` directory (`MARU_SERVER_DIR`), or null when this server was installed another way. */
-  readonly serverDir: string | null;
+  readonly install: ServerInstall | null;
   /** How the running server restarts, or null when it does not run as a user service. */
   readonly service: ServiceKind | null;
   readonly port: () => number;
@@ -72,8 +80,9 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
         "invalid_params",
         `Maru Server is ${displayVersion(from)} and does not move back to ${displayVersion(version)}`,
       );
-    const serverDir = deps.serverDir;
-    if (serverDir === null) {
+    const install = deps.install;
+    if (install?.by === "app") throw new MethodError("unavailable", APP_INSTALL);
+    if (install === null) {
       throw new MethodError(
         "unavailable",
         "This server was not installed with install.sh, so it cannot update itself. Update it by hand.",
@@ -100,8 +109,8 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
     busy = true;
     try {
       const installed = await deps.runInstaller(
-        join(serverDir, "install.sh"),
-        installerEnv(serverDir, version),
+        join(install.dir, "install.sh"),
+        installerEnv(install.dir, version),
       );
       if (installed.code !== 0) {
         throw new MethodError(
@@ -111,7 +120,7 @@ export function createSelfUpdate(deps: SelfUpdateDeps): SelfUpdate {
       }
       const service = deps.service;
       const script = restartScript({
-        app: join(serverDir, "app"),
+        app: join(install.dir, "app"),
         port: deps.port(),
         target: version,
         restart: restartCommand(service),
@@ -196,16 +205,21 @@ function quote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The `install.sh` directory when `entry` runs from `<dir>/app/apps/server/dist/...` and `<dir>/install.sh` exists. */
-export function installedServerDir(
-  entry: string,
-  exists: (path: string) => boolean = existsSync,
-): string | null {
+export function installedServer(entry: string): ServerInstall | null {
   const marker = `${sep}app${sep}apps${sep}server${sep}`;
   const at = entry.lastIndexOf(marker);
   if (at < 0) return null;
   const dir = entry.slice(0, at);
-  return exists(join(dir, "install.sh")) ? dir : null;
+  if (installedBy(dir) === "app") return { by: "app", dir };
+  return existsSync(join(dir, "install.sh")) ? { by: "install.sh", dir } : null;
+}
+
+function installedBy(dir: string): string | null {
+  try {
+    return readFileSync(join(dir, INSTALLED_BY_FILE), "utf8").trim();
+  } catch {
+    return null;
+  }
 }
 
 /** systemd sets `INVOCATION_ID` for the job; Maru marks its launchd job with `MARU_SERVICE` (see marker.ts). */
@@ -235,7 +249,7 @@ export function systemSelfUpdate(options: {
   const here = resolve(dirname(fileURLToPath(import.meta.url)));
   return createSelfUpdate({
     current: options.current,
-    serverDir: installedServerDir(here),
+    install: installedServer(here),
     service: runningService(options.platform, options.env),
     port: options.port,
     ...(options.workers === undefined ? {} : { workers: options.workers }),

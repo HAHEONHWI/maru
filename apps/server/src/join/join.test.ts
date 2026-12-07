@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EventFrame } from "@chaeyn/maru-protocol";
 import { callMethod } from "../cli/client.js";
+import { openDatabase } from "../db/database.js";
 import { run } from "../cli/run.js";
 import { permissionBits } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
@@ -313,7 +314,16 @@ describe("maru serve --join", () => {
 
     const pair = await fetch(`http://127.0.0.1:${String(joined.port)}/pair`, { method: "POST", body: "{}" });
     expect(pair.status).toBe(404);
-    expect((await fetch(`http://127.0.0.1:${String(joined.port)}/healthz`)).status).toBe(200);
+    const idle = await fetch(`http://127.0.0.1:${String(joined.port)}/healthz`);
+    expect(idle.status).toBe(200);
+    expect(await idle.json()).toMatchObject({ ok: true, workers: 0 });
+    const db = openDatabase(join(dataDir, "maru.db"));
+    try {
+      db.prepare("INSERT INTO device_workers (worker, tmux, run, turn_ended) VALUES ('wrk-1', 'not-a-target', 'running', 0)").run();
+    } finally {
+      db.close();
+    }
+    expect(await (await fetch(`http://127.0.0.1:${String(joined.port)}/healthz`)).json()).toMatchObject({ workers: 1 });
 
     expect(await readdir(dataDir)).not.toContain("secrets.enc");
     const files = await Promise.all((await readdir(dataDir)).filter((name) => name.endsWith(".json")).map((name) => readFile(join(dataDir, name), "utf8")));

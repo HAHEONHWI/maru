@@ -1,0 +1,92 @@
+import {
+  appendFile,
+  lstat,
+  mkdir,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  rm,
+  symlink,
+} from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
+import type { CliLink, MacServerResult } from '../../shared/mac-server'
+import { LAUNCHER_MARK } from './install'
+
+export const PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH" # added by Maru'
+
+export type CliDeps = {
+  readonly link: string
+  readonly launcher: string
+  readonly home: string
+  readonly shell: string
+  commandV(): Promise<string | null>
+}
+
+type LinkState = 'missing' | 'ours' | 'foreign'
+
+async function linkState(path: string): Promise<LinkState> {
+  const info = await lstat(path).catch(() => null)
+  if (info === null) return 'missing'
+  if (!info.isSymbolicLink()) return 'foreign'
+  const target = await readlink(path).catch(() => '')
+  const text = await readFile(path, 'utf8').catch(() => null)
+  if (text !== null) return text.split('\n').includes(LAUNCHER_MARK) ? 'ours' : 'foreign'
+  return target.endsWith(join('maru-server', 'bin', 'maru')) ? 'ours' : 'foreign'
+}
+
+async function samePath(left: string, right: string): Promise<boolean> {
+  if (left === right) return true
+  const [a, b] = await Promise.all([
+    realpath(left).catch(() => left),
+    realpath(right).catch(() => right),
+  ])
+  return a === b
+}
+
+export async function checkCli(deps: CliDeps): Promise<CliLink> {
+  const path = deps.link
+  const state = await linkState(path)
+  if (state === 'missing') return { kind: 'missing', path }
+  if (state === 'foreign') return { kind: 'foreign', path }
+  const first = await deps.commandV()
+  if (first === null) return { kind: 'not-on-path', path }
+  if (await samePath(first, path)) return { kind: 'linked', path }
+  return { kind: 'shadowed', path, first }
+}
+
+export async function linkCli(deps: CliDeps): Promise<MacServerResult> {
+  if ((await lstat(deps.launcher).catch(() => null)) === null) {
+    return { ok: false, error: 'Maru Server is not installed on this Mac.' }
+  }
+  if ((await linkState(deps.link)) === 'foreign') {
+    return { ok: false, error: `${deps.link} is another program. Maru left it.` }
+  }
+  await mkdir(dirname(deps.link), { recursive: true })
+  const temporary = join(dirname(deps.link), `.maru.new.${String(process.pid)}`)
+  await rm(temporary, { force: true })
+  await symlink(deps.launcher, temporary)
+  await rename(temporary, deps.link)
+  return { ok: true }
+}
+
+export function profileFile(home: string, shell: string): string {
+  return join(home, basename(shell) === 'bash' ? '.bash_profile' : '.zprofile')
+}
+
+export async function addToPath(deps: CliDeps): Promise<MacServerResult> {
+  const file = profileFile(deps.home, deps.shell)
+  const text = await readFile(file, 'utf8').catch(() => '')
+  if (text.split('\n').includes(PATH_LINE)) return { ok: true }
+  const gap = text === '' || text.endsWith('\n') ? '' : '\n'
+  await appendFile(file, `${gap}${PATH_LINE}\n`)
+  return { ok: true }
+}
+
+export function parseCommandV(stdout: string): string | null {
+  const lines = stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return lines.at(-1) ?? null
+}

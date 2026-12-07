@@ -88,7 +88,7 @@ names the zip as `../../<tag>/Maru-<ver>-arm64-mac.zip` (spec
 [0014](0014-desktop-auto-update.md)).
 
 Not produced (installer must refuse with a clear error): macOS x64, Linux
-desktop, `.deb`, `.tar`. Linux installs Maru Server with `--server`.
+desktop, `.deb`, `.tar`. Linux installs Maru Server with `--server`; on a Mac the app installs it (spec [0071](0071-one-mac-install.md)).
 
 The installer reads `latest-mac.yml` in the selected folder. Its `path` names the
 zip, either a plain file name in that folder (a version folder, or a feed written
@@ -123,7 +123,7 @@ app. The install needs no access to the repository.
 
 | Input | Meaning |
 |---|---|
-| `--server` | Install Maru Server instead of the desktop app |
+| `--server` | Install Maru Server instead of the desktop app. On macOS it prints "On a Mac, Maru Server comes with the Maru app. Install it with: sh install.sh" and exits 0, with or without `--service`, unless `MARU_SERVER_KEEP_PREVIOUS=1` (a self-update) or `MARU_SERVER_SOURCE` is set (spec [0071](0071-one-mac-install.md)) |
 | `--service` | After the install, run `maru service install`. Refused without `--server` |
 | `MARU_VERSION` | `latest` (default), or the newest version of the line, with or without `v`. Any other version is refused |
 | `MARU_CHANNEL` | `stable` (default) builds the source archive named by `<MARU_RELEASES_BASE>/0/latest/support.json`. `beta` builds the one named by `<MARU_RELEASES_BASE>/0/beta/support.json` |

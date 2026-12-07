@@ -932,6 +932,20 @@ export const STATES = [
     enter: ["devices", "cua-warning"],
     reveal: ".devices-row[data-merged='true']",
   },
+  ...[
+    ["settings-devices-mac", "devices-mac"],
+    ["settings-devices-mac-missing", "devices-mac-missing"],
+    ["settings-devices-mac-not-on-path", "devices-mac-not-on-path"],
+    ["settings-devices-mac-shadowed", "devices-mac-shadowed"],
+    ["settings-devices-mac-foreign", "devices-mac-foreign"],
+    ["settings-devices-mac-failed", "devices-mac-failed"],
+    ["settings-devices-mac-off", "devices-mac-off"],
+  ].map(([id, scenario]) => ({
+    id,
+    scenario,
+    enter: ["settings", "Devices"],
+    reveal: ".devices-mac",
+  })),
   {
     id: "settings-devices-unmerged",
     scenario: "devices-unmerged",
@@ -1306,6 +1320,12 @@ export const STATES = [
   { id: "first-run-offline", scenario: "first-run-offline", enter: null },
   { id: "place-ssh-check", scenario: "place-checking", enter: ["place", "ssh"] },
   { id: "place-failed", scenario: "place-failed", enter: ["place", "local"] },
+  { id: "first-run-mac-working", scenario: "mac-setup-working", enter: null },
+  { id: "first-run-mac-waiting", scenario: "mac-setup-waiting", enter: null },
+  { id: "first-run-mac-failed", scenario: "mac-setup-failed", enter: null },
+  { id: "first-run-mac-ready", scenario: "mac-setup-ready", enter: null },
+  { id: "first-run-mac-other", scenario: "mac-setup-working", enter: ["mac-other"] },
+  { id: "first-run-mac-off", scenario: "mac-setup-off", enter: null },
   { id: "first-run-bot", scenario: "first-run-bot", enter: null },
   { id: "exchange-closed", scenario: "default", enter: ["exchange", "closed"], reveal: ".exchange-row" },
   { id: "exchange-open", scenario: "default", enter: ["exchange", "open"], reveal: ".exchange-row" },
@@ -1566,6 +1586,39 @@ export const SCENARIOS = {
       fakePlace: "fail",
     },
   },
+  ...Object.fromEntries(
+    [
+      ["mac-setup-working", "copying", "off"],
+      ["mac-setup-waiting", "waiting", "off"],
+      ["mac-setup-failed", "failed", "off"],
+      ["mac-setup-ready", "ready", "connected"],
+      ["mac-setup-off", "off", "off"],
+    ].map(([name, fakeMacServer, fakeConnection]) => [
+      name,
+      {
+        messages: 0,
+        empty: true,
+        query: { fakeEmpty: "1", fakeConnection, fakeSubscriptions: "empty", fakeMacServer },
+      },
+    ]),
+  ),
+  ...Object.fromEntries(
+    [
+      ["devices-mac", "joined", "linked"],
+      ["devices-mac-missing", "joined", "missing"],
+      ["devices-mac-not-on-path", "joined", "not-on-path"],
+      ["devices-mac-shadowed", "joined", "shadowed"],
+      ["devices-mac-foreign", "joined", "foreign"],
+      ["devices-mac-failed", "failed", "linked"],
+      ["devices-mac-off", "off", "linked"],
+    ].map(([name, fakeMacServer, fakeMacCli]) => [
+      name,
+      {
+        messages: 0,
+        query: { fakeServer: "1", fakeDevices: "merged", fakeMacServer, fakeMacCli },
+      },
+    ]),
+  ),
   "first-run-bot": {
     messages: 0,
     empty: true,
@@ -4358,6 +4411,16 @@ export async function enterState(action, arg, mac) {
         );
       }
     }
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    return true;
+  }
+  if (action === "mac-other") {
+    const other = await wait(
+      () => document.querySelector(".mac-setup-other"),
+      "Use a main device on another computer",
+    );
+    other.click();
+    await wait(() => document.querySelector(".mac-setup .place-cards"), "the other place cards");
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }

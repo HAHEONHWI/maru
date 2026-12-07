@@ -43,6 +43,10 @@ esac
 exit 1
 `
 
+function unameStub(os, arch) {
+  return `#!/bin/sh\ncase "$1" in -s) echo ${os};; -m) echo ${arch};; *) echo ${os};; esac\n`
+}
+
 function writeExecutable(path, content) {
   writeFileSync(path, content)
   chmodSync(path, 0o755)
@@ -64,6 +68,7 @@ function sandbox(t) {
   mkdirSync(home)
   mkdirSync(stubs)
   writeExecutable(join(stubs, 'npm'), npmStub)
+  writeExecutable(join(stubs, 'uname'), unameStub('Linux', 'x86_64'))
   writeSource(source, '1.2.3')
   return {
     root,
@@ -195,10 +200,7 @@ const ZIP_BYTES = 'signed app zip'
 
 function macBox(t, { sha512 = createHash('sha512').update(ZIP_BYTES).digest('base64'), feedPath } = {}) {
   const box = sandbox(t)
-  writeExecutable(
-    join(box.stubs, 'uname'),
-    '#!/bin/sh\ncase "$1" in -s) echo Darwin;; -m) echo arm64;; *) echo Darwin;; esac\n',
-  )
+  writeExecutable(join(box.stubs, 'uname'), unameStub('Darwin', 'arm64'))
   writeExecutable(
     join(box.stubs, 'ditto'),
     '#!/bin/sh\n[ "$1" = -x ] && [ "$2" = -k ] || exit 2\nmkdir -p "$4/Maru.app/Contents" && cp "$3" "$4/Maru.app/Contents/payload"\n',
@@ -363,6 +365,36 @@ function publishRelease(box, { version, feed = '0/beta', manifestCommit }) {
 
 const publishBeta = (box, options) => publishRelease(box, { ...options, feed: '0/beta' })
 const publishStable = (box, options) => publishRelease(box, { ...options, feed: '0/latest' })
+
+test('--server on a Mac points to the app and installs nothing', { skip }, (t) => {
+  const box = sandbox(t)
+  writeExecutable(join(box.stubs, 'uname'), unameStub('Darwin', 'arm64'))
+  const { env } = publishStable(box, { version: '0.1.0' })
+  for (const args of [['--server'], ['--server', '--service'], ['--server', '--dry-run']]) {
+    const res = install(box, args, env)
+    assert.equal(res.status, 0, res.stderr)
+    assert.equal(
+      res.stdout,
+      'maru install: On a Mac, Maru Server comes with the Maru app. Install it with: sh install.sh\n',
+      args.join(' '),
+    )
+  }
+  assert.equal(existsSync(box.serverDir), false)
+  assert.equal(existsSync(box.link), false)
+})
+
+test('--server on a Mac still self-updates and still builds a local source', { skip }, (t) => {
+  const box = sandbox(t)
+  writeExecutable(join(box.stubs, 'uname'), unameStub('Darwin', 'arm64'))
+  const { env } = publishStable(box, { version: '0.1.0' })
+  const update = install(box, ['--server'], { ...env, MARU_SERVER_KEEP_PREVIOUS: '1' })
+  assert.equal(update.status, 0, update.stderr)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), 'release v0.1.0\n')
+  const local = install(box, ['--server', '--service'], { MARU_SERVER_SOURCE: box.source })
+  assert.equal(local.status, 0, local.stderr)
+  assert.match(local.stdout, /^maru-stub service install$/m)
+  assert.equal(readFileSync(join(box.serverDir, 'version'), 'utf8'), `local source ${box.source}\n`)
+})
 
 test('server install on the stable line builds the source on the releases host, not GitHub', { skip }, (t) => {
   const box = sandbox(t)

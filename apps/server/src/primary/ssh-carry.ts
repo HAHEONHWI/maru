@@ -87,17 +87,7 @@ async function install(
   options: SshCarryOptions,
   remote: (command: string, stdin?: string) => Promise<SshResult>,
 ): Promise<void> {
-  let script: string;
-  try {
-    script = await readFile(join(options.serverDir, "install.sh"), "utf8");
-  } catch (error) {
-    if (errorCode(error) === "ENOENT")
-      throw new DaemonError(
-        "refused",
-        `Maru Server is not installed on ${options.host}, and this computer has no installer copy to send. Install it there first.`,
-      );
-    throw error;
-  }
+  const script = await installerCopy(options);
   const tag = await installedTag(options.serverDir);
   const pin = tag === null ? "" : `MARU_VERSION=${tag} `;
   okText(options.host, await remote(`${pin}sh -s -- --server`, script));
@@ -153,4 +143,21 @@ function spawnSsh(args: readonly string[], stdin: string): Promise<SshResult> {
     child.stdin.on("error", () => undefined);
     child.stdin.end(stdin);
   });
+}
+
+async function installerCopy(options: SshCarryOptions): Promise<string> {
+  for (const path of [
+    join(options.serverDir, "install.sh"),
+    join(options.serverDir, "app", "scripts", "install.sh"),
+  ]) {
+    try {
+      return await readFile(path, "utf8");
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error;
+    }
+  }
+  throw new DaemonError(
+    "refused",
+    `Maru Server is not installed on ${options.host}, and this computer has no installer copy to send. Install it there first.`,
+  );
 }

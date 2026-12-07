@@ -9,6 +9,8 @@ const { tmpdir } = require('node:os')
 // oxlint-disable-next-line typescript/no-require-imports
 const { buildServerHelper, pinnedNode } = require('./server-helper.cjs')
 // oxlint-disable-next-line typescript/no-require-imports
+const { buildServerBundle } = require('./server-bundle.cjs')
+// oxlint-disable-next-line typescript/no-require-imports
 const { PIN: CUA_PIN, pinnedCuaDriver, placeCuaDriver } = require('./cua-driver.cjs')
 
 const ARCH_NAMES = ['ia32', 'x64', 'armv7l', 'arm64']
@@ -88,6 +90,15 @@ async function afterPack(context) {
     const helper = buildServerHelper({ resources, node })
     console.log(
       `  • server helper  ${path.relative(resources, helper)} with node pinned in build/server-helper-node.json`,
+    )
+    const server = buildServerBundle({
+      resources,
+      version: context.packager.appInfo.version,
+      target: `darwin-${arch}`,
+    })
+    prepareNodePty(path.join(server, 'app', 'node_modules', 'node-pty'), 'darwin', arch)
+    console.log(
+      `  • server  ${path.relative(resources, server)} ${readFileSync(path.join(server, 'version'), 'utf8').trim()}`,
     )
     if (arch === 'arm64') {
       const extracted = await pinnedCuaDriver(arch, path.join(tmpdir(), 'maru-cua-driver'))

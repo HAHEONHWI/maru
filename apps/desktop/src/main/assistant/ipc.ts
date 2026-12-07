@@ -123,6 +123,7 @@ export function startAssistant(
     call: (method, params) => server.call(method, params),
     connected: () => server.view().status.kind === 'connected',
     roster: () => server.roster(),
+    self: () => server.target()?.device ?? null,
     serverUrl: () => server.target()?.url ?? null,
     headers,
     log: warn,
