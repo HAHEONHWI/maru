@@ -25,7 +25,7 @@ on a light tile. No file loads an image from the network.
 ## Lobe Icons
 
 [lobehub/lobe-icons](https://github.com/lobehub/lobe-icons) at `05260484d9f4de68f90cc87a634ae68fa4043efd`, MIT.
-The Grok and Kiro mono paths are from `src/Grok/components/Mono.tsx` and `src/Kiro/components/Mono.tsx` at `05260484d9f4de68f90cc87a634ae68fa4043efd`.
+The Grok, Kiro, Qwen, OpenCode, and Pi mono paths are from `src/Grok/components/Mono.tsx`, `src/Kiro/components/Mono.tsx`, `src/Qwen/components/Mono.tsx`, `src/OpenCode/components/Mono.tsx`, and `src/Pi/components/Mono.tsx` at `05260484d9f4de68f90cc87a634ae68fa4043efd`.
 The Codex mono path is from `src/Codex/components/Mono.tsx` at `76572852a461e40c162d44c0b7c501dcf2b08fdb`.
 The license is `LICENSE-lobehub.txt`.
 

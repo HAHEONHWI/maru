@@ -66,11 +66,17 @@ async function handle(method, params, id) {
   }
   if (method === "session/new") {
     if (authMethod.length > 0 && !authenticated) throw authRequired();
+    if (process.env.ACP_FAKE_SIGNED_OUT === "1") throw authRequired();
     const sessionId = "synthetic-session-" + String(nextSession);
     nextSession += 1;
     sessions.set(sessionId, { prompts: 0 });
     mark("cwd", params.cwd);
     if (process.env.ACP_FAKE_ENV !== undefined) mark("env", process.env[process.env.ACP_FAKE_ENV] ?? "");
+    if (process.env.ACP_FAKE_CONFIG_MODELS !== undefined) {
+      const values = process.env.ACP_FAKE_CONFIG_MODELS.split(",");
+      const options = values.map((value) => ({ value, name: value }));
+      return { sessionId, configOptions: [{ id: "model", name: "Model", category: "model", type: "select", currentValue: values[0], options }] };
+    }
     if (process.env.ACP_FAKE_MODELS === undefined) return { sessionId };
     const ids = process.env.ACP_FAKE_MODELS === "1" ? ["fake-fast-low", "fake-deep-high"] : process.env.ACP_FAKE_MODELS.split(",");
     const availableModels = ids.map((modelId) => ({ modelId, name: modelId }));
@@ -79,6 +85,10 @@ async function handle(method, params, id) {
   if (method === "session/set_model") {
     mark("model", String(params.modelId ?? ""));
     return {};
+  }
+  if (method === "session/set_config_option") {
+    mark("model", String(params.configId ?? "") + "=" + String(params.value ?? ""));
+    return { configOptions: [] };
   }
   if (method === "session/prompt") return prompt(params, id);
   throw new Error("the fake agent has no " + method);

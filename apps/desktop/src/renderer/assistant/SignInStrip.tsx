@@ -91,7 +91,11 @@ export function SignInStrip({
   }
   return (
     <div className="models-signin">
-      <span>{view.text}</span>
+      {view.message ? (
+        <span className="models-signin-message">{view.message}</span>
+      ) : (
+        <span>{view.text}</span>
+      )}
       {view.url ? (
         <a className="link-button" href={view.url} target="_blank" rel="noreferrer">
           {t('models.openPage')}

@@ -489,7 +489,8 @@ function remoteEnvOf(entry: AcpEngineEntry, env: NodeJS.ProcessEnv, lent: Readon
 
 function startProblem(entry: AcpEngineEntry, deviceName: string, error: unknown): string {
   if (isAcpSignInNeeded(error)) {
-    return `${entry.label} is not signed in on the device ${deviceName}; sign in with maru account signin ${deviceName} --engine ${entry.name}`;
+    const advice = entry.signIn.onDevice === undefined ? `sign in with maru account signin ${deviceName} --engine ${entry.name}` : `run ${entry.signIn.onDevice} there`;
+    return `${entry.label} is not signed in on the device ${deviceName}; ${advice}`;
   }
   const message = problemOf(error);
   if (remoteStart(message)) return message;

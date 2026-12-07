@@ -208,8 +208,10 @@ export async function bootCopilotWorld(
   writeFileSync(join(fakeDir, "fake-paste-login.mjs"), entry.signIn.pasteCodeFormat === "json" ? JSON_PASTE_LOGIN : PASTE_LOGIN);
   writeFileSync(join(fakeDir, "mode"), mode);
   if (installed) {
-    writeFileSync(join(bin, command), fakeCli(engine, agent));
-    chmodSync(join(bin, command), 0o755);
+    for (const name of new Set([command, entry.versionBin ?? command])) {
+      writeFileSync(join(bin, name), fakeCli(engine, agent));
+      chmodSync(join(bin, name), 0o755);
+    }
   }
   const { home, dataDir } = tempHome();
   const runEnv: NodeJS.ProcessEnv = {

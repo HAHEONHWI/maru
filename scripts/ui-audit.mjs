@@ -631,6 +631,12 @@ export const STATES = [
     reveal: ".models-signin-missing",
   },
   {
+    id: "models-engine-on-device",
+    scenario: "default",
+    enter: ["models-page", "on-device"],
+    reveal: ".models-row[data-provider='qwen']",
+  },
+  {
     id: "models-engine-install-failed",
     scenario: "signin-install-failed",
     enter: ["models-page", "install-failed"],
@@ -2954,6 +2960,32 @@ export async function enterState(action, arg, mac) {
           "install failure",
         );
       }
+    } else if (arg === "on-device") {
+      const menu = await wait(
+        () => document.querySelector("button[aria-label='Qwen Code actions']"),
+        "Qwen Code actions",
+      );
+      menu.focus();
+      menu.dispatchEvent(
+        new PointerEvent("pointerdown", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          pointerType: "mouse",
+        }),
+      );
+      const again = await wait(
+        () =>
+          [...document.querySelectorAll("[role='menuitem']")].find((entry) =>
+            ["Sign in again", "다시 로그인"].includes(entry.textContent.trim()),
+          ),
+        "Sign in again item",
+      );
+      again.click();
+      await wait(
+        () => document.querySelector(".models-row[data-provider='qwen'] .models-signin-message"),
+        "on-device sign-in step",
+      );
     } else if (arg === "chatgpt-plan") {
       await wait(
         () => document.querySelector(".models-notice"),

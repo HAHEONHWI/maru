@@ -114,6 +114,9 @@ export const ENGINE_MEMORY_FLOOR: Readonly<Record<string, number>> = {
   kiro: 2 * BYTES_PER_GIB,
   grok: 2 * BYTES_PER_GIB,
   antigravity: 2 * BYTES_PER_GIB,
+  qwen: 2 * BYTES_PER_GIB,
+  opencode: 2 * BYTES_PER_GIB,
+  pi: 2 * BYTES_PER_GIB,
 };
 
 const steerKeys = new WeakMap<DatabaseSync, Map<string, string>>();

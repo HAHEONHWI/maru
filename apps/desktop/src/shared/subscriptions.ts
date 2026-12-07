@@ -11,6 +11,9 @@ export const SUBSCRIPTION_ENGINE_IDS = [
   'auggie',
   'grok',
   'antigravity',
+  'qwen',
+  'opencode',
+  'pi',
 ] as const
 
 export type SubscriptionEngine = (typeof SUBSCRIPTION_ENGINE_IDS)[number]
@@ -30,6 +33,9 @@ export const ENGINE_CLI_INSTALL: Readonly<Record<SubscriptionEngine, string | nu
   auggie: 'npm install -g @augmentcode/auggie',
   grok: null,
   antigravity: null,
+  qwen: 'npm install -g @qwen-code/qwen-code',
+  opencode: 'npm install -g opencode-ai',
+  pi: 'npm install -g @earendil-works/pi-coding-agent pi-acp@0.0.35',
 }
 
 export function engineCliName(engine: SubscriptionEngine): string {
@@ -281,6 +287,63 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     onDeviceCommand: 'agy acp --login',
     reportsStatus: true,
     order: 7,
+  },
+  qwen: {
+    id: 'qwen',
+    label: 'Qwen Code',
+    signedInLabel: 'Qwen Code',
+    subtitle: 'Qwen Code CLI',
+    addLabel: 'Qwen Code',
+    addPlaceholder: 'Qwen Code',
+    get addNote() {
+      return t('models.engine.qwen.addNote')
+    },
+    icon: null,
+    storage: 'agent',
+    signIn: 'on-device',
+    codePaste: null,
+    apiKey: null,
+    onDeviceCommand: 'qwen',
+    reportsStatus: false,
+    order: 8,
+  },
+  opencode: {
+    id: 'opencode',
+    label: 'OpenCode',
+    signedInLabel: 'OpenCode',
+    subtitle: 'OpenCode CLI',
+    addLabel: 'OpenCode',
+    addPlaceholder: 'OpenCode',
+    get addNote() {
+      return t('models.engine.opencode.addNote')
+    },
+    icon: null,
+    storage: 'agent',
+    signIn: 'on-device',
+    codePaste: null,
+    apiKey: null,
+    onDeviceCommand: 'opencode auth login',
+    reportsStatus: false,
+    order: 9,
+  },
+  pi: {
+    id: 'pi',
+    label: 'Pi',
+    signedInLabel: 'Pi',
+    subtitle: 'Pi coding agent',
+    addLabel: 'Pi',
+    addPlaceholder: 'Pi',
+    get addNote() {
+      return t('models.engine.pi.addNote')
+    },
+    icon: null,
+    storage: 'agent',
+    signIn: 'on-device',
+    codePaste: null,
+    apiKey: null,
+    onDeviceCommand: 'pi',
+    reportsStatus: false,
+    order: 10,
   },
 }
 

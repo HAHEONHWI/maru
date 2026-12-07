@@ -145,6 +145,12 @@ const FAKE_PASTE_ENGINES = {
   auggie: { label: 'Auggie', command: 'auggie auth login --headless --json' },
 } as const
 
+const FAKE_ON_DEVICE_ENGINES: Readonly<Record<string, { label: string; command: string }>> = {
+  qwen: { label: 'Qwen Code', command: 'qwen, then /auth' },
+  opencode: { label: 'OpenCode', command: 'opencode auth login' },
+  pi: { label: 'Pi', command: 'pi, then /login' },
+}
+
 function fakeDeviceEngineMeta(engine: string) {
   return (
     FAKE_DEVICE_ENGINES[engine] ?? {
@@ -2307,6 +2313,13 @@ export class FakeMaruServer {
           if (override) return fail(override.code, override.message)
           const device = this.#devices.get(request.params.id)
           if (!device) return fail('not_found', `no device ${request.params.id}`)
+          const onDevice = FAKE_ON_DEVICE_ENGINES[engine]
+          if (onDevice) {
+            return fail(
+              'unavailable',
+              `${onDevice.label} has no sign-in that Maru Server can run; run ${onDevice.command} on ${device.name}`,
+            )
+          }
           if (engine === 'antigravity' || engine === 'auggie') {
             const paste = FAKE_PASTE_ENGINES[engine]
             if (device.kind !== 'primary') {

@@ -190,6 +190,45 @@ function initialEntries(): ServerAccountEntry[] {
       serverId: 'home',
       deviceName: 'Home server',
       account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Qwen Code',
+        engine: 'qwen',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'OpenCode',
+        engine: 'opencode',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
+        kind: 'subscription',
+        id: 'home-primary',
+        label: 'Pi',
+        engine: 'pi',
+        status: 'signed-out',
+        skipUntil: null,
+        error: null,
+      },
+    },
+    {
+      serverId: 'home',
+      deviceName: 'Home server',
+      account: {
         kind: 'chatgpt',
         id: 'chatgpt-work',
         label: 'team@example.com',
@@ -415,6 +454,11 @@ const FAKE_ANTIGRAVITY_URL = `https://accounts.google.com/o/oauth2/auth?access_t
 const FAKE_AUGGIE_URL =
   'https://auth.augmentcode.com/authorize?response_type=code&client_id=auggie-cli-json-paste&code_challenge=test-challenge&code_challenge_method=S256&state=test-state'
 
+const FAKE_ON_DEVICE_STEPS: Readonly<Partial<Record<SubscriptionEngine, string>>> = {
+  qwen: 'qwen, then /auth',
+  pi: 'pi, then /login',
+}
+
 const FAKE_CHECKED =
   'Checked: ~/.local/bin/claude, /opt/homebrew/bin/claude, /usr/local/bin/claude, ~/.npm-global/bin/claude, ~/.claude/local/claude'
 
@@ -445,7 +489,7 @@ function fakeSignInPhase(
     const spec = subscriptionEngineSpec(engine)
     return {
       phase: 'on-device',
-      message: `${spec.label} has no sign-in that Maru Server can run; run ${spec.onDeviceCommand ?? `${spec.id} login`} on that device.`,
+      message: `${spec.label} has no sign-in that Maru Server can run; run ${FAKE_ON_DEVICE_STEPS[engine] ?? spec.onDeviceCommand ?? `${spec.id} login`} on that device.`,
       ...(spec.onDeviceCommand ? { command: spec.onDeviceCommand } : {}),
     }
   }

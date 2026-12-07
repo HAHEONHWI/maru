@@ -678,7 +678,7 @@ export type Approval = Infer<typeof approval>;
 
 export const HTTP_PROVIDERS = ["anthropic", "openai", "google", "xai", "openrouter", "openai-compatible"] as const;
 export const AGENT_ENGINES = ["claude", "codex", "antigravity", "grok"] as const;
-export const SIGN_IN_ENGINES = ["claude", "codex", "copilot", "auggie", "kiro", "grok", "antigravity"] as const;
+export const SIGN_IN_ENGINES = ["claude", "codex", "copilot", "auggie", "kiro", "grok", "antigravity", "qwen", "opencode", "pi"] as const;
 export type SignInEngineName = (typeof SIGN_IN_ENGINES)[number];
 export const ENGINE_ALIASES = { cursor: "grok" } as const;
 export type EngineAlias = keyof typeof ENGINE_ALIASES;
