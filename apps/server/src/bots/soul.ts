@@ -45,12 +45,7 @@ const PROMPT_READ_CAP = SOUL_CAP * 4;
 const UNTRUSTED_CAP = 2_000_000;
 const HISTORY_LIMIT = 50;
 const locks = new Map<string, Promise<unknown>>();
-const ROW_LINES: Readonly<Record<SoulChange["status"], string>> = {
-  applied: "Updated SOUL",
-  pending: "SOUL change waits for approval",
-  rejected: "Declined SOUL change",
-  reverted: "Reverted SOUL",
-};
+const PENDING_ROW_LINE = "SOUL change waits for approval";
 
 export function soulFile(dataDir: string, botId: string): string {
   return join(botFolder(dataDir, botId), "memory", "SOUL.md");
@@ -191,7 +186,7 @@ export async function updateSoul(host: SoulHost, caller: Caller, params: Params<
       status: "pending",
     });
     if (mode === "approve") {
-      noteChange(host, change, "pending");
+      notePendingChange(host, change);
       return change;
     }
     return applyChange(host, change);
@@ -228,7 +223,7 @@ export async function proposeSoul(host: SoulHost, proposal: SoulProposal): Promi
       status: "pending",
     });
     if (soulApplyMode(host.db) === "approve") {
-      noteChange(host, change, "pending");
+      notePendingChange(host, change);
       return change;
     }
     try {
@@ -277,9 +272,7 @@ export async function resolveSoul(host: SoulHost, caller: Caller, params: Params
     if (params.decision === "approve") return applyChange(host, target);
     const now = host.now().toISOString();
     host.db.prepare("UPDATE soul_changes SET status = 'rejected', decided_at = ? WHERE id = ?").run(now, target.id);
-    const rejected = readChange(host.db, params.id, target.id);
-    noteChange(host, rejected, "rejected");
-    return rejected;
+    return readChange(host.db, params.id, target.id);
   });
 }
 
@@ -399,17 +392,15 @@ async function applyChange(host: SoulHost, change: SoulChange): Promise<SoulChan
     host.db.prepare("UPDATE soul_changes SET status = 'applied', decided_at = ? WHERE id = ?").run(now, change.id);
   });
   const applied = readChange(host.db, change.bot, change.id);
-  noteChange(host, applied, "applied");
   await commitSoul(host, change.bot, change.section);
   return applied;
 }
 
-function noteChange(host: SoulHost, change: SoulChange, status: SoulChange["status"]): void {
+function notePendingChange(host: SoulHost, change: SoulChange): void {
   const conversationId = mainConversation(host.db, change.bot);
   if (conversationId === null) return;
   const heading = SOUL_HEADINGS[change.section];
-  const shown = status === "applied" && change.source === "revert" ? "reverted" : status;
-  const line = `${ROW_LINES[shown]}: ${heading}`;
+  const line = `${PENDING_ROW_LINE}: ${heading}`;
   const now = host.now().toISOString();
   withTransaction(host.db, () => {
     const id = randomUUID();
@@ -420,7 +411,7 @@ function noteChange(host: SoulHost, change: SoulChange, status: SoulChange["stat
       authorBotId: null,
       turnId: null,
       text: line,
-      data: { type: "soul-change", soul: { bot: change.bot, change: change.id, section: change.section, status: shown } },
+      data: { type: "soul-change", soul: { bot: change.bot, change: change.id, section: change.section, status: "pending" } },
       createdAt: now,
       unread: false,
     });

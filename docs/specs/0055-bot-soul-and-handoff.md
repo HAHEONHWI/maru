@@ -1,7 +1,7 @@
 # 0055. Bots keep their own SOUL and hand out-of-scope requests to the right bot
 
 - Status: Part A phases 2 to 5 built (#1312). Part B phases 6 and 7 built (#1313), and the countdown of B3a built (#1334)
-- Issue: #1312 (SOUL), #1313 (hand-off), #1334 (countdown)
+- Issue: #1312 (SOUL), #1313 (hand-off), #1334 (countdown), #1539 (SOUL panel history as record)
 - Related: ADR [0024](../adr/0024-bot-soul-and-scope-handoff.md), spec [0052](0052-notes-vault.md) (bot memory in the vault, git), spec [0018](0018-bot-first-conversations.md) (bot-to-bot messages, direct-chat handoff), spec [0043](0043-task-models.md) (Fast tier, compaction model), spec [0003](0003-approvals-and-safety.md) (approvals), spec [0039](0039-choice-card.md) (cards), spec [0048](0048-joint-update.md) (feature lists)
 
 ## Goal
@@ -41,7 +41,7 @@ Both open owner decisions are settings with the same data and the same code path
 
 | Setting | Where | Values | Default |
 | --- | --- | --- | --- |
-| `soul.apply` | `settings` table, account-wide, `settings.update { soulApply }` | `auto`: a change applies at once with a muted row, View and Revert. `approve`: a change waits until the person approves it. | `auto` (decided 2026-12-02) |
+| `soul.apply` | `settings` table, account-wide, `settings.update { soulApply }` | `auto`: a change applies at once and is recorded in Bot info → SOUL history with View and Revert; no chat row is posted (#1539). `approve`: a change waits as `pending` with a chat row until the person approves or denies it. | `auto` (decided 2026-12-02) |
 | `handoff.default` | `settings` table, account-wide, `settings.update` | `ask`, `auto` | `ask` (decided 2026-12-02) |
 | `bot.handoff` | per bot, optional field on `bot` (`bot.update`) | `ask`, `auto`, `off`, or omitted to follow `handoff.default` | omitted |
 
@@ -109,7 +109,7 @@ Applying a change is one step, whichever path asked for it:
 2. If the section's text is not `before`, refuse with `conflict` ("SOUL changed since; read it again").
 3. Put in `after`, check the cap, and write the file.
 4. Commit only that file to the vault with the bot as author and the message `soul: <section>` (spec 0052 §5). When git is missing, the file is still written and the record is still the history.
-5. Set `status` to `applied` and append a `soul-change` event row in the bot's `main`. The row carries `soul: { bot, change, section, status }`, where `status` is `reverted` for a revert change.
+5. Set `status` to `applied`. No chat row is posted for applied or reverted changes; `soul_changes` and Bot info → SOUL history are the record (#1539).
 
 The server keeps the last applied text per bot. When it loads a `SOUL.md` that differs from it, it stores one `outside` change for each section that differs, so edits made in Obsidian show in the history too.
 
@@ -126,7 +126,7 @@ which calls `bot.soul.update { id, section, text }` with the turn token. The ser
 1. Refuses a standing section in a turn that the person did not start (routine, wake, check-in, Worker report, bot-to-bot message, hand-off). The message names the section and says to ask the person.
 2. Refuses text that repeats untrusted text. Untrusted text is every tool result and every bot-to-bot message in the turn so far. Both sides are folded to lower case with runs of whitespace made into one space. The text is refused when it shares a run of 60 or more characters with untrusted text. The message says that SOUL cannot quote tool output and asks the bot to write the point in its own words.
 3. Refuses a change that would make the file larger than `SOUL_CAP`. The message gives the new size and the cap, and asks the bot to shorten that section or another one first.
-4. Stores the change with `before` set to the current text. With `soul.apply = auto`, it applies the change (A3) and stores it as `applied`. With `approve`, it stores it as `pending` and appends a `soul-change` row that says the change waits for approval. The person decides with `bot.soul.resolve` from Bot info → SOUL or `maru soul approve|deny`. Approve applies the change. Deny sets it to `rejected`. The bot gets `applied` or `pending` back, so in `approve` mode it says in its reply that the change waits for approval.
+4. Stores the change with `before` set to the current text. With `soul.apply = auto`, it applies the change (A3) and stores it as `applied`, with no chat row. With `approve`, it stores it as `pending` and appends a `soul-change` row in the bot's `main` (`soul: { bot, change, section, status: "pending" }`) that says the change waits for approval. The person decides with `bot.soul.resolve` from Bot info → SOUL or `maru soul approve|deny`. Approve applies the change. Deny sets it to `rejected`. Neither decision posts a new chat row. The bot gets `applied` or `pending` back, so in `approve` mode it says in its reply that the change waits for approval.
 
 A pending change does not use the approval table of spec 0003. Those approvals hold the turn open and are denied when the turn ends, and a SOUL change has to wait past the turn that proposed it.
 
@@ -167,9 +167,9 @@ CLI: `maru soul [show] [--bot <id>]`, `maru soul set <section> <text>`, `maru so
 
 ### A8. Desktop
 
-- **Bot info → SOUL.** The rendered file, its size against the cap, and a History list: section, source, time, and Revert on each applied change.
-- **Change row.** A muted event row in the bot's chat, `Updated SOUL: <section>`, with View (opens the diff) and Revert. A pending change is the row `SOUL change waits for approval: <section>` with View, and Approve or Deny in Bot info → SOUL.
-- **Settings → General → Maru Server bots.** `SOUL changes`: `Apply and show them` or `Ask me first`.
+- **Bot info → SOUL.** The rendered file, its size against the cap, and a History list: section, source, time, View (opens the diff), Revert on each applied change, and Approve / Deny on each pending change.
+- **Change row.** Posted in the bot's chat only for pending changes (`SOUL change waits for approval: <section>` with View, and Approve or Deny in Bot info → SOUL). Already-stored `soul-change` rows (`applied`, `reverted`, `rejected`) keep rendering so old threads and older servers do not break.
+- **Settings → General → Maru Server bots.** `SOUL changes`: `Apply automatically` or `Ask me first`.
 
 ## Part B. Hand-off of out-of-scope requests (#1313)
 
@@ -300,7 +300,7 @@ Feature checks as in A7: the app checks `useServerFeature("handoff.answer")` bef
 ## Security and approvals
 
 - SOUL is a standing instruction, so the guards in A4 keep text from mail, web pages, files, and other bots out of it. A standing section changes only in a turn the person started, and copied tool output is refused.
-- In `soul.apply = auto`, the person sees each change as a row and can revert it. In `approve`, nothing changes before the person approves.
+- In `soul.apply = auto`, every change is recorded in Bot info → SOUL history (and the vault commit) and can be viewed and reverted there. In `approve`, nothing changes before the person approves.
 - SOUL follows the privacy rules of bot memory. It lives in the person's vault and is never sent anywhere but the bot's own model.
 - The routing call sends the message and the bots' scopes to the Fast model. That model is already allowed to read the conversation for compaction, so no new party sees the data.
 - A hand-off moves the person's words to a bot the person owns. It needs no approval in either mode. `ask` exists for routing quality, not for safety.
@@ -309,12 +309,12 @@ Feature checks as in A7: the app checks `useServerFeature("handoff.answer")` bef
 
 Server (Vitest, synthetic bots and a fake Fast model):
 
-- A correction in a person-started turn updates How I work, and the file, the change row, and the vault commit match.
+- A correction in a person-started turn updates How I work, and the file, the `soul_changes` record, and the vault commit match, with no new chat row.
 - `maru soul set` on In scope in a routine turn is refused.
 - A text that repeats a 60-character run of a connector result in the same turn is refused, and a rewording is accepted.
 - A change over 4096 bytes is refused with the size in the message.
-- Revert restores the earlier text. Revert after a later change to the same section is refused with `conflict`.
-- `soul.apply = approve` stores `pending`, the file is unchanged, Approve applies it, Deny leaves it unchanged.
+- Revert restores the earlier text with no new chat row. Revert after a later change to the same section is refused with `conflict`.
+- `soul.apply = approve` stores `pending` and posts a `soul-change` row (`status: "pending"`), the file is unchanged, Approve applies it with no extra chat row, and Deny sets it to `rejected` with no extra chat row and leaves the file unchanged.
 - A prompt with both Instructions and SOUL puts SOUL after Instructions with the conflict line.
 - An edit to `SOUL.md` on disk is stored as an `outside` change.
 - The import writes `memory/SOUL.md`, and `instructions.md` no longer holds the SOUL text.
