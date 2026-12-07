@@ -73,6 +73,7 @@ export interface GetStartedInput {
   readonly server: MaruServerStatus
   readonly accounts: readonly GetStartedAccount[]
   readonly bots: number
+  readonly mac?: boolean
 }
 
 function serverDetail(status: MaruServerStatus): string {
@@ -107,12 +108,15 @@ export function getStartedSteps(input: GetStartedInput): GetStartedStep[] {
     bot: input.bots > 0,
   }
   const titles: Record<GetStartedStepId, string> = {
-    server: t('sidebar.getStarted.step.server'),
+    server: input.mac ? t('sidebar.getStarted.step.mac') : t('sidebar.getStarted.step.server'),
     account: t('sidebar.getStarted.step.account'),
     bot: t('sidebar.getStarted.step.bot'),
   }
   const details: Record<GetStartedStepId, string> = {
-    server: serverDetail(input.server),
+    server:
+      input.mac && input.server.kind === 'off'
+        ? t('sidebar.getStarted.mac.detail')
+        : serverDetail(input.server),
     account: accountDetail(input.accounts),
     bot: input.bots > 0 ? t('sidebar.getStarted.botReady') : t('sidebar.getStarted.botNone'),
   }

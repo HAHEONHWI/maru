@@ -1,9 +1,17 @@
 import { useState } from 'react'
 import type { MaruServerStatus } from '../../shared/connection'
 import { type GetStartedStep, type GetStartedStepId } from '../../shared/get-started'
+import {
+  macServerActive,
+  type MacServerApi,
+  type MacServerStatus,
+  type MacServerStep,
+} from '../../shared/mac-server'
 import type { SetupPlaceApi } from '../../shared/setup'
 import { Icon } from './icons'
-import { PlaceDialog, type PlaceChoice } from './PlaceDialog'
+import { macSetupRows } from './macSetup'
+import { PlaceDialog, StageMark, type PlaceChoice } from './PlaceDialog'
+import { STAGE_STATES } from './placeRun'
 import { useT, type MessageKey } from '../i18n'
 
 type Action = {
@@ -16,6 +24,8 @@ type Props = {
   steps: readonly GetStartedStep[]
   status: MaruServerStatus
   placeApi: SetupPlaceApi | null
+  mac?: MacServerStatus
+  macApi?: MacServerApi | null
   onOpenConnection(): void
   onOpenAccount(): void
   onNewBot(): void
@@ -46,11 +56,19 @@ const PLACES: readonly { choice: PlaceChoice; title: MessageKey; detail: Message
   },
 ]
 
-function PlaceCards({ onPick }: { onPick(choice: PlaceChoice): void }) {
+function PlaceCards({
+  choices = PLACES.map((place) => place.choice),
+  label = 'sidebar.getStarted.whereLabel',
+  onPick,
+}: {
+  choices?: readonly PlaceChoice[]
+  label?: MessageKey
+  onPick(choice: PlaceChoice): void
+}) {
   const t = useT()
   return (
-    <div className="place-cards" role="group" aria-label={t('sidebar.getStarted.whereLabel')}>
-      {PLACES.map((place) => (
+    <div className="place-cards" role="group" aria-label={t(label)}>
+      {PLACES.filter((place) => choices.includes(place.choice)).map((place) => (
         <button
           key={place.choice}
           type="button"
@@ -66,10 +84,88 @@ function PlaceCards({ onPick }: { onPick(choice: PlaceChoice): void }) {
   )
 }
 
+const MAC_STEPS: Record<MacServerStep, MessageKey> = {
+  copy: 'sidebar.getStarted.mac.copy',
+  swap: 'sidebar.getStarted.mac.swap',
+  start: 'sidebar.getStarted.mac.start',
+  connect: 'sidebar.getStarted.mac.connect',
+  join: 'sidebar.getStarted.mac.join',
+}
+
+function MacSetup({
+  status,
+  onRetry,
+  onPick,
+}: {
+  status: MacServerStatus
+  onRetry(): void
+  onPick(choice: PlaceChoice): void
+}) {
+  const t = useT()
+  const [other, setOther] = useState(status.kind === 'ready' && status.role !== 'main')
+  return (
+    <div className="mac-setup">
+      <ol className="place-stages" aria-label={t('sidebar.getStarted.mac.rows')}>
+        {macSetupRows(status).map((row) => {
+          const line =
+            row.reason ??
+            (status.kind === 'waiting' && row.state === 'running'
+              ? t('sidebar.getStarted.mac.waiting', { count: status.workers })
+              : null)
+          return (
+            <li key={row.step} className="place-stage" data-state={row.state}>
+              <span className="place-stage-mark" aria-hidden="true">
+                <StageMark state={row.state} />
+              </span>
+              <span className="place-stage-label">
+                {t(MAC_STEPS[row.step])}
+                <span className="sr-only">, {t(STAGE_STATES[row.state])}</span>
+              </span>
+              {line ? (
+                <span
+                  className="place-stage-line"
+                  data-kind={row.reason === null ? 'note' : undefined}
+                  role={row.state === 'failed' ? 'alert' : undefined}
+                >
+                  {line}
+                </span>
+              ) : null}
+            </li>
+          )
+        })}
+      </ol>
+      {status.kind === 'failed' ? (
+        <div className="get-started-actions">
+          <button type="button" className="text-button" data-variant="primary" onClick={onRetry}>
+            {t('common.tryAgain')}
+          </button>
+        </div>
+      ) : null}
+      {other ? (
+        <PlaceCards
+          choices={['ssh', 'address']}
+          label="sidebar.getStarted.mac.otherLabel"
+          onPick={onPick}
+        />
+      ) : (
+        <button
+          type="button"
+          className="link-button mac-setup-other"
+          onClick={() => setOther(true)}
+        >
+          {t('sidebar.getStarted.mac.other')}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function GetStarted({
   steps,
   status,
   placeApi,
+  mac = { kind: 'unsupported' },
+  macApi = null,
   onOpenConnection,
   onOpenAccount,
   onNewBot,
@@ -77,7 +173,13 @@ export function GetStarted({
 }: Props) {
   const t = useT()
   const [choice, setChoice] = useState<PlaceChoice | null>(null)
-  const waitingOnServer = status.kind === 'connecting' || status.kind === 'reconnecting'
+  const onMac = macServerActive(mac) && macApi !== null
+  const waitingOnServer = !onMac && (status.kind === 'connecting' || status.kind === 'reconnecting')
+  const pick = (picked: PlaceChoice) => {
+    if (picked === 'local' && mac.kind === 'off' && macApi) void macApi.setRun(true)
+    else if (placeApi) setChoice(picked)
+    else onOpenConnection()
+  }
   const actions: Record<GetStartedStepId, readonly Action[]> = {
     server: waitingOnServer
       ? [{ label: t('sidebar.getStarted.openConnection'), run: onOpenConnection }]
@@ -123,10 +225,11 @@ export function GetStarted({
                 ))}
               </div>
             ) : null}
-            {step.id === 'server' && step.state === 'current' && !waitingOnServer ? (
-              <PlaceCards
-                onPick={(picked) => (placeApi ? setChoice(picked) : onOpenConnection())}
-              />
+            {step.id === 'server' && step.state === 'current' && onMac && macApi ? (
+              <MacSetup status={mac} onRetry={() => void macApi.retry()} onPick={pick} />
+            ) : null}
+            {step.id === 'server' && step.state === 'current' && !onMac && !waitingOnServer ? (
+              <PlaceCards onPick={pick} />
             ) : null}
           </li>
         ))}

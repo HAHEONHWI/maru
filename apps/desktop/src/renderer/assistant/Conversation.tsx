@@ -77,10 +77,12 @@ import {
 } from './store'
 import { GetStarted } from './GetStarted'
 import { resolvePlaceApi } from './fakePlace'
+import { macServerApi, useMacServer } from './useMacServer'
 import { closeGetStarted, useGetStartedPrefs } from './getStartedPrefs'
 import { requestNewBot, requestOpenSettings } from './settingsNav'
 import { useSubscriptions } from './useSubscriptions'
 import { getStartedComplete, getStartedShown, getStartedSteps } from '../../shared/get-started'
+import { macServerActive } from '../../shared/mac-server'
 import { MovedBanner } from './MovedBanner'
 import { Thread } from './Thread'
 import { SubagentsPanel } from './SubagentsPanel'
@@ -690,6 +692,9 @@ export function Conversation({
   const openAccount = onOpenAccount ?? (() => requestOpenSettings('account'))
   const getStartedPrefs = useGetStartedPrefs()
   const placeApi = useMemo(() => resolvePlaceApi(), [])
+  const macApi = useMemo(() => macServerApi(), [])
+  const mac = useMacServer(macApi).status
+  const onMac = macApi !== null && macServerActive(mac)
   const { snapshot: subscriptions, loading: subscriptionsLoading } = useSubscriptions()
   const getStartedOpen = getStartedShown(getStartedPrefs)
   const steps = useMemo(
@@ -701,9 +706,10 @@ export function Conversation({
           tone: group.tone,
         })),
         bots: botCount,
+        mac: onMac,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies
-    [link.status, subscriptions.accounts, botCount, t],
+    [link.status, subscriptions.accounts, botCount, onMac, t],
   )
   const stepsDone = getStartedComplete(steps)
   useEffect(() => {
@@ -716,6 +722,8 @@ export function Conversation({
         steps={steps}
         status={link.status}
         placeApi={placeApi}
+        mac={mac}
+        macApi={macApi}
         onOpenConnection={onOpenConnection}
         onOpenAccount={openAccount}
         onNewBot={() => {

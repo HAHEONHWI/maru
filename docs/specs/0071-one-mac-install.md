@@ -114,7 +114,7 @@ type MacServerStatus =
 
 On a Mac where the status is not `unsupported` or `off`, the step "Choose where Maru lives" becomes "Setting up Maru on this Mac", with one row per step (Copy or Swap, Start, Connect) and the reason of a failed one with **Try again**. When the role is main, the step is done, as it is today when the server status is connected.
 
-Below the rows, **Use a main device on another computer** opens the ssh and address cards of spec 0038. After the app pairs there, the role step joins this Mac to it. When the switch is off, the step shows the three cards of spec 0038 as before.
+Below the rows, **Use a main device on another computer** opens the ssh and address cards of spec 0038. After the app pairs there, the role step joins this Mac to it. When the switch is off, the step shows the three cards of spec 0038 as before, and **This computer** turns the switch back on instead of running `install.sh`, which points to the app on macOS.
 
 The ssh card refuses a macOS host with no Maru Server: "`<host>` is a Mac. Install the Maru app there; it runs Maru Server." A macOS host that already runs Maru Server pairs as before.
 

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MaruServerStatus } from '../../shared/connection'
 import { getStartedSteps, type GetStartedAccount } from '../../shared/get-started'
+import type { MacServerApi, MacServerStatus } from '../../shared/mac-server'
 import type { SetupPlaceApi } from '../../shared/setup'
 import { createFakePlace, type FakePlaceMode } from './fakePlace'
 import { GetStarted } from './GetStarted'
@@ -134,5 +135,99 @@ describe('Choose where Maru lives', () => {
     fireEvent.click(t.dialog.getByRole('button', { name: 'Choose another place' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(screen.getByRole('group', { name: 'Where Maru lives' })).toBeTruthy()
+  })
+})
+
+describe('GetStarted on a Mac that runs Maru Server', () => {
+  afterEach(cleanup)
+
+  function renderMac(mac: MacServerStatus, status: MaruServerStatus = { kind: 'off' }) {
+    const macApi: MacServerApi = {
+      view: vi.fn(),
+      retry: vi.fn(async () => undefined),
+      setRun: vi.fn(async () => ({ ok: true }) as const),
+      linkCli: vi.fn(),
+      addToPath: vi.fn(),
+      onChange: vi.fn(() => () => undefined),
+    }
+    const placeApi = createFakePlace('connected')
+    render(
+      <UiProvider container={document.body}>
+        <GetStarted
+          steps={getStartedSteps({
+            server: status,
+            accounts: [],
+            bots: 0,
+            mac: mac.kind !== 'off' && mac.kind !== 'unsupported',
+          })}
+          status={status}
+          placeApi={placeApi}
+          mac={mac}
+          macApi={macApi}
+          onOpenConnection={vi.fn()}
+          onOpenAccount={vi.fn()}
+          onNewBot={vi.fn()}
+          onSkip={vi.fn()}
+        />
+      </UiProvider>,
+    )
+    return macApi
+  }
+
+  const rows = () =>
+    within(screen.getByRole('list', { name: 'Setup steps' }))
+      .getAllByRole('listitem')
+      .map((row) => `${row.getAttribute('data-state')}: ${row.textContent ?? ''}`)
+
+  it('shows the setup rows instead of the place cards while it installs', () => {
+    renderMac({ kind: 'working', step: 'copy', version: '0.4.0' })
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toContain('Setting up Maru on this Mac')
+    expect(rows()).toEqual([
+      'running: Install Maru Server, running',
+      'waiting: Start Maru Server, waiting',
+      'waiting: Connect this app, waiting',
+    ])
+    expect(screen.queryByRole('group', { name: 'Where Maru lives' })).toBeNull()
+  })
+
+  it('shows the reason of a failed step and runs the plan again on Try again', () => {
+    const macApi = renderMac({
+      kind: 'failed',
+      step: 'start',
+      reason: 'maru service install failed: launchctl bootstrap returned 5.',
+    })
+    expect(rows().slice(0, 2)).toEqual([
+      'done: Install Maru Server, done',
+      'failed: !Start Maru Server, failedmaru service install failed: launchctl bootstrap returned 5.',
+    ])
+    expect(screen.getByRole('alert').textContent).toContain('launchctl bootstrap returned 5.')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(macApi.retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('says how many Workers an update waits for', () => {
+    renderMac({ kind: 'waiting', version: '0.4.0', workers: 2 })
+    expect(rows()[0]).toBe('running: Update Maru Server, runningWaiting for 2 Workers to finish.')
+  })
+
+  it('opens the ssh and address cards for a main device on another computer', () => {
+    renderMac({ kind: 'working', step: 'connect', version: '0.4.0' })
+    fireEvent.click(screen.getByRole('button', { name: 'Use a main device on another computer' }))
+    const cards = within(screen.getByRole('group', { name: 'Another main device' }))
+    expect(cards.getAllByRole('button').map((card) => card.getAttribute('data-choice'))).toEqual([
+      'ssh',
+      'address',
+    ])
+    fireEvent.click(cards.getAllByRole('button')[0] as HTMLElement)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('shows the three cards with the switch off, and This computer turns it back on', () => {
+    const macApi = renderMac({ kind: 'off' })
+    expect(screen.getAllByRole('listitem')[0]?.textContent).toContain('Choose where Maru lives')
+    const cards = within(screen.getByRole('group', { name: 'Where Maru lives' }))
+    fireEvent.click(cards.getAllByRole('button')[0] as HTMLElement)
+    expect(macApi.setRun).toHaveBeenCalledWith(true)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

@@ -4369,6 +4369,18 @@ html:lang(ko) .composer-input {
   width: 100%;
 }
 
+.mac-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.mac-setup .place-stages {
+  align-self: stretch;
+}
+
 .place-card {
   display: flex;
   flex-direction: column;
@@ -4478,6 +4490,11 @@ html:lang(ko) .composer-input {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
+}
+
+.place-stage-line[data-kind='note'] {
+  font-family: inherit;
+  font-size: var(--text-sm);
 }
 
 .place-stage[data-state='failed'] .place-stage-line {
