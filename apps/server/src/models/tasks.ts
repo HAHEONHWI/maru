@@ -18,8 +18,9 @@ import { modelAcceptsImages } from "../media/attach.js";
 import { MethodError } from "../protocol/errors.js";
 import { MODEL_TOOLS } from "../tools/catalog.js";
 import { decorateModel } from "./catalog.js";
-import { manifestChatDefault } from "./chat-default.js";
+import { manifestChatDefault, manifestEfforts } from "./chat-default.js";
 import { closestEffort, familyRank, pickRoles, strengthOf } from "./rank.js";
+import { findModelChoice, modelForExecution, readModelChoices } from "./store.js";
 
 const USABLE_STATUS = new Set(["ok", "signed-in", "unknown", "usage-limit-reached"]);
 const CHANGE_LIMIT = 500;
@@ -49,6 +50,7 @@ type Role = "fast" | "standard" | "deep" | "visual";
 type Listed = {
   readonly account: string;
   readonly id: string;
+  readonly sourceIds: readonly string[];
   readonly effort: string | null;
   readonly images: boolean;
   readonly strength: number;
@@ -170,7 +172,10 @@ export function resolveTurn(db: DatabaseSync, conversationId: string): ResolvedT
     chain = fallback;
     if (conversationEffort === null && botEffort === null) effort = tasks.default.effort ?? settingsEffort(db);
   }
-  return { chain, effort };
+  return {
+    chain: dedupe(chain.map((entry) => ({ ...entry, model: modelForExecution(db, entry) }))),
+    effort,
+  };
 }
 
 export function backgroundTarget(
@@ -178,20 +183,22 @@ export function backgroundTarget(
 ): { readonly account: string; readonly model: string; readonly effort: string | null } | null {
   const fast = (readStored(db) ?? emptyStored()).fast;
   if (fast.model === null) return null;
-  return { account: fast.model.account, model: fast.model.model, effort: fast.effort };
+  return { account: fast.model.account, model: modelForExecution(db, fast.model), effort: fast.effort };
 }
 
 export function effortFor(db: DatabaseSync, conversationId: string): string | null {
   return resolveTurn(db, conversationId).effort;
 }
 
-export function resolveWorkerModel(db: DatabaseSync, model: string | null | undefined): string | null | undefined {
+export function resolveWorkerModel(db: DatabaseSync, model: string | null | undefined, account?: string): string | null | undefined {
   if (model === null || model === undefined) return model;
-  if (!(TASK_TIERS as readonly string[]).includes(model)) return model;
+  if (!(TASK_TIERS as readonly string[]).includes(model)) {
+    return account === undefined ? model : modelForExecution(db, { account, model });
+  }
   const tier = model as TaskTierName;
   const picked = (readStored(db) ?? emptyStored())[tier].model;
   if (picked === null) throw new MethodError("invalid_params", `the ${tier} task model is not set`);
-  return picked.model;
+  return modelForExecution(db, picked);
 }
 
 export function resolveWorkerRun(
@@ -373,29 +380,23 @@ function editedTier(db: DatabaseSync, current: TaskTier, patch: TaskPatch): Task
 }
 
 function requireChoice(db: DatabaseSync, entry: ChainEntry): string | null {
-  if (db.prepare("SELECT 1 FROM accounts WHERE id = ?").get(entry.account) === undefined) {
-    throw new MethodError("not_found", `no account ${entry.account}`);
-  }
-  const rows = db.prepare("SELECT model_id, effort_levels FROM models WHERE account_id = ?").all(entry.account);
-  if (rows.length === 0) return choiceEffort(db, entry);
-  const match = rows.find((row) => text(row, "model_id") === entry.model);
+  const choices = readModelChoices(db, entry.account);
+  if (choices === null) throw new MethodError("not_found", `no account ${entry.account}`);
+  if (choices.length === 0) return unlistedEffort(entry.model);
+  const match = findModelChoice(choices, entry.model);
   if (match === undefined) {
     throw new MethodError("invalid_params", `${entry.model} is not in the model list for ${entry.account}`);
   }
-  return closestEffort(decorateModel({
-    id: entry.model,
-    label: null,
-    efforts: effortLevels(text(match, "effort_levels")),
-    contextWindow: null,
-  }).efforts);
+  return closestEffort(match.model.efforts);
 }
 
 function choiceEffort(db: DatabaseSync, entry: ChainEntry): string | null {
-  const row = db
-    .prepare("SELECT effort_levels FROM models WHERE account_id = ? AND model_id = ?")
-    .get(entry.account, entry.model);
-  const stored = row === undefined ? [] : effortLevels(text(row, "effort_levels"));
-  return closestEffort(decorateModel({ id: entry.model, label: null, efforts: stored, contextWindow: null }).efforts);
+  const choice = findModelChoice(readModelChoices(db, entry.account) ?? [], entry.model);
+  return choice === undefined ? unlistedEffort(entry.model) : closestEffort(choice.model.efforts);
+}
+
+function unlistedEffort(id: string): string | null {
+  return closestEffort(decorateModel({ id, label: null, efforts: manifestEfforts(id), contextWindow: null }).efforts);
 }
 
 function nextTier(
@@ -445,7 +446,7 @@ function fill(previous: TaskTier, ordered: readonly Listed[]): TaskTier {
 }
 
 function usable(entry: ChainEntry, listed: readonly Listed[]): boolean {
-  return listed.some((model) => model.account === entry.account && model.id === entry.model);
+  return listed.some((model) => model.account === entry.account && (model.id === entry.model || model.sourceIds.includes(entry.model)));
 }
 
 function orderFor(picks: readonly AccountPicks[], listed: readonly Listed[], role: Role): Listed[] {
@@ -515,43 +516,23 @@ function accountPicks(listed: readonly Listed[]): AccountPicks[] {
 }
 
 function loadListed(db: DatabaseSync): Listed[] {
-  const rows = db
-    .prepare(
-      `SELECT a.id AS account_id, a.status AS status, m.model_id AS model_id, m.effort_levels AS effort_levels
-       FROM accounts a
-       JOIN models m ON m.account_id = a.id
-       ORDER BY a.id, m.model_id`,
-    )
-    .all();
+  const rows = db.prepare("SELECT id, status FROM accounts ORDER BY id").all();
   const listed: Listed[] = [];
   for (const row of rows) {
     if (!USABLE_STATUS.has(text(row, "status"))) continue;
-    const id = text(row, "model_id");
-    const decorated = decorateModel({
-      id,
-      label: null,
-      efforts: effortLevels(text(row, "effort_levels")),
-      contextWindow: null,
-    });
-    listed.push({
-      account: text(row, "account_id"),
-      id,
-      effort: closestEffort(decorated.efforts),
-      images: decorated.images,
-      strength: strengthOf(id),
-    });
+    const account = text(row, "id");
+    for (const { model, sourceIds } of readModelChoices(db, account) ?? []) {
+      listed.push({
+        account,
+        id: model.id,
+        sourceIds,
+        effort: closestEffort(model.efforts),
+        images: model.images,
+        strength: strengthOf(model.id),
+      });
+    }
   }
   return listed;
-}
-
-function effortLevels(raw: string): string[] {
-  try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === "string");
-  } catch {
-    return [];
-  }
 }
 
 function emptyTier(followChat: boolean): TaskTier {
