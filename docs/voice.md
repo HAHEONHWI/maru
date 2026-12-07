@@ -36,6 +36,8 @@ Both files are at <https://huggingface.co/ggerganov/whisper.cpp/tree/main>.
 
 To use a model in another place, set `MARU_VOICE_WHISPER_MODEL` to its full path.
 
+whisper.cpp is fast on Apple silicon and on a supported GPU. On a CPU alone, the large models take longer than the speech lasts. Use a smaller model such as `ggml-small.bin` there, and point `MARU_VOICE_WHISPER_MODEL` at it.
+
 ## Check it
 
 Click the microphone in the composer, speak, and click it again. The text appears in the draft.
