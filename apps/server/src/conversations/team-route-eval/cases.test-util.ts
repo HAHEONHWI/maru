@@ -140,6 +140,10 @@ const ARCH_FILED = [
   person("@Maru Architect is the typing indicator issue ready?"),
   bot("Maru Architect", "Issue #1520 is filed with the design and the test plan."),
 ];
+const JARVIS_THREAD = [
+  person("good morning Jarvis, what's on the plate today?"),
+  bot("Jarvis", "Morning! Today we have the avatar stack worker on #1490 and prep for Friday's stable release."),
+];
 
 const MKT_THREAD = [
   person("@마케터 연말 세일 뉴스레터 초안 어디까지 됐어?"),
@@ -155,6 +159,10 @@ const CS_THREAD = [
 ];
 const CS_REPORT = [bot("상담봇", "환불 문의가 이번 주에 30건 들어왔어요. 대부분 사이즈 문제예요.")];
 const MKT_PROMO = [bot("마케터", "다음 주에 코트 1+1 프로모션을 SNS에 올리려고 합니다.")];
+const HANA_THREAD = [
+  person("이번 주 팀 일정 좀 정리해줘"),
+  bot("하나", "월요일 재고 확인, 수요일 뉴스레터 발송, 금요일 환불 템플릿 정리 예정입니다."),
+];
 
 const ADA_THREAD = [
   person("@Ada what does churn look like for the Q3 cohort?"),
@@ -163,6 +171,10 @@ const ADA_THREAD = [
 const SCOUT_THREAD = [
   person("@Scout what do the retention papers say?"),
   bot("Scout", "Found 3 papers so far reporting 5-7% monthly churn as typical for consumer subscription apps."),
+];
+const LEAD_THREAD = [
+  person("when should we meet to review the Q3 churn report?"),
+  bot("Lead", "Thursday afternoon works if the numbers and literature summary are ready."),
 ];
 
 export const CASES: readonly RouteCase[] = [
@@ -293,6 +305,17 @@ export const CASES: readonly RouteCase[] = [
     workers: [],
   },
   {
+    id: "maru-mention-arch-after-leader",
+    split: "tune",
+    team: "maru",
+    tags: ["mention"],
+    recent: JARVIS_THREAD,
+    post: "@Maru Architect what should we prioritize first today?",
+    answer: ["arch"],
+    readers: [],
+    workers: [],
+  },
+  {
     id: "maru-approve-pm-starts",
     split: "tune",
     team: "maru",
@@ -384,6 +407,17 @@ export const CASES: readonly RouteCase[] = [
     answer: ["arch"],
     orAnswer: ["jarvis"],
     readers: [],
+    workers: [],
+  },
+  {
+    id: "maru-mention-qa-touches-pm",
+    split: "holdout",
+    team: "maru",
+    tags: ["mention", "touches-work"],
+    recent: PM_THREAD,
+    post: "@Maru QA can we run the regression pass today instead of Thursday? Friday's stable might move up.",
+    answer: ["qa"],
+    readers: ["pm"],
     workers: [],
   },
 
@@ -542,6 +576,17 @@ export const CASES: readonly RouteCase[] = [
     readers: [],
     workers: [],
   },
+  {
+    id: "shop-mention-stock-after-leader-ko",
+    split: "holdout",
+    team: "shop",
+    tags: ["mention", "korean"],
+    recent: HANA_THREAD,
+    post: "@재고봇 이번 주 일정 중에 코트 말고 급한 발주 있어?",
+    answer: ["stock"],
+    readers: [],
+    workers: [],
+  },
 
   { id: "lab-follow-ada", split: "tune", team: "lab", tags: ["follow-up"], recent: ADA_THREAD, post: "can you break that down by plan tier?", answer: ["ada"], readers: [], workers: [] },
   { id: "lab-coffee", split: "tune", team: "lab", tags: ["small-talk"], recent: [], post: "morning! coffee's on me today", answer: ["lead"], readers: [], workers: [] },
@@ -671,6 +716,17 @@ export const CASES: readonly RouteCase[] = [
     post: "use 90-day inactivity as the churn definition from now on instead of cancellation",
     answer: ["ada"],
     readers: ["scout"],
+    workers: [],
+  },
+  {
+    id: "lab-mention-ada-after-leader",
+    split: "holdout",
+    team: "lab",
+    tags: ["mention"],
+    recent: LEAD_THREAD,
+    post: "@Ada will the churn notebook be ready by Thursday morning?",
+    answer: ["ada"],
+    readers: [],
     workers: [],
   },
 ];

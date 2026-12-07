@@ -99,8 +99,12 @@ export function finish(picked: PickedRoles, input: TeamRouteInput): TeamAssignme
   const ids = input.members.map((member) => member.id);
   const live = new Set(ids);
   const roles = new Map<string, TeamPostRole>();
-  if (picked.answer !== null && live.has(picked.answer)) roles.set(picked.answer, "answer");
-  for (const bot of input.named) if (live.has(bot)) roles.set(bot, "answer");
+  const named = input.named.filter((bot) => live.has(bot));
+  if (named.length > 0) {
+    for (const bot of named) roles.set(bot, "answer");
+  } else if (picked.answer !== null && live.has(picked.answer)) {
+    roles.set(picked.answer, "answer");
+  }
   const workers = ids.filter((bot) => picked.work.includes(bot) && !roles.has(bot)).slice(0, WORK_CAP);
   for (const bot of workers) roles.set(bot, "work");
   const alertSet = new Set((picked.alert ?? []).filter((bot) => live.has(bot)));
@@ -213,7 +217,7 @@ export const TEAM_ROUTE_TOOL: ModelTool = {
 const LEADER_SYSTEM = [
   "You lead a team of bots in a group chat with one person. Decide who handles the person's latest post.",
   "A follow-up goes to the member the person has been talking to, even when the post names nobody. A post about one member's area goes to that member. Small talk, greetings, and general questions go to the leader.",
-  "A member the person named answers unless the person clearly addressed someone else. A quoted message's author is a hint, not a rule.",
+  "When the post names members, only the named members answer; do not pick another member to answer, though others may read if the post affects their ongoing work. A quoted message's author is a hint, not a rule.",
   "Usually one member answers. Add a member to work only when the post gives that member a task to do.",
   "Most posts have no reader. Small talk has no reader and no worker. Add a member to read only when the post changes, contradicts, or blocks a task that member is working on right now, most affected first, at most two.",
   "Add a reader to alert only when the post clearly contradicts or blocks its work in progress so it must check now.",

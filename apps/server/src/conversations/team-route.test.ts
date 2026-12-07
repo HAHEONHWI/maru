@@ -127,6 +127,80 @@ describe("team routing", () => {
       expect(userTexts(world.turnRequests[beforeLeadTurn])).toContain(`${TEAM_PASSIVE_READ_LINE}\nand the budget?`);
       expect(routeOf(await teamPost(world, teamId, "p2")).done).toEqual(["ada", "lead"]);
     });
+
+    it(`routes an explicit mention only to the named members while the leader is busy (${backend})`, async () => {
+      let release = (): void => undefined;
+      const busy = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const script: Script = {
+        routes: {
+          "what is next for the launch?": { answer: "lead" },
+          "@ada check the plan": { answer: "lead" },
+          "@scout draft the notes": { answer: "lead", read: ["lead"] },
+          "@ada @scout check both": { answer: "lead" },
+        },
+        reader: "",
+        worker: "ok",
+        held: new Map([["what is next for the launch?", busy]]),
+      };
+      const world = await boot(script);
+      if (backend === "jev") {
+        await storeKey(world);
+        setTeamRouters({ jev: () => fakeJev(script, []) });
+      }
+      const teamId = await launchTeam(world);
+      ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p1", text: "what is next for the launch?" }));
+      await until(() => world.turnRequests.length >= 1, "the leader did not start");
+
+      ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p2", text: "@ada check the plan" }));
+      ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p3", text: "@scout draft the notes" }));
+      ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p4", text: "@ada @scout check both" }));
+      const adaSeat = await seatId(world.a, teamId, "ada");
+      const scoutSeat = await seatId(world.a, teamId, "scout");
+      const leadSeat = await seatId(world.a, teamId, "lead");
+      await until(
+        () =>
+          assistantTextsIn(world.db, adaSeat) === 2 &&
+          assistantTextsIn(world.db, scoutSeat) === 2,
+        "the mentioned members did not answer",
+      );
+
+      expect(routeOf(await teamPost(world, teamId, "p2"))).toEqual({
+        backend,
+        roles: [{ bot: "ada", role: "answer" }],
+        done: ["ada"],
+      });
+      expect(routeOf(await teamPost(world, teamId, "p3"))).toEqual({
+        backend,
+        roles: [
+          { bot: "scout", role: "answer" },
+          { bot: "lead", role: "read" },
+        ],
+        done: ["scout"],
+      });
+      const p4Route = routeOf(await teamPost(world, teamId, "p4"));
+      expect(p4Route.backend).toBe(backend);
+      expect(p4Route.roles).toEqual([
+        { bot: "ada", role: "answer" },
+        { bot: "scout", role: "answer" },
+      ]);
+      expect(p4Route.done).toEqual(expect.arrayContaining(["ada", "scout"]));
+
+      expect(ok<"conversation.queue.list">(await world.a.call("conversation.queue.list", { conversation: teamId })).items).toEqual([]);
+      expect(turnsIn(world.db, teamId)).toBe(1);
+      expect(turnsIn(world.db, leadSeat)).toBe(0);
+      expect((await read(world.a, leadSeat)).messages.find((row) => row.kind === "user")).toMatchObject({
+        turn: null,
+        team: { conversation: teamId, post: "p3", role: "read" },
+      });
+
+      release();
+      await untilIdle(world.db);
+      expect(turnsIn(world.db, teamId)).toBe(1);
+      expect(turnsIn(world.db, leadSeat)).toBe(0);
+      expect(assistantTexts(await read(world.a, teamId))).toHaveLength(1);
+    });
   }
 
   it("falls back to today's rules when Jev and the leader both fail", async () => {
@@ -368,15 +442,14 @@ describe("team route rules", () => {
     recent: [],
   };
 
-  it("gives a named member at least answer, one role each, and caps workers at 3 and readers at 2 in router order", () => {
+  it("gives one role each and caps workers at 3 and readers at 2 in router order", () => {
     expect(
       finish(
         { answer: "ada", work: ["ada", "scout"], read: ["mia", "lead", "noa"], alert: ["lead"] },
-        { ...input, named: ["noa"] },
+        input,
       ),
     ).toEqual([
       { bot: "ada", role: "answer" },
-      { bot: "noa", role: "answer" },
       { bot: "scout", role: "work" },
       { bot: "mia", role: "read", turn: false },
       { bot: "lead", role: "read", turn: true },
@@ -397,6 +470,29 @@ describe("team route rules", () => {
     ]);
   });
 
+  it("lets only explicitly named members answer while allowing others to read or work", () => {
+    expect(
+      finish(
+        { answer: "lead", work: ["scout"], read: ["mia", "lead", "noa"], alert: ["lead"] },
+        { ...input, named: ["noa"] },
+      ),
+    ).toEqual([
+      { bot: "noa", role: "answer" },
+      { bot: "scout", role: "work" },
+      { bot: "mia", role: "read", turn: false },
+      { bot: "lead", role: "read", turn: true },
+    ]);
+    expect(
+      finish(
+        { answer: "lead", work: [], read: [] },
+        { ...input, named: ["ada", "scout"] },
+      ),
+    ).toEqual([
+      { bot: "ada", role: "answer" },
+      { bot: "scout", role: "answer" },
+    ]);
+  });
+
   it("treats a decision with nobody, only readers, or only unknown ids as a failure", () => {
     expect(finish({ answer: null, work: [], read: [] }, input)).toBeNull();
     expect(finish({ answer: null, work: [], read: ["lead", "ada"] }, input)).toBeNull();
@@ -411,12 +507,12 @@ describe("team route rules", () => {
     const script: Script = {
       routes: {
         "what is next for the launch?": { answer: "lead" },
-        "@ada check the plan": { answer: "lead" },
-        "@scout draft the notes": { answer: "lead" },
+        "start the plan and update us": { answer: "lead", work: ["ada"] },
+        "draft the notes and update us": { answer: "lead", work: ["scout"] },
         "and the budget?": { answer: "lead" },
       },
       reader: "",
-      worker: "ok",
+      worker: "Report from worker.",
       held: new Map([["what is next for the launch?", busy]]),
     };
     const world = await boot(script);
@@ -424,8 +520,8 @@ describe("team route rules", () => {
     ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p1", text: "what is next for the launch?" }));
     await until(() => world.turnRequests.length >= 1, "the leader did not start");
 
-    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p2", text: "@ada check the plan" }));
-    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p3", text: "@scout draft the notes" }));
+    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p2", text: "start the plan and update us" }));
+    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p3", text: "draft the notes and update us" }));
     ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p4", text: "and the budget?" }));
     const adaSeat = await seatId(world.a, teamId, "ada");
     const scoutSeat = await seatId(world.a, teamId, "scout");
@@ -447,7 +543,7 @@ describe("team route rules", () => {
     expect(codeOf(edit)).toBe("conflict");
     ok<"conversation.queue.remove">(await world.a.call("conversation.queue.remove", { conversation: teamId, turn: p3.turn, key: "cancel-p3" }));
     const cancelled = await teamPost(world, teamId, "p3");
-    expect(cancelled).toMatchObject({ kind: "user", text: "@scout draft the notes" });
+    expect(cancelled).toMatchObject({ kind: "user", text: "draft the notes and update us" });
     expect(cancelled.replaced).toBeFalsy();
 
     const sentAt = (await teamPost(world, teamId, "p2")).createdAt;
@@ -638,7 +734,12 @@ async function until(ready: () => boolean, label: string): Promise<void> {
 }
 
 function answered(db: DatabaseSync, conversationId: string): boolean {
-  return db.prepare("SELECT 1 FROM messages WHERE conversation_id = ? AND kind = 'assistant'").get(conversationId) !== undefined;
+  return assistantTextsIn(db, conversationId) > 0;
+}
+
+function assistantTextsIn(db: DatabaseSync, conversationId: string): number {
+  const row = db.prepare("SELECT count(*) AS n FROM messages WHERE conversation_id = ? AND kind = 'assistant'").get(conversationId);
+  return row === undefined ? 0 : int(row, "n");
 }
 
 async function* held(gate: Promise<void>, list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
