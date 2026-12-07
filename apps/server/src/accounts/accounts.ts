@@ -695,6 +695,15 @@ async function subscriptionCheck(account: AgentAccount): Promise<{ readonly sign
   }
 }
 
+export function chatAccountAwaitsSignIn(db: DatabaseSync, engine: string): boolean {
+  const name = chatEngineName(engine);
+  const chat = name === null ? null : CHAT_ENGINES[name];
+  if (chat === null || chat.ownId === null) return false;
+  const row = readRow(db, chat.ownId);
+  if (row === undefined) return true;
+  return row.kind === "agent" && row.provider === chat.name && (row.status === "signed-out" || row.status === "needs-sign-in");
+}
+
 export async function noteEngineSignedIn(db: DatabaseSync, engine: string, now: string): Promise<string | null> {
   const name = chatEngineName(engine);
   const chat = name === null ? null : CHAT_ENGINES[name];

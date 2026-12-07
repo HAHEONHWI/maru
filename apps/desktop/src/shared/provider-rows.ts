@@ -3,6 +3,8 @@ import {
   SUBSCRIPTION_ENGINE_LIST,
   extractAccountEmail,
   isAgentStorageEngine,
+  isSubscriptionEngine,
+  subscriptionEngineSpec,
   statusPresentation,
   type HttpProvider,
   type ServerAccountEntry,
@@ -88,15 +90,24 @@ export function providerRowNames(groups: readonly SubscriptionAccountGroup[]): P
     const qualifier = (counts.get(providerKey) ?? 0) > 1 ? qualifierOf(group, title) : null
     const kind: ProviderKind = group.kind === 'api-key' ? 'api-key' : 'subscription'
     const kindLabel = t(kind === 'api-key' ? 'models.kind.apiKey' : 'models.kind.subscription')
+    const workers = workersOnly(group) ? t('models.kind.workersOnly') : null
     return {
       providerKey,
       title,
       qualifier,
       kind,
       kindLabel,
-      kindLine: qualifier ? `${kindLabel} · ${qualifier}` : kindLabel,
+      kindLine: [kindLabel, workers, qualifier].filter((part) => part !== null).join(' · '),
     }
   })
+}
+
+function workersOnly(group: SubscriptionAccountGroup): boolean {
+  return (
+    group.kind === 'subscription' &&
+    isSubscriptionEngine(group.provider) &&
+    !subscriptionEngineSpec(group.provider).chat
+  )
 }
 
 export function rowMeter(group: SubscriptionAccountGroup): RowMeter {

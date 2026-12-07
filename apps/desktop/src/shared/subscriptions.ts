@@ -87,6 +87,7 @@ export type SubscriptionEngineSpec = {
   readonly apiKey: EngineApiKeySpec | null
   readonly onDeviceCommand: string | null
   readonly reportsStatus: boolean
+  readonly chat: boolean
   readonly order: number
 }
 
@@ -119,6 +120,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     apiKey: null,
     onDeviceCommand: 'claude auth login',
     reportsStatus: true,
+    chat: true,
     order: 1,
   },
   codex: {
@@ -145,6 +147,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     },
     onDeviceCommand: 'codex login',
     reportsStatus: true,
+    chat: false,
     order: 2,
   },
   copilot: {
@@ -171,6 +174,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     },
     onDeviceCommand: 'copilot login',
     reportsStatus: true,
+    chat: false,
     order: 3,
   },
   kiro: {
@@ -197,6 +201,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     },
     onDeviceCommand: 'kiro-cli login',
     reportsStatus: true,
+    chat: false,
     order: 4,
   },
   auggie: {
@@ -232,6 +237,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     },
     onDeviceCommand: 'auggie auth login',
     reportsStatus: true,
+    chat: false,
     order: 5,
   },
   grok: {
@@ -258,6 +264,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     },
     onDeviceCommand: 'grok login',
     reportsStatus: false,
+    chat: true,
     order: 6,
   },
   antigravity: {
@@ -286,6 +293,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     apiKey: null,
     onDeviceCommand: 'agy acp --login',
     reportsStatus: true,
+    chat: true,
     order: 7,
   },
   qwen: {
@@ -305,6 +313,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     apiKey: null,
     onDeviceCommand: 'qwen',
     reportsStatus: false,
+    chat: false,
     order: 8,
   },
   opencode: {
@@ -324,6 +333,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     apiKey: null,
     onDeviceCommand: 'opencode auth login',
     reportsStatus: false,
+    chat: false,
     order: 9,
   },
   pi: {
@@ -343,6 +353,7 @@ export const SUBSCRIPTION_ENGINES: Readonly<Record<SubscriptionEngine, Subscript
     apiKey: null,
     onDeviceCommand: 'pi',
     reportsStatus: false,
+    chat: false,
     order: 10,
   },
 }

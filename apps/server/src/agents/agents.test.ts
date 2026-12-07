@@ -7,7 +7,9 @@ import { parseAgentArgs } from "../cli/agent.js";
 import { eventsAfter, migrate, openDatabase } from "../db/database.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { readPrimary, registerPrimary } from "../devices/devices.js";
-import { engineRunner } from "../engines/worker.js";
+import { listAccounts } from "../accounts/accounts.js";
+import { ANTIGRAVITY_AUTH_ARGS } from "../accounts/antigravity-auth.js";
+import { engineRunner, type Runner } from "../engines/worker.js";
 import { MethodError } from "../protocol/errors.js";
 import { renderEvent } from "../protocol/events.js";
 import { agentProblem, applyAgentReport, connectAgent, disconnectAgent, listAgents, listAgentsFor } from "./agents.js";
@@ -196,6 +198,44 @@ describe("agent detection", () => {
     expect(flushed).toBe(2);
     expect(await refreshOwnAgents({ ...host, runEnv: dummyBin({ claude: DUMMIES.claude }) })).toHaveLength(1);
     expect(agentEvents(db)).toBe(2);
+  });
+});
+
+function antigravityRunner(state: () => string): Runner {
+  return (engine, args) => {
+    if (engine.bin !== "agy") return Promise.resolve({ code: 127, stdout: "" });
+    if (args.join(" ") === ANTIGRAVITY_AUTH_ARGS.join(" ")) return Promise.resolve({ code: 0, stdout: `state ${state()}` });
+    return Promise.resolve({ code: 0, stdout: "1.5.23" });
+  };
+}
+
+describe("chat accounts from detection", () => {
+  it("adds the Antigravity chat account when the primary's CLI is already signed in", async () => {
+    const { db } = open();
+    let state = "signed-out";
+    const host = { db, hub: { flush: () => undefined }, now: () => new Date(NOW), runEnv: {} };
+    const run = antigravityRunner(() => state);
+    await refreshOwnAgents(host, run);
+    expect(listAccounts(db).accounts.map((account) => account.id)).not.toContain("engine:antigravity");
+
+    state = "signed-in";
+    await refreshOwnAgents(host, run);
+    expect(listAccounts(db).accounts.find((account) => account.id === "engine:antigravity")).toMatchObject({
+      kind: "subscription",
+      engine: "antigravity",
+      status: "signed-in",
+    });
+  });
+
+  it("leaves the account out after the engine was signed out in Maru", async () => {
+    const { db, primary } = open();
+    const host = { db, hub: { flush: () => undefined }, now: () => new Date(NOW), runEnv: {} };
+    const run = antigravityRunner(() => "signed-in");
+    await refreshOwnAgents(host, run);
+    disconnectAgent(db, { device: primary, name: "antigravity", key: "k-out" }, NOW);
+    db.prepare("DELETE FROM accounts WHERE id = 'engine:antigravity'").run();
+    await refreshOwnAgents(host, run);
+    expect(listAccounts(db).accounts.map((account) => account.id)).not.toContain("engine:antigravity");
   });
 });
 
