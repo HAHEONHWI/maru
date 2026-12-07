@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { choice, noul, TypeSafeClient, type JsonValue, type Questions } from "@typesafe-ai/sdk";
+import { choice, noul, type Questions } from "@typesafe-ai/sdk";
 import type { Params, Result, TeamPostRole, TeamRoute } from "@chaeyn/maru-protocol";
 import { parse, teamRoute } from "@chaeyn/maru-protocol";
 import { providerAccountFor } from "../accounts/accounts.js";
@@ -12,8 +12,8 @@ import { deliverTeamAnswer, launchHeld, sendConversation, type LoopHost, type Te
 import { MethodError } from "../protocol/errors.js";
 import type { AgentToolResult, ModelTool } from "../providers/index.js";
 import { rulesRoles, seatOf, teamPostFacts, type TeamAssignment, type TeamPostFacts } from "./teams.js";
+import { JEV_TIMEOUT_MS, jevClient, recordKeyCheck, refusedKey, setJevFactory, TYPESAFE_SECRET, type JevAnswer, type JevFactory, type JevState } from "./typesafe.js";
 
-export const JEV_TIMEOUT_MS = 3000;
 export const LEADER_TIMEOUT_MS = 8000;
 export const ANSWER_THRESHOLD = 0.6;
 export const WORK_THRESHOLD = 0.7;
@@ -21,7 +21,6 @@ export const READ_THRESHOLD = 0.45;
 export const READ_TURN_THRESHOLD = 0.7;
 export const WORK_CAP = 3;
 export const READ_CAP = 2;
-export const TYPESAFE_SECRET = "typesafe";
 const RECENT_LIMIT = 12;
 const LINE_LIMIT = 300;
 const POST_LIMIT = 2000;
@@ -55,38 +54,14 @@ export interface PickedRoles {
   readonly alert?: readonly string[];
 }
 
-export interface JevAnswer {
-  readonly choice?: string;
-  readonly probabilities?: Readonly<Record<string, number>>;
-  readonly noul?: number;
-}
-
-export type JevState = { readonly [key: string]: JsonValue };
-
-export interface JevClient {
-  ask(state: JevState, questions: Questions, signal: AbortSignal): Promise<Readonly<Record<string, JevAnswer>>>;
-}
-
-export type JevFactory = (key: string, host: LoopHost) => JevClient;
 export type LeaderRouter = (host: LoopHost, teamId: string, input: TeamRouteInput, signal: AbortSignal) => Promise<PickedRoles | null>;
 
-const typesafeClient: JevFactory = (key, host) => {
-  const client = new TypeSafeClient({ apiKey: key, fetch: host.fetch, timeout: JEV_TIMEOUT_MS, retry: { maxRetries: 0 }, logLevel: "off" });
-  return {
-    async ask(state, questions, signal) {
-      const result = await client.systemOne({ state, questions }, { signal });
-      return result.answers as Readonly<Record<string, JevAnswer>>;
-    },
-  };
-};
-
-let jevFactory: JevFactory = typesafeClient;
 let leaderRouter: LeaderRouter = askLeader;
 const queues = new WeakMap<DatabaseSync, Map<string, Promise<unknown>>>();
 const inflight = new WeakMap<DatabaseSync, Map<string, Promise<Result<"conversation.send">>>>();
 
 export function setTeamRouters(next: { readonly jev?: JevFactory | null; readonly leader?: LeaderRouter | null }): void {
-  if (next.jev !== undefined) jevFactory = next.jev ?? typesafeClient;
+  if (next.jev !== undefined) setJevFactory(next.jev);
   if (next.leader !== undefined) leaderRouter = next.leader ?? askLeader;
 }
 
@@ -146,8 +121,14 @@ async function askJev(host: LoopHost, input: TeamRouteInput): Promise<PickedRole
   const key = await host.secrets.get(TYPESAFE_SECRET).catch(() => null);
   if (key === null || key.length === 0) return null;
   return withTimeout(JEV_TIMEOUT_MS, async (signal) => {
-    const client = jevFactory(key, host);
-    const answers = await client.ask(jevState(input), jevQuestions(input), signal);
+    let answers: Readonly<Record<string, JevAnswer>>;
+    try {
+      answers = await jevClient(key, host.fetch).ask(jevState(input), jevQuestions(input), signal);
+    } catch (error) {
+      if (refusedKey(error)) recordKeyCheck(host.db, key, "invalid", host.now());
+      throw error;
+    }
+    recordKeyCheck(host.db, key, "ok", host.now());
     return readJev(answers, input);
   });
 }

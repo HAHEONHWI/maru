@@ -82,6 +82,7 @@ import { createSoulService } from './server/soul'
 import { registerSoulIpc } from './server/soul-ipc'
 import { createWebSearchService } from './server/websearch'
 import { registerWebSearchIpc } from './server/websearch-ipc'
+import { createTypesafeService, registerTypesafeIpc } from './server/typesafe'
 import { createVoiceService } from './server/voice'
 import { registerVoiceIpc } from './server/voice-ipc'
 import { allowsMicrophone, askMicrophone } from './microphone'
@@ -620,6 +621,10 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     service: createWebSearchService(maruServerAccountSource(maruServer)),
   })
+  const stopTypesafeIpc = registerTypesafeIpc({
+    ipc: ipcMain,
+    service: createTypesafeService(maruServerAccountSource(maruServer)),
+  })
   const stopVoiceIpc = registerVoiceIpc({
     ipc: ipcMain,
     service: createVoiceService(maruServerAccountSource(maruServer), () =>
@@ -648,6 +653,7 @@ async function runApp(): Promise<void> {
     stopVaultIpc()
     stopSoulIpc()
     stopWebSearchIpc()
+    stopTypesafeIpc()
     stopVoiceIpc()
     stopHandoffIpc()
     stopTaskModelsIpc()

@@ -1,7 +1,10 @@
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+import { AuthenticationError } from "@typesafe-ai/sdk";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Message, MethodName, ResponseFrame, Result, TeamRoute } from "@chaeyn/maru-protocol";
+import { beginTurnToken, endTurnToken, TURN_TOKEN_ENV } from "../approvals/token.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
@@ -12,7 +15,8 @@ import { int, text } from "../db/rows.js";
 import { newKey, pairOver, TestClient, type TestKey } from "../protocol/test-client.test-util.js";
 import type { ModelEvent, ModelRequest, Provider, ProviderAccount, Stop } from "../providers/index.js";
 import { TEAM_PASSIVE_READ_LINE } from "../loop/context.js";
-import { finish, setTeamRouters, TYPESAFE_SECRET, type JevAnswer, type JevClient, type TeamRouteInput } from "./team-route.js";
+import { finish, setTeamRouters, type TeamRouteInput } from "./team-route.js";
+import { TYPESAFE_SECRET, type JevAnswer, type JevClient } from "./typesafe.js";
 
 interface Pick {
   readonly answer: string | null;
@@ -31,9 +35,11 @@ interface Script {
 const running: RunningDaemon[] = [];
 const clients: TestClient[] = [];
 const extra: DatabaseSync[] = [];
+const turns: string[] = [];
 
 afterEach(async () => {
   setTeamRouters({ jev: null, leader: null });
+  for (const turnId of turns.splice(0)) endTurnToken(turnId);
   for (const client of clients.splice(0)) client.close();
   for (const db of extra.splice(0)) db.close();
   for (const daemon of running.splice(0)) await daemon.close();
@@ -248,6 +254,109 @@ describe("team routing", () => {
   });
 });
 
+describe("TypeSafe key", () => {
+  const KEY = "test-typesafe-key-0042abcd";
+  const BAD = "test-typesafe-key-refused9";
+
+  function keyedJev(script: Script, refused: Set<string>, keys: string[]): (key: string) => JevClient {
+    return (key) => {
+      keys.push(key);
+      if (refused.has(key)) {
+        return { ask: () => Promise.reject(new AuthenticationError(401, {}, new Headers(), `401 invalid api key ${key}`)) };
+      }
+      return { ask: (state, questions, signal) => ("check" in questions ? Promise.resolve({ check: { noul: 0.9 } }) : fakeJev(script, []).ask(state, questions, signal)) };
+    };
+  }
+
+  it("routes the next post with Jev after typesafe.set and with the leader after typesafe.remove", async () => {
+    const script: Script = { routes: { ...CONTEXT_ROUTES }, reader: "", worker: "ok" };
+    const world = await boot(script);
+    await unlock(world);
+    const keys: string[] = [];
+    setTeamRouters({ jev: keyedJev(script, new Set(), keys) });
+    const teamId = await launchTeam(world);
+    expect(ok<"typesafe.get">(await world.a.call("typesafe.get", {}))).toEqual({ status: "none" });
+
+    const saved = ok<"typesafe.set">(await world.a.call("typesafe.set", { apiKey: KEY }));
+    expect(saved).toMatchObject({ status: "set", last4: "abcd" });
+    expect(typeof saved.checkedAt).toBe("string");
+    expect(keys).toEqual([KEY]);
+    await post(world, teamId, "p1", "@ada can you check the plan?");
+    expect(routeOf(await teamPost(world, teamId, "p1")).backend).toBe("jev");
+    expect(keys).toEqual([KEY, KEY]);
+
+    expect(ok<"typesafe.remove">(await world.a.call("typesafe.remove", {}))).toEqual({ status: "none" });
+    await post(world, teamId, "p2", "what is next for the launch?");
+    expect(routeOf(await teamPost(world, teamId, "p2")).backend).toBe("leader");
+    expect(keys).toHaveLength(2);
+    expect(ok<"typesafe.get">(await world.a.call("typesafe.get", {}))).toEqual({ status: "none" });
+    expect(stored(world, KEY)).toBe(false);
+  });
+
+  it("saves nothing for a refused key, and marks a stored key invalid when a check or a route is refused", async () => {
+    const script: Script = { routes: { ...CONTEXT_ROUTES }, reader: "", worker: "ok" };
+    const world = await boot(script);
+    await unlock(world);
+    const refused = new Set([BAD]);
+    setTeamRouters({ jev: keyedJev(script, refused, []) });
+    const teamId = await launchTeam(world);
+
+    const rejected = await world.a.call("typesafe.set", { apiKey: BAD });
+    expect(rejected.ok).toBe(false);
+    if (rejected.ok) throw new Error("set should fail");
+    expect(rejected.error.code).toBe("invalid_params");
+    expect(rejected.error.message).toMatch(/^TypeSafe refused the key: .*Nothing was saved\.$/);
+    expect(rejected.error.message).not.toContain(BAD);
+    expect(ok<"typesafe.get">(await world.a.call("typesafe.get", {}))).toEqual({ status: "none" });
+    const noKey = await world.a.call("typesafe.test", {});
+    expect(noKey.ok ? null : noKey.error.code).toBe("invalid_params");
+
+    ok<"typesafe.set">(await world.a.call("typesafe.set", { apiKey: KEY }));
+    refused.add(KEY);
+    expect(ok<"typesafe.test">(await world.a.call("typesafe.test", {}))).toEqual({ status: "invalid", last4: "abcd" });
+    refused.delete(KEY);
+    expect(ok<"typesafe.test">(await world.a.call("typesafe.test", {}))).toMatchObject({ status: "set", last4: "abcd" });
+
+    refused.add(KEY);
+    await post(world, teamId, "p1", "@ada can you check the plan?");
+    expect(routeOf(await teamPost(world, teamId, "p1")).backend).toBe("leader");
+    expect(ok<"typesafe.get">(await world.a.call("typesafe.get", {}))).toEqual({ status: "invalid", last4: "abcd" });
+    refused.delete(KEY);
+    await post(world, teamId, "p2", "and the budget?");
+    expect(routeOf(await teamPost(world, teamId, "p2")).backend).toBe("jev");
+    expect(ok<"typesafe.get">(await world.a.call("typesafe.get", {}))).toMatchObject({ status: "set" });
+
+    expect(stored(world, KEY)).toBe(false);
+    expect(stored(world, BAD)).toBe(false);
+  });
+
+  it("fails as unavailable without saving when TypeSafe cannot be reached", async () => {
+    const world = await boot({ routes: {}, reader: "", worker: "ok" });
+    await unlock(world);
+    setTeamRouters({ jev: (key) => ({ ask: () => Promise.reject(new Error(`connect ECONNREFUSED with ${key}`)) }) });
+    const failed = await world.a.call("typesafe.set", { apiKey: KEY });
+    expect(failed.ok ? null : failed.error).toEqual({ code: "unavailable", message: "TypeSafe could not be reached: connect ECONNREFUSED with ••••" });
+    expect(ok<"typesafe.get">(await world.a.call("typesafe.get", {}))).toEqual({ status: "none" });
+  });
+
+  it("refuses every TypeSafe method to a bot", async () => {
+    const world = await boot({ routes: {}, reader: "", worker: "ok" });
+    const conversation = ok<"bot.list">(await world.a.call("bot.list", {})).conversations.find((item) => item.bot === "ada")?.id;
+    if (conversation === undefined) throw new Error("no conversation for ada");
+    const turnId = randomUUID();
+    turns.push(turnId);
+    const env = { [TURN_TOKEN_ENV]: beginTurnToken({ turnId, botId: "ada", conversationId: conversation }) };
+    for (const [method, params] of [
+      ["typesafe.get", {}],
+      ["typesafe.set", { apiKey: KEY }],
+      ["typesafe.test", {}],
+      ["typesafe.remove", {}],
+    ] as const) {
+      await expect(callMethod(world.daemon.socketPath, method, params, undefined, env)).rejects.toMatchObject({ message: "a bot cannot call this" });
+    }
+  });
+});
+
 describe("team route rules", () => {
   const input: TeamRouteInput = {
     post: "hi",
@@ -394,9 +503,18 @@ function provider(script: Script, routerPrompts: string[], systems: string[], tu
 }
 
 async function storeKey(world: World): Promise<void> {
+  await unlock(world);
+  await world.daemon.secrets.put(TYPESAFE_SECRET, "test-not-a-key");
+}
+
+async function unlock(world: World): Promise<void> {
   const unlocked = await run(["unlock"], { env: { MARU_HOME: world.dataDir }, home: world.home, stdinText: "test-passphrase-7d1c", platform: "linux" });
   expect(unlocked.exitCode).toBe(0);
-  await world.daemon.secrets.put(TYPESAFE_SECRET, "test-not-a-key");
+}
+
+function stored(world: World, key: string): boolean {
+  const tables = world.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((row) => text(row, "name"));
+  return tables.some((table) => world.db.prepare(`SELECT * FROM "${table}"`).all().some((row) => JSON.stringify(row).includes(key.slice(-12))));
 }
 
 async function launchTeam(world: World): Promise<string> {

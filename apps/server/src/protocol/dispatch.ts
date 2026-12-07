@@ -51,6 +51,7 @@ import { clearQuick, continueInMain, openQuick } from "../quick/quick.js";
 import { listArtifacts } from "../media/artifact-list.js";
 import { mediaSize } from "../media/size.js";
 import { rerouteTeamPost, sendPost } from "../conversations/team-route.js";
+import { readTypesafe, removeTypesafe, setTypesafe, testTypesafe } from "../conversations/typesafe.js";
 import { createTeam, deleteTeam, updateTeam } from "../conversations/teams.js";
 import { reactToMessage } from "../conversations/reactions.js";
 import { editQueued, moveQueued, readQueue, removeQueued } from "../conversations/queue.js";
@@ -415,6 +416,10 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "websearch.set": (services, _caller, params) => setWebSearch(services, params),
   "websearch.remove": (services, _caller, params) => removeWebSearch(services, params.provider),
   "websearch.order": ({ db, now }, _caller, params) => orderWebSearch(db, params.providers, now()),
+  "typesafe.get": (services) => readTypesafe(services),
+  "typesafe.set": (services, _caller, params) => setTypesafe(services, params.apiKey),
+  "typesafe.test": (services) => testTypesafe(services),
+  "typesafe.remove": (services) => removeTypesafe(services),
   "voice.status": (services, caller) => voiceOf(services, caller).voice.status(),
   "voice.stt.open": (services, caller, params) => {
     const { voice, connection } = voiceOf(services, caller);

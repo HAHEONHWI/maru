@@ -14,7 +14,7 @@ import { noteAccountAdded } from "../models/refresh.js";
 import type { Services } from "../protocol/dispatch.js";
 import { MethodError } from "../protocol/errors.js";
 import { saveSearchKey } from "../websearch/store.js";
-import { TYPESAFE_SECRET } from "./team-route.js";
+import { TYPESAFE_SECRET } from "./typesafe.js";
 
 type HttpProvider = (typeof HTTP_PROVIDERS)[number];
 

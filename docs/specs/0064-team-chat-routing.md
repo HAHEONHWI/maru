@@ -1,7 +1,7 @@
 # 0064. Team chat routing: answer, work, or read, by context
 
 - Status: accepted
-- Issue: #1487, #1549
+- Issue: #1487, #1549, #1552 (the Settings section for the key)
 - Related: specs [0018](0018-bot-first-conversations.md) (team chat), [0027](0027-maru-server.md) §2.3, [0055](0055-bot-soul-and-handoff.md) (SOUL scope), [0053](0053-secret-card.md) (secret card), [0048](0048-joint-update.md) (features), [ADR 0033](../adr/0033-typesafe-sdk-for-team-routing.md)
 
 ## Goal
@@ -29,7 +29,8 @@ Now a router picks a role for each member, per post:
 | Jev (TypeSafe System One) as the first router when a key is set | A shared Maru key for Jev |
 | The leader bot as router when Jev is missing, unsure, or fails | A switch that turns routing off |
 | Today's rules when both routers fail | Tuning thresholds from logged corrections |
-| "Let another bot answer" in the post's More actions menu | A permanent routing row under each post, a per-team "Route with Jev" switch, and a Settings row for the key |
+| "Let another bot answer" in the post's More actions menu | A permanent routing row under each post, a per-team "Route with Jev" switch |
+| Settings → Team routing to enter, test, and remove the TypeSafe key (#1552) | A key per team or per bot |
 
 ## Design
 
@@ -110,7 +111,46 @@ teamRoute: {
 
 ### The TypeSafe key
 
-The key is stored like a web search key (ADR 0031): the secret card target `account:typesafe/<id>` (`maru ask --secret … --to account:typesafe/<id>`) seals it in the secret store under `typesafe`. The id is ignored. The server reads it for each post and sends it only to TypeSafe.
+The key is stored like a web search key (ADR 0031): sealed in the secret store under `typesafe`. It gets there two ways, and both replace any key already there:
+
+- Settings → Team routing, or `maru typesafe set`, through `typesafe.set`;
+- the secret card target `account:typesafe/<id>` (`maru ask --secret … --to account:typesafe/<id>`). The id is ignored.
+
+The server reads the key for each post and sends it only to TypeSafe, so a saved or removed key takes effect on the next team post with no restart.
+
+#### Methods
+
+| Method | Params | Result |
+| --- | --- | --- |
+| `typesafe.get` | `{}` | `{ status, last4?, checkedAt? }` |
+| `typesafe.set` | `{ apiKey }` | the same state |
+| `typesafe.test` | `{}` | the same state |
+| `typesafe.remove` | `{}` | the same state |
+
+`status` is `none` (no key), `set`, or `invalid` (TypeSafe refused the key the last time it was used). `last4` is the key's last four characters, sent only when the key has at least 12. `checkedAt` is when the key last worked in a check or a routing call that recorded it.
+
+- **`typesafe.set`** makes one small `systemOne` call with the new key: one `noul` question and a one-field `state`, through the same client the router builds (`maxRetries: 0`, 3 s). When TypeSafe answers, the key is sealed and the state is `set`. When TypeSafe refuses it (HTTP 401 or 403), the call fails with `invalid_params` ("TypeSafe refused the key: … Nothing was saved."). When TypeSafe cannot be reached or fails another way, it fails with `unavailable` and nothing is saved either.
+- **`typesafe.test`** makes the same call with the stored key. A refused key turns the state to `invalid` and is returned as the state, not as an error. An unreachable service fails with `unavailable` and leaves the state as it was. With no key it fails with `invalid_params`.
+- **`typesafe.remove`** deletes the sealed key and its check record. Team posts route by the leader from the next post.
+- A routing call that TypeSafe refuses (401 or 403) also turns the state to `invalid`, and a later routing call that works turns it back to `set`. Other routing failures change nothing.
+
+The check record is one row in `settings` under `typesafe.key`: `{ check: "ok" | "invalid", at, last4 }`. It holds no part of the key beyond `last4`. A record whose `last4` does not match the stored key is ignored, so a key sealed by the secret card starts as `set`. Error messages have the key cut out before they leave the server. Nothing writes an event, a message row, or a log line with the key.
+
+The four methods are Settings methods of a paired app or the local `maru` command. A bot cannot call them (`gateBot` refuses any method not on its lists); a bot that needs the key offers the secret card. `typesafe.get` is a read method.
+
+`maru typesafe status`, `maru typesafe set` (reads the key from the terminal, never from an argument), `maru typesafe test`, and `maru typesafe rm` call the same methods.
+
+#### Settings → Team routing
+
+A section under Bots, next to Web search. It checks `useServerFeature('typesafe.get')` first; an older server shows the update-needed notice and is never asked.
+
+- A lede: with the person's own TypeSafe key, Jev picks who answers each team post; without one, the team's leader picks. The key stays on Maru Server, and each team post with its recent thread goes to TypeSafe.
+- **TypeSafe key**: one card. The first row is the status line: "Not set" (muted), "Set · ••••1234" (or "Set" with no `last4`), or "Invalid key · ••••1234" (error tone) with "TypeSafe refused this key. Paste a new one." With a key, the row has **Test** and **Remove** text buttons. Test reads "Testing…" while it runs and then shows "Works" after the key, or the invalid line.
+- Under it, a masked key field with a show/hide button and a primary **Save** that reads "Checking…" while the server tests the key. The value lives only in the field and is cleared after a save. A refused key is a red line under the field with `aria-invalid`, and the value stays for another try. Other failures are an error status line under the card.
+
+#### Team chat hint
+
+When the server lists `typesafe.get` and the state is `none`, the **Let another bot answer** submenu of a post routed by the leader or the rules ends with a separator and "Jev routing is off · Set up", which opens Settings → Team routing. The hint adds nothing under the bubble, so the post stays as quiet as #1549 made it. A post routed by Jev, a set key, or an older server shows nothing.
 
 ## Security and privacy
 
@@ -125,6 +165,8 @@ With a key, each team post, the clipped thread, and member scopes go to TypeSafe
 - The rules cap readers at two and treat a decision with only readers as a failure, for both routers.
 - With a TypeSafe key in `TYPESAFE_API_KEY`, `npm run eval:team-route` runs the labelled set through Jev and prints answer accuracy, read and work precision and recall, readers and model turns per post, and latency.
 - `done` and `team.reroute` change the post; a team post shows no routing row under the bubble and "Let another bot answer" works from More actions (`npm run ui:audit`).
+- A key saved with `typesafe.set` routes the next team post with `backend: jev`, and after `typesafe.remove` the next post falls back. A refused key on `typesafe.set` saves nothing; on `typesafe.test` or a routing call it turns the state to `invalid`. The key appears in no response, event, row, or error message, and a bot cannot call the methods.
+- The app maps each method to the update notice on a server that lacks it, without sending it. Settings → Team routing renders not set, set, invalid, and the old-server notice in light and dark (`npm run ui:audit`).
 
 ## Open questions
 

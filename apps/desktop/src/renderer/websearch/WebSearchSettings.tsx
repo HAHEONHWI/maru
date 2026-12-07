@@ -339,7 +339,7 @@ function FormActions({
   )
 }
 
-function FieldError({ id, text }: { id: string; text: string | null }) {
+export function FieldError({ id, text }: { id: string; text: string | null }) {
   return text ? (
     <p id={id} className="websearch-field-error" role="alert">
       {text}
@@ -347,7 +347,7 @@ function FieldError({ id, text }: { id: string; text: string | null }) {
   ) : null
 }
 
-function SecretInput({
+export function SecretInput({
   id,
   label,
   invalid,

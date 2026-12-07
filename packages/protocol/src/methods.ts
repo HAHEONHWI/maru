@@ -23,6 +23,7 @@ import {
   secretCard,
   webSearchProviderName,
   webSearchState,
+  typesafeState,
   WEB_SEARCH_PROVIDERS,
   sttEngineState,
   sttTranscript,
@@ -720,6 +721,23 @@ export const METHODS = {
   "websearch.order": {
     params: object({ providers: array(webSearchProviderName, { min: 1, max: WEB_SEARCH_PROVIDERS.length }) }),
     result: webSearchState,
+  },
+
+  "typesafe.get": {
+    params: empty,
+    result: typesafeState,
+  },
+  "typesafe.set": {
+    params: object({ apiKey: string({ min: 1, max: 4096 }) }),
+    result: typesafeState,
+  },
+  "typesafe.test": {
+    params: empty,
+    result: typesafeState,
+  },
+  "typesafe.remove": {
+    params: empty,
+    result: typesafeState,
   },
 
   "voice.status": {

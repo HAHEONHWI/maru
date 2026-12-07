@@ -1325,6 +1325,13 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "websearch.remove": { params: [{ provider: "brave" }], result: [sampleWebSearch] },
   "websearch.order": { params: [{ providers: ["google", "exa"] }], result: [sampleWebSearch] },
+  "typesafe.get": {
+    params: [{}],
+    result: [{ status: "none" }, { status: "set", last4: "a1b2", checkedAt: "2026-12-07T01:00:00.000Z" }, { status: "invalid" }],
+  },
+  "typesafe.set": { params: [{ apiKey: "test-typesafe-key-0001" }], result: [{ status: "set", last4: "0001", checkedAt: "2026-12-07T01:00:00.000Z" }] },
+  "typesafe.test": { params: [{}], result: [{ status: "invalid", last4: "0001" }] },
+  "typesafe.remove": { params: [{}], result: [{ status: "none" }] },
   "voice.status": {
     params: [{}],
     result: [

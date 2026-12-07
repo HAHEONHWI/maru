@@ -404,6 +404,13 @@ export type WebSearchProvider = Infer<typeof webSearchProvider>;
 export const webSearchState = object({ providers: array(webSearchProvider, { max: WEB_SEARCH_PROVIDERS.length }) });
 export type WebSearchState = Infer<typeof webSearchState>;
 
+export const TYPESAFE_KEY_STATUSES = ["none", "set", "invalid"] as const;
+export const typesafeState = object(
+  { status: oneOf(TYPESAFE_KEY_STATUSES) },
+  { last4: string({ min: 4, max: 4 }), checkedAt: timestamp },
+);
+export type TypesafeState = Infer<typeof typesafeState>;
+
 export const WEB_SEARCH_SUGGESTIONS_MAX = 65_536;
 export const webSearchSuggestions = object({ html: string({ min: 1, max: WEB_SEARCH_SUGGESTIONS_MAX }) });
 export type WebSearchSuggestions = Infer<typeof webSearchSuggestions>;

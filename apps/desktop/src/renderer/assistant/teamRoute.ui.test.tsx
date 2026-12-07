@@ -4,8 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Message } from '../../shared/assistant'
 import type { TeamMemberName } from '../../shared/teamRouting'
+import { noteTypesafe } from '../typesafe/client'
 import { AssistantContext, type AssistantEnvironment } from './context'
 import { Bubble } from './MessageBubble'
+import { bindSettingsNav } from './settingsNav'
 import type { AssistantStore } from './store'
 import { EMPTY_ARTIFACT_VERSIONS, ThreadContext, type ThreadServices } from './thread-context'
 import { listToasts, resetToasts } from './toasts'
@@ -147,6 +149,29 @@ describe('team post routing UI', () => {
     const updated = await openRerouteSubmenu()
     expect(within(updated).queryByRole('menuitem', { name: 'Let Lead answer instead' })).toBeNull()
     expect(within(updated).getByRole('menuitem', { name: 'Let Ada answer instead' })).toBeTruthy()
+  })
+
+  it('offers Jev setup on a post the leader routed while no TypeSafe key is set', async () => {
+    noteTypesafe({ status: 'none' })
+    const opened = vi.fn()
+    const unbind = bindSettingsNav(opened)
+    renderPost({ ...ROUTE, backend: 'leader' })
+    const submenu = await openRerouteSubmenu()
+    fireEvent.click(within(submenu).getByRole('menuitem', { name: 'Jev routing is off · Set up' }))
+    expect(opened).toHaveBeenCalledWith('teamrouting')
+    unbind()
+  })
+
+  it('offers no Jev setup on a post Jev routed or once a key is set', async () => {
+    noteTypesafe({ status: 'none' })
+    renderPost(ROUTE)
+    let submenu = await openRerouteSubmenu()
+    expect(within(submenu).queryByRole('menuitem', { name: /Jev routing is off/ })).toBeNull()
+    cleanup()
+    noteTypesafe({ status: 'set', last4: '7f3a' })
+    renderPost({ ...ROUTE, backend: 'rules' })
+    submenu = await openRerouteSubmenu()
+    expect(within(submenu).queryByRole('menuitem', { name: /Jev routing is off/ })).toBeNull()
   })
 
   it('toasts when rerouting fails', async () => {
