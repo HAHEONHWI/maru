@@ -26,9 +26,9 @@ export function sshOptions(target: SshTarget): string[] {
     createHash('sha256').update(target.host).digest('hex').slice(0, 12),
   )
   const multiplex =
-    socket.length <= SOCKET_PATH_MAX
-      ? ['ControlMaster=auto', `ControlPath=${socket}`, `ControlPersist=${String(PERSIST_S)}`]
-      : ['ControlMaster=no', 'ControlPath=none']
+    Buffer.byteLength(socket) <= SOCKET_PATH_MAX && !socket.includes('${')
+      ? ['-o', 'ControlMaster=auto', '-S', socket.replaceAll('%', '%%'), '-o', `ControlPersist=${String(PERSIST_S)}`]
+      : ['-o', 'ControlMaster=no', '-S', 'none']
   return [
     'BatchMode=yes',
     `ConnectTimeout=${String(CONNECT_TIMEOUT_S)}`,
@@ -36,8 +36,7 @@ export function sshOptions(target: SshTarget): string[] {
     'ServerAliveCountMax=2',
     'Compression=yes',
     ...(target.hostKeys === 'ssh-config' ? [] : ['StrictHostKeyChecking=yes', 'UpdateHostKeys=no']),
-    ...multiplex,
-  ].flatMap((option) => ['-o', option])
+  ].flatMap((option) => ['-o', option]).concat(multiplex)
 }
 
 
