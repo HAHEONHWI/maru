@@ -13,6 +13,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
 } from 'electron'
 import { displayVersion } from '@chaeyn/maru-protocol'
 import { execFile } from 'node:child_process'
@@ -20,6 +21,7 @@ import { writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { LOCAL_ACCOUNT_NAME_CHANNEL } from '../shared/bridge'
 import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
 import { WINDOW_FULLSCREEN_CHANNELS } from '../shared/window-fullscreen'
@@ -80,6 +82,9 @@ import { createSoulService } from './server/soul'
 import { registerSoulIpc } from './server/soul-ipc'
 import { createWebSearchService } from './server/websearch'
 import { registerWebSearchIpc } from './server/websearch-ipc'
+import { createVoiceService } from './server/voice'
+import { registerVoiceIpc } from './server/voice-ipc'
+import { allowsMicrophone, askMicrophone } from './microphone'
 import { createHandoffService } from './server/handoff'
 import { registerHandoffIpc } from './server/handoff-ipc'
 import { createQuickService } from './server/quick'
@@ -502,8 +507,13 @@ function openWorkspaces() {
 }
 
 async function runApp(): Promise<void> {
-  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) =>
-    callback(false),
+  const rendererPage = {
+    file: pathToFileURL(join(__dirname, '../renderer/index.html')).href,
+    devServer: app.isPackaged ? null : (process.env['ELECTRON_RENDERER_URL'] ?? null),
+  }
+  session.defaultSession.setPermissionRequestHandler(
+    (_webContents, permission, callback, details) =>
+      callback(allowsMicrophone(permission, details, rendererPage)),
   )
   if (app.isPackaged && !app.isDefaultProtocolClient(RETURN_SCHEME)) {
     app.setAsDefaultProtocolClient(RETURN_SCHEME)
@@ -610,6 +620,12 @@ async function runApp(): Promise<void> {
     ipc: ipcMain,
     service: createWebSearchService(maruServerAccountSource(maruServer)),
   })
+  const stopVoiceIpc = registerVoiceIpc({
+    ipc: ipcMain,
+    service: createVoiceService(maruServerAccountSource(maruServer), () =>
+      askMicrophone(process.platform, systemPreferences),
+    ),
+  })
   const stopHandoffIpc = registerHandoffIpc({
     ipc: ipcMain,
     service: createHandoffService(maruServerAccountSource(maruServer)),
@@ -632,6 +648,7 @@ async function runApp(): Promise<void> {
     stopVaultIpc()
     stopSoulIpc()
     stopWebSearchIpc()
+    stopVoiceIpc()
     stopHandoffIpc()
     stopTaskModelsIpc()
     taskModels.stop()

@@ -97,6 +97,7 @@ import {
 import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
 import { SOUL_CHANNELS, type SoulApi } from '../shared/soul'
 import { WEBSEARCH_CHANNELS, type WebSearchApi } from '../shared/websearch'
+import { VOICE_CHANNELS, type VoiceApi } from '../shared/voice'
 import { HANDOFF_CHANNELS, type HandoffApi } from '../shared/handoff'
 import { QUICK_CHANNELS, type QuickApi, type QuickEvent } from '../shared/quick'
 import {
@@ -332,6 +333,15 @@ const websearch: WebSearchApi = {
   set: (input) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.set, input),
   remove: (provider) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.remove, provider),
   order: (providers) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.order, providers),
+}
+
+const voice: VoiceApi = {
+  status: () => ipcRenderer.invoke(VOICE_CHANNELS.status),
+  open: () => ipcRenderer.invoke(VOICE_CHANNELS.open),
+  push: (session, audio) => ipcRenderer.invoke(VOICE_CHANNELS.push, session, audio),
+  close: (session) => ipcRenderer.invoke(VOICE_CHANNELS.close, session),
+  cancel: (session) => ipcRenderer.invoke(VOICE_CHANNELS.cancel, session),
+  microphone: () => ipcRenderer.invoke(VOICE_CHANNELS.microphone),
 }
 
 const handoff: HandoffApi = {
@@ -683,6 +693,7 @@ const bridge: MaruBridge = {
   vault,
   soul,
   websearch,
+  voice,
   handoff,
   quick,
   serverDevices,
