@@ -1,4 +1,4 @@
-export const APP_ICONS = ['color', 'outline'] as const
+export const APP_ICONS = ['color', 'outline', 'dark-outline'] as const
 export type AppIcon = (typeof APP_ICONS)[number]
 
 export function isAppIcon(value: unknown): value is AppIcon {

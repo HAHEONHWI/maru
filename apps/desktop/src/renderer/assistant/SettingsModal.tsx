@@ -9,6 +9,7 @@ import { WorkspacesSettings } from '../runs/WorkspacesSettings'
 import '../runs/runs.css'
 import colorIcon from '../../../build/icon.png?url'
 import outlineIcon from '../../../build/app-icons/outline.png?url'
+import darkOutlineIcon from '../../../build/app-icons/dark-outline.png?url'
 import { APP_ICONS, isAppIcon, type AppIcon } from '../../shared/app-icon'
 import { Icon, type IconName } from './icons'
 import { MacComputerSettings } from './MacComputerSettings'
@@ -61,7 +62,11 @@ const MATERIALS: { id: WindowMaterial; label: MessageKey }[] = [
   { id: 'transparent', label: 'settings.material.transparent' },
 ]
 
-const APP_ICON_IMAGES: Record<AppIcon, string> = { color: colorIcon, outline: outlineIcon }
+const APP_ICON_IMAGES: Record<AppIcon, string> = {
+  color: colorIcon,
+  outline: outlineIcon,
+  'dark-outline': darkOutlineIcon,
+}
 
 const LANGUAGES: { id: LanguagePreference; label: MessageKey }[] = [
   { id: 'system', label: 'settings.language.system' },
