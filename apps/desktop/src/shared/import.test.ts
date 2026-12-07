@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { DeviceChoice } from './server-devices'
 import {
+  IMPORT_COMPUTER,
   importNeedsBot,
   importPathLabel,
   importPlaces,
@@ -7,27 +9,39 @@ import {
   parseImportRunRequest,
 } from './import'
 
-const device = (patch: { id: string; kind: string; name: string; self?: boolean }) => ({
+const choice = (patch: Pick<DeviceChoice, 'id' | 'kind' | 'name'> & { self?: boolean }) => ({
   self: false,
   ...patch,
 })
 
 describe('import places', () => {
-  it('adds This computer when this app is not a readable device', () => {
-    const places = importPlaces([
-      device({ id: 'dev-primary', kind: 'primary', name: 'Home server' }),
-      device({ id: 'dev-app', kind: 'client', name: 'Maru (desktop)', self: true }),
-      device({ id: 'dev-gpu', kind: 'ssh', name: 'GPU box' }),
+  it("adds This computer when this app's machine runs no Maru Server", () => {
+    const places = importPlaces(
+      [
+        choice({ id: 'dev-primary', kind: 'primary', name: 'Home server' }),
+        choice({ id: 'dev-gpu', kind: 'ssh', name: 'GPU box' }),
+      ],
+      'darwin',
+    )
+    expect(places).toEqual([
+      { id: 'dev-primary', label: 'Home server' },
+      { id: 'dev-gpu', label: 'GPU box' },
+      { id: IMPORT_COMPUTER, label: 'This computer' },
     ])
-    expect(places.map((place) => place.label)).toEqual(['Home server', 'GPU box', 'This computer'])
   })
 
-  it('hides This computer when this app is the primary', () => {
-    const places = importPlaces([
-      device({ id: 'dev-primary', kind: 'primary', name: 'Home server', self: true }),
-      device({ id: 'dev-app', kind: 'client', name: 'Maru (desktop)' }),
+  it("names this app's machine This Mac and offers no second place for it", () => {
+    const places = importPlaces(
+      [
+        choice({ id: 'dev-primary', kind: 'primary', name: 'Home server' }),
+        choice({ id: 'dev-studio', kind: 'joined', name: 'Studio', self: true }),
+      ],
+      'darwin',
+    )
+    expect(places).toEqual([
+      { id: 'dev-primary', label: 'Home server' },
+      { id: 'dev-studio', label: 'This Mac' },
     ])
-    expect(places.map((place) => place.label)).toEqual(['Home server'])
   })
 
   it('requires a bot for Claude Code and Codex only', () => {

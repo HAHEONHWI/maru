@@ -237,7 +237,7 @@ describe('device choices', () => {
 
   it('falls back to device rows without client or revoked rows', () => {
     const choices = deviceChoices([
-      { id: 'app', kind: 'client', name: 'Laptop', self: true },
+      { id: 'app', kind: 'client', name: 'Laptop' },
       { id: 'mini', kind: 'joined', name: 'Mini' },
       { id: 'old', kind: 'ssh', name: 'Old box', revoked: true },
       { id: 'primary', kind: 'primary', name: 'Home server' },

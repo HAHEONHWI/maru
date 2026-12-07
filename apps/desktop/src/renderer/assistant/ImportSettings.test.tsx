@@ -2,7 +2,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ImportApi, ImportRunRequest } from '../../shared/import'
-import type { ServerDevice, ServerDevicesSnapshot } from '../../shared/server-devices'
+import type {
+  ServerDevice,
+  ServerDevicesSnapshot,
+  ServerMachine,
+  ServerMachinePart,
+} from '../../shared/server-devices'
 import { FAKE_IMPORT_REPORT } from './fakeImport'
 import { ImportSettings } from './ImportSettings'
 
@@ -19,6 +24,7 @@ describe('Import settings', () => {
       <ImportSettings
         api={recordingApi(calls)}
         bots={BOTS}
+        platform="linux"
         devices={ready([
           device({ id: 'dev-primary', kind: 'primary', name: 'Home server' }),
           device({ id: 'dev-app', kind: 'client', name: 'Maru (desktop)', self: true }),
@@ -51,9 +57,8 @@ describe('Import settings', () => {
       <ImportSettings
         api={recordingApi([])}
         bots={BOTS}
-        devices={ready([
-          device({ id: 'dev-primary', kind: 'primary', name: 'Home server', self: true }),
-        ])}
+        platform="linux"
+        devices={ready([device({ id: 'dev-primary', kind: 'primary', name: 'Home server' })])}
       />,
     )
     expect(button('Check').disabled).toBe(true)
@@ -73,7 +78,44 @@ describe('Import settings', () => {
       expect(pick.classList.contains('text-button')).toBe(true)
       expect(pick.closest('.settings-row-control')).toBeTruthy()
     }
-    expect(screen.queryByRole('option', { name: 'This computer' })).toBeNull()
+  })
+
+  it('offers one place per machine with Maru Server and names this Mac by its daemon', () => {
+    const calls: ImportRunRequest[] = []
+    render(
+      <ImportSettings
+        api={recordingApi(calls)}
+        bots={BOTS}
+        platform="darwin"
+        devices={ready(
+          [
+            device({ id: 'dev-primary', kind: 'primary', name: 'Home server' }),
+            device({ id: 'dev-app', kind: 'client', name: 'Laptop', self: true }),
+            device({ id: 'dev-studio', kind: 'joined', name: 'Studio' }),
+            device({ id: 'dev-phone', kind: 'client', name: 'Phone' }),
+          ],
+          [
+            machine({ id: 'home', name: 'Home server', daemon: part('dev-primary', 'primary') }),
+            machine({
+              id: 'mac',
+              name: 'Studio',
+              merged: true,
+              self: true,
+              app: part('dev-app', 'client'),
+              daemon: part('dev-studio', 'joined'),
+            }),
+            machine({ id: 'phone', name: 'Phone', app: part('dev-phone', 'client') }),
+          ],
+        )}
+      />,
+    )
+    const options = [...field('Place').options].map((option) => option.textContent)
+    expect(options).toEqual(['Home server', 'This Mac'])
+
+    fireEvent.change(field('Place'), { target: { value: 'dev-studio' } })
+    fireEvent.change(screen.getByLabelText('Bot'), { target: { value: 'chief' } })
+    fireEvent.click(button('Check'))
+    expect(calls[0]?.place).toEqual({ kind: 'device', id: 'dev-studio' })
   })
 
   it('keeps the form when an import is already running', async () => {
@@ -87,6 +129,7 @@ describe('Import settings', () => {
       <ImportSettings
         api={{ ...recordingApi([]), run }}
         bots={BOTS}
+        platform="linux"
         devices={ready([device({ id: 'dev-primary', kind: 'primary', name: 'Home server' })])}
       />,
     )
@@ -125,11 +168,33 @@ function recordingApi(calls: ImportRunRequest[]): ImportApi {
   }
 }
 
-function ready(devices: ServerDevice[]): ServerDevicesSnapshot {
+function ready(
+  devices: ServerDevice[],
+  machines: ServerMachine[] | null = null,
+): ServerDevicesSnapshot {
   return {
     state: 'ready',
     devices,
+    machines,
     main: { reach: null, previous: null, handover: null, move: null },
+  }
+}
+
+function part(id: string, kind: ServerMachinePart['kind']): ServerMachinePart {
+  return { id, kind, lastSeenAt: null, state: 'online', version: null, sshAlias: null }
+}
+
+function machine(
+  patch: Pick<ServerMachine, 'id' | 'name'> & Partial<ServerMachine>,
+): ServerMachine {
+  return {
+    merged: false,
+    state: 'online',
+    version: null,
+    self: false,
+    app: null,
+    daemon: null,
+    ...patch,
   }
 }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ServerDevicesSnapshot } from '../../shared/server-devices'
+import { snapshotChoices, type ServerDevicesSnapshot } from '../../shared/server-devices'
 import {
   IMPORT_COMPUTER,
   importNeedsBot,
@@ -25,10 +25,12 @@ export function ImportSettings({
   api,
   bots,
   devices,
+  platform,
 }: {
   api: ImportApi
   bots: readonly BotOption[]
   devices: ServerDevicesSnapshot
+  platform: string
 }) {
   const t = useT()
   const [source, setSource] = useState<ImportSourceId>('claude-code')
@@ -58,7 +60,7 @@ export function ImportSettings({
     return <p className="settings-lede">{t('system.import.reconnect')}</p>
   }
 
-  const places = importPlaces(devices.devices).map((place) =>
+  const places = importPlaces(snapshotChoices(devices), platform).map((place) =>
     place.id === IMPORT_COMPUTER ? { ...place, label: t('system.thisComputer') } : place,
   )
   const selectedPlace = places.some((place) => place.id === placeId)

@@ -261,17 +261,11 @@ export function machineChoices(machines: readonly ServerMachine[]): DeviceChoice
 }
 
 export function deviceChoices(
-  devices: readonly {
-    id: string
-    kind: ServerDeviceKind
-    name: string
-    revoked?: boolean
-    self?: boolean
-  }[],
+  devices: readonly { id: string; kind: ServerDeviceKind; name: string; revoked?: boolean }[],
 ): DeviceChoice[] {
   return primaryFirst(
-    devices.flatMap(({ id, kind, name, revoked, self }): DeviceChoice[] =>
-      kind === 'client' || revoked ? [] : [{ id, name, kind, self: self ?? false }],
+    devices.flatMap(({ id, kind, name, revoked }): DeviceChoice[] =>
+      kind === 'client' || revoked ? [] : [{ id, name, kind, self: false }],
     ),
   )
 }
