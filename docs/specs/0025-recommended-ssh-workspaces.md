@@ -49,6 +49,8 @@ Every candidate is prefilled with `{ host, session: 'maru', root: '~/.maru/runs'
 
 `testSshHost` runs one `ssh` with Maru's usual options (`BatchMode=yes`, `ConnectTimeout`, the shared ControlMaster socket) and asks the login shell whether tmux is on its PATH. It returns `{ ok: true, tmux }` or `{ ok: false, problem, reason }` where `problem` is one of `no-key`, `host-key-unknown`, `host-key-changed`, `unknown-host`, `unreachable`, `timeout`, `no-ssh`, `other`. The same classifier now backs `describeSshFailure`, which also fixes a changed host key being reported as unknown.
 
+Shared SSH connections pass the hashed socket path via `-S`, preserving spaces and escaping literal percent signs. Maru connects without reusing a socket if the path exceeds 80 bytes or contains an SSH environment-variable expression.
+
 IPC: `runs:candidates` and `runs:test-host` (`RunsApi.candidates()`, `RunsApi.testHost(host)`). The host goes through `isSshHost`, so nothing ssh could read as an option reaches it.
 
 ### UI (`WorkspaceRecommendations`)
