@@ -21,6 +21,7 @@ const BACKUP_KEY = "test-backup-key-canary-eeeeeeeeeeeeeeee";
 const SHARING = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
 const PASSPHRASE = "passphrase-canary-9c2e-bb17";
 const PLAN_MODEL = "gpt-plan-test";
+const PLAN_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 const running: RunningDaemon[] = [];
 
@@ -74,7 +75,12 @@ function createOpenAi(key: TestKey) {
       if (bearer === BACKUP_KEY) return json({ data: [{ id: "backup-model" }] });
       return json({
         models: [
-          { slug: PLAN_MODEL, display_name: "GPT Plan Test", visibility: "list" },
+          {
+            slug: PLAN_MODEL,
+            display_name: "GPT Plan Test",
+            visibility: "list",
+            supported_reasoning_levels: PLAN_EFFORTS.map((effort) => ({ effort, description: effort })),
+          },
           { slug: "gpt-hidden-test", display_name: "Hidden", visibility: "hide" },
         ],
       });
@@ -154,6 +160,21 @@ describe("ChatGPT plan in Maru's harness", () => {
       const after = await callMethod(started.daemon.socketPath, "account.list", {});
       return after.accounts.find((item) => item.id === "plan")?.usage?.windows[0]?.usedPercent === 12;
     });
+  });
+
+  it("offers every reasoning level the plan lists and sends the chosen one", async () => {
+    const started = await boot(key);
+    await signIn(started);
+    await waitFor(async () => {
+      const models = await callMethod(started.daemon.socketPath, "model.list", { account: "plan" });
+      return models.accounts[0]?.state === "fresh";
+    });
+    const models = await callMethod(started.daemon.socketPath, "model.list", { account: "plan" });
+    expect(models.accounts[0]?.models.find((model) => model.id === PLAN_MODEL)?.efforts).toEqual(PLAN_EFFORTS);
+    await callMethod(started.daemon.socketPath, "settings.update", { key: "effort-max", effort: "max" });
+    const sent = await send(started.daemon.socketPath, "bot-effort", [{ account: "plan", model: PLAN_MODEL }], "hello");
+    await waitFor(() => turnStatus(started.dataDir, sent.turn) === "done");
+    expect(started.openai.calls[0]?.body.reasoning).toEqual({ effort: "max" });
   });
 
   it("refreshes the plan token once after a 401 and answers with the new token", async () => {
