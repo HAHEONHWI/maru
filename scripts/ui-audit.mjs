@@ -2805,22 +2805,19 @@ export async function enterState(action, arg, mac) {
   }
   if (action === "models-page") {
     chord(",", "Comma");
-    const tab = await wait(
-      () =>
-        [...document.querySelectorAll(".modal [role='tab']")].find(
-          (item) => ["Models", "모델"].includes(item.textContent.trim()),
-        ),
-      "Models tab",
-    );
-    tab.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-    tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-    tab.click();
-    await wait(
-      () =>
-        tab.getAttribute("aria-selected") === "true" &&
-        document.querySelector(".models-providers"),
-      "Models providers",
-    );
+    await wait(() => {
+      const tab = [...document.querySelectorAll(".modal [role='tab']")].find(
+        (item) => ["Models", "모델"].includes(item.textContent.trim()),
+      );
+      if (!tab) return false;
+      if (tab.getAttribute("aria-selected") !== "true") {
+        tab.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+        tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        tab.click();
+        return false;
+      }
+      return document.querySelector(".models-providers");
+    }, "Models providers");
     if (arg === "connect") {
       const connect = [...document.querySelectorAll("button")].find(
         (button) => button.textContent.trim() === "+ Connect",
