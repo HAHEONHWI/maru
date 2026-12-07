@@ -97,6 +97,7 @@ import {
 import { VAULT_CHANNELS, type VaultApi } from '../shared/vault'
 import { SOUL_CHANNELS, type SoulApi } from '../shared/soul'
 import { WEBSEARCH_CHANNELS, type WebSearchApi } from '../shared/websearch'
+import { TYPESAFE_CHANNELS, type TypesafeApi } from '../shared/typesafe'
 import { VOICE_CHANNELS, type VoiceApi } from '../shared/voice'
 import { HANDOFF_CHANNELS, type HandoffApi } from '../shared/handoff'
 import { QUICK_CHANNELS, type QuickApi, type QuickEvent } from '../shared/quick'
@@ -333,6 +334,13 @@ const websearch: WebSearchApi = {
   set: (input) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.set, input),
   remove: (provider) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.remove, provider),
   order: (providers) => ipcRenderer.invoke(WEBSEARCH_CHANNELS.order, providers),
+}
+
+const typesafe: TypesafeApi = {
+  get: () => ipcRenderer.invoke(TYPESAFE_CHANNELS.get),
+  set: (apiKey) => ipcRenderer.invoke(TYPESAFE_CHANNELS.set, apiKey),
+  test: () => ipcRenderer.invoke(TYPESAFE_CHANNELS.test),
+  remove: () => ipcRenderer.invoke(TYPESAFE_CHANNELS.remove),
 }
 
 const voice: VoiceApi = {
@@ -693,6 +701,7 @@ const bridge: MaruBridge = {
   vault,
   soul,
   websearch,
+  typesafe,
   voice,
   handoff,
   quick,

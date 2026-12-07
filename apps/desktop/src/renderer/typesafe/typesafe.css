@@ -1,0 +1,17 @@
+.typesafe-card > .typesafe-status {
+  margin-inline: var(--space-4);
+  padding: var(--space-4) 0;
+  border-bottom: var(--hairline) solid var(--border-secondary-translucent);
+}
+
+.typesafe-card > .typesafe-status .status-line {
+  margin: 0;
+}
+
+.typesafe-status-line {
+  overflow-wrap: anywhere;
+}
+
+.websearch-form.typesafe-form {
+  padding-top: var(--space-4);
+}

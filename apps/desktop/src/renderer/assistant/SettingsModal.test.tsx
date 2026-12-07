@@ -232,7 +232,14 @@ describe('SettingsModal', () => {
       within(screen.getByRole('group', { name: label }))
         .getAllByRole('tab')
         .map((tab) => tab.textContent)
-    expect(names('Bots')).toEqual(['Models', 'Usage', 'Memory', 'Notes', 'Web search'])
+    expect(names('Bots')).toEqual([
+      'Models',
+      'Usage',
+      'Memory',
+      'Notes',
+      'Web search',
+      'Team routing',
+    ])
     expect(names('Connections')).toEqual(['Connection'])
     expect(names('Advanced')).toEqual(['Workspaces', 'Setup check', 'Cleanup'])
   })

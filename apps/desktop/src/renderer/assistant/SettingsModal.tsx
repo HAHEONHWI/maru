@@ -25,6 +25,7 @@ import type { ConnectionApi } from '../../shared/connection'
 import { MemorySettings } from './MemorySettings'
 import { NotesSettings } from '../notes/NotesSettings'
 import { WebSearchSettings } from '../websearch/WebSearchSettings'
+import { TypesafeSettings } from '../typesafe/TypesafeSettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
 import { DevicesSettings } from './DevicesSettings'
@@ -147,6 +148,12 @@ const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
         label: 'websearch.section',
         icon: 'search',
         keywords: ['websearch.providers'],
+      },
+      {
+        id: 'teamrouting',
+        label: 'typesafe.section',
+        icon: 'subagents',
+        keywords: ['typesafe.key'],
       },
     ],
   },
@@ -503,6 +510,7 @@ export function SettingsModal({
                     {candidate.id === 'websearch' && (
                       <WebSearchSettings onOpenModels={() => selectSection('account')} />
                     )}
+                    {candidate.id === 'teamrouting' && <TypesafeSettings />}
                     {candidate.id === 'workspaces' && <WorkspacesSettings />}
                     {candidate.id === 'devices' && (
                       <DevicesSettings

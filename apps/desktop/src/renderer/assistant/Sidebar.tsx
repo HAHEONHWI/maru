@@ -61,6 +61,7 @@ export type SettingsSection =
   | 'memory'
   | 'notes'
   | 'websearch'
+  | 'teamrouting'
   | 'workspaces'
   | 'devices'
   | 'import'
