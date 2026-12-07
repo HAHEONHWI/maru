@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { VOICE_PUSH_MAX_BYTES } from '@chaeyn/maru-protocol'
+import { VOICE_PUSH_MAX_BYTES, VOICE_TTS_TEXT_MAX } from '@chaeyn/maru-protocol'
 import { VOICE_CHANNELS, type VoiceApi } from '../../shared/voice'
 import { connectMaruServer, type MaruServerClient } from './client'
 import { FakeMaruServer } from './fake-server'
@@ -93,6 +93,8 @@ describe('voice service', () => {
             reason: 'no_model',
           },
         ],
+        tts: [{ engine: 'supertonic', backend: 'local', remote: false, ready: true, reason: null }],
+        gpuServer: null,
       },
     })
     expect(await service.open()).toMatchObject({ ok: false, code: 'failed' })
@@ -119,6 +121,10 @@ describe('voice service', () => {
       ['voice.stt.push', () => service.push('stt-1', Uint8Array.of(1, 2))],
       ['voice.stt.close', () => service.close('stt-1')],
       ['voice.stt.cancel', () => service.cancel('stt-1')],
+      ['voice.tts.open', () => service.ttsOpen('Hello')],
+      ['voice.tts.read', () => service.ttsRead('tts-1')],
+      ['voice.tts.cancel', () => service.ttsCancel('tts-1')],
+      ['voice.gpu.set', () => service.setGpu('http://gpu-box:8000')],
     ] as const
     for (const [method, call] of calls) {
       expect(await call()).toEqual({
@@ -129,6 +135,57 @@ describe('voice service', () => {
       })
     }
     expect(server.requests.some((request) => request.method.startsWith('voice.'))).toBe(false)
+  })
+
+  it('reads speech piece by piece as bytes with each rate until the last one', async () => {
+    const { server, service } = await connected((server) => {
+      server.ttsPieces = [
+        { audio: Buffer.from([1, 0, 255, 127]), rate: 44_100 },
+        { audio: Buffer.from([0, 128]), rate: 24_000 },
+      ]
+    })
+    const opened = await service.ttsOpen('**Hello** there.')
+    if (!opened.ok) throw new Error(opened.error)
+    const { session } = opened.value
+    expect(await service.ttsRead(session)).toEqual({
+      ok: true,
+      value: { audio: Uint8Array.of(1, 0, 255, 127), rate: 44_100, done: false },
+    })
+    expect(await service.ttsRead(session)).toEqual({
+      ok: true,
+      value: { audio: Uint8Array.of(0, 128), rate: 24_000, done: true },
+    })
+    expect(server.ttsTexts).toEqual(['**Hello** there.'])
+    expect(await service.ttsRead(session)).toMatchObject({ ok: false, code: 'failed' })
+  })
+
+  it('says a text has nothing to speak apart from other failures', async () => {
+    const { server, service } = await connected()
+    expect(await service.ttsOpen('```')).toMatchObject({ ok: false, code: 'unspeakable' })
+    server.ttsEngines = [
+      { engine: 'supertonic', backend: 'local', remote: false, ready: false, reason: 'no_model' },
+    ]
+    expect(await service.ttsOpen('Hello')).toMatchObject({ ok: false, code: 'failed' })
+  })
+
+  it('drops a cancelled speech session so a later read is refused', async () => {
+    const { service } = await connected()
+    const opened = await service.ttsOpen('Hello')
+    if (!opened.ok) throw new Error(opened.error)
+    expect(await service.ttsCancel(opened.value.session)).toEqual({ ok: true, value: null })
+    expect(await service.ttsRead(opened.value.session)).toMatchObject({
+      ok: false,
+      code: 'failed',
+    })
+  })
+
+  it('saves and clears the GPU server address and answers with the new status', async () => {
+    const { server, service } = await connected()
+    const saved = await service.setGpu('http://gpu-box:8000')
+    expect(saved).toMatchObject({ ok: true, value: { gpuServer: 'http://gpu-box:8000' } })
+    expect(server.gpuServer).toBe('http://gpu-box:8000')
+    expect(await service.setGpu(null)).toMatchObject({ ok: true, value: { gpuServer: null } })
+    expect(await service.status()).toMatchObject({ ok: true, value: { gpuServer: null } })
   })
 
   it('maps unknown_method from a server that lists nothing to the update notice', async () => {
@@ -160,6 +217,13 @@ describe('voice IPC', () => {
       close: vi.fn(),
       cancel: vi.fn(),
       microphone: vi.fn(async () => true),
+      ttsOpen: vi.fn(async () => ({ ok: true as const, value: { session: 'tts-1' } })),
+      ttsRead: vi.fn(),
+      ttsCancel: vi.fn(),
+      setGpu: vi.fn(async () => ({
+        ok: true as const,
+        value: { stt: [], tts: [], gpuServer: null },
+      })),
     } satisfies VoiceApi
     registerVoiceIpc({
       ipc: {
@@ -192,12 +256,60 @@ describe('voice IPC', () => {
     expect(service.push).toHaveBeenCalledTimes(1)
   })
 
+  it('passes text up to 20,000 characters and refuses empty or longer text without sending it', async () => {
+    const { service, invoke } = registered()
+    const longest = 'a'.repeat(VOICE_TTS_TEXT_MAX)
+    expect(await invoke(VOICE_CHANNELS.ttsOpen, longest)).toEqual({
+      ok: true,
+      value: { session: 'tts-1' },
+    })
+    expect(service.ttsOpen).toHaveBeenCalledExactlyOnceWith(longest)
+    for (const text of ['', `${longest}a`, 42]) {
+      expect(await invoke(VOICE_CHANNELS.ttsOpen, text)).toEqual({
+        ok: false,
+        code: 'failed',
+        error: 'Invalid text.',
+      })
+    }
+    expect(service.ttsOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes an http or https GPU server address or null and refuses anything else', async () => {
+    const { service, invoke } = registered()
+    for (const url of ['http://gpu-box:8000', 'https://gpu.example.com', null]) {
+      expect(await invoke(VOICE_CHANNELS.setGpu, url)).toMatchObject({ ok: true })
+    }
+    expect(service.setGpu.mock.calls).toEqual([
+      ['http://gpu-box:8000'],
+      ['https://gpu.example.com'],
+      [null],
+    ])
+    for (const url of ['gpu-box:8000', 'ftp://gpu-box', '', undefined]) {
+      expect(await invoke(VOICE_CHANNELS.setGpu, url)).toEqual({
+        ok: false,
+        code: 'failed',
+        error: 'Invalid GPU server address.',
+      })
+    }
+    expect(service.setGpu).toHaveBeenCalledTimes(3)
+  })
+
   it('refuses calls that do not come from an app window', async () => {
     const { service, handlers } = registered()
     const frame = { sender: { getType: () => 'webview' } }
     expect(await handlers.get(VOICE_CHANNELS.microphone)?.(frame)).toBe(false)
     expect(await handlers.get(VOICE_CHANNELS.open)?.(frame)).toMatchObject({ ok: false })
+    expect(await handlers.get(VOICE_CHANNELS.ttsOpen)?.(frame, 'Hello')).toMatchObject({
+      ok: false,
+    })
+    expect(await handlers.get(VOICE_CHANNELS.ttsRead)?.(frame, 'tts-1')).toMatchObject({
+      ok: false,
+    })
+    expect(await handlers.get(VOICE_CHANNELS.setGpu)?.(frame, null)).toMatchObject({ ok: false })
     expect(service.microphone).not.toHaveBeenCalled()
     expect(service.open).not.toHaveBeenCalled()
+    expect(service.ttsOpen).not.toHaveBeenCalled()
+    expect(service.ttsRead).not.toHaveBeenCalled()
+    expect(service.setGpu).not.toHaveBeenCalled()
   })
 })

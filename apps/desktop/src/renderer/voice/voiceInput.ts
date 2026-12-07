@@ -1,7 +1,7 @@
 import {
   VOICE_PUSH_MAX_BYTES,
   VOICE_SESSION_MAX_BYTES,
-  type SttEngineState,
+  type VoiceEngineState,
 } from '@chaeyn/maru-protocol'
 import type { VoiceApi, VoiceResult } from '../../shared/voice'
 import { MicrophoneUnavailableError, type VoiceCapture, type VoiceRecording } from './capture'
@@ -10,10 +10,16 @@ import {
   voiceInputReducer,
   type VoiceInputEvent,
   type VoiceInputState,
+  type UnreadyNotice,
   type VoiceNotice,
 } from './voiceMachine'
 
-export type VoiceInputDeps = { readonly api: VoiceApi; readonly capture: VoiceCapture }
+export type VoiceInputApi = Pick<
+  VoiceApi,
+  'status' | 'microphone' | 'open' | 'push' | 'close' | 'cancel'
+>
+
+export type VoiceInputDeps = { readonly api: VoiceInputApi; readonly capture: VoiceCapture }
 
 export type VoiceInput = {
   getState(): VoiceInputState
@@ -34,7 +40,7 @@ type Run = {
   sending: Promise<void> | null
 }
 
-export function unreadyNotice(engines: readonly SttEngineState[]): VoiceNotice | null {
+export function unreadyNotice(engines: readonly VoiceEngineState[]): UnreadyNotice | null {
   if (engines.some((engine) => engine.ready)) return null
   for (const { engine, reason } of engines) {
     if (reason === 'not_installed') return { kind: 'not-installed', engine }

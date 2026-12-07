@@ -1,0 +1,84 @@
+.message:has(> .message-actions .read-aloud-button:not([data-phase='idle'])) > .message-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.read-aloud-button[data-phase='playing'],
+.read-aloud-button[data-phase='playing']:hover {
+  color: var(--accent-text);
+}
+
+.message > .message-actions .read-aloud-button[data-toolbar-item][data-phase='playing'] > .icon {
+  width: calc(var(--message-toolbar-icon-size) * 9 / 7);
+  height: calc(var(--message-toolbar-icon-size) * 9 / 7);
+}
+
+.read-aloud-button > .spinner {
+  width: var(--message-toolbar-icon-size, var(--size-spinner));
+  height: var(--message-toolbar-icon-size, var(--size-spinner));
+}
+
+.voice-outdated {
+  padding: var(--space-4);
+}
+
+.voice-gpu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+
+.voice-field-label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.voice-note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.voice-gpu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.text-input.voice-input {
+  flex: 1 1 var(--url-input-width);
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+
+.voice-field-error {
+  margin: 0;
+  color: var(--text-danger-primary);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.voice-engines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-row .status-line.voice-engine-state {
+  flex: none;
+  margin: 0;
+}
+
+.settings-lede.voice-order {
+  margin-top: var(--space-2);
+}
+
+.inline-controls.voice-engine-actions {
+  margin-inline-start: var(--space-1);
+}

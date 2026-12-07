@@ -26,6 +26,7 @@ import { MemorySettings } from './MemorySettings'
 import { NotesSettings } from '../notes/NotesSettings'
 import { WebSearchSettings } from '../websearch/WebSearchSettings'
 import { TypesafeSettings } from '../typesafe/TypesafeSettings'
+import { VoiceSettings } from '../voice/VoiceSettings'
 import { NotificationsSettings } from './NotificationsSettings'
 import { AccountSettings } from './AccountSettings'
 import { DevicesSettings } from './DevicesSettings'
@@ -154,6 +155,12 @@ const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
         label: 'typesafe.section',
         icon: 'subagents',
         keywords: ['typesafe.key'],
+      },
+      {
+        id: 'voice',
+        label: 'voice.section',
+        icon: 'mic',
+        keywords: ['voice.gpu.title', 'voice.readAloud', 'composer.voiceInput'],
       },
     ],
   },
@@ -511,6 +518,7 @@ export function SettingsModal({
                       <WebSearchSettings onOpenModels={() => selectSection('account')} />
                     )}
                     {candidate.id === 'teamrouting' && <TypesafeSettings />}
+                    {candidate.id === 'voice' && <VoiceSettings />}
                     {candidate.id === 'workspaces' && <WorkspacesSettings />}
                     {candidate.id === 'devices' && (
                       <DevicesSettings

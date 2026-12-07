@@ -33,3 +33,9 @@ Audio is also more private than chat text. A recording of a voice must not leave
 - The person installs whisper.cpp and downloads a model by hand until Settings can do it. The composer says what is missing.
 - A new engine is one registry row and one module. It changes no client, because engine names are plain strings in the protocol.
 - whisper.cpp was the backup engine in the issue. It ships first because it runs on both macOS and Linux and needs no Python runtime. Qwen3-ASR stays the planned default for a Mac once the comparison is done.
+
+## Updates
+
+- Slice 2 of spec 0068 (text-to-speech). Text-to-speech audio keeps the rate the engine makes, named in each chunk, in place of a fixed 16 kHz: Supertonic 3 makes 44.1 kHz, and resampling it down is audible. Speech-to-text audio stays 16 kHz.
+- Slice 2 also writes synthesized speech to a private temporary file for the length of one engine run, because `sherpa-onnx-offline-tts` can only write to a named file. Decision 5 is about the person's own voice, which still never reaches disk. The file holds speech made from reply text that the server already keeps, and it is deleted before the app receives the audio.
+- For a `gpu-server` engine, saving its address in Settings is the choice that decision 4 asks for. Maru has no default address.

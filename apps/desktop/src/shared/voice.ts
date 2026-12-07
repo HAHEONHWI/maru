@@ -3,6 +3,7 @@ import {
   parse,
   VOICE_PUSH_MAX_BYTES,
   type FeatureMissing,
+  type Params,
   type Result,
   type SttTranscript,
 } from '@chaeyn/maru-protocol'
@@ -14,13 +15,19 @@ export const VOICE_CHANNELS = {
   close: 'voice:close',
   cancel: 'voice:cancel',
   microphone: 'voice:microphone',
+  ttsOpen: 'voice:tts-open',
+  ttsRead: 'voice:tts-read',
+  ttsCancel: 'voice:tts-cancel',
+  setGpu: 'voice:gpu-set',
 } as const
 
 export type VoiceStatus = Result<'voice.status'>
 
+export type VoiceSpeech = { audio: Uint8Array; rate: number; done: boolean }
+
 export type VoiceResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: 'offline' | 'failed'; error: string }
+  | { ok: false; code: 'offline' | 'failed' | 'unspeakable'; error: string }
   | { ok: false; code: 'outdated'; error: string; missing: FeatureMissing }
 
 export type VoiceApi = {
@@ -30,6 +37,10 @@ export type VoiceApi = {
   close(session: string): Promise<VoiceResult<SttTranscript>>
   cancel(session: string): Promise<VoiceResult<null>>
   microphone(): Promise<boolean>
+  ttsOpen(text: string): Promise<VoiceResult<{ session: string }>>
+  ttsRead(session: string): Promise<VoiceResult<VoiceSpeech>>
+  ttsCancel(session: string): Promise<VoiceResult<null>>
+  setGpu(url: string | null): Promise<VoiceResult<VoiceStatus>>
 }
 
 export function parseVoiceSession(raw: unknown): string | null {
@@ -41,4 +52,14 @@ export function parseVoiceAudio(raw: unknown): Uint8Array | null {
   return raw instanceof Uint8Array && raw.byteLength > 0 && raw.byteLength <= VOICE_PUSH_MAX_BYTES
     ? raw
     : null
+}
+
+export function parseSpeechText(raw: unknown): string | null {
+  const parsed = parse(METHODS['voice.tts.open'].params, { text: raw })
+  return parsed.ok ? parsed.value.text : null
+}
+
+export function parseGpuAddress(raw: unknown): Params<'voice.gpu.set'> | null {
+  const parsed = parse(METHODS['voice.gpu.set'].params, { url: raw })
+  return parsed.ok ? parsed.value : null
 }

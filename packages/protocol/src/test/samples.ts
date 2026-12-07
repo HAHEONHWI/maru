@@ -1351,6 +1351,26 @@ export const METHOD_SAMPLES: MethodSamples = {
     result: [{ text: "Hello there", engine: "whisper-cpp" }, { text: "", engine: "whisper-cpp" }],
   },
   "voice.stt.cancel": { params: [{ session: "stt-1" }], result: [{}] },
+  "voice.tts.open": { params: [{ text: "Hello there." }], result: [{ session: "tts-1" }] },
+  "voice.tts.read": {
+    params: [{ session: "tts-1" }],
+    result: [
+      { audio: "AAABAP//", rate: 44_100, done: false },
+      { audio: "", rate: 44_100, done: true },
+    ],
+  },
+  "voice.tts.cancel": { params: [{ session: "tts-1" }], result: [{}] },
+  "voice.gpu.set": {
+    params: [{ url: "http://gpu-box:8000" }, { url: null }],
+    result: [
+      {
+        stt: [{ engine: "vllm", backend: "gpu-server", remote: true, ready: true, reason: null }],
+        tts: [{ engine: "supertonic", backend: "local", remote: false, ready: false, reason: "no_model" }],
+        gpuServer: "http://gpu-box:8000",
+      },
+      { stt: [], tts: [], gpuServer: null },
+    ],
+  },
   "skill.list": {
     params: [{}],
     result: [

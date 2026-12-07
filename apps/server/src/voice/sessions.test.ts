@@ -62,7 +62,7 @@ function clock(): { readonly after: After; advance(ms: number): void } {
 
 function setup(stt: Engine = engine()) {
   const time = clock();
-  return { stt, time, voice: createVoice({ engines: [stt], after: time.after }) };
+  return { stt, time, voice: createVoice({ stt: [stt], after: time.after }) };
 }
 
 const chunk = (bytes: number): Uint8Array => new Uint8Array(bytes);
@@ -197,6 +197,8 @@ describe("voice sessions", () => {
     });
     await expect(voice.status()).resolves.toEqual({
       stt: [{ engine: "whisper-cpp", backend: "local", remote: false, ready: false, reason: "not_installed" }],
+      tts: [],
+      gpuServer: null,
     });
   });
 });

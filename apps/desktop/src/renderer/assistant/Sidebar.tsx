@@ -62,6 +62,7 @@ export type SettingsSection =
   | 'notes'
   | 'websearch'
   | 'teamrouting'
+  | 'voice'
   | 'workspaces'
   | 'devices'
   | 'import'

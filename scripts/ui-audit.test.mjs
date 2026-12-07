@@ -105,6 +105,8 @@ test("every state has a unique id and a known scenario", () => {
     "composer-stop-tooltip",
     "composer-voice-recording",
     "composer-voice-unavailable",
+    "reply-read-aloud",
+    "settings-voice",
     "launch-saved-tabs",
     "launch-saved-tabs-open",
     "settings-web-search",
@@ -268,6 +270,10 @@ test("every state has a unique id and a known scenario", () => {
       ["settings", "Team routing"],
     );
   }
+  const readAloud = STATES.find((state) => state.id === "reply-read-aloud");
+  assert.equal(readAloud?.scenario, "default");
+  assert.deepEqual(readAloud?.enter, ["read-aloud", "playing"]);
+  assert.deepEqual(STATES.find((state) => state.id === "settings-voice")?.enter, ["settings", "Voice"]);
   const live = STATES.find((state) => state.id === "team-live");
   assert.equal(live?.scenario, "team");
   assert.deepEqual(live?.enter, ["team-live"]);

@@ -62,7 +62,7 @@ import {
   type Schedule,
   type SecretCard,
   type Settings,
-  type SttEngineState,
+  type VoiceEngineState,
   type Turn,
   type WebSearchProvider,
   type WebSearchProviderName,
@@ -380,13 +380,24 @@ export class FakeMaruServer {
   features: readonly string[] | null = null
   readonly withoutMethods = new Set<string>()
   webSearch: WebSearchProvider[] = []
-  voiceEngines: SttEngineState[] = [
+  voiceEngines: VoiceEngineState[] = [
     { engine: 'whisper-cpp', backend: 'local', remote: false, ready: true, reason: null },
   ]
   voiceTranscript = 'Hello there'
   readonly voiceHeard: { session: string; audio: Buffer }[] = []
   readonly #voiceSessions = new Map<string, Buffer[]>()
   #voiceOpened = 0
+  ttsEngines: VoiceEngineState[] = [
+    { engine: 'supertonic', backend: 'local', remote: false, ready: true, reason: null },
+  ]
+  ttsPieces: { audio: Buffer; rate: number }[] = [
+    { audio: Buffer.from([1, 0, 255, 127]), rate: 44_100 },
+    { audio: Buffer.from([0, 128]), rate: 44_100 },
+  ]
+  readonly ttsTexts: string[] = []
+  readonly #ttsSessions = new Map<string, { audio: Buffer; rate: number }[]>()
+  #ttsOpened = 0
+  gpuServer: string | null = null
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -1987,6 +1998,10 @@ export class FakeMaruServer {
     for (const answer of held) answer()
   }
 
+  #voiceStatus(): Result<'voice.status'> {
+    return { stt: this.voiceEngines, tts: this.ttsEngines, gpuServer: this.gpuServer }
+  }
+
   #call(request: RequestFrame): object {
     const fail = (code: ErrorCode, message: string) => ({ ok: false, error: { code, message } })
     this.beforeCall?.(request)
@@ -2239,7 +2254,7 @@ export class FakeMaruServer {
         return { ok: true, result: { providers: this.webSearch } }
       }
       case 'voice.status':
-        return { ok: true, result: { stt: this.voiceEngines } }
+        return { ok: true, result: this.#voiceStatus() }
       case 'voice.stt.open': {
         if (!this.voiceEngines.some((engine) => engine.ready)) {
           return fail('unavailable', 'no speech-to-text engine is ready')
@@ -2265,6 +2280,40 @@ export class FakeMaruServer {
       case 'voice.stt.cancel':
         this.#voiceSessions.delete(request.params.session)
         return { ok: true, result: {} }
+      case 'voice.tts.open': {
+        if (!this.ttsEngines.some((engine) => engine.ready)) {
+          return fail('unavailable', 'no text-to-speech engine is ready')
+        }
+        if (!/[\p{L}\p{N}]/u.test(request.params.text)) {
+          return fail('invalid_params', 'nothing in the text can be spoken')
+        }
+        const session = `tts-${String(++this.#ttsOpened)}`
+        this.#ttsSessions.clear()
+        this.#ttsSessions.set(session, [...this.ttsPieces])
+        this.ttsTexts.push(request.params.text)
+        return { ok: true, result: { session } }
+      }
+      case 'voice.tts.read': {
+        const { session } = request.params
+        const pieces = this.#ttsSessions.get(session)
+        if (!pieces) return fail('not_found', 'no such text-to-speech session')
+        const piece = pieces.shift()
+        if (pieces.length === 0) this.#ttsSessions.delete(session)
+        return {
+          ok: true,
+          result: {
+            audio: piece?.audio.toString('base64') ?? '',
+            rate: piece?.rate ?? 44_100,
+            done: pieces.length === 0,
+          },
+        }
+      }
+      case 'voice.tts.cancel':
+        this.#ttsSessions.delete(request.params.session)
+        return { ok: true, result: {} }
+      case 'voice.gpu.set':
+        this.gpuServer = request.params.url
+        return { ok: true, result: this.#voiceStatus() }
       case 'account.add': {
         const params = request.params
         let created: Account

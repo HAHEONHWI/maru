@@ -1,6 +1,8 @@
-import type { SttEngineState } from "@chaeyn/maru-protocol";
+import type { VoiceEngineState } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { MethodError } from "../protocol/errors.js";
+import { supertonic } from "./supertonic.js";
+import { vllmStt } from "./vllm.js";
 import { whisperCpp } from "./whisper-cpp.js";
 
 const VOICE_BACKENDS = ["gpu-server", "local", "api"] as const;
@@ -20,17 +22,38 @@ export interface SttChunk {
   readonly final: boolean;
 }
 
-export interface SttEngine {
+export interface TtsOptions {
+  readonly signal: AbortSignal;
+}
+
+export interface TtsChunk {
+  readonly audio: Uint8Array;
+  readonly rate: number;
+}
+
+interface Engine {
   readonly id: string;
   readonly backend: VoiceBackend;
   readonly remote: boolean;
   check(): Promise<EngineCheck>;
+}
+
+export interface SttEngine extends Engine {
   stream(audio: AsyncIterable<Uint8Array>, options: SttOptions): AsyncIterable<SttChunk>;
 }
 
-export interface Surveyed {
-  readonly engine: SttEngine;
+export interface TtsEngine extends Engine {
+  stream(text: AsyncIterable<string>, options: TtsOptions): AsyncIterable<TtsChunk>;
+}
+
+export interface Surveyed<E extends Engine = SttEngine> {
+  readonly engine: E;
   readonly check: EngineCheck;
+}
+
+export interface VoiceEngines {
+  readonly stt: readonly SttEngine[];
+  readonly tts: readonly TtsEngine[];
 }
 
 export interface Transcript {
@@ -47,11 +70,14 @@ const REASON_TEXT: Readonly<Record<VoiceUnreadyReason, string>> = {
   unreachable: "unreachable",
 };
 
-export function sttEngines(dataDir: string, env: NodeJS.ProcessEnv): readonly SttEngine[] {
-  return [whisperCpp({ dataDir, env })];
+export function voiceEngines(dataDir: string, env: NodeJS.ProcessEnv, gpuServer: () => string | null): VoiceEngines {
+  return {
+    stt: [vllmStt({ address: gpuServer }), whisperCpp({ dataDir, env })],
+    tts: [supertonic({ dataDir, env })],
+  };
 }
 
-export async function survey(engines: readonly SttEngine[], chosen: ReadonlySet<string>): Promise<readonly Surveyed[]> {
+export async function survey<E extends Engine>(engines: readonly E[], chosen: ReadonlySet<string>): Promise<readonly Surveyed<E>[]> {
   const ordered = engines.toSorted((a, b) => VOICE_BACKENDS.indexOf(a.backend) - VOICE_BACKENDS.indexOf(b.backend));
   return Promise.all(
     ordered.map(async (engine) => ({
@@ -61,11 +87,11 @@ export async function survey(engines: readonly SttEngine[], chosen: ReadonlySet<
   );
 }
 
-export function readyEngines(surveyed: readonly Surveyed[]): readonly SttEngine[] {
+export function readyEngines<E extends Engine>(surveyed: readonly Surveyed<E>[]): readonly E[] {
   return surveyed.flatMap(({ engine, check }) => (check.ready ? [engine] : []));
 }
 
-export function engineStates(surveyed: readonly Surveyed[]): SttEngineState[] {
+export function engineStates(surveyed: readonly Surveyed<Engine>[]): VoiceEngineState[] {
   return surveyed.map(({ engine, check }) => ({
     engine: engine.id,
     backend: engine.backend,
@@ -75,10 +101,10 @@ export function engineStates(surveyed: readonly Surveyed[]): SttEngineState[] {
   }));
 }
 
-export function noEngineError(surveyed: readonly Surveyed[]): MethodError {
+export function noEngineError(surveyed: readonly Surveyed<Engine>[], kind = "speech-to-text"): MethodError {
   const missing = surveyed.flatMap(({ engine, check }) => (check.ready ? [] : [`${engine.id}: ${REASON_TEXT[check.reason]}`]));
   const detail = missing.length === 0 ? "none is set up" : missing.join("; ");
-  return new MethodError("unavailable", `No speech-to-text engine is ready on Maru Server (${detail}).`);
+  return new MethodError("unavailable", `No ${kind} engine is ready on Maru Server (${detail}).`);
 }
 
 export async function transcribe(
@@ -87,22 +113,47 @@ export async function transcribe(
   options: SttOptions,
   log?: AccountLog,
 ): Promise<Transcript> {
+  const { value, engine } = await firstSuccess(engines, "stt", options.signal, log, (next) =>
+    finalText(next.stream(replay(audio), options)),
+  );
+  return { text: value, engine: engine.id };
+}
+
+export async function speak(
+  engines: readonly TtsEngine[],
+  sentence: string,
+  options: TtsOptions,
+  log?: AccountLog,
+): Promise<readonly TtsChunk[]> {
+  const { value } = await firstSuccess(engines, "tts", options.signal, log, (next) => collect(next.stream(replay([sentence]), options)));
+  return value;
+}
+
+const KIND_TEXT = { stt: "Speech-to-text", tts: "Text-to-speech" } as const;
+
+async function firstSuccess<E extends Engine, T>(
+  engines: readonly E[],
+  kind: keyof typeof KIND_TEXT,
+  signal: AbortSignal,
+  log: AccountLog | undefined,
+  run: (engine: E) => Promise<T>,
+): Promise<{ readonly value: T; readonly engine: E }> {
   const failures: string[] = [];
   for (const engine of engines) {
     const started = performance.now();
     const outcome = (result: string): void => {
-      log?.(result === "ok" ? "info" : "error", "voice-stt", {
+      log?.(result === "ok" ? "info" : "error", `voice-${kind}`, {
         engine: engine.id,
         ms: String(Math.round(performance.now() - started)),
         outcome: result,
       });
     };
     try {
-      const text = await finalText(engine.stream(replay(audio), options));
+      const value = await run(engine);
       outcome("ok");
-      return { text, engine: engine.id };
+      return { value, engine };
     } catch (error) {
-      if (options.signal.aborted) {
+      if (signal.aborted) {
         outcome("cancelled");
         throw new MethodError("conflict", "the voice session was cancelled");
       }
@@ -110,13 +161,13 @@ export async function transcribe(
       failures.push(`${engine.id}: ${error instanceof Error ? error.message : "failed"}`);
     }
   }
-  throw new MethodError("unavailable", `Speech-to-text failed (${failures.join("; ")}).`);
+  throw new MethodError("unavailable", `${KIND_TEXT[kind]} failed (${failures.join("; ")}).`);
 }
 
-export function replay(audio: readonly Uint8Array[]): AsyncIterable<Uint8Array> {
+export function replay<T>(items: readonly T[]): AsyncIterable<T> {
   return {
     [Symbol.asyncIterator]() {
-      const chunks = audio[Symbol.iterator]();
+      const chunks = items[Symbol.iterator]();
       return { next: () => Promise.resolve(chunks.next()) };
     },
   };
@@ -128,4 +179,10 @@ async function finalText(chunks: AsyncIterable<SttChunk>): Promise<string> {
     if (chunk.final) text += chunk.text;
   }
   return text.trim();
+}
+
+async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
+  const all: T[] = [];
+  for await (const item of items) all.push(item);
+  return all;
 }

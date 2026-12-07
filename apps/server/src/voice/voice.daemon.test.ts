@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,9 +15,21 @@ import { newKey, pairOver, TestClient } from "../protocol/test-client.test-util.
 import { systemPath } from "../test/system-path.test-util.js";
 import type { SttEngine } from "./registry.js";
 import { createVoice } from "./sessions.js";
+import { SHERPA_TTS_ENV, SUPERTONIC_DIR_ENV } from "./supertonic.js";
+import { writeSherpaStub, writeSupertonicModel } from "./voice-stubs.test-util.js";
 import { WHISPER_CLI_ENV, WHISPER_MODEL_ENV } from "./whisper-cpp.js";
 
-const VOICE_METHODS = ["voice.status", "voice.stt.open", "voice.stt.push", "voice.stt.close", "voice.stt.cancel"] as const;
+const VOICE_METHODS = [
+  "voice.status",
+  "voice.stt.open",
+  "voice.stt.push",
+  "voice.stt.close",
+  "voice.stt.cancel",
+  "voice.tts.open",
+  "voice.tts.read",
+  "voice.tts.cancel",
+  "voice.gpu.set",
+] as const;
 
 const running: RunningDaemon[] = [];
 const clients: TestClient[] = [];
@@ -52,13 +66,23 @@ async function serve(): Promise<World> {
   chmodSync(cli, 0o755);
   const model = join(home, "model.bin");
   writeFileSync(model, "model");
+  const sherpa = writeSherpaStub(bin);
+  const supertonicDir = join(home, "supertonic");
+  writeSupertonicModel(supertonicDir);
   const daemon = await startDaemon({
     dataDir,
     home,
     port: 0,
     platform: "linux",
     env: {},
-    runEnv: { HOME: home, PATH: systemPath(), [WHISPER_CLI_ENV]: cli, [WHISPER_MODEL_ENV]: model },
+    runEnv: {
+      HOME: home,
+      PATH: systemPath(),
+      [WHISPER_CLI_ENV]: cli,
+      [WHISPER_MODEL_ENV]: model,
+      [SHERPA_TTS_ENV]: sherpa,
+      [SUPERTONIC_DIR_ENV]: supertonicDir,
+    },
     stderr: () => undefined,
   });
   running.push(daemon);
@@ -101,7 +125,14 @@ describe("voice input on Maru Server", () => {
     const app = await connectApp(daemon);
     expect(await app.call("voice.status", {})).toMatchObject({
       ok: true,
-      result: { stt: [{ engine: "whisper-cpp", backend: "local", remote: false, ready: true, reason: null }] },
+      result: {
+        stt: [
+          { engine: "vllm", backend: "gpu-server", remote: true, ready: false, reason: "not_chosen" },
+          { engine: "whisper-cpp", backend: "local", remote: false, ready: true, reason: null },
+        ],
+        tts: [{ engine: "supertonic", backend: "local", remote: false, ready: true, reason: null }],
+        gpuServer: null,
+      },
     });
     const session = await opened(app);
     const audio = Buffer.alloc(32_000).toString("base64");
@@ -139,12 +170,122 @@ describe("voice input on Maru Server", () => {
   });
 });
 
+interface FakeGpu {
+  readonly url: string;
+  readonly requests: { readonly path: string; readonly type: string; readonly body: string }[];
+  close(): Promise<void>;
+}
+
+async function fakeGpu(): Promise<FakeGpu> {
+  const requests: { path: string; type: string; body: string }[] = [];
+  const server = createHttpServer((request, response) => {
+    const parts: Buffer[] = [];
+    request.on("data", (part: Buffer) => parts.push(part));
+    request.on("end", () => {
+      const body = Buffer.concat(parts).toString("latin1");
+      requests.push({ path: request.url ?? "", type: request.headers["content-type"] ?? "", body });
+      response.setHeader("content-type", "application/json");
+      if (request.url === "/v1/models") response.end(JSON.stringify({ data: [{ id: "Qwen/Qwen3-ASR-1.7B" }] }));
+      else if (request.url === "/v1/audio/transcriptions") response.end(JSON.stringify({ text: " From the GPU server." }));
+      else response.writeHead(404).end("{}");
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${String(port)}/`,
+    requests,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => {
+          resolve();
+        });
+      }),
+  };
+}
+
+describe("replies read aloud on Maru Server", () => {
+  it("reads a reply aloud sentence by sentence through sherpa-onnx", async () => {
+    const { daemon, bin } = await serve();
+    const app = await connectApp(daemon);
+    const opened = await app.call("voice.tts.open", { text: "Hello there.\n\n```sh\nrm -rf /\n```\n안녕하세요." });
+    if (!opened.ok) throw new Error(opened.error.message);
+    const { session } = opened.result as { session: string };
+    const first = await app.call("voice.tts.read", { session });
+    expect(first).toMatchObject({ ok: true, result: { rate: 44_100, done: false } });
+    const second = await app.call("voice.tts.read", { session });
+    expect(second).toMatchObject({ ok: true, result: { rate: 44_100, done: true } });
+    const audio = (frame: typeof first): number => (frame.ok ? Buffer.from((frame.result as { audio: string }).audio, "base64").byteLength : -1);
+    expect([audio(first), audio(second)]).toEqual(["Hello there.".length * 2, "안녕하세요.".length * 2]);
+    const sentences = readFileSync(join(bin, "calls"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => (JSON.parse(line) as string[]).at(-1));
+    expect(sentences).toEqual(["Hello there.", "안녕하세요."]);
+  });
+
+  it("refuses a reply with nothing to read aloud", async () => {
+    const { daemon } = await serve();
+    const app = await connectApp(daemon);
+    expect(await app.call("voice.tts.open", { text: "```\nnpm test\n```" })).toMatchObject({
+      ok: false,
+      error: { code: "invalid_params" },
+    });
+  });
+});
+
+describe("a GPU server for voice input", () => {
+  it("sends audio to the GPU server only after its address is saved, and falls back when it is down", async () => {
+    const gpu = await fakeGpu();
+    try {
+      const { daemon } = await serve();
+      const app = await connectApp(daemon);
+      const transcribe = async (): Promise<unknown> => {
+        const session = await opened(app);
+        await app.call("voice.stt.push", { session, audio: Buffer.alloc(3_200).toString("base64") });
+        return app.call("voice.stt.close", { session });
+      };
+      expect(await transcribe()).toMatchObject({ ok: true, result: { engine: "whisper-cpp" } });
+      expect(gpu.requests).toEqual([]);
+
+      expect(await app.call("voice.gpu.set", { url: gpu.url })).toMatchObject({
+        ok: true,
+        result: {
+          stt: [{ engine: "vllm", backend: "gpu-server", remote: true, ready: true, reason: null }, { engine: "whisper-cpp" }],
+          gpuServer: gpu.url,
+        },
+      });
+      expect(await transcribe()).toMatchObject({ ok: true, result: { text: "From the GPU server.", engine: "vllm" } });
+      const upload = gpu.requests.find((request) => request.path === "/v1/audio/transcriptions");
+      expect(upload?.type).toMatch(/^multipart\/form-data; boundary=/);
+      expect(upload?.body).toContain('name="model"\r\n\r\nQwen/Qwen3-ASR-1.7B');
+      expect(upload?.body).toContain('name="temperature"\r\n\r\n0');
+      expect(upload?.body).toContain('filename="speech.wav"');
+      expect(upload?.body).toContain("RIFF");
+
+      await gpu.close();
+      expect(await transcribe()).toMatchObject({ ok: true, result: { engine: "whisper-cpp" } });
+
+      const seen = gpu.requests.length;
+      expect(await app.call("voice.gpu.set", { url: null })).toMatchObject({
+        ok: true,
+        result: { stt: [{ engine: "vllm", ready: false, reason: "not_chosen" }, { engine: "whisper-cpp" }], gpuServer: null },
+      });
+      expect(await transcribe()).toMatchObject({ ok: true, result: { engine: "whisper-cpp" } });
+      expect(gpu.requests).toHaveLength(seen);
+    } finally {
+      await gpu.close();
+    }
+  });
+});
+
 describe("voice callers", () => {
   function services(engine: SttEngine): Services {
     const db = openDatabase(tempDatabaseFile());
     databases.push(db);
     migrate(db);
-    return { db, move: { assertAllows: () => undefined }, voice: createVoice({ engines: [engine] }) } as unknown as Services;
+    return { db, move: { assertAllows: () => undefined }, voice: createVoice({ stt: [engine] }) } as unknown as Services;
   }
 
   it("refuses a bot and the local CLI", async () => {
@@ -169,6 +310,10 @@ describe("voice callers", () => {
       "voice.stt.push": { session: "stt-1", audio: "AAA=" },
       "voice.stt.close": { session: "stt-1" },
       "voice.stt.cancel": { session: "stt-1" },
+      "voice.tts.open": { text: "Hello." },
+      "voice.tts.read": { session: "tts-1" },
+      "voice.tts.cancel": { session: "tts-1" },
+      "voice.gpu.set": { url: "http://gpu-box:8000" },
     } as const;
     for (const caller of [bot, { kind: "local" } as const]) {
       for (const method of VOICE_METHODS) {

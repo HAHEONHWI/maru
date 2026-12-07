@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { FeatureMissingError, supports } from "./features.js";
 import { METHODS } from "./methods.js";
-import { VOICE_PUSH_MAX_BYTES } from "./model.js";
+import { VOICE_PUSH_MAX_BYTES, VOICE_TTS_READ_MAX_BYTES, VOICE_TTS_TEXT_MAX } from "./model.js";
 import { parse } from "./schema.js";
 
-const VOICE_METHODS = ["voice.status", "voice.stt.open", "voice.stt.push", "voice.stt.close", "voice.stt.cancel"] as const;
+const VOICE_METHODS = [
+  "voice.status",
+  "voice.stt.open",
+  "voice.stt.push",
+  "voice.stt.close",
+  "voice.stt.cancel",
+  "voice.tts.open",
+  "voice.tts.read",
+  "voice.tts.cancel",
+  "voice.gpu.set",
+] as const;
 
 function base64Of(bytes: number): string {
   return Buffer.alloc(bytes, 7).toString("base64");
@@ -56,6 +66,43 @@ describe("voice methods", () => {
       expect(new FeatureMissingError({ side: "server", feature: method }).message).toBe(
         "This needs a newer Maru Server. Update Maru Server.",
       );
+    }
+  });
+
+  it("reads a slice-1 status with no text-to-speech list and a newer one with both", () => {
+    const status = METHODS["voice.status"].result;
+    const whisper = { engine: "whisper-cpp", backend: "local", remote: false, ready: true, reason: null };
+    expect(parse(status, { stt: [whisper] }).ok).toBe(true);
+    const supertonic = { ...whisper, engine: "supertonic" };
+    expect(parse(status, { stt: [whisper], tts: [supertonic], gpuServer: "http://gpu-box:8000" }).ok).toBe(true);
+    expect(parse(status, { stt: [whisper], tts: [], gpuServer: null }).ok).toBe(true);
+  });
+
+  it("opens text-to-speech with 1 to 20,000 characters", () => {
+    const open = METHODS["voice.tts.open"].params;
+    expect(parse(open, { text: "안녕하세요." }).ok).toBe(true);
+    expect(parse(open, { text: "a".repeat(VOICE_TTS_TEXT_MAX) }).ok).toBe(true);
+    expect(parse(open, { text: "" }).ok).toBe(false);
+    expect(parse(open, { text: "a".repeat(VOICE_TTS_TEXT_MAX + 1) }).ok).toBe(false);
+  });
+
+  it("returns pieces of at most 262,144 bytes with their rate", () => {
+    const read = METHODS["voice.tts.read"].result;
+    expect(parse(read, { audio: base64Of(VOICE_TTS_READ_MAX_BYTES), rate: 44_100, done: false }).ok).toBe(true);
+    expect(parse(read, { audio: "", rate: 44_100, done: true }).ok).toBe(true);
+    expect(parse(read, { audio: base64Of(VOICE_TTS_READ_MAX_BYTES + 1), rate: 44_100, done: false }).ok).toBe(false);
+    for (const rate of [0, 7_999, 192_001, 44_100.5]) {
+      expect(parse(read, { audio: "", rate, done: true }).ok, String(rate)).toBe(false);
+    }
+  });
+
+  it("sets an http or https GPU server address, or clears it", () => {
+    const set = METHODS["voice.gpu.set"].params;
+    expect(parse(set, { url: "http://gpu-box:8000" }).ok).toBe(true);
+    expect(parse(set, { url: "https://gpu.example.com" }).ok).toBe(true);
+    expect(parse(set, { url: null }).ok).toBe(true);
+    for (const url of ["gpu-box:8000", "ftp://gpu-box", "", "file:///etc/passwd"]) {
+      expect(parse(set, { url }).ok, url).toBe(false);
     }
   });
 });

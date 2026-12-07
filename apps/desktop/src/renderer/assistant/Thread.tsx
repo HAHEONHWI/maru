@@ -79,6 +79,8 @@ import { reuseItems, reuseList } from './stableItems'
 import { currentLiveStep, visibleSteps } from './work'
 import { WorkBody, WorkTrace } from './WorkTrace'
 import { t, useT } from '../i18n'
+import { useServerFeature } from '../update/useServerFeature'
+import { sharedReadAloud } from '../voice/sharedReadAloud'
 import { usageLimitText } from './usageLimit'
 import { runErrorTitle } from './runError'
 
@@ -914,6 +916,9 @@ export function Thread({
   )
   const artifactVersions = useMemo(() => artifactVersionsOf(bubbleMessages), [bubbleMessages])
 
+  const speech = useServerFeature('voice.tts.open')
+  const readAloud = speech.kind === 'ready' ? sharedReadAloud() : null
+
   const services = useMemo<ThreadServices>(() => {
     const known = new Set(ids)
     return {
@@ -923,6 +928,8 @@ export function Thread({
       mentionTeams,
       openMention: onOpenMention,
       artifactVersions,
+      visible,
+      readAloud,
       has: (id) => known.has(id),
       announce: setAnnouncement,
       jumpTo(id) {
@@ -950,6 +957,8 @@ export function Thread({
     mentionTeams,
     onOpenMention,
     artifactVersions,
+    visible,
+    readAloud,
     ids,
     mountAll,
     applyStick,
