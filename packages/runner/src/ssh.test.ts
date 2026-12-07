@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { shellJoin } from './shell.js'
 import {
@@ -30,12 +30,26 @@ describe('sshOptions', () => {
     const options = sshOptions({ host: 'test-box', socketDir: '/tmp/maru/ssh' }).join(' ')
     expect(options).toContain('-o BatchMode=yes')
     expect(options).toContain('-o ControlMaster=auto')
-    expect(options).toMatch(/-o ControlPath=\/tmp\/maru\/ssh\/[0-9a-f]{12} /)
+    expect(options).toMatch(/-S \/tmp\/maru\/ssh\/[0-9a-f]{12} /)
     expect(options).toContain('-o ControlPersist=')
     expect(options).toContain('-o StrictHostKeyChecking=yes')
     expect(options).toContain('-o UpdateHostKeys=no')
     expect(options).not.toContain('accept-new')
   })
+
+  it.each(['/tmp/Application Support/Maru/ssh', '/tmp/Maru #"\\%h/ssh'])(
+    'passes the literal socket path under %s to OpenSSH',
+    (socketDir) => {
+      const host = 'test-box'
+      const options = sshOptions({ host, socketDir })
+      const config = execFileSync('ssh', ['-G', '-F', '/dev/null', ...options, host], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      const controlPath = config.split('\n').find((line) => line.startsWith('controlpath '))
+      expect(controlPath).toBe(`controlpath ${socketDir}/59869962a8a6`)
+    },
+  )
 
   it('leaves host key checking to the ssh config when asked', () => {
     const options = sshOptions({
@@ -48,11 +62,15 @@ describe('sshOptions', () => {
     expect(options).not.toContain('UpdateHostKeys')
   })
 
-  it('skips multiplexing when the socket path would be too long for a unix socket', () => {
-    const options = sshOptions({ host: 'test-box', socketDir: `/${'x'.repeat(90)}` }).join(' ')
-    expect(options).toContain('-o ControlMaster=no')
-    expect(options).toContain('-o BatchMode=yes')
-  })
+  it.each([`/${'x'.repeat(90)}`, `/${'한'.repeat(25)}`, '/tmp/${MARU_TEST}/ssh'])(
+    'skips multiplexing when the socket path cannot be used: %s',
+    (socketDir) => {
+      const options = sshOptions({ host: 'test-box', socketDir }).join(' ')
+      expect(options).toContain('-o ControlMaster=no')
+      expect(options).toContain('-S none')
+      expect(options).toContain('-o BatchMode=yes')
+    },
+  )
 })
 
 describe('sshPtyCommand', () => {
