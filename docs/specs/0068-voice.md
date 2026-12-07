@@ -1,6 +1,6 @@
 # 0068. Voice: talk to a bot and hear its reply
 
-- Status: accepted (slices 1 and 2 implemented)
+- Status: accepted (slices 1–6 implemented)
 - Milestone: after M2
 - Issue: #1512
 - Related: [ADR 0034](../adr/0034-voice-engines-on-maru-server.md), spec [0009](0009-composer-controls.md) (composer controls), spec [0048](0048-joint-update.md) (feature lists), [Set up voice](../voice.md)
@@ -11,7 +11,7 @@ A person cannot talk to a bot or hear its reply. The composer's microphone butto
 
 Maru gets speech-to-text and text-to-speech behind one interface, `VoiceProvider`. The interface works with a model on the machine that runs Maru Server, with a GPU server the person runs, and with a paid API the person brings a key for. No part of Maru depends on one engine.
 
-This spec covers the whole feature. Slices 1 and 2 in [Delivery](#delivery) are implemented.
+This spec covers the whole feature. Slices 1 through 6 in [Delivery](#delivery) are implemented; slice 7 (in-app model download UI) remains planned.
 
 ## User stories
 
@@ -21,8 +21,8 @@ This spec covers the whole feature. Slices 1 and 2 in [Delivery](#delivery) are 
 - I press Esc while recording. The recording is thrown away and nothing is transcribed.
 - I press the speaker button on a bot reply and hear it. I press it again and it stops.
 - I type my GPU server's address in Settings > Voice. Voice input now goes to the GPU server. When the GPU server is off, voice input still works through the model on my Maru Server machine, and the chat shows no error.
-- Later: I turn on "read replies aloud" and every new reply is spoken.
-- Later: I paste a Soniox key in Settings and choose to allow it. Only then does audio leave my machines.
+- I turn on "Read replies aloud" in Settings > Voice and every new bot reply is spoken as it finishes.
+- I paste a Soniox key in Settings > Voice and explicitly turn on "Allow Soniox API". Only then does audio or text leave my machines.
 
 ## Scope / non-goals
 
@@ -72,9 +72,9 @@ Speech-to-text and text-to-speech engines sit in two ordered lists, the registri
 
 | Backend | Speech-to-text | Text-to-speech | Notes |
 | --- | --- | --- | --- |
-| `gpu-server` | Any speech model served by vLLM (slice 2), Qwen3-ASR first | Qwen3-TTS | A server the person runs and names by address |
-| `local` | whisper.cpp (slice 1), Qwen3-ASR through mlx-audio on a Mac | Supertonic 3 through sherpa-onnx (slice 2) | Runs on the Maru Server machine, offline. The issue calls this backend `mac-local`. It has the name `local` here because whisper.cpp also runs on Linux. |
-| `api` | Soniox | Soniox | The person's own key. One key covers both. |
+| `gpu-server` | Any speech model served by vLLM (slice 2), Qwen3-ASR first | Qwen3-TTS over `/v1/audio/speech` (slice 6) | A server the person runs and names by address |
+| `local` | Qwen3-ASR through mlx-audio on macOS (slice 3), whisper.cpp (slice 1) | Supertonic 3 through sherpa-onnx (slice 2) | Runs on the Maru Server machine, offline. The issue calls this backend `mac-local`. It has the name `local` here because whisper.cpp also runs on Linux. |
+| `api` | Soniox real-time WebSocket STT (slice 5) | Soniox REST TTS (slice 5) | The person's own key. One key covers both. |
 
 ### Picking and falling back
 
@@ -108,7 +108,7 @@ Every method is a new feature under spec 0048. Only a paired device can call the
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `voice.status` | none | `{ stt: VoiceEngineState[], tts: VoiceEngineState[], gpuServer: string \| null }`, engines in pick order |
+| `voice.status` | none | `{ stt: VoiceEngineState[], tts: VoiceEngineState[], gpuServer: string \| null, api?: VoiceApiState }`, engines in pick order |
 | `voice.stt.open` | `{ language: string \| null }` | `{ session }` |
 | `voice.stt.push` | `{ session, audio }` | `{}` |
 | `voice.stt.close` | `{ session }` | `{ text, engine }` |
@@ -117,20 +117,23 @@ Every method is a new feature under spec 0048. Only a paired device can call the
 | `voice.tts.read` | `{ session }` | `{ audio, rate, done }` |
 | `voice.tts.cancel` | `{ session }` | `{}` |
 | `voice.gpu.set` | `{ url: string \| null }` | the `voice.status` result |
+| `voice.api.set` | `{ apiKey?: string \| null, enabled?: boolean }` | the `voice.status` result |
 
-`VoiceEngineState` is `{ engine, backend, remote, ready, reason }`. Slice 1 named it `SttEngineState`. `engine`, `backend`, and `reason` are plain strings on the wire, so an app built before a new engine still reads the answer. `reason` is `null` when `ready` is true.
+`VoiceEngineState` is `{ engine, backend, remote, ready, reason }`. Slice 1 named it `SttEngineState`. `engine`, `backend`, and `reason` are plain strings on the wire, so an app built before a new engine still reads the answer. `reason` is `null` when `ready` is true. `VoiceApiState` is `{ configured, enabled, last4? }`.
 
 `audio` is base64 of PCM in the format above, at most 131,072 bytes after decoding (about 4 seconds). `language` is a two-letter code or `null` to let the engine detect it.
 
 `voice.stt.open` fails with `unavailable` when no engine is allowed and ready. `voice.stt.close` returns the trimmed transcript. The transcript is an empty string when the engine heard no speech.
 
-`tts` and `gpuServer` are optional in the schema, so a new app reads the answer of a slice-1 server. A slice-1 app ignores the fields it does not know.
+`tts`, `gpuServer`, and `api` are optional in the schema, so a new app reads the answer of a slice-1 or slice-2 server. An older app ignores the fields it does not know.
 
 `voice.tts.open` takes at most 20,000 characters. It fails with `unavailable` when no text-to-speech engine is allowed and ready, and with `invalid_params` when nothing in the text can be spoken. `voice.tts.read` returns base64 PCM of at most 262,144 bytes after decoding (about 3 seconds at 44.1 kHz), its rate in samples per second, and `done: true` with the last piece. A read while the server makes a sentence waits for it. `audio` can be empty only in the last piece.
 
 `voice.gpu.set` takes an `http` or `https` address, such as `http://gpu-box:8000`, or `null` to clear it. The server keeps the address in its settings and never sends audio to it before it is set.
 
-A later slice adds an event that carries partial text from a streaming engine. Text-to-speech uses a pull instead of events: the app plays one piece while it reads the next, which needs no new event kind and keeps memory bounded on both sides.
+`voice.api.set` saves or removes the Soniox API key in the sealed secret store (`voice:soniox`) and updates the explicit opt-in flag `enabled`. Saving a key alone keeps `enabled: false` until the person explicitly turns it on. Enabling without a saved key fails with `invalid_params`. Clearing the key (`apiKey: null`) deletes the secret and sets `enabled: false`.
+
+Slice 6 adds the `voice.stt.partial` event (`{ session, text, engine }`), delivered only to the connection that owns the session and only when that client reported `voice.stt.partial` in `features.report` (spec 0048). Partial events are never written to the SQLite event log. Text-to-speech uses a pull instead of events: the app plays one piece while it reads the next, which needs no new event kind and keeps memory bounded on both sides.
 
 ### whisper.cpp engine (slice 1)
 
@@ -161,6 +164,34 @@ The engine `supertonic` is in the `local` backend. It runs `sherpa-onnx-offline-
 - The language is picked for each sentence: `ko` when it has Hangul, `ja` when it has kana, and `en` otherwise.
 - The program can only write its audio to a named file. It also prints progress to standard output, which corrupts a WAV written to `/dev/stdout`. The engine gives it a file in a new private temporary folder, reads the file, and deletes the folder before it yields the audio. The text comes from a reply that the server already keeps, so this file is no copy of the person's voice.
 - A run is stopped after 60 seconds and then counts as a failure.
+
+### mlx-audio Qwen3-ASR engine (slice 3)
+
+The engine `mlx-audio` is in the `local` backend on macOS (`platform === "darwin"`), registered ahead of `whisper-cpp`. It runs `mlx_audio.stt.generate` with a Qwen3-ASR model.
+
+- The server finds the program at `MARU_VOICE_MLX_AUDIO_CLI`, or as `mlx_audio.stt.generate` in the folders it searches for engine CLIs. A missing program gives `not_installed`.
+- The model comes from `MARU_VOICE_MLX_AUDIO_MODEL` (either a local directory/file path or a HuggingFace repo ID such as `mlx-community/Qwen3-ASR-1.7B-8bit`), or `<data folder>/voice/qwen3-asr/` containing `config.json`. A missing model gives `no_model`.
+- For each utterance the server runs `mlx_audio.stt.generate` with a fixed argument list (`--model`, `--audio /dev/stdin`, `--language`, `--temperature 0.0`, `--repetition-penalty 1.0`) and pipes the audio as a 16 kHz mono WAV on standard input. No audio file is written to disk.
+- Korean defaults apply when no language is specified (`--language korean`, `--temperature 0.0`, `--repetition-penalty 1.0`). Explicit language codes map cleanly (`ko` → `korean`, `en` → `english`, `ja` → `japanese`, `zh` → `chinese`).
+- A run is stopped after 120 seconds plus twice the audio duration, and then counts as a failure, falling back to `whisper-cpp`.
+
+### Soniox API engines (slice 5)
+
+The `api` backend registers `soniox` for both speech-to-text and text-to-speech, both with `remote: true`. One API key sealed in the secret store (`voice:soniox`) covers both.
+
+- Both engines report `not_chosen` and never open a network connection until the person explicitly enables **Allow Soniox API** in Settings > Voice.
+- Speech-to-text streams raw 16 kHz mono 16-bit PCM over the Soniox real-time WebSocket (`wss://stt-rt.soniox.com/transcribe-websocket`, overridable via `MARU_VOICE_SONIOX_STT_URL`), emitting non-final tokens as partial chunks (`voice.stt.partial`) and joining final tokens as the transcript.
+- Text-to-speech sends each sentence to `POST https://tts-rt.soniox.com/tts` (overridable via `MARU_VOICE_SONIOX_TTS_URL`) requesting 24 kHz `pcm_s16le` (also accepting WAV), with per-sentence script language detection (`ko`, `ja`, `en`).
+- Error messages sanitize the API key before returning or logging.
+
+### Qwen3-TTS GPU server engine (slice 6)
+
+The engine `qwen3-tts` is in the `gpu-server` backend and has `remote: true`. It talks to the same configured GPU server address as `vllm` speech-to-text.
+
+- `check()` asks `GET <address>/v1/models` with a 3-second limit. It picks a TTS model (`MARU_VOICE_QWEN_TTS_MODEL` or a listed model matching `tts`/`speech`/`omni`, or a non-ASR model). A server that only lists an ASR model gives `no_model`; an unreachable server gives `unreachable`.
+- For each sentence it sends `POST <address>/v1/audio/speech` with `model`, `input`, `voice` (`MARU_VOICE_QWEN_TTS_VOICE` or `vivian`), `language` (`Korean`, `Japanese`, or `English`), and `response_format: "wav"` (also accepting raw 24 kHz PCM).
+- When the GPU server fails or goes down mid-reply, the server falls back seamlessly to `local` (`supertonic`) and then `api` (`soniox`) without an error in the chat.
+- `vllm` speech-to-text also prefers ASR models when a GPU server lists both ASR and TTS models, and parses `text/event-stream` (`transcript.text.delta` / `transcript.text.done`) into partial and final chunks when returned by a streaming server.
 
 ### Desktop composer
 
@@ -216,13 +247,15 @@ Notices use the toast the conversation already uses for failed actions:
 
 A server without `voice.tts.open` shows no speaker button. The button appears after the server updates.
 
-A later slice adds the setting "read replies aloud", which plays each new reply as it finishes.
+Slice 4 adds the **Read replies aloud** switch in Settings > Voice (`maru.voice.read-replies-aloud` in local storage). When enabled, every new finished bot reply in the visible conversation is read aloud automatically without replaying existing history or older loaded messages. A new reply stops the previous one cleanly, and turning the switch off or clicking **Stop reading** stops playback at once.
 
-### Settings > Voice (slice 2)
+### Settings > Voice (slices 2, 4, 5)
 
-Settings has a Voice section with two parts.
+Settings has a Voice section with four parts.
 
+- **Playback** (when the server supports `voice.tts.open`): the **Read replies aloud** switch.
 - **GPU server**: an address field with **Save** and **Remove**. Saving calls `voice.gpu.set`. The field refuses an address that is not `http` or `https` inline, since the person can fix it there.
+- **Soniox API** (when the server supports `voice.api.set`): key status (`Key saved · ••••1234` or `No key saved`) with **Remove**, a masked key input with **Save**, and a separate **Allow Soniox API** switch (disabled until a key is saved) so saving a key alone never sends audio off the machine.
 - **Engines**: the speech-to-text and text-to-speech engines of `voice.status` in pick order, each with its backend and either "Ready" or what is missing ("Not installed", "No model", "Not chosen", "Unreachable"). A **Check again** button reloads the list. A link opens the setup guide.
 
 A server without `voice.status` shows the update notice of spec 0048 in place of the section.
@@ -239,15 +272,15 @@ A server without `voice.status` shows the update notice of spec 0048 in place of
 | --- | --- |
 | 1 (first implementation) | `VoiceProvider` speech-to-text shapes, the registry, sessions, the `voice.*` methods above, the `whisper-cpp` engine, voice input in the desktop composer |
 | 2 | `TtsEngine`, text-to-speech sessions, `voice.tts.*`, the `supertonic` engine, the speaker button on replies; the `vllm` speech-to-text engine in `gpu-server`, `voice.gpu.set`, Settings > Voice |
-| 3 | Qwen3-ASR through mlx-audio as the default `local` engine on a Mac, after the model comparison below |
-| 4 | "Read replies aloud" |
-| 5 | `api` backend (Soniox) with a key and an explicit choice in Settings |
-| 6 | Qwen3-TTS on the GPU server, partial-text events from a streaming engine |
-| 7 | Setup from Settings > Voice, with a model download the person starts |
+| 3 (implemented) | Qwen3-ASR through mlx-audio as the default `local` engine on a Mac |
+| 4 (implemented) | "Read replies aloud" toggle in Settings > Voice |
+| 5 (implemented) | `api` backend (Soniox STT + TTS) with a sealed key and an explicit choice in Settings |
+| 6 (implemented) | Qwen3-TTS on the GPU server, partial-text events (`voice.stt.partial`) from streaming engines |
+| 7 (planned) | Setup from Settings > Voice, with a model download the person starts |
 
 ## Security & approvals
 
-- Audio stays on the Maru Server machine unless the person chose a remote engine. A remote engine that is not chosen never receives audio or text, and the registry enforces that in one place. A GPU server address is saved only by a paired device through `voice.gpu.set`; a bot cannot set it.
+- Audio stays on the Maru Server machine unless the person chose a remote engine. A remote engine that is not chosen never receives audio or text, and the registry enforces that in one place. A GPU server address (`voice.gpu.set`) and Soniox API key/choice (`voice.api.set`) are saved only by a paired device; a bot cannot set them. The Soniox key lives only in the sealed secret store (`voice:soniox`) and is sanitized from any error message.
 - The server holds audio in memory for one utterance and drops it when the session ends. Nothing writes audio to disk. Logs carry the engine name, the duration, and the outcome, never audio or transcript text.
 - The transcript goes into the draft. The person sends it, so voice input needs no approval of its own.
 - `voice.*` methods refuse bot callers. A bot cannot open the microphone, and the microphone is only read while the button shows the recording state.
