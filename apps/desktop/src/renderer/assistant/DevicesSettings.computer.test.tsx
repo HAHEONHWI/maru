@@ -146,6 +146,28 @@ describe('computer use on a device row', () => {
     await waitFor(() => expect(computer.mock.calls.length).toBe(calls + 1))
   })
 
+  it('re-checks permissions automatically when the window regains focus and stops once allowed', async () => {
+    connectedTo(['device.list', 'computer.status', 'computer.grant'])
+    const granted: DeviceComputer = { ...NEEDS_GRANT, screenRecording: 'granted' }
+    const { api, computer } = devicesApi({ mac: [NEEDS_GRANT, granted] })
+    const view = open(api)
+    await view.findByText(
+      'Computer use: cua-driver 0.62.1. Accessibility allowed. Screen Recording not allowed.',
+    )
+    const mac = rowNamed(view, 'Test Mac')
+
+    fireEvent(window, new Event('focus'))
+    await within(mac).findByText(
+      'Computer use: cua-driver 0.62.1. Accessibility allowed. Screen Recording allowed.',
+    )
+    expect(within(mac).queryByRole('button', { name: /Grant/ })).toBeNull()
+
+    const calls = computer.mock.calls.length
+    fireEvent(window, new Event('focus'))
+    await new Promise((done) => setTimeout(done, 20))
+    expect(computer.mock.calls.length).toBe(calls)
+  })
+
   it('shows that cua-driver is installing in the background, and why it failed, on a Mac that has none yet', async () => {
     connectedTo(['device.list', 'computer.status', 'computer.grant'])
     const installing: DeviceComputer = {

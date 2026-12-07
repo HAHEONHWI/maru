@@ -5,7 +5,7 @@ import type { DesktopContext } from "./session.js";
 import { ASIDE_TARGET, asideResult, asideSession, chooseAsideTool } from "./mac-aside.js";
 import { CUA_SESSION, type CuaCall, planMacTool } from "./mac-plan.js";
 import { CUA_DRIVER_INSTALL, cuaInstallText, pinnedRelease } from "./mac-pin.js";
-import { PERMISSION_FIX, parseGuide, parsePermissions, permissionText } from "./mac-permissions.js";
+import { parseGuide, parsePermissions, parsePermissionTarget, permissionFixText, permissionText } from "./mac-permissions.js";
 import { parseCuaReply, type MacReply } from "./mac-reply.js";
 import { afterApps, afterWindows } from "./mac-resolve.js";
 import { backendChoice, readBackend, writeBackend } from "./mac-setting.js";
@@ -117,6 +117,7 @@ async function status(ctx: DesktopContext): Promise<{ readonly ok: boolean; read
   const pin = pinnedRelease(version.code === 0 ? version.stdout : "");
   const raw = await capture(ctx, "cua-driver", ["permissions", "status", "--json"]);
   const permissions = parsePermissions(raw.stdout);
+  const target = parsePermissionTarget(raw.stdout);
   const asideProbe = await capture(ctx, "aside", ["--version"]);
   const asideVersion = asideProbe.code === 0 ? versionLine(asideProbe.stdout) : null;
   const backend = await readBackend(ctx.dataDir);
@@ -126,7 +127,7 @@ async function status(ctx: DesktopContext): Promise<{ readonly ok: boolean; read
       installed: pin.release !== null,
       version: pin.release,
       pinned: pin.pinned,
-      reason: cuaReason(pin.pinned, permissions.accessibility === "denied" || permissions.screenRecording === "denied"),
+      reason: cuaReason(pin.pinned, permissions.accessibility === "denied" || permissions.screenRecording === "denied", target),
     },
     permissions,
     aside: {
@@ -136,7 +137,7 @@ async function status(ctx: DesktopContext): Promise<{ readonly ok: boolean; read
     },
     install: CUA_DRIVER_INSTALL,
   };
-  return { ok: true, text: `${JSON.stringify(body)}\n${permissionText(permissions)}` };
+  return { ok: true, text: `${JSON.stringify(body)}\n${permissionText(permissions, target)}` };
 }
 
 async function saveBackend(
@@ -186,9 +187,9 @@ function mcpClient(ctx: DesktopContext): McpClient {
   return sharedClient;
 }
 
-function cuaReason(pinned: boolean, denied: boolean): string | null {
+function cuaReason(pinned: boolean, denied: boolean, target?: string | null): string | null {
   if (!pinned) return cuaInstallText();
-  if (denied) return PERMISSION_FIX;
+  if (denied) return permissionFixText(target);
   return null;
 }
 

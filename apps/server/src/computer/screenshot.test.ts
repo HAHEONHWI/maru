@@ -25,7 +25,17 @@ function embeddedCall(png: string, seen: string[][]): CommandRunner {
   return (command, args) => {
     seen.push([command, ...args]);
     if (args.includes("--version")) return Promise.resolve({ code: 0, stdout: "cua-driver 0.62.1\n", stderr: "" });
-    if (args.includes("permissions")) return Promise.resolve({ code: 0, stdout: JSON.stringify({ permissions: { accessibility: true, screen_recording: true } }), stderr: "" });
+    if (args.includes("check_permissions")) {
+      return Promise.resolve({
+        code: 0,
+        stdout: JSON.stringify({
+          accessibility: true,
+          screen_recording: true,
+          source: { attribution: "host", host_bundle_id: "com.chaeyn.maru.server", responsible_bundle_id: "com.chaeyn.maru.server" },
+        }),
+        stderr: "",
+      });
+    }
     if (command === "/usr/bin/env" && args.includes("call")) return Promise.resolve({ code: 0, stdout: reply, stderr: "" });
     return Promise.resolve({ code: 0, stdout: "", stderr: "" });
   };
@@ -40,9 +50,12 @@ describe("mac_screenshot on the bundled embedded route (cua-driver 0.62.1)", () 
     const reply = await mac.call("mac_screenshot", { pid: 42, window_id: 7 }, (chunk) => chunks.push(chunk));
     expect(reply).toEqual({ ok: true, text: "window screenshot", image: "image/png" });
     expect(chunks.join("")).toBe(png);
-    const call = seen.find((entry) => entry.includes("call"));
+    const call = seen.find((entry) => entry.includes("get_window_state"));
     expect(call?.slice(0, 5)).toEqual(["/usr/bin/env", "CUA_DRIVER_EMBEDDED=1", "CUA_DRIVER_HOST_BUNDLE_ID=com.chaeyn.maru.server", BUNDLED, "call"]);
     expect(call?.slice(5)).toEqual(["--socket", "/home/test-box/.maru/cua-driver.sock", "get_window_state"]);
+    const check = seen.find((entry) => entry.includes("check_permissions"));
+    expect(check?.slice(0, 5)).toEqual(["/usr/bin/env", "CUA_DRIVER_EMBEDDED=1", "CUA_DRIVER_HOST_BUNDLE_ID=com.chaeyn.maru.server", BUNDLED, "call"]);
+    expect(check?.slice(5)).toEqual(["--socket", "/home/test-box/.maru/cua-driver.sock", "check_permissions"]);
   });
 
   it("the process runner keeps an 8 MB stdout whole", async () => {
@@ -67,7 +80,7 @@ describe("mac_screenshot on the bundled embedded route (cua-driver 0.62.1)", () 
     );
     const run: CommandRunner = (_command, args) => {
       if (args.includes("--version")) return Promise.resolve({ code: 0, stdout: "cua-driver 0.62.1\n", stderr: "" });
-      if (args.includes("permissions")) return Promise.resolve({ code: 0, stdout: JSON.stringify({ permissions: { accessibility: true, screen_recording: true } }), stderr: "" });
+      if (args.includes("check_permissions")) return Promise.resolve({ code: 0, stdout: JSON.stringify({ accessibility: true, screen_recording: true }), stderr: "" });
       return Promise.resolve({ code: 0, stdout, stderr: "" });
     };
     const mac = createMacComputer({ platform: "darwin", run: cuaRunner(run, BUNDLED_ROUTE) });

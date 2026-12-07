@@ -23,19 +23,26 @@ afterEach(() => {
   root = null;
 });
 
-function recorder(code = 0): { readonly calls: string[][]; readonly run: CommandRunner } {
+function recorder(code = 0, stdout = "out"): { readonly calls: string[][]; readonly stdins: (string | undefined)[]; readonly run: CommandRunner } {
   const calls: string[][] = [];
+  const stdins: (string | undefined)[] = [];
   return {
     calls,
-    run: (command, args) => {
+    stdins,
+    run: (command, args, stdin) => {
       calls.push([command, ...args]);
-      return Promise.resolve({ code, stdout: "out", stderr: "" });
+      stdins.push(stdin);
+      return Promise.resolve({ code, stdout, stderr: "" });
     },
   };
 }
 
-function route(kind: "bundled" | "installed", socket: (path: string) => Promise<string> = () => Promise.resolve("/s/cua.sock")): CuaDriverRoute {
-  return { source: () => Promise.resolve(kind === "bundled" ? { kind, path: BUNDLED } : { kind }), socket };
+function route(
+  kind: "bundled" | "installed",
+  socket: (path: string) => Promise<string> = () => Promise.resolve("/s/cua.sock"),
+  extra: Pick<CuaDriverRoute, "running" | "stop"> = {},
+): CuaDriverRoute {
+  return { source: () => Promise.resolve(kind === "bundled" ? { kind, path: BUNDLED } : { kind }), socket, ...extra };
 }
 
 describe("cua-driver bundled with Maru", () => {
@@ -81,26 +88,138 @@ describe("cua-driver bundled with Maru", () => {
     ]);
   });
 
-  it("runs the bundled cua-driver in embedded mode and sends calls to Maru's own daemon", async () => {
-    const { calls, run } = recorder();
-    const bundled = cuaRunner(run, route("bundled"));
+  it("runs the bundled cua-driver in embedded mode and checks permissions through the embedded daemon", async () => {
+    const granted = JSON.stringify({ accessibility: true, screen_recording: true });
+    const { calls, stdins, run } = recorder(0, granted);
+    let stopped = 0;
+    const bundled = cuaRunner(
+      run,
+      route("bundled", undefined, {
+        running: () => false,
+        stop: () => {
+          stopped += 1;
+        },
+      }),
+    );
     await bundled("cua-driver", ["--version"]);
     await bundled("cua-driver", ["permissions", "status", "--json"]);
     await bundled("cua-driver", ["call", "click", "{}"]);
     expect(calls).toEqual([
       [...ENV, BUNDLED, "--version"],
-      [...ENV, BUNDLED, "permissions", "status", "--json"],
+      [...ENV, BUNDLED, "call", "--socket", "/s/cua.sock", "check_permissions"],
       [...ENV, BUNDLED, "call", "--socket", "/s/cua.sock", "click", "{}"],
     ]);
+    expect(stdins[1]).toBe(JSON.stringify({ prompt: false }));
+    expect(stopped).toBe(0);
   });
 
-  it("raises the permission prompts from Maru instead of CuaDriver.app", async () => {
+  it("stops a fresh embedded daemon when a permission is not granted yet so no negative TCC cache stays", async () => {
+    const denied = JSON.stringify({ accessibility: false, screen_recording: false });
+    const { calls, run } = recorder(0, denied);
+    let stopped = 0;
+    const bundled = cuaRunner(
+      run,
+      route("bundled", undefined, {
+        running: () => false,
+        stop: () => {
+          stopped += 1;
+        },
+      }),
+    );
+    const result = await bundled("cua-driver", ["permissions", "status", "--json"]);
+    expect(result).toEqual({ code: 0, stdout: denied, stderr: "" });
+    expect(calls).toEqual([[...ENV, BUNDLED, "call", "--socket", "/s/cua.sock", "check_permissions"]]);
+    expect(stopped).toBe(1);
+  });
+
+  it("restarts a reused embedded daemon when it reports a missing permission so a new grant is detected", async () => {
+    let isRunning = true;
+    let stops = 0;
+    let starts = 0;
+    let generation = 0;
+    const calls: string[][] = [];
+    const run: CommandRunner = (command, args) => {
+      calls.push([command, ...args]);
+      const payload =
+        generation === 0
+          ? { accessibility: true, screen_recording: false }
+          : { accessibility: true, screen_recording: true };
+      return Promise.resolve({ code: 0, stdout: JSON.stringify(payload), stderr: "" });
+    };
+    const bundled = cuaRunner(
+      run,
+      route(
+        "bundled",
+        () => {
+          if (!isRunning) {
+            starts += 1;
+            generation += 1;
+            isRunning = true;
+          }
+          return Promise.resolve("/s/cua.sock");
+        },
+        {
+          running: () => isRunning,
+          stop: () => {
+            stops += 1;
+            isRunning = false;
+          },
+        },
+      ),
+    );
+    const result = await bundled("cua-driver", ["permissions", "status", "--json"]);
+    expect(JSON.parse(result.stdout)).toEqual({ accessibility: true, screen_recording: true });
+    expect(stops).toBe(1);
+    expect(starts).toBe(1);
+    expect(isRunning).toBe(true);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("stops the restarted embedded daemon if a permission is still missing after restart", async () => {
+    let isRunning = true;
+    let stops = 0;
+    const denied = JSON.stringify({ accessibility: false, screen_recording: false });
+    const { calls, run } = recorder(0, denied);
+    const bundled = cuaRunner(
+      run,
+      route(
+        "bundled",
+        () => {
+          isRunning = true;
+          return Promise.resolve("/s/cua.sock");
+        },
+        {
+          running: () => isRunning,
+          stop: () => {
+            stops += 1;
+            isRunning = false;
+          },
+        },
+      ),
+    );
+    const result = await bundled("cua-driver", ["permissions", "status", "--json"]);
+    expect(result.stdout).toBe(denied);
+    expect(calls).toHaveLength(2);
+    expect(stops).toBe(2);
+    expect(isRunning).toBe(false);
+  });
+
+  it("raises the permission prompts from Maru instead of CuaDriver.app and stops any running embedded daemon", async () => {
     const { calls, run } = recorder();
-    const granted = await cuaRunner(run, route("bundled"))("cua-driver", ["permissions", "grant"]);
+    let stopped = 0;
+    const granted = await cuaRunner(
+      run,
+      route("bundled", undefined, {
+        stop: () => {
+          stopped += 1;
+        },
+      }),
+    )("cua-driver", ["permissions", "grant"]);
     expect(granted).toEqual({ code: 0, stdout: JSON.stringify({ guide: "started" }), stderr: "" });
     expect(calls.map((call) => call[0])).toEqual(["/usr/bin/osascript", "/usr/sbin/screencapture"]);
     expect(calls[0]?.join(" ")).toContain("AXIsProcessTrustedWithOptions");
     expect(calls.flat()).not.toContain(BUNDLED);
+    expect(stopped).toBe(1);
   });
 
   it("answers a failed call when the bundled daemon does not start", async () => {
@@ -228,9 +347,33 @@ describe("embedded cua-driver daemon", () => {
   it("stops the running daemon on request", async () => {
     const { driver, socketPath, killed, listening } = setup();
     const socket = embeddedDaemon({ socketPath, spawnDaemon: listening });
+    expect(socket.running()).toBe(false);
     await socket(driver);
-    socket.stop();
+    expect(socket.running()).toBe(true);
+    await socket.stop();
+    expect(socket.running()).toBe(false);
     expect(killed).toEqual([driver]);
+  });
+
+  it("shuts down a pre-existing orphaned listener instead of adopting it", async () => {
+    const { driver, socketPath, spawned, listening } = setup();
+    let shutdownRequests = 0;
+    const orphan = createServer((conn) => {
+      conn.on("data", (chunk) => {
+        if (chunk.toString("utf8").includes('"shutdown"')) {
+          shutdownRequests += 1;
+          conn.end('{"ok":true,"result":{"shutdown":true}}\n');
+          orphan.close();
+        }
+      });
+    });
+    servers.push(orphan);
+    await new Promise<void>((resolve) => orphan.listen(socketPath, resolve));
+    const socket = embeddedDaemon({ socketPath, spawnDaemon: listening });
+    expect(await socket(driver)).toBe(socketPath);
+    expect(shutdownRequests).toBe(1);
+    expect(spawned).toEqual([driver]);
+    expect(socket.running()).toBe(true);
   });
 
   it("gives up and stops a daemon that never accepts connections", async () => {

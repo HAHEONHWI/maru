@@ -147,6 +147,27 @@ describe("Mac computer use: the device side", () => {
     const blocked = createMacComputer({ platform: "darwin", run: fakeCuaDriver(denied, { accessibility: false }) });
     expect(await blocked.call("mac_list_apps", {})).toEqual({ ok: false, text: `Accessibility is not allowed for cua-driver. ${GRANT_STEP}`, image: null });
     expect(denied.some((entry) => entry.args[0] === "call")).toBe(false);
+    const embeddedDenied = createMacComputer({
+      platform: "darwin",
+      run: (command, args) => {
+        if (command === "ioreg") return Promise.resolve({ code: 0, stdout: '"HIDIdleTime" = 600000000000', stderr: "" });
+        if (args[0] === "--version") return Promise.resolve({ code: 0, stdout: "cua-driver 0.62.1\n", stderr: "" });
+        return Promise.resolve({
+          code: 0,
+          stdout: JSON.stringify({
+            accessibility: false,
+            screen_recording: true,
+            source: { attribution: "host", host_bundle_id: "com.chaeyn.maru.server", responsible_bundle_id: "com.chaeyn.maru.server" },
+          }),
+          stderr: "",
+        });
+      },
+    });
+    expect(await embeddedDenied.call("mac_list_apps", {})).toEqual({
+      ok: false,
+      text: "Accessibility is not allowed for Maru Server. Open Maru Settings > Devices and press Grant for this Mac, then allow Maru Server in System Settings > Privacy & Security.",
+      image: null,
+    });
   });
 
   it("stops before acting while the person uses the Mac, and goes on after they say yes", async () => {

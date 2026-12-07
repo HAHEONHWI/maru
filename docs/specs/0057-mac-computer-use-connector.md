@@ -67,7 +67,7 @@ A refused call answers with cua-driver's own reason: `refusal`, `error`, or the 
 `withMacComputer` wraps the MCP client the same way `withIphoneDevice` does. A connection of the `mac` connector names its Mac in the plain field `host`. When that device is the primary, the primary's own `MacComputer` runs the call (only on darwin). Otherwise the primary asks the joined device. `listTools` answers the fixed tool list without asking the Mac, so a connection is usable as soon as it is added, and problems surface on the call:
 
 - cua-driver missing or not 0.62.1: the install sentence from spec 0046.
-- Accessibility or Screen Recording not allowed: "… is not allowed for cua-driver. Open Maru Settings > Devices and press Grant for this Mac, then allow Maru Server (or CuaDriver, for a cua-driver installed on its own) in System Settings > Privacy & Security." With the cua-driver bundled in Maru.app, Grant asks under Maru Server (spec [0058](0058-mac-server-helper-app.md#bundled-cua-driver)).
+- Accessibility or Screen Recording not allowed: "… is not allowed for <process>. Open Maru Settings > Devices and press Grant for this Mac, then allow <process> in System Settings > Privacy & Security." When `check_permissions` reports `source`, `<process>` names the actual responsible process (`Maru Server`, `CuaDriver`, or another host process with a reminder to run `maru service install`); without `source` it names `cua-driver` and `Maru Server (or CuaDriver, for a cua-driver installed on its own)`. With the cua-driver bundled in Maru.app, status reads `check_permissions` from the embedded daemon and restarts it automatically after a grant, and Grant asks under Maru Server (spec [0058](0058-mac-server-helper-app.md#bundled-cua-driver)).
 - The Mac offline: "<name> is offline. Open Maru on <name> or wake it, then try again."
 - A Mac on an older Maru: the feature-missing sentence of spec 0048.
 
@@ -81,7 +81,7 @@ Before each call the Mac reads `HIDIdleTime` from `ioreg -c IOHIDSystem`. When t
 
 ### App
 
-Settings → Devices adds a computer-use line to an online main or joined device whose `computer.status` says cua-driver is installed. The line shows the release and both permissions; **Grant** runs `computer.grant` and then reads the status again. A server that does not list `computer.status` is not asked, and a device on an older Maru shows nothing, because neither can say whether that computer has cua-driver.
+Settings → Devices adds a computer-use line to an online main or joined device whose `computer.status` says cua-driver is installed. The line shows the release and both permissions; **Grant** runs `computer.grant` and then reads the status again, and returning focus to the Maru window while a permission is still missing re-checks automatically. A server that does not list `computer.status` is not asked, and a device on an older Maru shows nothing, because neither can say whether that computer has cua-driver.
 
 ### Skill
 
