@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { VOICE_PUSH_MAX_BYTES, VOICE_SESSION_MAX_BYTES } from '@chaeyn/maru-protocol'
 import type { VoiceApi } from '../../shared/voice'
 import type { VoiceCapture } from './capture'
-import { createVoiceInput } from './voiceInput'
+import { createVoiceInput, type VoiceInputApi } from './voiceInput'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -10,7 +10,7 @@ function setup() {
   const pushed: Uint8Array[] = []
   const waiting: (() => void)[] = []
   let onAudio: (chunk: Uint8Array) => void = () => undefined
-  const api: VoiceApi = {
+  const api: VoiceInputApi = {
     status: async () => ({
       ok: true,
       value: {

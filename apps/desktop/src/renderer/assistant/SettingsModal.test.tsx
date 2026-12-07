@@ -239,6 +239,7 @@ describe('SettingsModal', () => {
       'Notes',
       'Web search',
       'Team routing',
+      'Voice',
     ])
     expect(names('Connections')).toEqual(['Connection'])
     expect(names('Advanced')).toEqual(['Workspaces', 'Setup check', 'Cleanup'])

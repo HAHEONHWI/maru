@@ -4,27 +4,20 @@ import { showToast } from '../assistant/toasts'
 import { IconButton } from '../assistant/ui'
 import { t as translate, useT } from '../i18n'
 import { openLinkInBrowserPane } from '../links/openLink'
+import { engineName, engineProgram } from './engines'
 import { createVoiceInput, type VoiceInputDeps } from './voiceInput'
 import type { VoiceInputState, VoiceNotice } from './voiceMachine'
 
 export const VOICE_GUIDE_URL = 'https://github.com/chaeyn/maru/blob/main/docs/voice.md'
-
-const ENGINES: Readonly<Record<string, { program: string; name: string }>> = {
-  'whisper-cpp': { program: 'whisper-cli', name: 'whisper.cpp' },
-}
 
 function noticeText(notice: VoiceNotice): string {
   switch (notice.kind) {
     case 'outdated':
       return translate('system.updateNeeded.server')
     case 'not-installed':
-      return translate('composer.voice.notInstalled', {
-        program: ENGINES[notice.engine]?.program ?? notice.engine,
-      })
+      return translate('composer.voice.notInstalled', { program: engineProgram(notice.engine) })
     case 'no-model':
-      return translate('composer.voice.noModel', {
-        engine: ENGINES[notice.engine]?.name ?? notice.engine,
-      })
+      return translate('composer.voice.noModel', { engine: engineName(notice.engine) })
     case 'no-engine':
       return translate('composer.voice.noEngine')
     case 'microphone':

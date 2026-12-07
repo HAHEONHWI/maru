@@ -15,6 +15,7 @@ import { runs } from './messages/runs'
 import { settings } from './messages/settings'
 import { sidebar } from './messages/sidebar'
 import { system } from './messages/system'
+import { voice } from './messages/voice'
 import { websearch } from './messages/websearch'
 import { typesafe } from './messages/typesafe'
 import { work } from './messages/work'
@@ -41,6 +42,7 @@ export const CATALOGS = {
   runs,
   websearch,
   typesafe,
+  voice,
 } as const
 
 type Parts = (typeof CATALOGS)[keyof typeof CATALOGS]['en']

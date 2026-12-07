@@ -1,5 +1,7 @@
 import type { IpcMain } from 'electron'
 import {
+  parseGpuAddress,
+  parseSpeechText,
   parseVoiceAudio,
   parseVoiceSession,
   VOICE_CHANNELS,
@@ -53,6 +55,18 @@ export function registerVoiceIpc({
   ipc.handle(VOICE_CHANNELS.microphone, (event) =>
     fromWindow(event.sender) ? service.microphone() : false,
   )
+  ipc.handle(VOICE_CHANNELS.ttsOpen, (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return invalid('sender')
+    const text = parseSpeechText(raw)
+    return text === null ? invalid('text') : service.ttsOpen(text)
+  })
+  ipc.handle(VOICE_CHANNELS.ttsRead, withSession(service.ttsRead))
+  ipc.handle(VOICE_CHANNELS.ttsCancel, withSession(service.ttsCancel))
+  ipc.handle(VOICE_CHANNELS.setGpu, (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return invalid('sender')
+    const address = parseGpuAddress(raw)
+    return address ? service.setGpu(address.url) : invalid('GPU server address')
+  })
   return () => {
     for (const channel of Object.values(VOICE_CHANNELS)) ipc.removeHandler(channel)
   }

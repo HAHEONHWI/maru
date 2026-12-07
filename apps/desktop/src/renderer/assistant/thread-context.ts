@@ -1,6 +1,7 @@
 import { createContext } from 'react'
 import type { Message, RunFailure } from '../../shared/assistant'
 import type { TeamMemberName } from '../../shared/teamRouting'
+import type { ReadAloud } from '../voice/readAloud'
 import type { ArtifactVersions } from './artifactVersions'
 import type { MessageTargets } from './messages'
 import type { SessionReactions } from './reactions'
@@ -33,6 +34,8 @@ export type ThreadServices = {
   mentionTeams: readonly TeamMemberName[]
   openMention?(target: MentionTarget): void
   artifactVersions: ArtifactVersions
+  visible?: boolean
+  readAloud?: ReadAloud | null
   has(messageId: string): boolean
   jumpTo(messageId: string): void
   announce(text: string): void

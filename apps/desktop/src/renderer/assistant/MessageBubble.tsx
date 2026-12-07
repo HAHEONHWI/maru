@@ -29,6 +29,7 @@ import { Hint, IconButton } from './ui'
 import { t, useT } from '../i18n'
 import { TeamRerouteMenuItem } from './TeamRerouteMenu'
 import { useTeamReroute } from './useTeamReroute'
+import { ReadAloudButton } from '../voice/ReadAloudButton'
 import './direct-message-actions.css'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
@@ -291,6 +292,22 @@ export const Bubble = memo(function Bubble({
     copied ? 'check' : 'copy',
     copyMarkdown,
   )
+  const { readAloud } = thread
+  if (
+    readAloud &&
+    role === 'assistant' &&
+    delivered &&
+    !message.error &&
+    !message.progressNote &&
+    message.text.trim() !== ''
+  ) {
+    items.push({
+      key: 'read-aloud',
+      render: (props) => (
+        <ReadAloudButton reader={readAloud} reply={message.id} text={message.text} {...props} />
+      ),
+    })
+  }
   const reactionMenu = (trigger: ReactElement) => (
     <DropdownMenu.Root open={reactOpen} onOpenChange={setReactOpen}>
       {trigger}

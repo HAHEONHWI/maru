@@ -1,5 +1,6 @@
 import { FeatureMissingError } from '@chaeyn/maru-protocol'
 import type { VoiceApi, VoiceResult } from '../../shared/voice'
+import { MaruServerCallError } from './client'
 import type { ServerSettingsSource } from './settings'
 
 export type VoiceSource = Pick<ServerSettingsSource, 'isConnected' | 'call'>
@@ -17,16 +18,25 @@ function failure(error: unknown): VoiceResult<never> {
   }
 }
 
+function speechFailure(error: unknown): VoiceResult<never> {
+  return error instanceof MaruServerCallError && error.code === 'invalid_params'
+    ? { ok: false, code: 'unspeakable', error: error.message }
+    : failure(error)
+}
+
 export function createVoiceService(
   source: VoiceSource,
   askMicrophone: () => Promise<boolean>,
 ): VoiceApi {
-  const run = async <T>(work: () => Promise<T>): Promise<VoiceResult<T>> => {
+  const run = async <T>(
+    work: () => Promise<T>,
+    fail: (error: unknown) => VoiceResult<never> = failure,
+  ): Promise<VoiceResult<T>> => {
     if (!source.isConnected()) return OFFLINE
     try {
       return { ok: true, value: await work() }
     } catch (error) {
-      return failure(error)
+      return fail(error)
     }
   }
   return {
@@ -45,5 +55,21 @@ export function createVoiceService(
         return null
       }),
     microphone: askMicrophone,
+    ttsOpen: (text) => run(() => source.call('voice.tts.open', { text }), speechFailure),
+    ttsRead: (session) =>
+      run(async () => {
+        const piece = await source.call('voice.tts.read', { session })
+        return {
+          audio: new Uint8Array(Buffer.from(piece.audio, 'base64')),
+          rate: piece.rate,
+          done: piece.done,
+        }
+      }),
+    ttsCancel: (session) =>
+      run(async () => {
+        await source.call('voice.tts.cancel', { session })
+        return null
+      }),
+    setGpu: (url) => run(() => source.call('voice.gpu.set', { url })),
   }
 }

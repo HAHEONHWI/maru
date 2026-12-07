@@ -9,6 +9,11 @@ export type VoiceNotice =
   | { readonly kind: 'silence' }
   | { readonly kind: 'failed'; readonly error: string }
 
+export type UnreadyNotice = Extract<
+  VoiceNotice,
+  { kind: 'not-installed' | 'no-model' | 'no-engine' }
+>
+
 export type VoiceInputState =
   | { readonly phase: 'idle'; readonly run: number }
   | { readonly phase: 'starting'; readonly run: number; readonly held: number | null }

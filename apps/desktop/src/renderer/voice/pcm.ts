@@ -32,3 +32,12 @@ export function createPcmChunker(size = PCM_CHUNK_SAMPLES): PcmChunker {
     flush: () => (filled === 0 ? null : take(filled)),
   }
 }
+
+export function pcmToSamples(bytes: Uint8Array): Float32Array<ArrayBuffer> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const samples = new Float32Array(Math.floor(bytes.byteLength / 2))
+  for (let index = 0; index < samples.length; index += 1) {
+    samples[index] = view.getInt16(index * 2, true) / 0x8000
+  }
+  return samples
+}

@@ -47,6 +47,7 @@ const SETTINGS_TABS = [
   "Notes",
   "Web search",
   "Team routing",
+  "Voice",
   "Workspaces",
   "Setup check",
   "Cleanup",
@@ -440,6 +441,13 @@ export const STATES = [
     enter: ["composer-voice", "notice"],
     localizedEntry: true,
     reveal: ".toast-host[data-placement='titlebar'] .toast",
+  },
+  {
+    id: "reply-read-aloud",
+    scenario: "default",
+    enter: ["read-aloud", "playing"],
+    localizedEntry: true,
+    reveal: ".message:has(.read-aloud-button[data-phase='playing'])",
   },
   {
     id: "open-file-no-app-toast",
@@ -3356,6 +3364,22 @@ export async function enterState(action, arg, mac) {
         "voice notice",
       );
     }
+    return true;
+  }
+  if (action === "read-aloud") {
+    const speaker = await wait(
+      () =>
+        [...document.querySelectorAll(".message[data-role='assistant'] .read-aloud-button")]
+          .filter((button) => button.offsetParent)
+          .at(-1),
+      "Read aloud",
+    );
+    speaker.click();
+    await wait(
+      () => document.querySelector(`.read-aloud-button[data-phase='${arg}']`),
+      `reply reading aloud (${arg})`,
+    );
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "usage-limit") {

@@ -350,6 +350,10 @@ const voice: VoiceApi = {
   close: (session) => ipcRenderer.invoke(VOICE_CHANNELS.close, session),
   cancel: (session) => ipcRenderer.invoke(VOICE_CHANNELS.cancel, session),
   microphone: () => ipcRenderer.invoke(VOICE_CHANNELS.microphone),
+  ttsOpen: (text) => ipcRenderer.invoke(VOICE_CHANNELS.ttsOpen, text),
+  ttsRead: (session) => ipcRenderer.invoke(VOICE_CHANNELS.ttsRead, session),
+  ttsCancel: (session) => ipcRenderer.invoke(VOICE_CHANNELS.ttsCancel, session),
+  setGpu: (url) => ipcRenderer.invoke(VOICE_CHANNELS.setGpu, url),
 }
 
 const handoff: HandoffApi = {
