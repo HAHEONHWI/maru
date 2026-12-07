@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { setCurrentLanguage } from '../../shared/i18n'
 import type { ModelChainsView } from '../../shared/model-chains'
 import type { ServerSettingsApi } from '../../shared/server-settings'
 import { NO_OVERRIDES, type ControlsView } from '../../shared/session-settings'
@@ -10,7 +11,10 @@ import { AssistantContext, type AssistantEnvironment } from './context'
 import type { AssistantStore } from './store'
 import { UiProvider } from './ui'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setCurrentLanguage('en')
+})
 
 const MODELS: ControlsView = {
   models: [
@@ -54,13 +58,17 @@ const CHAINS: ModelChainsView = {
 function setup({
   taskModels = null,
   serverSettings = null,
+  chains = CHAINS,
+  controls = async () => MODELS,
 }: {
   taskModels?: TaskModelsApi | null
   serverSettings?: ServerSettingsApi | null
+  chains?: ModelChainsView
+  controls?: AssistantStore['controls']
 } = {}) {
   const store = {
-    modelChains: vi.fn(async () => CHAINS),
-    controls: vi.fn(async () => MODELS),
+    modelChains: vi.fn(async () => chains),
+    controls: vi.fn(controls),
     saveModelChain: vi.fn(async () => ({ ok: true as const })),
   }
   const view = render(
@@ -110,6 +118,30 @@ describe('ChatModelSettings', () => {
       fallbacks: [],
       effort: 'high',
     })
+  })
+
+  it('loads account models and their effort choices with no bots', async () => {
+    const { store } = setup({ chains: { ...CHAINS, chains: [] } })
+    await openMenu(/^Account default model:/)
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Sonnet 5.5' }))
+    expect(store.controls).toHaveBeenCalledExactlyOnceWith({ agentId: null, sessionKey: null })
+    await openMenu(/^Account default effort:/)
+    expect(screen.getByRole('menuitemradio', { name: 'High' })).toBeTruthy()
+  })
+
+  it.each([
+    ['en', /^Account default model:/, 'Couldn’t load models.'],
+    ['ko', /^계정 기본 모델:/, '모델을 불러오지 못했어요.'],
+  ] as const)('shows a single load failure in %s', async (language, menu, message) => {
+    setCurrentLanguage(language)
+    setup({
+      chains: { ...CHAINS, chains: [] },
+      controls: async () => {
+        throw new Error(`Error invoking remote method 'assistant:controls': Error: ${message}`)
+      },
+    })
+    await openMenu(menu)
+    expect((await screen.findByRole('status')).textContent).toBe(message)
   })
 
   it('saves the account default on the Default tier and the account effort', async () => {
