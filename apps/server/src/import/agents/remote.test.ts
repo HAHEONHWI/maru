@@ -299,7 +299,7 @@ if [ -n "$SSH_LOG" ]; then
 fi
 while [ $# -gt 0 ]; do
   case "$1" in
-    -o)
+    -o|-S)
       shift
       if [ $# -gt 0 ]; then shift; fi
       ;;

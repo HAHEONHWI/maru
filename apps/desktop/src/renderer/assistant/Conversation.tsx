@@ -18,6 +18,7 @@ import { botAppearanceStore, useResolvedAppearance } from './botAppearance'
 import { Avatar } from './Avatar'
 import { ModelControls } from './ChatControls'
 import type { UploadedFile } from './attachmentModel'
+import { voiceInputDeps } from '../voice/client'
 import { Composer, type ComposerHandle, type ComposerIntent } from './Composer'
 import { ArtifactOriginContext } from './artifactOrigins'
 import { composerFill } from './composerFill'
@@ -259,9 +260,11 @@ function ChatComposer({
 }: ChatComposerProps) {
   const t = useT()
   const controls = useChatControls(agent?.id ?? null, sessionKey, link)
+  const [voice] = useState(voiceInputDeps)
   return (
     <Composer
       {...props}
+      voice={voice}
       disabled={props.disabled || (controls.loaded.status === 'ready' && controls.loaded.saving)}
       placeholder={
         agent

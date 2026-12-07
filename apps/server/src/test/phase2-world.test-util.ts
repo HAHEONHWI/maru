@@ -216,7 +216,7 @@ function sshScript(remoteHome: string, remoteTmux: string): string {
   return `#!/bin/sh
 while [ $# -gt 0 ]; do
   case "$1" in
-    -o) shift 2 ;;
+    -o|-S) shift 2 ;;
     -tt) shift ;;
     *) break ;;
   esac

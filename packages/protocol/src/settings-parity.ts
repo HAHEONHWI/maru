@@ -187,6 +187,11 @@ export const HANDSHAKE_METHODS = [
   "document.open",
   "document.close",
   "import.upload.start",
+  "voice.status",
+  "voice.stt.open",
+  "voice.stt.push",
+  "voice.stt.close",
+  "voice.stt.cancel",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {

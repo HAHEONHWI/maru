@@ -62,6 +62,7 @@ import {
   type Schedule,
   type SecretCard,
   type Settings,
+  type SttEngineState,
   type Turn,
   type WebSearchProvider,
   type WebSearchProviderName,
@@ -373,6 +374,13 @@ export class FakeMaruServer {
   features: readonly string[] | null = null
   readonly withoutMethods = new Set<string>()
   webSearch: WebSearchProvider[] = []
+  voiceEngines: SttEngineState[] = [
+    { engine: 'whisper-cpp', backend: 'local', remote: false, ready: true, reason: null },
+  ]
+  voiceTranscript = 'Hello there'
+  readonly voiceHeard: { session: string; audio: Buffer }[] = []
+  readonly #voiceSessions = new Map<string, Buffer[]>()
+  #voiceOpened = 0
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -2224,6 +2232,33 @@ export class FakeMaruServer {
         ]
         return { ok: true, result: { providers: this.webSearch } }
       }
+      case 'voice.status':
+        return { ok: true, result: { stt: this.voiceEngines } }
+      case 'voice.stt.open': {
+        if (!this.voiceEngines.some((engine) => engine.ready)) {
+          return fail('unavailable', 'no speech-to-text engine is ready')
+        }
+        const session = `stt-${String(++this.#voiceOpened)}`
+        this.#voiceSessions.set(session, [])
+        return { ok: true, result: { session } }
+      }
+      case 'voice.stt.push': {
+        const chunks = this.#voiceSessions.get(request.params.session)
+        if (!chunks) return fail('not_found', 'no such voice session')
+        chunks.push(Buffer.from(request.params.audio, 'base64'))
+        return { ok: true, result: {} }
+      }
+      case 'voice.stt.close': {
+        const { session } = request.params
+        const chunks = this.#voiceSessions.get(session)
+        if (!chunks) return fail('not_found', 'no such voice session')
+        this.#voiceSessions.delete(session)
+        this.voiceHeard.push({ session, audio: Buffer.concat(chunks) })
+        return { ok: true, result: { text: this.voiceTranscript, engine: 'whisper-cpp' } }
+      }
+      case 'voice.stt.cancel':
+        this.#voiceSessions.delete(request.params.session)
+        return { ok: true, result: {} }
       case 'account.add': {
         const params = request.params
         let created: Account

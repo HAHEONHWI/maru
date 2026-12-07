@@ -117,6 +117,8 @@ import { attachWebSocket, type WebSocketHub } from "./websocket.js";
 import { releaseFeedUrl, startReleaseCheck } from "../release/check.js";
 import { systemSelfUpdate } from "../release/update.js";
 import { serverVersion } from "../release/version.js";
+import { sttEngines } from "../voice/registry.js";
+import { createVoice } from "../voice/sessions.js";
 
 export { STOP_DEADLINE_MS } from "./listen.js";
 
@@ -402,6 +404,12 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       port: () => state.port,
       env: process.env,
       platform: options.platform ?? process.platform,
+    }),
+    voice: createVoice({
+      engines: sttEngines(paths.root, runEnv),
+      log: (level, event, fields) => {
+        logger.write(level, event, fields);
+      },
     }),
   };
   holder.services = services;
