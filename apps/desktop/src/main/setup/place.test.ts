@@ -145,6 +145,26 @@ describe('runPlace', () => {
     expect(notes(t.events)[0]).toMatch(/sudo loginctl enable-linger \$USER$/)
   })
 
+  it('sends a Mac without Maru Server to the Maru app instead of installing', async () => {
+    const host = fakeHost({ probe: 'os Darwin\nfree 52428800\n' })
+    const t = deps(host)
+    expect(await runPlace({ kind: 'ssh', host: 'test-box' }, 'check', t.value)).toEqual({
+      kind: 'failed',
+      stage: 'check',
+      reason: 'test-box is a Mac. Install the Maru app there; it runs Maru Server.',
+    })
+    expect(host.run).not.toHaveBeenCalled()
+  })
+
+  it('pairs a Mac that already runs Maru Server as before', async () => {
+    const host = fakeHost({ probe: READY.replace('os Linux', 'os Darwin'), installed: true })
+    const t = deps(host)
+    expect(await runPlace({ kind: 'ssh', host: 'test-box' }, 'check', t.value)).toEqual({
+      kind: 'connected',
+    })
+    expect(host.run).not.toHaveBeenCalled()
+  })
+
   it('stops at Check with the blockers', async () => {
     const t = deps(fakeHost({ probe: 'os Linux\nnpm yes\ntmux tmux 3.4\n' }))
     expect(await runPlace({ kind: 'ssh', host: 'test-box' }, 'check', t.value)).toEqual({

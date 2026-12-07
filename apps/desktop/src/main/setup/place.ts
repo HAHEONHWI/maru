@@ -145,11 +145,23 @@ async function probeHost(host: PlaceHost, run: HostRun): Promise<PlaceProbe | st
   return run.probe
 }
 
-async function checkHost(host: PlaceHost, run: HostRun, deps: PlaceDeps): Promise<StageResult> {
+export function macHostRefusal(host: string): string {
+  return `${host} is a Mac. Install the Maru app there; it runs Maru Server.`
+}
+
+async function checkHost(
+  place: ServerPlace,
+  host: PlaceHost,
+  run: HostRun,
+  deps: PlaceDeps,
+): Promise<StageResult> {
   const line = (text: string) => deps.emit({ kind: 'line', stage: 'check', line: text })
   line(`Checking ${host.label}…`)
   const probe = await probeHost(host, run)
   if (typeof probe === 'string') return { ok: false, reason: probe }
+  if (place.kind === 'ssh' && probe.os === 'Darwin' && !probe.server) {
+    return { ok: false, reason: macHostRefusal(host.label) }
+  }
   const blockers = placeBlockers(probe)
   if (blockers.length > 0) return { ok: false, reason: blockers.join(' ') }
   line(`${probe.os}, Node ${probe.node ?? '?'}, tmux ${probe.tmux ?? '?'}.`)
@@ -230,7 +242,7 @@ async function runStage(
   if (!host) return { ok: false, reason: 'That place is not available.' }
   switch (stage) {
     case 'check':
-      return checkHost(host, run, deps)
+      return checkHost(place, host, run, deps)
     case 'install':
       return installHost(host, run, deps)
     case 'start':
