@@ -106,7 +106,7 @@ Settings, Account, under the model accounts: a Task models group. Each row has a
 
 ## Security and approvals
 
-Tiers store account ids and model ids, never secrets. The model menu lists only accounts the server already returned. Hand-set models must belong to an existing account, and to that account's stored list when the list is non-empty. No new permission is introduced. Effort is sent to the provider only when a tier, bot, or conversation set one.
+Tiers store account ids and model ids, never secrets. The model menu lists only accounts the server already returned. Hand-set models must belong to an existing account. When its model list is non-empty, the primary and fallbacks can use the manifest ID shown by `model.list` or an original ID reported by that account. Task settings retain the selected ID. Runtime requests use an original ID from the same manifest group, preferring the selected ID when the account reported it. An omitted effort is chosen from the same model metadata shown in the picker. No new permission is introduced. Effort is sent to the provider only when a tier, bot, or conversation set one.
 
 ## Test plan
 

@@ -62,7 +62,7 @@ An API key is sealed in `secrets.enc` (AES-256-GCM) under the account id, and th
 5. Claude sign-in runs Claude Code's login flow on the primary device (`account.signIn` / `account.signIn.code`) and records the account's signed-in status and email identity (`accounts.identity`, optional `identity` on the protocol account) from `claude auth status`.
 6. Completing sign-in (or Sign in again) refreshes that account's model list right away. Any model list that failed with `signed out` or `needs sign-in` is due again as soon as the account becomes signed in, without waiting for the 24-hour refresh window or a manual Retry.
 7. The composer model picker reads `model.list`. Healthy accounts make models available; a missing key surfaces as the list's `reason` or `error` (spec 0009).
-8. A fresh or changed model list also fills task models (spec 0043). A tier the person set by hand is left in place.
+8. A fresh or changed model list also fills task models (spec 0043). A tier the person set by hand is left in place while its chosen model remains available. A manifest model shown in `model.list` is backed by one or more IDs reported by that account.
 
 ### UI
 

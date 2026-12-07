@@ -6,6 +6,7 @@ import { migrate, openDatabase } from "../db/database.js";
 import { int } from "../db/rows.js";
 import { removeTempDirs, tempDatabaseFile } from "../db/temp-database.test-util.js";
 import { updateSettings } from "../settings/settings.js";
+import { listModelAccounts } from "./store.js";
 import {
   backgroundTarget,
   readTaskModels,
@@ -192,6 +193,47 @@ describe("task model resolution", () => {
     if (conversation === undefined) throw new Error("no conversation");
     return conversation.id;
   }
+
+  it.each([
+    ["sonnet", "claude-sonnet-5-5"],
+    ["opus", "claude-opus-5-5"],
+    ["haiku", "claude-haiku-5-5"],
+    ["fable", "claude-fable-5-2"],
+    ["claude-sonnet-4-5-20250929", "claude-sonnet-4-5"],
+  ])("saves the listed model for %s and uses its reported id at runtime", (reported, displayed) => {
+    const db = open();
+    const account = "acct-claude";
+    insertAccount(db, account, "claude");
+    insertModel(db, account, reported);
+    insertModel(db, account, "claude-sonnet-5");
+    const { accounts } = listModelAccounts(db, new Date(NOW), account);
+    expect(accounts[0]?.models.find((model) => model.id === displayed)?.efforts).toContain("medium");
+    updateSettings(db, { key: "pick", task: { tier: "default", model: { account, model: displayed } } }, NOW);
+    syncTaskModels(db, NOW);
+    expect(readTaskModels(db).default).toMatchObject({ model: { account, model: displayed }, effort: "medium", source: "manual" });
+    expect(resolveTurn(db, bot(db))).toEqual({ chain: [{ account, model: reported }], effort: "medium" });
+    expect(resolveWorkerModel(db, "default")).toBe(reported);
+    expect(resolveWorkerModel(db, displayed, account)).toBe(reported);
+  });
+
+  it("keeps manifest fallbacks through a refresh and rejects unlisted models", () => {
+    const db = open();
+    const account = "acct-claude";
+    insertAccount(db, account, "claude");
+    insertModel(db, account, "opus");
+    insertModel(db, account, "sonnet");
+    insertModel(db, account, "claude-opus-5-5");
+    const primary = { account, model: "claude-opus-5-5" };
+    const fallback = { account, model: "claude-sonnet-5-5" };
+    updateSettings(db, { key: "pick", task: { tier: "default", model: primary, chain: [fallback] } }, NOW);
+    syncTaskModels(db, NOW);
+    expect(readTaskModels(db).default.chain).toEqual([fallback]);
+    expect(resolveTurn(db, bot(db)).chain).toEqual([primary, { account, model: "sonnet" }]);
+    expect(() => updateSettings(db, {
+      key: "bad", task: { tier: "default", chain: [{ account, model: "claude-haiku-5-5" }] },
+    }, NOW)).toThrow("is not in the model list");
+    expect(readTaskModels(db).default.chain).toEqual([fallback]);
+  });
 
   it("uses Deep for a bot that names it, and a concrete chain wins", () => {
     const db = open();

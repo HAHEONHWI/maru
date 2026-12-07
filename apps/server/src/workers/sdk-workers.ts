@@ -15,6 +15,7 @@ import { CLAUDE_ENGINE } from "../engines/claude.js";
 import { sdkConfigDir, sdkRunEnv, startSdkWorker, SdkUnavailable, type AskTool, type SdkApi } from "../engines/claude-sdk.js";
 import { workerEngineName } from "../engines/followers.js";
 import { lentNamesOf, readLent } from "../envsettings/env-settings.js";
+import { resolveWorkerModel } from "../models/tasks.js";
 import { requireWorkerDevice } from "./joined.js";
 import { MethodError } from "../protocol/errors.js";
 import { isHttpAccount } from "../providers/index.js";
@@ -128,6 +129,7 @@ export async function launchSdkWorker(host: WorkerHost, worker: Worker, place: W
   const sdk = sdkOverride ?? undefined;
   const billed: { cost: number | null } = { cost: earlier === null ? null : Number.POSITIVE_INFINITY };
   try {
+    const model = resolveWorkerModel(host.db, worker.model, known.id);
     const agent = await startSdkWorker({
       folder,
       prompt: earlier === null ? worker.prompt : SDK_RESUME_PROMPT,
@@ -135,7 +137,7 @@ export async function launchSdkWorker(host: WorkerHost, worker: Worker, place: W
       env,
       sessionId,
       ...(earlier === null ? {} : { resume: earlier }),
-      ...(worker.model === undefined ? {} : { model: worker.model }),
+      ...(model == null ? {} : { model }),
       ask: approvalAsker(host, worker),
       onUsage: (usage, model) => {
         const cost = costDelta(billed.cost, usage.costUsd);
