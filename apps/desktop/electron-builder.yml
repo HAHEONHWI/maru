@@ -70,3 +70,4 @@ mac:
     NSRemindersFullAccessUsageDescription: Maru reads your iCloud reminders, adds new ones, and marks them done when a bot asks.
     NSContactsUsageDescription: Maru searches and reads your iCloud contacts when a bot asks. It does not change them.
     NSAppleEventsUsageDescription: Maru reads mail in the iCloud account of Mail when a bot asks. It does not send, move, or mark mail.
+    NSMicrophoneUsageDescription: Maru listens while you record voice input in the composer and sends the recording to your Maru Server to turn it into text.

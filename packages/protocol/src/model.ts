@@ -408,6 +408,46 @@ export const WEB_SEARCH_SUGGESTIONS_MAX = 65_536;
 export const webSearchSuggestions = object({ html: string({ min: 1, max: WEB_SEARCH_SUGGESTIONS_MAX }) });
 export type WebSearchSuggestions = Infer<typeof webSearchSuggestions>;
 
+export const VOICE_SAMPLE_RATE = 16_000;
+export const VOICE_PUSH_MAX_BYTES = 131_072;
+export const VOICE_SESSION_MAX_BYTES = 9_600_000;
+export const VOICE_TRANSCRIPT_MAX = 100_000;
+
+const voiceName = string({ min: 1, max: 64 });
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function base64Bytes(value: string): number {
+  const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
+  return (value.length / 4) * 3 - padding;
+}
+
+export const voiceAudio: Schema<string> = {
+  check: (value, path, issues) => {
+    const fits =
+      typeof value === "string" &&
+      value.length <= Math.ceil(VOICE_PUSH_MAX_BYTES / 3) * 4 &&
+      BASE64.test(value) &&
+      base64Bytes(value) <= VOICE_PUSH_MAX_BYTES;
+    if (fits) return true;
+    issues.push({ path, message: `must be base64 of at most ${String(VOICE_PUSH_MAX_BYTES)} bytes` });
+    return false;
+  },
+};
+
+export const voiceLanguage = string({ min: 2, max: 2, pattern: /^[a-z]{2}$/, message: "must be a two-letter language code" });
+
+export const sttEngineState = object({
+  engine: voiceName,
+  backend: voiceName,
+  remote: boolean,
+  ready: boolean,
+  reason: nullable(voiceName),
+});
+export type SttEngineState = Infer<typeof sttEngineState>;
+
+export const sttTranscript = object({ text: string({ max: VOICE_TRANSCRIPT_MAX }), engine: voiceName });
+export type SttTranscript = Infer<typeof sttTranscript>;
+
 export const exchange = object({
   id,
   bots: array(id, { min: 2, max: 2 }),

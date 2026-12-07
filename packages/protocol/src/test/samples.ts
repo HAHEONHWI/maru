@@ -1325,6 +1325,25 @@ export const METHOD_SAMPLES: MethodSamples = {
   },
   "websearch.remove": { params: [{ provider: "brave" }], result: [sampleWebSearch] },
   "websearch.order": { params: [{ providers: ["google", "exa"] }], result: [sampleWebSearch] },
+  "voice.status": {
+    params: [{}],
+    result: [
+      { stt: [] },
+      {
+        stt: [
+          { engine: "qwen3-asr", backend: "gpu-server", remote: true, ready: false, reason: "not_chosen" },
+          { engine: "whisper-cpp", backend: "local", remote: false, ready: true, reason: null },
+        ],
+      },
+    ],
+  },
+  "voice.stt.open": { params: [{ language: null }, { language: "ko" }], result: [{ session: "stt-1" }] },
+  "voice.stt.push": { params: [{ session: "stt-1", audio: "AAABAP//" }, { session: "stt-1", audio: "" }], result: [{}] },
+  "voice.stt.close": {
+    params: [{ session: "stt-1" }],
+    result: [{ text: "Hello there", engine: "whisper-cpp" }, { text: "", engine: "whisper-cpp" }],
+  },
+  "voice.stt.cancel": { params: [{ session: "stt-1" }], result: [{}] },
   "skill.list": {
     params: [{}],
     result: [

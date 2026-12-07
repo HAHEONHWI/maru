@@ -117,7 +117,7 @@ export function showToast(
         () => {
           dismissToast(id)
         },
-        placement === 'titlebar' ? 3_000 : AUTO_DISMISS_MS,
+        placement === 'titlebar' && !action ? 3_000 : AUTO_DISMISS_MS,
       ),
     )
   }

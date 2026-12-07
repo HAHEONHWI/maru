@@ -24,6 +24,10 @@ import {
   webSearchProviderName,
   webSearchState,
   WEB_SEARCH_PROVIDERS,
+  sttEngineState,
+  sttTranscript,
+  voiceAudio,
+  voiceLanguage,
   soul,
   soulApply,
   handoffMode,
@@ -716,6 +720,27 @@ export const METHODS = {
   "websearch.order": {
     params: object({ providers: array(webSearchProviderName, { min: 1, max: WEB_SEARCH_PROVIDERS.length }) }),
     result: webSearchState,
+  },
+
+  "voice.status": {
+    params: empty,
+    result: object({ stt: array(sttEngineState, { max: 32 }) }),
+  },
+  "voice.stt.open": {
+    params: object({ language: nullable(voiceLanguage) }),
+    result: object({ session: id }),
+  },
+  "voice.stt.push": {
+    params: object({ session: id, audio: voiceAudio }),
+    result: empty,
+  },
+  "voice.stt.close": {
+    params: object({ session: id }),
+    result: sttTranscript,
+  },
+  "voice.stt.cancel": {
+    params: object({ session: id }),
+    result: empty,
   },
 
   "model.list": {

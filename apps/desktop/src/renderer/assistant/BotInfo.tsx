@@ -302,7 +302,7 @@ export function BotInfoRail({
             </div>
           </Section>
           <Section title={t('sidebar.info.voiceChat')}>
-            <p className="bot-info-note">{t('composer.voiceComingSoon')}</p>
+            <p className="bot-info-note">{t('sidebar.info.voiceChatSoon')}</p>
           </Section>
         </Tabs.Content>
         <Tabs.Content className="rail-scroll bot-info-rail-content" value="library">

@@ -52,7 +52,7 @@ The composer shows one control, for example `Opus 5.5 · Medium`. Its menu sets 
 
 Maru Server has one permission field, `permissionMode`; the retired Gateway session fields `execSecurity` and `execAsk` do not exist.
 
-The full chat composer shows a microphone button. It opens a dismissible coming-soon notice under the conversation title and does not start recording or request permission.
+The full chat composer shows a microphone button for voice input ([spec 0068](0068-voice.md#desktop-composer)). A click starts recording and a second click stops it; holding it for 500 ms or longer makes the release stop it. Maru Server transcribes the audio and the text goes into the draft at the caret without being sent. Esc while recording cancels it before Esc stops a running turn.
 
 ### Permission labels
 

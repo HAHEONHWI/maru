@@ -2,8 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ATTACHMENT_MAX_BYTES, type Attachment } from '@chaeyn/maru-protocol'
+import { ATTACHMENT_MAX_BYTES, type Attachment, type SttEngineState } from '@chaeyn/maru-protocol'
 import { setCurrentLanguage } from '../../shared/i18n'
+import type { VoiceApi } from '../../shared/voice'
 import {
   PASTE_MAX_BYTES,
   type ServerMediaUpload,
@@ -18,10 +19,14 @@ import {
 } from './Composer'
 import { composerDrafts } from './composerDrafts'
 import { ToastHost } from './ToastHost'
+import { resetToasts } from './toasts'
 import { UiProvider } from './ui'
+import { MicrophoneUnavailableError, type VoiceCapture } from '../voice/capture'
+import type { VoiceInputDeps } from '../voice/voiceInput'
 
 afterEach(() => {
   cleanup()
+  resetToasts()
   setCurrentLanguage('en')
   vi.restoreAllMocks()
   delete (window as { maru?: unknown }).maru
@@ -67,6 +72,13 @@ function renderComposer({
   stopping = false,
   compact = false,
   instant = true,
+  voice = null,
+}: {
+  running?: boolean
+  stopping?: boolean
+  compact?: boolean
+  instant?: boolean
+  voice?: VoiceInputDeps | null
 } = {}) {
   const onSend = vi.fn()
   const onAbort = vi.fn()
@@ -83,6 +95,7 @@ function renderComposer({
       uploads={fake.uploads}
       onSend={onSend}
       onAbort={onAbort}
+      voice={voice}
     />,
     { wrapper: ({ children }) => <UiProvider container={null}>{children}</UiProvider> },
   )
@@ -106,63 +119,6 @@ function fileOfSize(name: string, size: number): File {
 }
 
 describe('Composer', () => {
-  it('keeps a single voice notice under the title and lets it expire', () => {
-    vi.useFakeTimers()
-    try {
-      const { onSend } = renderComposer()
-      const { container } = render(<ToastHost placement="titlebar" />)
-      const voice = screen.getByRole('button', { name: 'Voice input (coming soon)' })
-
-      fireEvent.click(voice)
-      act(() => vi.advanceTimersByTime(2500))
-      fireEvent.click(voice)
-      act(() => vi.advanceTimersByTime(500))
-
-      const notice = within(container).getByRole('status')
-      expect(within(notice).getByText('Voice input is coming soon.')).toBeTruthy()
-      expect(notice.querySelector('svg.lucide-triangle-alert')?.getAttribute('aria-hidden')).toBe(
-        'true',
-      )
-      expect(notice.closest('.toast-host')?.getAttribute('data-placement')).toBe('titlebar')
-      expect(onSend).not.toHaveBeenCalled()
-
-      act(() => vi.advanceTimersByTime(2500))
-      expect(within(container).queryByRole('status')).toBeNull()
-      expect(notice.hasAttribute('data-dismissing')).toBe(true)
-      act(() => vi.advanceTimersByTime(250))
-      expect(container.contains(notice)).toBe(false)
-
-      fireEvent.click(voice)
-      fireEvent.click(within(container).getByRole('button', { name: 'Dismiss' }))
-      expect(within(container).queryByRole('status')).toBeNull()
-      const closing = container.querySelector('.toast[data-dismissing]')
-      expect(closing).not.toBeNull()
-
-      fireEvent.click(voice)
-      act(() => vi.advanceTimersByTime(250))
-      expect(within(container).getByRole('status')).toBe(closing)
-
-      fireEvent.click(within(container).getByRole('button', { name: 'Dismiss' }))
-      act(() => vi.advanceTimersByTime(250))
-      expect(container.querySelector('.toast')).toBeNull()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('removes the voice notice immediately when motion is reduced', () => {
-    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
-    try {
-      renderComposer()
-      const { container } = render(<ToastHost placement="titlebar" />)
-      fireEvent.click(screen.getByRole('button', { name: 'Voice input (coming soon)' }))
-      fireEvent.click(within(container).getByRole('button', { name: 'Dismiss' }))
-      expect(container.querySelector('.toast')).toBeNull()
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
-
   it('sends on Enter, keeps Shift+Enter for a new line on plain text, and clears the draft', () => {
     const { onSend, input } = renderComposer()
     fireEvent.change(input, { target: { value: 'Summarize this' } })
@@ -808,5 +764,372 @@ describe('Composer Esc stops running turn', () => {
     setCurrentLanguage('ko')
     renderComposer({ running: true })
     expect(screen.getByRole('button', { name: '중지 (Esc)' })).toBeTruthy()
+  })
+})
+
+const WHISPER: SttEngineState = {
+  engine: 'whisper-cpp',
+  backend: 'local',
+  remote: false,
+  ready: true,
+  reason: null,
+}
+
+function fakeVoice({ transcript = 'big' } = {}) {
+  let onAudio: (chunk: Uint8Array) => void = () => undefined
+  const api = {
+    status: vi.fn<VoiceApi['status']>(async () => ({ ok: true, value: { stt: [WHISPER] } })),
+    microphone: vi.fn<VoiceApi['microphone']>(async () => true),
+    open: vi.fn<VoiceApi['open']>(async () => ({ ok: true, value: { session: 'stt-1' } })),
+    push: vi.fn<VoiceApi['push']>(async () => ({ ok: true, value: null })),
+    close: vi.fn<VoiceApi['close']>(async () => ({
+      ok: true,
+      value: { text: ` ${transcript} `, engine: 'whisper-cpp' },
+    })),
+    cancel: vi.fn<VoiceApi['cancel']>(async () => ({ ok: true, value: null })),
+  }
+  const stop = vi.fn(async () => undefined)
+  const capture = {
+    start: vi.fn<VoiceCapture['start']>(async (listener) => {
+      onAudio = listener
+      return { stop }
+    }),
+  }
+  return {
+    deps: { api, capture } satisfies VoiceInputDeps,
+    api,
+    capture,
+    stop,
+    speak: (...bytes: number[]) => onAudio(Uint8Array.from(bytes)),
+  }
+}
+
+describe('Composer voice input', () => {
+  const voiceButton = (name: string) => screen.getByRole('button', { name })
+  const titlebar = () => render(<ToastHost placement="titlebar" />).container
+
+  it('has no microphone in a compact composer or without a voice bridge', () => {
+    renderComposer({ compact: true, voice: fakeVoice().deps })
+    expect(screen.queryByRole('button', { name: 'Voice input' })).toBeNull()
+    cleanup()
+    renderComposer()
+    expect(screen.queryByRole('button', { name: 'Voice input' })).toBeNull()
+  })
+
+  it('records on click, streams audio, and puts the transcript at the caret without sending', async () => {
+    const voice = fakeVoice()
+    const { input, onSend } = renderComposer({ voice: voice.deps })
+    setComposerValue(input, 'Hello world', 5)
+
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    expect(voiceButton('Stop recording')).toBeTruthy()
+    expect(screen.getByRole('timer').textContent).toBe('0:00')
+
+    voice.speak(1, 2, 3, 4)
+    await settle()
+    expect(voice.api.push).toHaveBeenCalledExactlyOnceWith('stt-1', Uint8Array.of(1, 2, 3, 4))
+
+    fireEvent.click(voiceButton('Stop recording'))
+    await settle()
+    expect(voice.stop).toHaveBeenCalledOnce()
+    expect(voice.api.close).toHaveBeenCalledExactlyOnceWith('stt-1')
+    expect(input.value).toBe('Hello big world')
+    expect(input.selectionStart).toBe('Hello big'.length)
+    expect(document.activeElement).toBe(input)
+    expect(onSend).not.toHaveBeenCalled()
+    expect(voiceButton('Voice input')).toBeTruthy()
+  })
+
+  it('adds a space before and after the transcript only where words would touch', async () => {
+    const voice = fakeVoice({ transcript: 'today' })
+    const { input } = renderComposer({ voice: voice.deps })
+    setComposerValue(input, 'Ship it.Thanks', 8)
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    fireEvent.click(voiceButton('Stop recording'))
+    await settle()
+    expect(input.value).toBe('Ship it. today Thanks')
+  })
+
+  it('stops on release after a hold of 500 ms or longer, and keeps recording after a shorter press', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const voice = fakeVoice()
+      const { input } = renderComposer({ voice: voice.deps })
+      vi.setSystemTime(10_000)
+      fireEvent.pointerDown(voiceButton('Voice input'), { button: 0 })
+      await settle()
+      vi.setSystemTime(10_200)
+      fireEvent.pointerUp(voiceButton('Stop recording'))
+      await settle()
+      expect(voice.api.close).not.toHaveBeenCalled()
+      fireEvent.pointerDown(voiceButton('Stop recording'), { button: 0 })
+      await settle()
+      expect(voice.api.close).toHaveBeenCalledOnce()
+      expect(input.value).toBe('big')
+
+      vi.setSystemTime(20_000)
+      fireEvent.pointerDown(voiceButton('Voice input'), { button: 0 })
+      await settle()
+      vi.setSystemTime(20_500)
+      fireEvent.pointerUp(document.body)
+      await settle()
+      expect(voice.api.close).toHaveBeenCalledTimes(2)
+      expect(input.value).toBe('big big')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels on Esc while recording before it stops a running turn', async () => {
+    const voice = fakeVoice()
+    const { input, onAbort } = renderComposer({ running: true, voice: voice.deps })
+    setComposerValue(input, 'Keep this draft')
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await settle()
+    expect(onAbort).not.toHaveBeenCalled()
+    expect(voice.api.cancel).toHaveBeenCalledExactlyOnceWith('stt-1')
+    expect(voice.stop).toHaveBeenCalledOnce()
+    expect(voice.api.close).not.toHaveBeenCalled()
+    expect(input.value).toBe('Keep this draft')
+    expect(voiceButton('Voice input')).toBeTruthy()
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(onAbort).toHaveBeenCalledOnce()
+  })
+
+  it('cancels on Esc while starting and never opens the microphone', async () => {
+    const voice = fakeVoice()
+    let allow: (value: boolean) => void = () => undefined
+    voice.api.microphone.mockImplementation(() => new Promise((resolve) => (allow = resolve)))
+    const { input } = renderComposer({ voice: voice.deps })
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    expect(voiceButton('Starting voice input…').getAttribute('aria-disabled')).toBe('true')
+
+    fireEvent.keyDown(input, { key: 'Escape' })
+    allow(true)
+    await settle()
+    expect(voice.api.open).not.toHaveBeenCalled()
+    expect(voice.capture.start).not.toHaveBeenCalled()
+    expect(voiceButton('Voice input')).toBeTruthy()
+  })
+
+  it('cancels the recording when the conversation changes or the composer goes away', async () => {
+    const voice = fakeVoice()
+    const { unmount } = renderComposer({ voice: voice.deps })
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    unmount()
+    await settle()
+    expect(voice.api.cancel).toHaveBeenCalledExactlyOnceWith('stt-1')
+    expect(voice.stop).toHaveBeenCalledOnce()
+  })
+
+  it('shows a working indicator and ignores clicks while transcribing', async () => {
+    const voice = fakeVoice()
+    let answer: (text: string) => void = () => undefined
+    voice.api.close.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = (text) => resolve({ ok: true, value: { text, engine: 'whisper-cpp' } })
+        }),
+    )
+    const { input } = renderComposer({ voice: voice.deps })
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    fireEvent.click(voiceButton('Stop recording'))
+    await settle()
+    expect(screen.getByRole('status', { name: 'Transcribing…' })).toBeTruthy()
+    fireEvent.click(voiceButton('Transcribing…'))
+    await settle()
+    expect(voice.api.open).toHaveBeenCalledOnce()
+    answer('done')
+    await settle()
+    expect(input.value).toBe('done')
+  })
+
+  it.each([
+    {
+      name: 'a server that predates voice input',
+      setup: (voice: ReturnType<typeof fakeVoice>) =>
+        voice.api.status.mockResolvedValue({
+          ok: false,
+          code: 'outdated',
+          error: 'This needs a newer Maru Server. Update Maru Server.',
+          missing: { side: 'server', feature: 'voice.status' },
+        }),
+      text: 'This needs a newer Maru Server. Update Maru Server.',
+    },
+    {
+      name: 'no whisper-cli',
+      setup: (voice: ReturnType<typeof fakeVoice>) =>
+        voice.api.status.mockResolvedValue({
+          ok: true,
+          value: { stt: [{ ...WHISPER, ready: false, reason: 'not_installed' }] },
+        }),
+      text: 'Voice input needs whisper-cli on Maru Server. The setup guide has the steps.',
+    },
+    {
+      name: 'no model',
+      setup: (voice: ReturnType<typeof fakeVoice>) =>
+        voice.api.status.mockResolvedValue({
+          ok: true,
+          value: { stt: [{ ...WHISPER, ready: false, reason: 'no_model' }] },
+        }),
+      text: 'Voice input needs a whisper.cpp model on Maru Server. The setup guide has the steps.',
+    },
+    {
+      name: 'a refused microphone',
+      setup: (voice: ReturnType<typeof fakeVoice>) => voice.api.microphone.mockResolvedValue(false),
+      text: 'Maru cannot use the microphone. Check that one is connected and allowed in your system settings.',
+    },
+    {
+      name: 'an absent microphone',
+      setup: (voice: ReturnType<typeof fakeVoice>) =>
+        voice.capture.start.mockRejectedValue(new MicrophoneUnavailableError('NotFoundError')),
+      text: 'Maru cannot use the microphone. Check that one is connected and allowed in your system settings.',
+    },
+  ])('explains $name in the title bar and records nothing', async ({ setup, text }) => {
+    const voice = fakeVoice()
+    setup(voice)
+    const { input } = renderComposer({ voice: voice.deps })
+    const host = titlebar()
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    const notice = within(host).getByRole('status')
+    expect(within(notice).getByText(text)).toBeTruthy()
+    expect(voice.api.push).not.toHaveBeenCalled()
+    expect(voice.api.close).not.toHaveBeenCalled()
+    expect(input.value).toBe('')
+    expect(voiceButton('Voice input')).toBeTruthy()
+    if (voice.api.open.mock.calls.length > 0) {
+      expect(voice.api.cancel).toHaveBeenCalledExactlyOnceWith('stt-1')
+    }
+  })
+
+  it('says where to allow the microphone on macOS', async () => {
+    ;(window as { maru?: unknown }).maru = { platform: 'darwin' }
+    const voice = fakeVoice()
+    voice.api.microphone.mockResolvedValue(false)
+    renderComposer({ voice: voice.deps })
+    const host = titlebar()
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    expect(
+      within(host).getByText(
+        'Maru cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone.',
+      ),
+    ).toBeTruthy()
+    expect(voice.api.open).not.toHaveBeenCalled()
+  })
+
+  it('says when no speech was heard and leaves the draft alone', async () => {
+    const voice = fakeVoice({ transcript: '' })
+    const { input } = renderComposer({ voice: voice.deps })
+    const host = titlebar()
+    setComposerValue(input, 'Draft')
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    fireEvent.click(voiceButton('Stop recording'))
+    await settle()
+    expect(within(host).getByRole('status').textContent).toContain('No speech was heard.')
+    expect(input.value).toBe('Draft')
+  })
+
+  it('reports a failed transcription with the server message as an error', async () => {
+    const voice = fakeVoice()
+    voice.api.close.mockResolvedValue({
+      ok: false,
+      code: 'failed',
+      error: 'whisper-cli exited with code 1',
+    })
+    const { input } = renderComposer({ voice: voice.deps })
+    const host = titlebar()
+    fireEvent.click(voiceButton('Voice input'))
+    await settle()
+    fireEvent.click(voiceButton('Stop recording'))
+    await settle()
+    expect(within(host).getByRole('alert').textContent).toContain(
+      'Voice input failed. whisper-cli exited with code 1',
+    )
+    expect(input.value).toBe('')
+  })
+
+  it('keeps one notice under the title however often it repeats, and lets it expire', async () => {
+    vi.useFakeTimers()
+    try {
+      const voice = fakeVoice()
+      voice.api.status.mockResolvedValue({
+        ok: true,
+        value: { stt: [{ ...WHISPER, ready: false, reason: 'not_installed' }] },
+      })
+      renderComposer({ voice: voice.deps })
+      const host = titlebar()
+      const flush = () => act(() => vi.advanceTimersByTimeAsync(0))
+
+      fireEvent.click(voiceButton('Voice input'))
+      await flush()
+      await act(() => vi.advanceTimersByTimeAsync(2_500))
+      fireEvent.click(voiceButton('Voice input'))
+      await flush()
+      expect(within(host).getAllByRole('status')).toHaveLength(1)
+      const notice = within(host).getByRole('status')
+      expect(notice.closest('.toast-host')?.getAttribute('data-placement')).toBe('titlebar')
+      expect(notice.querySelector('svg.lucide-triangle-alert')?.getAttribute('aria-hidden')).toBe(
+        'true',
+      )
+      expect(within(notice).getByRole('button', { name: 'Setup guide' })).toBeTruthy()
+
+      await act(() => vi.advanceTimersByTimeAsync(3_000))
+      expect(within(host).getAllByRole('status')).toHaveLength(1)
+      await act(() => vi.advanceTimersByTimeAsync(5_000))
+      expect(within(host).queryByRole('status')).toBeNull()
+      expect(notice.hasAttribute('data-dismissing')).toBe(true)
+      await act(() => vi.advanceTimersByTimeAsync(250))
+      expect(host.contains(notice)).toBe(false)
+
+      fireEvent.click(voiceButton('Voice input'))
+      await flush()
+      fireEvent.click(within(host).getByRole('button', { name: 'Dismiss' }))
+      expect(within(host).queryByRole('status')).toBeNull()
+      const closing = host.querySelector('.toast[data-dismissing]')
+      expect(closing).not.toBeNull()
+      fireEvent.click(voiceButton('Voice input'))
+      await flush()
+      expect(within(host).getByRole('status')).toBe(closing)
+      fireEvent.click(within(host).getByRole('button', { name: 'Dismiss' }))
+      await act(() => vi.advanceTimersByTimeAsync(250))
+      expect(host.querySelector('.toast')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('removes a notice at once when motion is reduced', async () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }))
+    try {
+      const voice = fakeVoice({ transcript: '' })
+      renderComposer({ voice: voice.deps })
+      const host = titlebar()
+      fireEvent.click(voiceButton('Voice input'))
+      await settle()
+      fireEvent.click(voiceButton('Stop recording'))
+      await settle()
+      fireEvent.click(within(host).getByRole('button', { name: 'Dismiss' }))
+      expect(host.querySelector('.toast')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('labels the microphone in Korean', () => {
+    setCurrentLanguage('ko')
+    renderComposer({ voice: fakeVoice().deps })
+    expect(screen.getByRole('button', { name: '음성 입력' })).toBeTruthy()
   })
 })

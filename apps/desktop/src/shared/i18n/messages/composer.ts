@@ -100,8 +100,23 @@ export const composer = defineMessages(
     'composer.cancelEdit': 'Cancel edit (Esc)',
     'composer.filesToSend': 'Files to send',
     'composer.attachFiles': 'Attach files',
-    'composer.voiceInput': 'Voice input (coming soon)',
-    'composer.voiceComingSoon': 'Voice input is coming soon.',
+    'composer.voiceInput': 'Voice input',
+    'composer.voice.starting': 'Starting voice input…',
+    'composer.voice.stop': 'Stop recording',
+    'composer.voice.transcribing': 'Transcribing…',
+    'composer.voice.notInstalled':
+      'Voice input needs {program} on Maru Server. The setup guide has the steps.',
+    'composer.voice.noModel':
+      'Voice input needs a {engine} model on Maru Server. The setup guide has the steps.',
+    'composer.voice.noEngine':
+      'No speech engine is ready on Maru Server. The setup guide has the steps.',
+    'composer.voice.guide': 'Setup guide',
+    'composer.voice.microphoneMac':
+      'Maru cannot use the microphone. Allow it in System Settings > Privacy & Security > Microphone.',
+    'composer.voice.microphone':
+      'Maru cannot use the microphone. Check that one is connected and allowed in your system settings.',
+    'composer.voice.silence': 'No speech was heard.',
+    'composer.voice.failed': 'Voice input failed. {error}',
     'composer.stopping': 'Stopping…',
     'composer.stop': 'Stop',
     'composer.stopShortcut': 'Stop (Esc)',
@@ -233,8 +248,23 @@ export const composer = defineMessages(
     'composer.cancelEdit': '편집 취소 (Esc)',
     'composer.filesToSend': '보낼 파일',
     'composer.attachFiles': '파일 첨부',
-    'composer.voiceInput': '음성 입력 (준비 중)',
-    'composer.voiceComingSoon': '음성 입력은 준비 중이에요.',
+    'composer.voiceInput': '음성 입력',
+    'composer.voice.starting': '음성 입력을 시작하는 중…',
+    'composer.voice.stop': '녹음 중지',
+    'composer.voice.transcribing': '받아쓰는 중…',
+    'composer.voice.notInstalled':
+      '음성 입력에는 Maru Server에 {program}이(가) 필요해요. 설정 가이드에 방법이 있어요.',
+    'composer.voice.noModel':
+      '음성 입력에는 Maru Server에 {engine} 모델이 필요해요. 설정 가이드에 방법이 있어요.',
+    'composer.voice.noEngine':
+      'Maru Server에 준비된 음성 인식 엔진이 없어요. 설정 가이드에 방법이 있어요.',
+    'composer.voice.guide': '설정 가이드',
+    'composer.voice.microphoneMac':
+      'Maru가 마이크를 사용할 수 없어요. 시스템 설정 > 개인정보 보호 및 보안 > 마이크에서 허용하세요.',
+    'composer.voice.microphone':
+      'Maru가 마이크를 사용할 수 없어요. 마이크가 연결되어 있고 시스템 설정에서 허용되어 있는지 확인하세요.',
+    'composer.voice.silence': '말소리가 들리지 않았어요.',
+    'composer.voice.failed': '음성 입력에 실패했어요. {error}',
     'composer.stopping': '멈추는 중…',
     'composer.stop': '중지',
     'composer.stopShortcut': '중지 (Esc)',

@@ -123,6 +123,7 @@ import {
 } from "../desktop/handlers.js";
 import type { CommandRunner } from "../desktop/runner.js";
 import { findOnAnyDevice, pullFromAnyDevice, pushToAnyDevice, readOnAnyDevice } from "../devices/work-methods.js";
+import type { Voice } from "../voice/sessions.js";
 import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
@@ -161,6 +162,7 @@ export interface Services {
   readonly desktopRun?: CommandRunner;
   readonly platform?: NodeJS.Platform;
   readonly selfUpdate?: SelfUpdate;
+  readonly voice?: Voice;
 }
 
 export type Caller =
@@ -413,6 +415,25 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
   "websearch.set": (services, _caller, params) => setWebSearch(services, params),
   "websearch.remove": (services, _caller, params) => removeWebSearch(services, params.provider),
   "websearch.order": ({ db, now }, _caller, params) => orderWebSearch(db, params.providers, now()),
+  "voice.status": (services, caller) => voiceOf(services, caller).voice.status(),
+  "voice.stt.open": (services, caller, params) => {
+    const { voice, connection } = voiceOf(services, caller);
+    return voice.open(connection, params.language);
+  },
+  "voice.stt.push": (services, caller, params) => {
+    const { voice, connection } = voiceOf(services, caller);
+    voice.push(connection, params.session, Buffer.from(params.audio, "base64"));
+    return {};
+  },
+  "voice.stt.close": (services, caller, params) => {
+    const { voice, connection } = voiceOf(services, caller);
+    return voice.close(connection, params.session);
+  },
+  "voice.stt.cancel": (services, caller, params) => {
+    const { voice, connection } = voiceOf(services, caller);
+    voice.cancel(connection, params.session);
+    return {};
+  },
   "model.list": ({ db, now }, _caller, params) => {
     const at = now();
     return atSeq(db, () => listModelAccounts(db, at, params.account));
@@ -678,6 +699,14 @@ export async function dispatch(services: Services, caller: Caller, request: Requ
     const message = safeMessage(raw).slice(0, 2000);
     return { id: request.id, ok: false, error: { code: "internal", message: message.length > 0 ? message : "internal error" } };
   }
+}
+
+function voiceOf(services: Services, caller: Caller): { readonly voice: Voice; readonly connection: Subscriber } {
+  if (caller.kind !== "device" || caller.connection === undefined) {
+    throw new MethodError("forbidden", "only a paired device uses voice input");
+  }
+  if (services.voice === undefined) throw new MethodError("unavailable", "voice input is not available on this server");
+  return { voice: services.voice, connection: caller.connection };
 }
 
 function refuseMcpTokenCaller(caller: Caller): void {
