@@ -256,7 +256,14 @@ export function createMacServerManager(deps: MacServerManagerDeps): MacServerMan
         return
       }
       if (plan.kind === 'recover') {
-        await recoverLeftover(host.dir)
+        const recovered = await recoverLeftover(host.dir).then(
+          () => true,
+          (error: unknown) => {
+            publish({ kind: 'failed', step: 'swap', reason: errorText(error) })
+            return false
+          },
+        )
+        if (!recovered) return
         continue
       }
       await execute(plan)
