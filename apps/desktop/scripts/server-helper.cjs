@@ -14,6 +14,7 @@ const NAME = 'Maru Server'
 const PIN = require('../build/server-helper-node.json')
 const SERVER_ASSETS = path.join(__dirname, '..', '..', 'server', 'assets')
 const ENTITLEMENTS = path.join(__dirname, '..', 'build', 'entitlements.server-helper.plist')
+const SERVER_TREE = `${path.sep}Contents${path.sep}Resources${path.sep}server${path.sep}`
 
 function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex')
@@ -97,7 +98,7 @@ function buildServerHelper({ resources, node }) {
 function helperOptionsForFile(previous) {
   return (filePath) => {
     const base = previous ? previous(filePath) : undefined
-    if (!filePath.includes(`${NAME}.app`)) return base
+    if (!filePath.includes(`${NAME}.app`) && !filePath.includes(SERVER_TREE)) return base
     return { ...base, entitlements: ENTITLEMENTS, hardenedRuntime: true }
   }
 }
