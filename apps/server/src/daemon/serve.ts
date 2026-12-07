@@ -117,8 +117,9 @@ import { attachWebSocket, type WebSocketHub } from "./websocket.js";
 import { releaseFeedUrl, startReleaseCheck } from "../release/check.js";
 import { systemSelfUpdate } from "../release/update.js";
 import { serverVersion } from "../release/version.js";
-import { sttEngines } from "../voice/registry.js";
+import { voiceEngines } from "../voice/registry.js";
 import { createVoice } from "../voice/sessions.js";
+import { chosenEngines, readGpuServer } from "../voice/settings.js";
 
 export { STOP_DEADLINE_MS } from "./listen.js";
 
@@ -354,6 +355,8 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     },
     onSwitch: (_previous, next) => linkAllBotMemory({ db, dataDir: paths.root }, next),
   });
+  const gpuServer = (): string | null => readGpuServer(db);
+  const engines = voiceEngines(paths.root, runEnv, gpuServer);
   const services: Services = {
     vault,
     db,
@@ -406,7 +409,10 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       platform: options.platform ?? process.platform,
     }),
     voice: createVoice({
-      engines: sttEngines(paths.root, runEnv),
+      stt: engines.stt,
+      tts: engines.tts,
+      gpuServer,
+      chosen: () => chosenEngines(engines, gpuServer()),
       log: (level, event, fields) => {
         logger.write(level, event, fields);
       },

@@ -1,27 +1,60 @@
 import { randomUUID } from "node:crypto";
-import { VOICE_SESSION_MAX_BYTES, type VoiceEngineState } from "@chaeyn/maru-protocol";
+import {
+  VOICE_SAMPLE_RATE,
+  VOICE_SESSION_MAX_BYTES,
+  VOICE_TTS_READ_MAX_BYTES,
+  type TtsPiece,
+  type VoiceStatus,
+} from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { MethodError } from "../protocol/errors.js";
-import { engineStates, noEngineError, readyEngines, survey, transcribe, type SttEngine, type Transcript } from "./registry.js";
+import {
+  engineStates,
+  noEngineError,
+  readyEngines,
+  speak,
+  survey,
+  transcribe,
+  type SttEngine,
+  type Transcript,
+  type TtsEngine,
+} from "./registry.js";
+import { speakableSentences } from "./speakable.js";
 
 export const VOICE_IDLE_MS = 30_000;
 
 export type After = (ms: number, run: () => void) => () => void;
 
 export interface VoiceOptions {
-  readonly engines: readonly SttEngine[];
-  readonly chosen?: ReadonlySet<string>;
+  readonly stt: readonly SttEngine[];
+  readonly tts?: readonly TtsEngine[];
+  readonly chosen?: () => ReadonlySet<string>;
+  readonly gpuServer?: () => string | null;
   readonly after?: After;
   readonly log?: AccountLog;
 }
 
 export interface Voice {
-  status(): Promise<{ stt: VoiceEngineState[] }>;
+  status(): Promise<VoiceStatus>;
   open(connection: object, language: string | null): Promise<{ session: string }>;
   push(connection: object, session: string, audio: Uint8Array): void;
   close(connection: object, session: string): Promise<Transcript>;
   cancel(connection: object, session: string): void;
+  speakOpen(connection: object, text: string): Promise<{ session: string }>;
+  speakRead(connection: object, session: string): Promise<TtsPiece>;
+  speakCancel(connection: object, session: string): void;
   drop(connection: object): void;
+}
+
+interface Speaking {
+  readonly id: string;
+  readonly sentences: readonly string[];
+  readonly abort: AbortController;
+  next: number;
+  waiting: Uint8Array;
+  rate: number;
+  reading: boolean;
+  stopIdle: () => void;
 }
 
 type Live =
@@ -44,9 +77,46 @@ const realAfter: After = (ms, run) => {
 };
 
 export function createVoice(options: VoiceOptions): Voice {
-  const chosen = options.chosen ?? new Set<string>();
+  const chosen = options.chosen ?? (() => new Set<string>());
+  const tts = options.tts ?? [];
   const after = options.after ?? realAfter;
   const live = new Map<object, Live>();
+  const speaking = new Map<object, Speaking>();
+
+  const stopSpeaking = (connection: object): void => {
+    const session = speaking.get(connection);
+    if (session === undefined) return;
+    speaking.delete(connection);
+    session.stopIdle();
+    session.abort.abort();
+  };
+
+  const speakingIdle = (connection: object, id: string): (() => void) =>
+    after(VOICE_IDLE_MS, () => {
+      if (speaking.get(connection)?.id === id) stopSpeaking(connection);
+    });
+
+  const readyTts = async (): Promise<readonly TtsEngine[]> => {
+    const surveyed = await survey(tts, chosen());
+    const engines = readyEngines(surveyed);
+    if (engines.length === 0) throw noEngineError(surveyed, "text-to-speech");
+    return engines;
+  };
+
+  const fill = async (session: Speaking): Promise<void> => {
+    while (session.waiting.byteLength === 0 && session.next < session.sentences.length) {
+      const engines = await readyTts();
+      const sentence = session.sentences[session.next] ?? "";
+      const chunks = await speak(engines, sentence, { signal: session.abort.signal }, options.log);
+      if (session.abort.signal.aborted) throw new MethodError("conflict", "the voice session was cancelled");
+      session.next += 1;
+      const rates = new Set(chunks.map((chunk) => chunk.rate));
+      if (rates.size > 1) throw new MethodError("internal", "the engine changed its sample rate inside a sentence");
+      const rate = chunks[0]?.rate;
+      if (rate !== undefined) session.rate = rate;
+      session.waiting = Buffer.concat(chunks.map((chunk) => chunk.audio));
+    }
+  };
 
   const end = (connection: object): void => {
     const session = live.get(connection);
@@ -75,11 +145,13 @@ export function createVoice(options: VoiceOptions): Voice {
 
   return {
     async status() {
-      return { stt: engineStates(await survey(options.engines, chosen)) };
+      const picked = chosen();
+      const [stt, speech] = await Promise.all([survey(options.stt, picked), survey(tts, picked)]);
+      return { stt: engineStates(stt), tts: engineStates(speech), gpuServer: options.gpuServer?.() ?? null };
     },
 
     async open(connection, language) {
-      const surveyed = await survey(options.engines, chosen);
+      const surveyed = await survey(options.stt, chosen());
       if (readyEngines(surveyed).length === 0) throw noEngineError(surveyed);
       end(connection);
       const id = `stt-${randomUUID()}`;
@@ -104,7 +176,7 @@ export function createVoice(options: VoiceOptions): Voice {
       const transcribing: Live = { state: "transcribing", id, abort: new AbortController() };
       live.set(connection, transcribing);
       try {
-        const surveyed = await survey(options.engines, chosen);
+        const surveyed = await survey(options.stt, chosen());
         const engines = readyEngines(surveyed);
         const first = engines[0];
         if (first === undefined) throw noEngineError(surveyed);
@@ -125,8 +197,56 @@ export function createVoice(options: VoiceOptions): Voice {
       if (live.get(connection)?.id === id) end(connection);
     },
 
+    async speakOpen(connection, text) {
+      const sentences = speakableSentences(text);
+      if (sentences.length === 0) throw new MethodError("invalid_params", "the text has nothing to read aloud");
+      await readyTts();
+      stopSpeaking(connection);
+      const id = `tts-${randomUUID()}`;
+      speaking.set(connection, {
+        id,
+        sentences,
+        abort: new AbortController(),
+        next: 0,
+        waiting: new Uint8Array(0),
+        rate: VOICE_SAMPLE_RATE,
+        reading: false,
+        stopIdle: speakingIdle(connection, id),
+      });
+      return { session: id };
+    },
+
+    async speakRead(connection, id) {
+      const session = speaking.get(connection);
+      if (session?.id !== id) throw new MethodError("not_found", `no speech session ${id} on this connection`);
+      if (session.reading) throw new MethodError("conflict", "the speech session is already reading");
+      session.reading = true;
+      session.stopIdle();
+      try {
+        await fill(session);
+      } catch (error) {
+        if (speaking.get(connection) === session) stopSpeaking(connection);
+        throw error;
+      } finally {
+        session.reading = false;
+      }
+      const piece = session.waiting.subarray(0, VOICE_TTS_READ_MAX_BYTES);
+      session.waiting = session.waiting.subarray(piece.byteLength);
+      const done = session.waiting.byteLength === 0 && session.next >= session.sentences.length;
+      if (speaking.get(connection) === session) {
+        if (done) speaking.delete(connection);
+        else session.stopIdle = speakingIdle(connection, id);
+      }
+      return { audio: Buffer.from(piece.buffer, piece.byteOffset, piece.byteLength).toString("base64"), rate: session.rate, done };
+    },
+
+    speakCancel(connection, id) {
+      if (speaking.get(connection)?.id === id) stopSpeaking(connection);
+    },
+
     drop(connection) {
       end(connection);
+      stopSpeaking(connection);
     },
   };
 }

@@ -125,6 +125,7 @@ import {
 import type { CommandRunner } from "../desktop/runner.js";
 import { findOnAnyDevice, pullFromAnyDevice, pushToAnyDevice, readOnAnyDevice } from "../devices/work-methods.js";
 import type { Voice } from "../voice/sessions.js";
+import { writeGpuServer } from "../voice/settings.js";
 import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
@@ -434,6 +435,24 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     const { voice, connection } = voiceOf(services, caller);
     return voice.close(connection, params.session);
   },
+  "voice.tts.open": (services, caller, params) => {
+    const { voice, connection } = voiceOf(services, caller);
+    return voice.speakOpen(connection, params.text);
+  },
+  "voice.tts.read": (services, caller, params) => {
+    const { voice, connection } = voiceOf(services, caller);
+    return voice.speakRead(connection, params.session);
+  },
+  "voice.tts.cancel": (services, caller, params) => {
+    const { voice, connection } = voiceOf(services, caller);
+    voice.speakCancel(connection, params.session);
+    return {};
+  },
+  "voice.gpu.set": (services, caller, params) => {
+    const { voice } = voiceOf(services, caller);
+    writeGpuServer(services.db, params.url);
+    return voice.status();
+  },
   "voice.stt.cancel": (services, caller, params) => {
     const { voice, connection } = voiceOf(services, caller);
     voice.cancel(connection, params.session);
@@ -708,7 +727,7 @@ export async function dispatch(services: Services, caller: Caller, request: Requ
 
 function voiceOf(services: Services, caller: Caller): { readonly voice: Voice; readonly connection: Subscriber } {
   if (caller.kind !== "device" || caller.connection === undefined) {
-    throw new MethodError("forbidden", "only a paired device uses voice input");
+    throw new MethodError("forbidden", "only a paired device uses voice");
   }
   if (services.voice === undefined) throw new MethodError("unavailable", "voice input is not available on this server");
   return { voice: services.voice, connection: caller.connection };
