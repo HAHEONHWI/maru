@@ -8,6 +8,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The public line starts at 0.1.0. History from the previous line is not in this file.
 The steps that publish this version are in [docs/releasing.md](docs/releasing.md).
 
+## [20261207.1.0](https://github.com/chaeyn/maru/compare/v20261207.0.0...v20261207.1.0) (2026-12-07)
+
+
+### Features
+
+* **desktop:** copy, start, and swap the bundled Maru Server on a Mac ([af02cbd](https://github.com/chaeyn/maru/commit/af02cbd9b893fc2adf401a6149ed25010c18f7a1))
+* **desktop:** frame app icons in the macOS rounded square ([7226d4d](https://github.com/chaeyn/maru/commit/7226d4d88f5735e16d1e4a8c4800162933315255))
+* **desktop:** frame app icons in the macOS rounded square ([#1569](https://github.com/chaeyn/maru/issues/1569)) ([9ed8c88](https://github.com/chaeyn/maru/commit/9ed8c88640540cee1de6ffa9cea0cb14fa32e199))
+* **desktop:** import from one place per machine ([63767f7](https://github.com/chaeyn/maru/commit/63767f7aadc8c8698a97e6fbbd6fd756371172d9))
+* **desktop:** install and run Maru Server with the Mac app ([#1587](https://github.com/chaeyn/maru/issues/1587)) ([b6a0193](https://github.com/chaeyn/maru/commit/b6a019347f5d64ce84682740bec2cef9643217ac))
+* **desktop:** leave this Mac's app-installed server out of server.update ([a8e36ee](https://github.com/chaeyn/maru/commit/a8e36ee92c1830c598c3c20312cf2722adec3a1c))
+* **desktop:** link the maru command on a Mac and check it ([09e1acd](https://github.com/chaeyn/maru/commit/09e1acd533c7cdf61836cba4f00b4f93891dffba))
+* **desktop:** offer one Worker device per machine ([55ecdc2](https://github.com/chaeyn/maru/commit/55ecdc2bd7e06363a6b6ba04e0775a8f535c5c64))
+* **desktop:** pair the app with this Mac's server or join it to the main device ([0077d08](https://github.com/chaeyn/maru/commit/0077d08af2131598fff506047c67a69476c612a9))
+* **desktop:** pick the default location by machine ([1df7cb7](https://github.com/chaeyn/maru/commit/1df7cb7d2f7c59de8568beaba5922aecb0df3975))
+* **desktop:** plan the Maru Server install on a Mac from facts ([a996977](https://github.com/chaeyn/maru/commit/a99697724e4bae198fadf395dc624ac331dcf306))
+* **desktop:** run the Maru Server plan on a Mac at launch ([4abcd45](https://github.com/chaeyn/maru/commit/4abcd458adc6fc863248a07de68129bac1fbe5a6))
+* **desktop:** send a Mac reached over ssh to the Maru app ([74864f4](https://github.com/chaeyn/maru/commit/74864f4e6712078204a50196ee781ec50ed45cef))
+* **desktop:** set up Maru on this Mac in Get started ([d106015](https://github.com/chaeyn/maru/commit/d106015976b6cc72b51559ee9e16bba514ae5771))
+* **desktop:** show Maru Server and the maru command on this Mac's device row ([af5a22e](https://github.com/chaeyn/maru/commit/af5a22eaf327e3d618b453daf05cd6470bdf3a0b))
+* **install:** point install.sh --server on a Mac to the Maru app ([d6cea07](https://github.com/chaeyn/maru/commit/d6cea0755257745464065c63122b7c94b4608c5b))
+* **server:** add maru join to pair a data directory with a main device ([b5ad49f](https://github.com/chaeyn/maru/commit/b5ad49f7085dd3c58d03b4181f4814368a1a883c))
+* **server:** leave the update of an app-installed server to the Mac app ([715b3b7](https://github.com/chaeyn/maru/commit/715b3b785dc7efdec3df0b496e691ea5b738405e))
+* **server:** report the Workers that run here on /healthz ([589daf7](https://github.com/chaeyn/maru/commit/589daf7f46006bf52a352eb6b8aa3193f4b4cc89))
+
+
+### Bug Fixes
+
+* **desktop:** detect granted macOS permissions for bundled cua-driver ([#1586](https://github.com/chaeyn/maru/issues/1586)) ([8618e97](https://github.com/chaeyn/maru/commit/8618e97d1833ea17a4cd42bf61095fb0b33ec550))
+* **desktop:** keep the gateway when the connect request crosses IPC ([8b2ef25](https://github.com/chaeyn/maru/commit/8b2ef258c7ef27a37000c6d19f319da86744fe57)), refs [#1572](https://github.com/chaeyn/maru/issues/1572)
+* **desktop:** mark Worker-only engines in Settings &gt; Models ([d175523](https://github.com/chaeyn/maru/commit/d1755233459366c32777dbbd7f1a53274d8902bd))
+* **desktop:** open the team chat from a team notice ([eab8158](https://github.com/chaeyn/maru/commit/eab81589474922818149d8a05cf1f8140f2c88c8))
+* **desktop:** open the team chat from a team notice ([#1585](https://github.com/chaeyn/maru/issues/1585)) ([9ccae80](https://github.com/chaeyn/maru/commit/9ccae805b10e5d1f0f51cf75321b2c0c90d65559))
+* **desktop:** prevent connector logos from being clipped ([#1570](https://github.com/chaeyn/maru/issues/1570)) ([6c7249a](https://github.com/chaeyn/maru/commit/6c7249a9bc4cf8bdb4d115d9113ac36a8be37cab))
+* **desktop:** re-check Mac computer permissions when returning focus to Devices ([16ea314](https://github.com/chaeyn/maru/commit/16ea3147a06d115cde6793dc1476a86bbfce3edb))
+* **desktop:** reinstall the Mac service after maru join so it serves as joined ([de55c03](https://github.com/chaeyn/maru/commit/de55c0301bf31b116021519bb91d971ca737740b))
+* **desktop:** report a Mac server recovery that fails instead of rejecting ([f28f6d3](https://github.com/chaeyn/maru/commit/f28f6d3acd6a8a40d9e28667691fbd5ee966b738))
+* **desktop:** send the typed gateway from the account section sign-in ([d850d34](https://github.com/chaeyn/maru/commit/d850d343f4a62807d47668c2284b227041f9e60d))
+* **desktop:** send the typed gateway from the account section sign-in ([#1574](https://github.com/chaeyn/maru/issues/1574)) ([71bbd37](https://github.com/chaeyn/maru/commit/71bbd3778981794e6aa95198cf67c5029b2a87b3))
+* **desktop:** show a team post's waiting copy as waiting for that bot ([0e4a357](https://github.com/chaeyn/maru/commit/0e4a357bef8b4923e0de7f6405cac121ee787430)), refs [#1576](https://github.com/chaeyn/maru/issues/1576)
+* **desktop:** show connector logos without clipped edges ([78cd32f](https://github.com/chaeyn/maru/commit/78cd32fae01ebaee4368c4015bf91fe7e037d47f))
+* **server:** add the Antigravity chat account when its CLI is already signed in ([707a8ed](https://github.com/chaeyn/maru/commit/707a8ed9ec39c133fa46ff6bb8c6b07d19706417))
+* **server:** check bundled cua-driver permissions through the embedded daemon ([33220cf](https://github.com/chaeyn/maru/commit/33220cf16b3239d14af9cabe8be5218ddb264495))
+* **server:** end a stale Worker whose run exits ([ada0c3a](https://github.com/chaeyn/maru/commit/ada0c3aca8bdd5930f3bae392ad0281b479e0fea)), refs [#1580](https://github.com/chaeyn/maru/issues/1580)
+* **server:** end a stale Worker whose run exits ([#1588](https://github.com/chaeyn/maru/issues/1588)) ([f222fff](https://github.com/chaeyn/maru/commit/f222fff11cde91a7e3ef3865ef5db54ed49412fa))
+* **server:** keep a delivered team post out of the queue and above its answers ([7383ad3](https://github.com/chaeyn/maru/commit/7383ad3e6e66b13b2cffa267f83fed9c2f69f3c8)), refs [#1576](https://github.com/chaeyn/maru/issues/1576)
+* **server:** keep a delivered team post out of the queue and above its answers ([#1584](https://github.com/chaeyn/maru/issues/1584)) ([8dd2bc6](https://github.com/chaeyn/maru/commit/8dd2bc6c6e5ea918a9c33bfce5b9b7d13409f505))
+* **server:** keep the reasoning levels ChatGPT plan models list ([c4897f9](https://github.com/chaeyn/maru/commit/c4897f919c8d192e8882ebceaa0626488e6badc9))
+* **server:** keep the reasoning levels ChatGPT plan models list ([#1578](https://github.com/chaeyn/maru/issues/1578)) ([e81815b](https://github.com/chaeyn/maru/commit/e81815b39acad0266515d846684add7d52423d4f))
+* **server:** list Antigravity models when its CLI is already signed in ([#1579](https://github.com/chaeyn/maru/issues/1579)) ([e8b89ff](https://github.com/chaeyn/maru/commit/e8b89ff87381a9b4844d466f27b846562af59a86))
+* **server:** route explicit team mentions only to the mentioned members ([8e89191](https://github.com/chaeyn/maru/commit/8e89191c41f76d4ae7db3f06f4b62577a6944cf9))
+* **server:** route explicit team mentions only to the mentioned members ([#1589](https://github.com/chaeyn/maru/issues/1589)) ([0bb6996](https://github.com/chaeyn/maru/commit/0bb6996ab765fd45249705b4409fde29e4b3037e))
+* **server:** send the installer inside the tree when the Mac app installed the main device ([d32c931](https://github.com/chaeyn/maru/commit/d32c931403ad8318d24627763976b912815c4327))
+* **server:** settle pre-stuck ACP workers without stop capability on restart ([5596b5c](https://github.com/chaeyn/maru/commit/5596b5c15b751659cfe1eb6e834e4e9d6133f11c))
+* **server:** settle pre-stuck ACP workers without stop capability on restart ([#1591](https://github.com/chaeyn/maru/issues/1591)) ([386378b](https://github.com/chaeyn/maru/commit/386378b7e35c302cf51ee2a3d75d8f0e9bf5f8db)), refs [#1590](https://github.com/chaeyn/maru/issues/1590)
+
 ## [20261207.0](https://github.com/chaeyn/maru/compare/v20261206.0.0...v20261207.0.0) (2026-12-07)
 
 
