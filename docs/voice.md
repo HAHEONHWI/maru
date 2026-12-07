@@ -16,7 +16,7 @@ On Linux, build it from source and put `whisper-cli` on the `PATH`:
 
 ```sh
 git clone https://github.com/ggml-org/whisper.cpp
-cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release
+cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
 cmake --build whisper.cpp/build -j
 install -m 755 whisper.cpp/build/bin/whisper-cli ~/.local/bin/whisper-cli
 ```
