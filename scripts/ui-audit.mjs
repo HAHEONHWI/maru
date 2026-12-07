@@ -481,6 +481,18 @@ export const STATES = [
   { id: "chat-scrolled", scenario: "long", enter: ["scroll-up"] },
   { id: "sidebar-team-and-personal-unread", scenario: "team", enter: null },
   { id: "sidebar-pins", scenario: "default", enter: ["roster"] },
+  {
+    id: "sidebar-hidden-bots",
+    scenario: "team",
+    enter: ["hidden-bots", "closed"],
+    reveal: ".hidden-bots .sidebar-section-toggle",
+  },
+  {
+    id: "sidebar-hidden-bots-open",
+    scenario: "team",
+    enter: ["hidden-bots", "open"],
+    reveal: ".hidden-bots .bot-list .bot-row",
+  },
   { id: "sidebar-no-update", scenario: "default", enter: null },
   { id: "sidebar-update-ready", scenario: "update-ready", enter: null },
   { id: "sidebar-update-downloading", scenario: "update-downloading", enter: null },
@@ -2405,7 +2417,7 @@ export async function enterState(action, arg, mac) {
           clientY: 24,
         }),
       );
-      return wait(() => item("Open"), `menu for ${needle}`);
+      return wait(() => item("Bot info"), `menu for ${needle}`);
     };
     const choose = async (name) => {
       const el = item(name);
@@ -2524,7 +2536,7 @@ export async function enterState(action, arg, mac) {
           clientY: 24,
         }),
       );
-      await wait(() => item("Open"), `menu for ${needle}`);
+      await wait(() => item("Bot info"), `menu for ${needle}`);
       if (item("Unpin")) {
         await dismiss();
         return;
@@ -3427,12 +3439,59 @@ export async function enterState(action, arg, mac) {
     const item = await wait(
       () =>
         [...document.querySelectorAll("[role='menuitem']")].find(
-          (el) => el.textContent.trim() === "Rename bot",
+          (el) => el.textContent.trim() === "Edit bot",
         ),
-      "Rename bot menu item",
+      "Edit bot menu item",
     );
     item.click();
     await wait(() => document.querySelector(".new-bot-dialog .new-bot-preview"), "bot edit dialog");
+    return true;
+  }
+  if (action === "hidden-bots") {
+    const bot = await wait(
+      () =>
+        [...document.querySelectorAll(".sidebar button")].find((button) =>
+          (button.getAttribute("aria-label") || "").startsWith("Study"),
+        ),
+      "Study sidebar bot",
+    );
+    bot.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 24,
+        clientY: 24,
+      }),
+    );
+    const hideItem = await wait(
+      () =>
+        [...document.querySelectorAll("[role='menuitem']")].find(
+          (el) => el.textContent.trim() === "Hide bot",
+        ),
+      "Hide bot menu item",
+    );
+    hideItem.click();
+    await wait(
+      () => document.querySelector("[role='menuitem']") == null,
+      "menu closed after Hide bot",
+    );
+    const toggle = await wait(
+      () => document.querySelector(".hidden-bots .sidebar-section-toggle"),
+      "Hidden bots section toggle",
+    );
+    const categories = [...document.querySelectorAll(".sidebar-scroll > .sidebar-category")];
+    if (categories.at(-1) !== toggle.closest(".sidebar-category")) {
+      throw new Error("Hidden bots is not the last sidebar section");
+    }
+    if (arg === "open") {
+      toggle.click();
+      await wait(
+        () => document.querySelector(".hidden-bots .bot-list .bot-row"),
+        "hidden bot row visible",
+      );
+    }
+    toggle.closest(".sidebar-category")?.scrollIntoView({ block: "nearest" });
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;
   }
   if (action === "routine-card" || action === "routine-dialog" || action === "routine-run") {
@@ -5725,6 +5784,7 @@ async function setSize(cdp, size) {
 
 async function resetRosterAuditState() {
   localStorage.setItem("maru.pinned-bots", "[]");
+  localStorage.setItem("maru.hidden-bots", "[]");
   const api = window.maru && window.maru.notifications;
   if (!api) return;
   const current = await api.get();
@@ -5902,7 +5962,11 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
             x: 0,
             y: 0,
           });
-        if (state.id === "sidebar-pins" || state.enter?.[0] === "avatar-roster")
+        if (
+          state.id === "sidebar-pins" ||
+          state.enter?.[0] === "avatar-roster" ||
+          state.enter?.[0] === "hidden-bots"
+        )
           await cdp.evaluate(resetRosterAuditState);
       }
     }

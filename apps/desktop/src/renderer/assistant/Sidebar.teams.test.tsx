@@ -202,7 +202,15 @@ describe('Sidebar groups', () => {
     const row = await screen.findByRole('button', { name: 'Desk, 2 bots' })
 
     fireEvent.contextMenu(row)
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename team' }))
+    const menu = await screen.findByRole('menu')
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Rename team', 'Mute notifications', 'Delete team'])
+    expect(within(menu).queryByRole('menuitem', { name: 'Open' })).toBeNull()
+    expect(within(menu).getByRole('separator').nextElementSibling?.textContent).toBe('Delete team')
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Rename team' }))
     const edit = screen.getByRole('dialog', { name: 'Edit team' })
     fireEvent.change(within(edit).getByDisplayValue('Desk'), { target: { value: 'Front desk' } })
     fireEvent.click(within(edit).getByRole('button', { name: 'Save' }))

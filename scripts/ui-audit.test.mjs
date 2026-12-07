@@ -267,6 +267,15 @@ test("every state has a unique id and a known scenario", () => {
   const pins = STATES.find((state) => state.id === "sidebar-pins");
   assert.equal(pins?.scenario, "default");
   assert.deepEqual(pins?.enter, ["roster"]);
+  for (const [id, arg, reveal] of [
+    ["sidebar-hidden-bots", "closed", ".hidden-bots .sidebar-section-toggle"],
+    ["sidebar-hidden-bots-open", "open", ".hidden-bots .bot-list .bot-row"],
+  ]) {
+    const state = STATES.find((entry) => entry.id === id);
+    assert.equal(state?.scenario, "team", id);
+    assert.deepEqual(state?.enter, ["hidden-bots", arg], id);
+    assert.equal(state?.reveal, reveal, id);
+  }
   const noUpdate = STATES.find((state) => state.id === "sidebar-no-update");
   assert.equal(noUpdate?.scenario, "default");
   assert.equal(noUpdate?.enter, null);
