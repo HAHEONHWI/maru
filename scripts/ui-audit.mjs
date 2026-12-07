@@ -1033,6 +1033,12 @@ export const STATES = [
     reveal: ".connect-apps",
   },
   {
+    id: "connect-apps-custom-icon",
+    scenario: "server",
+    enter: ["connect-apps", "custom-icon"],
+    reveal: ".connect-apps",
+  },
+  {
     id: "connect-apps-attention",
     scenario: "server",
     enter: ["connect-apps", "attention"],
@@ -3937,7 +3943,7 @@ export async function enterState(action, arg, mac) {
       entry.click();
       await wait(() => document.querySelector(".connect-apps .settings-card"), "custom connector form");
     }
-    if (arg === "connected" || arg === "connected-attention") {
+    if (arg === "connected" || arg === "connected-attention" || arg === "custom-icon") {
       const list = await wait(
         () =>
           [...document.querySelectorAll("button")].find((button) =>
@@ -3950,6 +3956,20 @@ export async function enterState(action, arg, mac) {
     }
     if (arg === "connected-attention") {
       await wait(() => document.querySelector(".connect-app-attention"), "attention rows");
+    }
+    if (arg === "custom-icon") {
+      const row = await wait(
+        () =>
+          [...document.querySelectorAll(".connect-app-open")].find(
+            (button) => button.getAttribute("aria-label") === "Team wiki" && button.querySelector("img.app-mark-image"),
+          ),
+        "Team wiki icon row",
+      );
+      row.click();
+      await wait(
+        () => document.querySelector("[data-view=detail] .connect-apps-hero img.app-mark-image"),
+        "Team wiki icon",
+      );
     }
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     return true;

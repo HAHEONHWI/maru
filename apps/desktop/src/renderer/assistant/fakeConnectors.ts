@@ -11,6 +11,15 @@ import { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '../../shared/google-wor
 
 const AT = '2026-11-20T09:30:00.000Z'
 
+const WIKI_ICON = `data:image/svg+xml;base64,${btoa(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+    '<rect width="32" height="32" rx="7" fill="#2f6fde"/>' +
+    '<path d="M9 8h9l5 5v11H9z" fill="#fff"/>' +
+    '<path d="M18 8v5h5" fill="#c9d9f6"/>' +
+    '<path d="M12 17h8M12 20.5h6" stroke="#2f6fde" stroke-width="1.6" stroke-linecap="round"/>' +
+    '</svg>',
+)}`
+
 function tool(name: string, effect: ServerConnectorTool['effect'], description: string) {
   return { name, title: name.replace(/_/g, ' '), description, effect, chosen: false }
 }
@@ -172,7 +181,7 @@ function seed(): ServerConnector[] {
       id: 'wiki',
       title: 'Team wiki',
       plugin: null,
-      icon: null,
+      icon: WIKI_ICON,
       transport: 'http',
       target: 'https://wiki.example.com/mcp',
       auth: 'key',
