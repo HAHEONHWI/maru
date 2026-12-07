@@ -14,6 +14,13 @@ also the package icon on all platforms. Finder and installed shortcuts keep
 the package icon. The app does not change the bundle or sync the preference
 with Maru Server.
 
+Every icon uses the macOS rounded-square shape: an 824 px continuous-corner
+body on a 1024 px canvas with a thin inner outline and a soft shadow. The frame
+is drawn by `scripts/app-icons.mjs` from one definition, so only the artwork in
+`apps/desktop/build/app-icons/art/` differs between icons. The icons stay PNG,
+because `app.dock.setIcon` cannot use an Icon Composer `.icon` file.
+
 Check all choices in the settings UI, including keyboard selection and
-restoration after relaunch. Verify the packaged icon formats and the matching
-transparent bounds of the three PNGs.
+restoration after relaunch. Verify the packaged icon formats. The script tests
+check that the committed PNGs match the generator and that each body is opaque
+inside the frame.
