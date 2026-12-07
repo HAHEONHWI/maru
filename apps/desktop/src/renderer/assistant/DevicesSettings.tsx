@@ -233,6 +233,15 @@ function ComputerUse({
   const [granting, setGranting] = useState(false)
   const [note, setNote] = useState<Notice | null>(null)
   const ready = feature.kind === 'ready'
+  const needsPermission =
+    ready &&
+    !granting &&
+    Boolean(
+      status?.ok &&
+      status.installed &&
+      status.pinned &&
+      !(computerAllowed(status.accessibility) && computerAllowed(status.screenRecording)),
+    )
   const load = async () => {
     setStatus(await api.computer(deviceId))
   }
@@ -246,6 +255,29 @@ function ComputerUse({
       live = false
     }
   }, [ready, api, deviceId])
+  useEffect(() => {
+    if (!needsPermission) return
+    let live = true
+    let checking = false
+    const onFocus = () => {
+      if (checking) return
+      checking = true
+      void api.computer(deviceId).then(
+        (next) => {
+          checking = false
+          if (live) setStatus(next)
+        },
+        () => {
+          checking = false
+        },
+      )
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      live = false
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [needsPermission, api, deviceId])
   if (status?.ok && !status.installed && status.reason) {
     return (
       <span className="settings-row-description devices-computer" role="status">
