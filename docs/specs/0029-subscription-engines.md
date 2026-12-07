@@ -1,8 +1,8 @@
 # 0029. Subscription engines over ACP
 
-- Status: draft (research and decision for review; vendor pages read on 2026-11-22; Antigravity, Cursor, and Grok Build terms read again on 2026-12-04 for issue #1382; Cursor folded into Grok Build the same day)
+- Status: draft (research and decision for review; vendor pages read on 2026-11-22; Antigravity, Cursor, and Grok Build terms read again on 2026-12-04 for issue #1382; Cursor folded into Grok Build the same day; Qwen Code, OpenCode, and Pi measured on 2026-12-07 for issue #1538)
 - Milestone: Maru Server, after task 5.7s (spec 0027 plan)
-- Issue: none (docs PR)
+- Issue: none (docs PR); #1538 (Qwen Code, OpenCode, and Pi Workers)
 - Related: spec [0027](0027-maru-server.md) (§2.2 accounts, §8 owner decisions and their vendor sources) and its [plan](0027-maru-server-plan.md) (0.7, 1.9b, 1.10s, 5.5s, 5.7s, 5.9d), `apps/server/src/engines/acp.ts`, `apps/server/src/engines/worker.ts`, `apps/server/src/accounts/claude-login.ts`
 
 ## Goal
@@ -70,7 +70,7 @@ The SDK package is not a dependency of this repository. Its license is proprieta
 
 ## 1. Summary table
 
-All sources were read on 2026-11-22. "Unconf." marks a point that no first-party page confirmed.
+All sources were read on 2026-11-22, except the three rows marked 2026-12-07, which were measured against the installed CLIs for issue #1538 (§2, "Worker engines measured on 2026-12-07"). "Unconf." marks a point that no first-party page confirmed.
 
 | Subscription · CLI and version | ACP | Remote sign-in | Subscription usable | Terms | Verdict | Sources |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -86,6 +86,9 @@ All sources were read on 2026-11-22. "Unconf." marks a point that no first-party
 | Mistral · `vibe` 3.1.4 | native, `vibe-acp` | `MISTRAL_API_KEY`; account sign-in opens a browser | plan via key unclear | silent on harnesses | possible with caveat | [install](https://docs.mistral.ai/vibe/code/cli/install-setup), [ides](https://docs.mistral.ai/vibe/code/use-vibe-in-other-ides), [terms](https://legal.mistral.ai/terms/row-consumer-terms), [pypi](https://pypi.org/project/mistral-vibe/) |
 | OpenCode Go · `opencode` 2.3.2 | native, `opencode acp` | pasted API key | yes | built for "other coding agents" too | possible with caveat | [acp](https://opencode.ai/docs/cli/acp/), [go](https://opencode.ai/docs/go/) |
 | Grok plan (Grok Build, formerly Cursor) · `grok` 1.0.92 | native, `grok agent stdio` | `grok login --device-auth`; `XAI_API_KEY` | yes, one usage pool | xAI: not readable (HTTP 403); Cursor: silent | possible with caveat | [cli](https://docs.x.ai/build/cli/reference), [overview](https://docs.x.ai/build/overview), [news](https://x.ai/news/grok-build-cli) |
+| Qwen Code (2026-12-07) · `qwen` 0.29.5 | native, `qwen --acp` | none Maru can run; `/auth` inside `qwen`, or keys in the environment | Qwen OAuth for Plus/Pro, or the user's provider key | Qwen OAuth: not readable; Coding Plan key: interactive use only | Worker engine | [auth](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/auth.md), [tos](https://github.com/QwenLM/qwen-code/blob/main/docs/users/support/tos-privacy.md) |
+| OpenCode (2026-12-07) · `opencode` 1.19.6 | native, `opencode acp` | none Maru can run; `opencode auth login` | OpenCode Zen free models with no account; Go or provider keys after sign-in | free models only inside OpenCode, which Maru runs unmodified | Worker engine | [acp](https://opencode.ai/docs/cli/acp/), [zen](https://opencode.ai/docs/zen/) |
+| Pi (2026-12-07) · `pi` 1.8.0 with `pi-acp` 0.0.35 | community adapter `pi-acp` | none Maru can run; `/login` inside `pi`, or provider keys | the provider Pi signs in to | the provider's terms | Worker engine | [pi](https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent), [pi-acp](https://github.com/svkozak/pi-acp), [ACP agents](https://agentclientprotocol.com/get-started/agents) |
 | Amp · `amp` (version unconf.) | third-party adapters only | `AMP_API_KEY` | unconf. | silent | unknown | [sdk](https://ampcode.com/manual/sdk), [terms](https://ampcode.com/terms), [amp-acp](https://zed.dev/acp/agent/amp-acp) |
 | Goose · `goose` 1.60.2 | native, `goose acp` | per provider | no subscription of its own | depends on provider | out of scope | [acp](https://goose-docs.ai/docs/gdk/acp/zed), [providers](https://goose-docs.ai/docs/guides/acp-providers) |
 
@@ -182,6 +185,34 @@ The notes below are the research on `cursor-agent` before the merge. Maru no lon
 - **Sign-in.** [SDK manual](https://ampcode.com/manual/sdk): "export AMP_API_KEY=sgamp_your_access_token_here". How `amp login` works over ssh is unconfirmed.
 - **Terms.** [Terms](https://ampcode.com/terms): "You may not directly resell resource quotas from Your Subscription". Silent on harnesses.
 
+### Worker engines measured on 2026-12-07 (issue #1538)
+
+Qwen Code, OpenCode, and Pi run as Workers on the ACP Worker path, with no new launcher. Each was installed under `~/.local` and driven over ACP by a small probe that sent `initialize`, `session/new`, `session/prompt`, and `session/cancel`. No Qwen or Pi account was at hand, so those two CLIs ran against a local OpenAI-compatible stub: the CLI, its ACP layer, and its tools are real, and the model is not. OpenCode ran on its free models with no account.
+
+| | Qwen Code | OpenCode | Pi |
+| --- | --- | --- | --- |
+| Package and version | npm `@qwen-code/qwen-code` 0.29.5 | npm `opencode-ai` 1.19.6 (the installer puts it in `~/.opencode/bin`) | npm `@earendil-works/pi-coding-agent` 1.8.0 and npm `pi-acp` 0.0.35 |
+| Engine, command | `qwen`, `qwen --acp` | `opencode`, `opencode acp` | `pi`, `pi-acp` |
+| Version probe | `qwen --version` prints `0.29.5` | `opencode --version` prints `1.19.6` | `pi --version` prints `1.8.0`; `pi-acp` has no version flag and starts its server instead |
+| `initialize` auth methods | `openai` ("Requires setting the `OPENAI_API_KEY` environment variable") | `opencode-login` ("Run `opencode auth login` in the terminal") | `pi_terminal_login` (terminal, `pi-acp --terminal-login`) |
+| Signed out | `session/new` answers -32000 "Authentication required: Use /auth to sign in or configure a model first." | never: with no credential (`opencode auth list` shows 0) `session/new` succeeds on the Zen free models | `session/new` answers -32000 "Authentication required: Configure an API key or log in with an OAuth provider." |
+| Models on `session/new` | `models.availableModels` (with a key: `$runtime\|openai\|<model>(openai)`) | only `configOptions`, the entry with category `model` (current `opencode/big-pickle` and 11 more free models) | `models.availableModels` and a `model` config option (`<provider>/<model>`) |
+| Choosing a model | `session/set_model` | `session/set_config_option` with `configId: "model"` (it also accepts `session/set_model`) | `session/set_model` |
+| Permission requests | a shell call asks `session/request_permission` with `proceed_once` (`allow_once`) first; Maru's choice allows it | none; its default agent ran `touch made.txt` without asking | none; Pi ran `touch made.txt` without asking |
+| End of turn | `session/prompt` answers `stopReason: "end_turn"` after the tool step closes; usage comes as `_meta.usage` on message chunks, not in the reply | a `usage_update`, then `end_turn` with `usage` (input, output, thought, and cached-read tokens) in the reply | `end_turn` with no usage; `usage_update` carries only `used` and `size` |
+| Cancel | `stopReason: "cancelled"` within 3 s of `session/cancel`; the next prompt ends `end_turn` | `cancelled` within 1 to 5 s; the next prompt ended `end_turn` in 3 of 4 runs and took over 60 s once (free model) | `cancelled` within 2 s; the next prompt ends `end_turn` |
+| Other | asks the client `craft/drainMidTurnQueue`; Maru answers "method not found" and the turn goes on | | the first message chunk is Pi's banner `pi v1.8.0` and `---`; MCP servers in `session/new` are not passed to Pi (pi-acp README) |
+
+- **Qwen Code sign-in.** `qwen auth` is gone in 0.29.5 (its help reads "Configure authentication (removed)"). [Auth](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/auth.md): the first-run `/auth` menu offers Qwen OAuth (a Plus or Pro subscription), QwenCloud, Alibaba Model Studio, third-party providers, and a custom provider; "OAuth cannot be configured with env vars alone", and for unattended machines "use an API-key-based authentication method instead." Measured: with `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_MODEL` in the environment and no `authenticate`, `session/new` succeeds and the CLI records `security.auth.selectedType: "openai"` in its own settings. So Maru sends no `authenticate`, and the keys reach a Worker through `--env` lent settings (#1525).
+- **Qwen Code terms.** The [terms page](https://github.com/QwenLM/qwen-code/blob/main/docs/users/support/tos-privacy.md) puts Qwen OAuth under the Qwen Terms of Service, which still render only with JavaScript (unknown), and key use under the chosen provider's terms. The Coding Plan key is for "interactive use in programming tools" only (§2, Qwen Code above), so the advice never suggests it. Maru runs the unmodified CLI and never reads its tokens.
+- **OpenCode sign-in.** [ACP](https://opencode.ai/docs/cli/acp/): "OpenCode uses the provider credentials it already has. Sign in from a terminal before you start the ACP client", with `opencode auth login`, which is an interactive provider picker. Maru cannot run it headless.
+- **OpenCode terms.** [Zen](https://opencode.ai/docs/zen/): "Free-tier chat models require OpenCode; use paid models or Go from other clients." Maru starts OpenCode itself, so a free model is used inside OpenCode. Go is "designed for OpenCode and other coding agents" (§2, OpenCode Go). Provider routes that reuse another vendor's OAuth stay out of scope.
+- **Pi and its adapter.** Pi has no ACP mode (`--mode` is `text`, `json`, or `rpc`). [`pi-acp`](https://github.com/svkozak/pi-acp) is the adapter listed on the [ACP agents page](https://agentclientprotocol.com/get-started/agents); it starts `pi --mode rpc --no-themes` from `PATH` and needs Pi 0.81.0 or later. With the deprecated npm package `@mariozechner/pi-coding-agent` 0.73.1, `session/new` did not answer in 60 s; with `@earendil-works/pi-coding-agent` 1.8.0 it answered in under 1 s. Both packages are MIT.
+- **Pi adapter decision.** Maru resolves `pi-acp` from the device's `PATH` and install folders only, never through `npx`: `npx` would fetch an unpinned package from the network at every Worker start. The install command pins the tested adapter, `npm install -g @earendil-works/pi-coding-agent pi-acp@0.0.35`. Detection runs `pi --version`, because `pi-acp` has no version flag, so a device with Pi and no adapter lists Pi as installed and its Worker fails at start with the resolver message, which names `pi-acp`.
+- **Pi sign-in and terms.** [Pi](https://github.com/badlogic/pi-mono/tree/main/packages/coding-agent): "run `/login` inside Pi to connect a subscription or API key", or keys in the environment. The provider Pi signs in to sets the terms; Maru does not vouch for a subscription reached through Pi.
+
+**What Maru does for these three.** Each is one entry in the ACP engine table with its label, command, version probe, install folders, and a sign-in that names the CLI's own command: `qwen` then `/auth`, `opencode auth login`, and `pi` then `/login`. None has a device code, pasted code, or token Maru can seal, so `account.signIn` for them answers `unavailable` with "`<label>` has no sign-in that Maru Server can run; run `<command>` on `<device>`", which Settings → Models shows as the on-device step with that command. A Worker that meets "Authentication required" fails with "`<label>` is not signed in on the device `<device>`; run `<command>` there". `agent.list` reports the sign-in state as unknown, as for every ACP engine, because none of the three has a status command. Maru answers permission requests the way it does for every ACP engine, and OpenCode and Pi do not ask. The model a Worker asks for is chosen from `models.availableModels`, or from the `configOptions` entry with category `model` when the agent lists none (OpenCode), with `session/set_config_option`.
+
 ### Goose
 
 Goose speaks ACP natively (`goose acp`) but has no subscription of its own. Its [ACP providers](https://goose-docs.ai/docs/guides/acp-providers) wrap other CLIs (Claude, Codex, Copilot, Cursor, Amp) or take API keys. Adding Goose would only put a second harness between Maru and those vendors.
@@ -227,7 +258,8 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 3. **Augment Auggie.** Token route is documented; the `--headless` flow needs one manual test.
 4. **Grok Build (formerly Cursor).** One engine, `grok`; the Cursor engine is folded into it. Worker and chat model (issue #1382), including background turns.
 5. **Antigravity CLI.** Worker and chat model (issue #1382), including background turns.
-6. **Qwen Coding Plan, Mistral Vibe, OpenCode Go.** Key-based. Add when a user asks; each needs a short check of where the key is stored.
+6. **Qwen Code, OpenCode, and Pi (issue #1538).** Worker engines whose sign-in stays in the CLI (§2, "Worker engines measured on 2026-12-07"). Chat model support can follow, as #1382 did for Grok Build.
+7. **Mistral Vibe.** Key-based. Add when a user asks.
 
 ### What each engine needs in Maru
 
@@ -244,6 +276,7 @@ The ACP [agents list](https://agentclientprotocol.com/overview/agents) and [Zed 
 | `qwen` | Qwen Code | `["qwen", "--acp"]` |
 | `vibe` | Mistral Vibe | `["vibe-acp"]` |
 | `opencode` | OpenCode | `["opencode", "acp"]` |
+| `pi` | Pi | `["pi-acp"]` |
 
 `acpEngine()` sets `signInArgs: null` today, so `maru agent ls` reports the sign-in state as unknown for every ACP engine. Add an optional sign-in status command to `AcpEngineConfig`, or read the state from the ACP `initialize` result: Kiro, Kimi, and Antigravity advertise an auth method or answer `authRequired` when signed out.
 
@@ -265,7 +298,7 @@ Kimi's `/login` lives inside its TUI, and Auggie's `--headless` flow was not des
 
 - **Gemini CLI as a subscription engine.** Google no longer serves AI Pro/Ultra there. Gemini CLI with an API key is an API account, not a subscription.
 - **Qwen Plus/Pro** until its terms can be read.
-- **Kimi Code and the Qwen Coding Plan**, whose terms allow only interactive use.
+- **Kimi Code and the Qwen Coding Plan**, whose terms allow only interactive use. The `qwen` Worker engine runs Qwen Code with Qwen OAuth or a provider key; Maru never sets up a Coding Plan key.
 - **Amp** until Amp ships ACP itself; a community adapter adds a dependency Maru does not control.
 - **Goose**, and **OpenCode with another vendor's plan**: harnesses that add a layer over vendors Maru can reach directly, or that reuse another vendor's OAuth.
 
@@ -276,9 +309,10 @@ Unconfirmed from a first-party source:
 - Copilot pre-release terms for ACP (not read).
 - Auggie `--headless` flow type; which Augment terms apply to individual plans.
 - Kimi: CLI version; a standalone login command.
-- Qwen: device flow (source only); Qwen terms.
+- Qwen: Qwen terms; a real Qwen OAuth or Model Studio turn (measured only against a local stub).
 - Mistral: account sign-in over ssh; plan billing through the key.
-- OpenCode: a non-TUI way to store the Go key.
+- OpenCode: a non-TUI way to store the Go key; a turn on a signed-in provider (measured only on the free models).
+- Pi: a turn on a real provider (measured only against a local stub); an adapter release newer than 0.0.35.
 - Grok: xAI terms; the ACP command of the 2.x unified CLI.
 - Amp: ACP, sign-in flow, plan use, version.
 - Every proposed `command` and `modes` entry until run against the installed CLI.
