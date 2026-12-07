@@ -463,6 +463,41 @@ describe("model lists", () => {
     expect(openaiUrls).toEqual(["https://api.openai.com/v1/models"]);
   });
 
+  it("keeps the reasoning levels each plan model lists", async () => {
+    const plan = { ...accountFor("responses"), plan: true as const };
+    const listed = await responsesProvider.models(plan, {
+      fetch: asFetch(() =>
+        sseResponse(
+          JSON.stringify({
+            models: [
+              {
+                slug: "gpt-6.2-astra",
+                display_name: "GPT-6.2 Astra",
+                visibility: "list",
+                supported_reasoning_levels: [
+                  { effort: "low", description: "Fast" },
+                  { effort: "medium", description: "Balanced" },
+                  { effort: "high", description: "Deep" },
+                  { effort: "xhigh", description: "Deeper" },
+                  { effort: "max", description: "Deepest" },
+                  { effort: "", description: "Broken" },
+                  { description: "Missing" },
+                ],
+              },
+              { slug: "gpt-6.2-sol", display_name: "GPT-6.2 Sol", visibility: "list" },
+            ],
+          }),
+          200,
+          { "content-type": "application/json" },
+        ),
+      ),
+    });
+    expect(listed.models.map((model) => [model.id, model.efforts])).toEqual([
+      ["gpt-6.2-astra", ["low", "medium", "high", "xhigh", "max"]],
+      ["gpt-6.2-sol", []],
+    ]);
+  });
+
   it("keeps plan models with visibility list and falls back to the built-in ids", async () => {
     const plan = { ...accountFor("responses"), plan: true as const };
     const live = await responsesProvider.models(plan, {
