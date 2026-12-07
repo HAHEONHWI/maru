@@ -216,6 +216,19 @@ describe('createMacServerManager', () => {
     expect(world.calls).toContainEqual(['kickstart'])
   })
 
+  it('answers the update button with the Workers it waits for', async () => {
+    await installedByApp('0.3.9')
+    const { manager } = setup({
+      reach: LOOPBACK,
+      connected: true,
+      health: { version: '0.3.9', workers: 1 },
+    })
+    expect(await manager.update()).toEqual({
+      ok: false,
+      message: 'Maru Server on this Mac waits for 1 Worker to finish.',
+    })
+  })
+
   it('reports a newer Beta server and leaves it', async () => {
     await installedByApp('0.4.1-beta.1')
     const { manager, world } = setup({ reach: LOOPBACK, connected: true })

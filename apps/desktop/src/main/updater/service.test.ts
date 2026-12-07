@@ -599,3 +599,87 @@ describe('joint update', () => {
     expect(service.snapshot().server).toBe('0.3.0')
   })
 })
+
+describe('joint update with Maru Server installed by this Mac app', () => {
+  function ownServer(owns: boolean, daemon: string | null = null) {
+    const update = vi.fn(async () => ({ ok: true }) as const)
+    return { owns: () => owns, daemon: async () => daemon, update }
+  }
+
+  it('skips server.update for this Mac and still updates the joined devices and the app', async () => {
+    const peer = fakePeer('0.3.0', undefined, [joinedMac('0.3.0')], async () => [
+      { device: 'd1', name: 'Test Mac', state: 'started' },
+    ])
+    const auto = fakeUpdater()
+    auto.checkForUpdates = async () => {
+      auto.emit('update-downloaded', { version: '0.4.0' })
+      return null
+    }
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.3.0',
+      settings: memorySettings(),
+      createAutoUpdater: () => auto,
+      peer,
+      ownServer: ownServer(true),
+      clock: instantClock,
+    })
+    await service.check()
+    await expect(service.restartToUpdate()).resolves.toEqual({ ok: true })
+    expect(peer.order).toEqual(['devices'])
+    expect(peer.calls).toEqual([])
+    expect(auto.quitAndInstall).toHaveBeenCalledWith(false, true)
+  })
+
+  it('hides the failed row of this Mac’s own daemon and keeps other failures', async () => {
+    const devices = [
+      { ...joinedMac('0.3.0'), id: 'own' },
+      { ...joinedMac('0.3.0'), id: 'other', name: 'Test other' },
+    ]
+    const peer = fakePeer('0.4.0', undefined, devices, async () => [
+      {
+        device: 'own',
+        name: 'Test Mac',
+        state: 'failed',
+        message: 'Maru Server on this Mac updates with the Maru app.',
+      },
+      { device: 'other', name: 'Test other', state: 'failed', message: 'No network.' },
+    ])
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.4.0',
+      settings: memorySettings(),
+      createAutoUpdater: fakeUpdater,
+      peer,
+      ownServer: ownServer(false, 'own'),
+      clock: instantClock,
+    })
+    await service.refreshServer()
+    await service.updateDevices()
+    const results = Object.fromEntries(
+      service.snapshot().devices.map((item) => [item.id, item.result]),
+    )
+    expect(results).toEqual({
+      own: undefined,
+      other: { state: 'failed', message: 'No network.' },
+    })
+  })
+
+  it('runs the Mac plan instead of server.update when this Mac’s server is behind', async () => {
+    const peer = fakePeer('0.2.0')
+    const own = ownServer(true)
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.3.0',
+      settings: memorySettings(),
+      createAutoUpdater: fakeUpdater,
+      peer,
+      ownServer: own,
+      clock: instantClock,
+    })
+    await service.refreshServer()
+    await expect(service.updateServer()).resolves.toEqual({ ok: true })
+    expect(own.update).toHaveBeenCalledTimes(1)
+    expect(peer.calls).toEqual([])
+  })
+})

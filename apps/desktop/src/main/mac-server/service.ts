@@ -10,6 +10,7 @@ import type {
   MacServerStep,
   MacServerView,
 } from '../../shared/mac-server'
+import type { UpdateRestart } from '../../shared/updater'
 import type { MaruServerService } from '../server/service'
 import type { JoinRecordView } from '../server/this-mac'
 import { addToPath, checkCli, linkCli, type CliDeps } from './cli-link'
@@ -68,6 +69,7 @@ export type MacServerManager = {
   addToPath(): Promise<MacServerResult>
   ownsServer(): boolean
   ownDaemon(): Promise<string | null>
+  update(): Promise<UpdateRestart>
   onChange(listener: (view: MacServerView) => void): () => void
   stop(): void
 }
@@ -337,6 +339,20 @@ export function createMacServerManager(deps: MacServerManagerDeps): MacServerMan
     async ownDaemon() {
       if (!deps.supported || !installedByApp) return null
       return (await deps.joinRecord())?.device ?? null
+    },
+    async update() {
+      await run()
+      switch (status.kind) {
+        case 'waiting':
+          return {
+            ok: false,
+            message: `Maru Server on this Mac waits for ${String(status.workers)} ${status.workers === 1 ? 'Worker' : 'Workers'} to finish.`,
+          }
+        case 'failed':
+          return { ok: false, message: status.reason }
+        default:
+          return { ok: true }
+      }
     },
     onChange(listener) {
       listeners.add(listener)

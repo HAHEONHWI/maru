@@ -960,6 +960,11 @@ async function runApp(): Promise<void> {
     createAutoUpdater: loadElectronAutoUpdater,
     readManifest: readSupportManifest,
     peer: maruServerPeer(maruServer, app.getVersion()),
+    ownServer: {
+      owns: () => macServer.ownsServer(),
+      daemon: () => macServer.ownDaemon(),
+      update: () => macServer.update(),
+    },
     onResume: (listener) => {
       powerMonitor.on('resume', listener)
       return () => powerMonitor.off('resume', listener)
