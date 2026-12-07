@@ -467,6 +467,7 @@ export const STATES = [
     enter: ["team", "button[aria-label='Design review, 3 bots']"],
   },
   { id: "team-tagged-thread", scenario: "team", enter: ["team-tagged"] },
+  { id: "team-reroute-menu", scenario: "team", enter: ["team-reroute-menu"] },
   { id: "team-seat-approval-and-ask", scenario: "team", enter: ["team-seat"] },
   {
     id: "team-answered-line",
@@ -2115,10 +2116,47 @@ export async function enterState(action, arg, mac) {
       const text = document.querySelector(".thread-scroll")?.textContent || "";
       return text.includes("what moved in short-form video last week?") &&
         text.includes("Lead with a 30-second vertical explainer.") &&
-        text.split("which short-form format should lead the launch?").length === 2
+        text.split("which short-form format should lead the launch?").length === 2 &&
+        document.querySelector(".team-route") === null
         ? true
         : null;
     }, "tagged team thread");
+  }
+  if (action === "team-reroute-menu") {
+    await enterState("team-tagged", undefined, mac);
+    const more = await wait(() => {
+      const post = [...document.querySelectorAll(".thread-scroll .message[data-role='user']")].find(
+        (el) => (el.textContent || "").includes("which short-form format should lead the launch?"),
+      );
+      return (
+        post?.querySelector(
+          "button[aria-label='More actions'], button[aria-label='더 많은 동작']",
+        ) ?? null
+      );
+    }, "team post more actions button");
+    more.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }),
+    );
+    const sub = await wait(
+      () =>
+        [...document.querySelectorAll("[role='menuitem']")].find((item) => {
+          const text = (item.textContent || "").trim();
+          return (
+            text.includes("Let another bot answer") || text.includes("다른 봇에게 답변 맡기기")
+          );
+        }),
+      "Let another bot answer item",
+    );
+    sub.focus();
+    sub.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    await wait(
+      () =>
+        [...document.querySelectorAll("[role='menuitem']")].find((item) =>
+          (item.textContent || "").includes("Chief of Staff"),
+        ),
+      "Chief of Staff reroute item",
+    );
+    return true;
   }
   if (action === "team-answered") {
     const button = await wait(
@@ -5479,6 +5517,9 @@ function inspect() {
         (overThread(two.el) && one.el.closest(".thread-scroll"))
       )
         continue;
+      const menuOne = one.el.closest("[role='menu']");
+      const menuTwo = two.el.closest("[role='menu']");
+      if ((menuOne && !menuTwo) || (!menuOne && menuTwo)) continue;
       const w =
         Math.min(one.rect.right, two.rect.right) -
         Math.max(one.rect.left, two.rect.left);

@@ -27,7 +27,8 @@ import { writeClipboardText } from '../clipboard'
 import { showToast } from './toasts'
 import { Hint, IconButton } from './ui'
 import { t, useT } from '../i18n'
-import { TeamRouteRow } from './TeamRouteRow'
+import { TeamRerouteMenuItem } from './TeamRerouteMenu'
+import { useTeamReroute } from './useTeamReroute'
 import './direct-message-actions.css'
 
 const Markdown = lazy(() => import('./Markdown').then((mod) => ({ default: mod.Markdown })))
@@ -211,6 +212,7 @@ export const Bubble = memo(function Bubble({
   const [reactOpen, setReactOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const [keyboardFocus, setKeyboardFocus] = useState(false)
+  const teamReroute = useTeamReroute(message.id, message.teamRoute)
   const delivered = delivery.state === 'delivered'
   const editable = delivered && actions?.targets.editable === message.id
   const regenerable = delivered && actions?.targets.regenerable === message.id
@@ -401,6 +403,13 @@ export const Bubble = memo(function Bubble({
                   <span className="menu-item-detail">J</span>
                 </DropdownMenu.Item>
               )}
+              {teamReroute.route && (
+                <TeamRerouteMenuItem
+                  route={teamReroute.route}
+                  busy={teamReroute.busy}
+                  onSelect={(bot) => void teamReroute.reroute(bot)}
+                />
+              )}
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
@@ -519,7 +528,6 @@ export const Bubble = memo(function Bubble({
         </div>
       )}
       <ReactionBar message={message} views={views} />
-      {message.teamRoute && <TeamRouteRow post={message.id} route={message.teamRoute} />}
       <div
         className="message-actions"
         data-persistent={persistentActions || undefined}

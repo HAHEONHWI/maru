@@ -1,7 +1,7 @@
 # 0064. Team chat routing: answer, work, or read, by context
 
 - Status: accepted
-- Issue: #1487
+- Issue: #1487, #1549
 - Related: specs [0018](0018-bot-first-conversations.md) (team chat), [0027](0027-maru-server.md) §2.3, [0055](0055-bot-soul-and-handoff.md) (SOUL scope), [0053](0053-secret-card.md) (secret card), [0048](0048-joint-update.md) (features), [ADR 0033](../adr/0033-typesafe-sdk-for-team-routing.md)
 
 ## Goal
@@ -29,7 +29,7 @@ Now a router picks a role for each member, per post:
 | Jev (TypeSafe System One) as the first router when a key is set | A shared Maru key for Jev |
 | The leader bot as router when Jev is missing, unsure, or fails | A switch that turns routing off |
 | Today's rules when both routers fail | Tuning thresholds from logged corrections |
-| A routing row, read receipts, and "Let X answer instead" in the thread | A per-team "Route with Jev" switch and a Settings row for the key (follow-ups) |
+| "Let another bot answer" in the post's More actions menu | A permanent routing row under each post, a per-team "Route with Jev" switch, and a Settings row for the key |
 
 ## Design
 
@@ -105,9 +105,8 @@ teamRoute: {
 
 ### What the person sees
 
-- **Routing row.** One muted line under the post: "Ada answers · Lead reads · Scout works", answerers first, then workers, then readers. The tooltip names the backend: "Routed by Jev", "Routed by the leader", or "Routed by the team's rules". Seats have no view of their own (the team thread is their merged view), so names are not links.
-- **Read receipts.** After the routing row, small overlapping avatars of the members in `done`, in that order, with the tooltip "Read by Ada, Lead". They use the avatar stack of issue #1490 at `size="xs"`.
-- **Correction.** The routing row ends with "Let another bot answer", a menu of the members that do not answer ("Let Scout answer instead"). Choosing one calls `team.reroute { post, bot, key }` (`maru team reroute <post> <bot>`): the member gets an answer delivery in its seat, members that answered become readers (their running turns go on), and `corrections` records the choice. A member that already answers is a no-op. `team.reroute` is a new method, so the menu shows only when `useServerFeature("team.reroute")` is true.
+- **No permanent routing row.** The answering bot already appears as the next message (and its live activity row while running), so the post shows no routing row or read receipts under the bubble while running or after (#1549). The post still carries `teamRoute` on the message and server routing is unchanged.
+- **Correction.** A routed team post's message actions (**More actions** menu) ends with a **Let another bot answer** submenu listing the team members that do not answer ("Let Scout answer instead"). Choosing one calls `team.reroute { post, bot, key }` (`maru team reroute <post> <bot>`): the member gets an answer delivery in its seat, members that answered become readers (their running turns go on), and `corrections` records the choice. A member that already answers is a no-op. `team.reroute` is a new method, so the submenu shows only when `useServerFeature("team.reroute")` is true and at least one other member can answer.
 
 ### The TypeSafe key
 
@@ -125,7 +124,7 @@ With a key, each team post, the clipped thread, and member scopes go to TypeSafe
 - A reader gets a row and no turn, and its next turn reads the row and marks the post read. A reader's turn, when one runs, ends silently unless flagged; a worker's acknowledgement writes no row.
 - The rules cap readers at two and treat a decision with only readers as a failure, for both routers.
 - With a TypeSafe key in `TYPESAFE_API_KEY`, `npm run eval:team-route` runs the labelled set through Jev and prints answer accuracy, read and work precision and recall, readers and model turns per post, and latency.
-- `done` and `team.reroute` change the post; the routing row and receipts render in the fake app (`npm run ui:audit`).
+- `done` and `team.reroute` change the post; a team post shows no routing row under the bubble and "Let another bot answer" works from More actions (`npm run ui:audit`).
 
 ## Open questions
 
