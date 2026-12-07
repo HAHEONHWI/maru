@@ -173,4 +173,25 @@ describe('SOUL change row', () => {
     expect(screen.getByText('SOUL change waits for approval: Where my outputs live')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull()
   })
+
+  it('keeps already-stored reverted and declined change rows readable', () => {
+    setSoulApi(createFakeSoulApi())
+    const { rerender } = render(
+      <SoulChangeRow
+        event={{ bot: 'bot-1', change: 'soul-2', section: 'how-i-work', status: 'reverted' }}
+      />,
+    )
+    expect(screen.getByText('Reverted SOUL: How I work')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'View' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull()
+
+    rerender(
+      <SoulChangeRow
+        event={{ bot: 'bot-1', change: 'soul-3', section: 'outputs', status: 'rejected' }}
+      />,
+    )
+    expect(screen.getByText('Declined SOUL change: Where my outputs live')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'View' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Revert' })).toBeNull()
+  })
 })
