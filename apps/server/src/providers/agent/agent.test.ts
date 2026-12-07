@@ -35,6 +35,7 @@ import {
 import { mediaPath, storeStream } from "../../media/store.js";
 import { botFolder } from "../../permissions/paths.js";
 import { Hub } from "../../protocol/hub.js";
+import { updateSettings } from "../../settings/settings.js";
 import type { ModelEvent, Provider } from "../types.js";
 import type { SecretStore } from "../../secrets/store.js";
 import { installToolRunner } from "../../tools/run.js";
@@ -80,6 +81,23 @@ describe("agent wire", () => {
       optionId: "allow",
     });
     expect(permissionChoice("Bash", [])).toEqual({ outcome: "cancelled" });
+  });
+
+  it("passes the reported Claude model to the adapter for a saved task model", async () => {
+    const fixture = await harness({ chain: [] });
+    const account = "acct-claude";
+    fixture.db.prepare(
+      `INSERT INTO models (account_id, model_id, name, effort_levels, context_size, fetched_at)
+       VALUES (?, 'sonnet', 'sonnet', '[]', NULL, ?)`,
+    ).run(account, NOW);
+    updateSettings(fixture.db, {
+      key: "model", task: { tier: "default", model: { account, model: "claude-sonnet-5-5" } },
+    }, NOW);
+    const sent = sendConversation(fixture.host, {
+      conversation: fixture.conversationId, id: "msg-model", text: "Hello",
+    });
+    expect(await settle(fixture.db, sent.turn)).toBe("done");
+    expect(readFileSync(join(fixture.fakeDir, "config.log"), "utf8")).toContain("model=sonnet\n");
   });
 
   it("stores an allowed read and runs the shell", async () => {
