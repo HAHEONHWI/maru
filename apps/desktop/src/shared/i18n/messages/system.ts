@@ -277,7 +277,6 @@ export const system = defineMessages(
     'system.defaults.locationDescription': 'Default device for new Workers and terminals.',
     'system.defaults.locationName': 'Server default location',
     'system.defaults.automaticDetail': 'Maru Server picks a device',
-    'system.defaults.sshDevice': 'SSH device',
     'system.defaults.resume': 'Resume after a restart',
     'system.defaults.resumeDescription':
       'When Maru Server restarts mid-task, the bot picks the work back up by itself.',
@@ -732,7 +731,6 @@ export const system = defineMessages(
       '기기 지정이 없을 때 Worker와 터미널이 실행되는 곳이에요.',
     'system.defaults.locationName': '서버 기본 위치',
     'system.defaults.automaticDetail': 'Maru Server가 기기를 골라요',
-    'system.defaults.sshDevice': 'SSH 기기',
     'system.defaults.resume': '재시작 후 이어서 하기',
     'system.defaults.resumeDescription':
       'Maru Server가 작업 중에 다시 시작되면 봇이 하던 일을 스스로 이어서 해요.',

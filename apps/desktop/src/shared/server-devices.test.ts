@@ -14,7 +14,7 @@ import {
   parseHandover,
   parseMoveInput,
   probeFailure,
-  serverLocations,
+  snapshotChoices,
   type ServerDevice,
   type ServerMachine,
   type ServerMachinePart,
@@ -119,19 +119,6 @@ describe('server devices', () => {
       problem: null,
       error: 'primary unreachable',
     })
-  })
-
-  it('makes locations of the primary and ssh devices only', () => {
-    const locations = serverLocations([
-      device({ id: 'p', kind: 'primary', name: 'home-server' }),
-      device({ id: 's', kind: 'ssh', name: 'Build box', sshAlias: 'build-box' }),
-      device({ id: 'c', kind: 'client', name: 'Laptop' }),
-      device({ id: 'j', kind: 'joined', name: 'Mini' }),
-    ])
-    expect(locations).toEqual([
-      { id: 'device:p', device: 'p', kind: 'primary', label: 'home-server' },
-      { id: 'device:s', device: 's', kind: 'ssh', label: 'Build box' },
-    ])
   })
 
   it('derives main-move eligibility and rename target from a machine', () => {
@@ -259,6 +246,22 @@ describe('device choices', () => {
       { id: 'primary', name: 'Home server', kind: 'primary', self: false },
       { id: 'mini', name: 'Mini', kind: 'joined', self: false },
     ])
+  })
+
+  it('reads machines from a snapshot, device rows when it has none, and nothing while loading', () => {
+    const main = { reach: null, previous: null, handover: null, move: null }
+    const devices: ServerDevice[] = [
+      device({ id: 'primary', kind: 'primary', name: 'Home server' }),
+      device({ id: 'app', kind: 'client', name: 'Laptop', self: true }),
+    ]
+    const machines = [
+      machine({ id: 'home', name: 'Home server', daemon: part('primary', 'primary') }),
+      machine({ id: 'mac', name: 'Laptop', self: true, app: part('app', 'client') }),
+    ]
+    const home = { id: 'primary', name: 'Home server', kind: 'primary', self: false }
+    expect(snapshotChoices({ state: 'ready', devices, machines, main })).toEqual([home])
+    expect(snapshotChoices({ state: 'offline', devices, machines: null, main })).toEqual([home])
+    expect(snapshotChoices({ state: 'loading' })).toEqual([])
   })
 
   it('labels the machine of this app This Mac on macOS and This computer elsewhere', () => {

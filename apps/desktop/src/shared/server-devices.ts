@@ -241,21 +241,6 @@ export const DEVICE_KIND_LABEL: Record<ServerDeviceKind, MessageKey> = {
   ssh: 'system.devices.kind.ssh',
 }
 
-export type ServerLocation = {
-  id: string
-  device: string
-  kind: 'primary' | 'ssh'
-  label: string
-}
-
-export function serverLocations(devices: readonly ServerDevice[]): ServerLocation[] {
-  return devices.flatMap((device): ServerLocation[] =>
-    device.kind === 'primary' || device.kind === 'ssh'
-      ? [{ id: `device:${device.id}`, device: device.id, kind: device.kind, label: device.name }]
-      : [],
-  )
-}
-
 export type DeviceChoice = {
   readonly id: string
   readonly name: string
@@ -289,6 +274,13 @@ export function deviceChoices(
       kind === 'client' || revoked ? [] : [{ id, name, kind, self: self ?? false }],
     ),
   )
+}
+
+export function snapshotChoices(snapshot: ServerDevicesSnapshot): DeviceChoice[] {
+  if (snapshot.state !== 'ready' && snapshot.state !== 'offline') return []
+  return snapshot.machines
+    ? machineChoices(snapshot.machines)
+    : deviceChoices(snapshot.devices ?? [])
 }
 
 export function choiceLabel(choice: DeviceChoice, platform: string): string {
