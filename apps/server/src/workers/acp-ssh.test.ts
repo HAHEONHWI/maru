@@ -8,10 +8,10 @@ import { run } from "../cli/run.js";
 import { putEnvSetting } from "../envsettings/env-settings.js";
 import { systemPath } from "../test/system-path.test-util.js";
 import { filesHolding } from "../test/files-holding.test-util.js";
-import { watchAcpProgress } from "./acp-workers.js";
+import { ACP_RESTART_PROGRESS, watchAcpProgress } from "./acp-workers.js";
 import { STALL_MS } from "./stall.js";
 import { readWorker, settleWorker } from "./workers.js";
-import { bootCopilotWorld, closeCopilotWorlds, until, type CopilotWorld } from "./copilot-world.test-util.js";
+import { bootCopilotWorld, closeCopilotWorlds, restartCopilotWorld, until, type CopilotWorld } from "./copilot-world.test-util.js";
 
 const LIVE = ["steer", "stop", "rerun"];
 
@@ -362,6 +362,31 @@ describe("ACP Workers on an ssh device", () => {
     watchAcpProgress(host);
     expect(status()).toBe("running");
   }, 30_000);
+
+  it("moves running and stale ssh ACP Workers out of running when the daemon restarts", async () => {
+    const world = await bootCopilotWorld(false, "hang", "grok");
+    installSsh(world, true);
+    for (const id of ["wrk-restart", "wrk-restart-stale"]) {
+      await startSsh(world, id, "SLOW");
+      await until(() => transcript(world, id), (rows) => rows.some((row) => row.kind === "user"), `the prompt row of ${id}`);
+    }
+    let at = Date.now();
+    const host = { ...world.services, now: () => new Date(at) };
+    watchAcpProgress(host);
+    at += STALL_MS;
+    settleWorker(host, "wrk-restart", { progress: "still moving" });
+    watchAcpProgress(host);
+    expect(readWorker(world.services.db, "wrk-restart")?.status).toBe("running");
+    expect(readWorker(world.services.db, "wrk-restart-stale")?.status).toBe("stale");
+    await restartCopilotWorld(world);
+    for (const id of ["wrk-restart", "wrk-restart-stale"]) {
+      await settled(world, id, (worker) => worker.progress === ACP_RESTART_PROGRESS, `the restart progress of ${id}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    for (const id of ["wrk-restart", "wrk-restart-stale"]) {
+      expect(readWorker(world.services.db, id)).toMatchObject({ device: "dev-ssh", status: "done", capabilities: ["rerun"], progress: ACP_RESTART_PROGRESS });
+    }
+  }, 60_000);
 
   it("keeps a running worker across an ssh drop and leaves a finished one unchanged", async () => {
     const world = await bootCopilotWorld(false, "hang", "grok", {
