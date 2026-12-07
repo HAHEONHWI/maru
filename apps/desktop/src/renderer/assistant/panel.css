@@ -800,7 +800,6 @@ html:lang(ko)
   background: transparent;
   cursor: col-resize;
   touch-action: none;
-  user-select: none;
 }
 
 .panel-resize-handle[data-edge='end'] {
@@ -912,7 +911,6 @@ html:lang(ko)
 
 .sidebar-section-header {
   position: relative;
-  user-select: none;
 }
 
 .sidebar-section-toggle {
@@ -3622,7 +3620,6 @@ button.mention-chip:focus-visible {
   height: 100%;
   overflow: hidden;
   touch-action: none;
-  user-select: none;
 }
 
 .lightbox-frame {
@@ -3643,7 +3640,6 @@ button.mention-chip:focus-visible {
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
   transform-origin: center center;
-  user-select: none;
   -webkit-user-drag: none;
 }
 

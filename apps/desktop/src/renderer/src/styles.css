@@ -12,6 +12,35 @@ body {
   font-family: var(--font-sans);
   letter-spacing: var(--tracking-body);
   -webkit-font-smoothing: antialiased;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:where(
+  .bubble,
+  .quick-chat-bubble,
+  .markdown,
+  .plain-text,
+  pre,
+  code,
+  .work-body-content,
+  .bot-info-soul,
+  .soul-diff-body,
+  .memory-preview,
+  .notes-preview,
+  .pdfViewer,
+  .file-json,
+  .file-table-wrap,
+  .cm-editor,
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable='false']),
+  [role='alert']
+) {
+  cursor: auto;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 @media (forced-colors: none) {

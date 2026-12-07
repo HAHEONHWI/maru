@@ -65,8 +65,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: default;
-  user-select: none;
 }
 
 .browser-view-actions {

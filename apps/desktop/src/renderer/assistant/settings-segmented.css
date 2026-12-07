@@ -4,7 +4,6 @@
   position: relative;
   isolation: isolate;
   touch-action: pan-y;
-  user-select: none;
 }
 
 .settings-segmented:dir(rtl) {
