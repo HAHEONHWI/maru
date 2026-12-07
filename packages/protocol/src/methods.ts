@@ -25,6 +25,7 @@ import {
   webSearchState,
   typesafeState,
   WEB_SEARCH_PROVIDERS,
+  voiceApiKey,
   voiceStatus,
   ttsText,
   ttsPiece,
@@ -776,6 +777,10 @@ export const METHODS = {
   },
   "voice.gpu.set": {
     params: object({ url: nullable(url) }),
+    result: voiceStatus,
+  },
+  "voice.api.set": {
+    params: object({}, { apiKey: nullable(voiceApiKey), enabled: boolean }),
     result: voiceStatus,
   },
 

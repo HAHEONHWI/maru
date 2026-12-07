@@ -481,6 +481,7 @@ function applyFrame(db: DatabaseSync, frame: EventFrame, marks: Marks): void {
     case "pin":
     case "agent":
     case "move":
+    case "voice.stt.partial":
       return;
     default: {
       const unreachable: never = frame;

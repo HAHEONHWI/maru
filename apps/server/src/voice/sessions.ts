@@ -3,7 +3,9 @@ import {
   VOICE_SAMPLE_RATE,
   VOICE_SESSION_MAX_BYTES,
   VOICE_TTS_READ_MAX_BYTES,
+  type SttPartial,
   type TtsPiece,
+  type VoiceApiState,
   type VoiceStatus,
 } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
@@ -30,6 +32,8 @@ export interface VoiceOptions {
   readonly tts?: readonly TtsEngine[];
   readonly chosen?: () => ReadonlySet<string>;
   readonly gpuServer?: () => string | null;
+  readonly api?: () => Promise<VoiceApiState>;
+  readonly onPartial?: (connection: object, partial: SttPartial) => void;
   readonly after?: After;
   readonly log?: AccountLog;
 }
@@ -146,8 +150,17 @@ export function createVoice(options: VoiceOptions): Voice {
   return {
     async status() {
       const picked = chosen();
-      const [stt, speech] = await Promise.all([survey(options.stt, picked), survey(tts, picked)]);
-      return { stt: engineStates(stt), tts: engineStates(speech), gpuServer: options.gpuServer?.() ?? null };
+      const [stt, speech, api] = await Promise.all([
+        survey(options.stt, picked),
+        survey(tts, picked),
+        options.api === undefined ? Promise.resolve(undefined) : options.api(),
+      ]);
+      return {
+        stt: engineStates(stt),
+        tts: engineStates(speech),
+        gpuServer: options.gpuServer?.() ?? null,
+        ...(api === undefined ? {} : { api }),
+      };
     },
 
     async open(connection, language) {
@@ -187,6 +200,13 @@ export function createVoice(options: VoiceOptions): Voice {
           session.chunks,
           { language: session.language, signal: transcribing.abort.signal },
           options.log,
+          options.onPartial === undefined
+            ? undefined
+            : (partial) => {
+                if (!transcribing.abort.signal.aborted) {
+                  options.onPartial?.(connection, { session: id, text: partial.text, engine: partial.engine });
+                }
+              },
         );
       } finally {
         if (live.get(connection) === transcribing) live.delete(connection);

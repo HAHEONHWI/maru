@@ -455,9 +455,17 @@ export const voiceEngineState = object({
 });
 export type VoiceEngineState = Infer<typeof voiceEngineState>;
 
+export const voiceApiState = object(
+  { configured: boolean, enabled: boolean },
+  { last4: string({ min: 1, max: 8 }) },
+);
+export type VoiceApiState = Infer<typeof voiceApiState>;
+
+export const voiceApiKey = string({ min: 1, max: 512 });
+
 export const voiceStatus = object(
   { stt: array(voiceEngineState, { max: 32 }) },
-  { tts: array(voiceEngineState, { max: 32 }), gpuServer: nullable(url) },
+  { tts: array(voiceEngineState, { max: 32 }), gpuServer: nullable(url), api: voiceApiState },
 );
 export type VoiceStatus = Infer<typeof voiceStatus>;
 
@@ -472,6 +480,9 @@ export type TtsPiece = Infer<typeof ttsPiece>;
 
 export const sttTranscript = object({ text: string({ max: VOICE_TRANSCRIPT_MAX }), engine: voiceName });
 export type SttTranscript = Infer<typeof sttTranscript>;
+
+export const sttPartial = object({ session: id, text: string({ max: VOICE_TRANSCRIPT_MAX }), engine: voiceName });
+export type SttPartial = Infer<typeof sttPartial>;
 
 export const exchange = object({
   id,

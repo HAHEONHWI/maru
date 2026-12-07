@@ -1371,6 +1371,24 @@ export const METHOD_SAMPLES: MethodSamples = {
       { stt: [], tts: [], gpuServer: null },
     ],
   },
+  "voice.api.set": {
+    params: [{ apiKey: "test-soniox-key-0001" }, { enabled: true }, { enabled: false }, { apiKey: null }],
+    result: [
+      {
+        stt: [{ engine: "soniox", backend: "api", remote: true, ready: false, reason: "not_chosen" }],
+        tts: [{ engine: "soniox", backend: "api", remote: true, ready: false, reason: "not_chosen" }],
+        gpuServer: null,
+        api: { configured: true, enabled: false, last4: "0001" },
+      },
+      {
+        stt: [{ engine: "soniox", backend: "api", remote: true, ready: true, reason: null }],
+        tts: [{ engine: "soniox", backend: "api", remote: true, ready: true, reason: null }],
+        gpuServer: null,
+        api: { configured: true, enabled: true, last4: "0001" },
+      },
+      { stt: [], tts: [], gpuServer: null, api: { configured: false, enabled: false } },
+    ],
+  },
   "skill.list": {
     params: [{}],
     result: [
@@ -2327,5 +2345,9 @@ export const EVENT_SAMPLES: EventSamples = {
       documentSeq: null,
       error: "the folder is missing",
     },
+  ],
+  "voice.stt.partial": [
+    { session: "stt-1", text: "Hello", engine: "soniox" },
+    { session: "stt-1", text: "", engine: "vllm" },
   ],
 };

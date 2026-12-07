@@ -200,6 +200,7 @@ export const HANDSHAKE_METHODS = [
   "voice.tts.read",
   "voice.tts.cancel",
   "voice.gpu.set",
+  "voice.api.set",
 ] as const satisfies readonly MethodName[];
 
 export type MaruCommand = {
