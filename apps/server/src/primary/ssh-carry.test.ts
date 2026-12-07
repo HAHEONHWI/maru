@@ -74,6 +74,26 @@ describe("carrying over ssh", () => {
     );
   });
 
+  it("sends the installer inside the tree when the Mac app installed this server", async () => {
+    const { home } = tempHome();
+    const serverDir = join(home, "maru-server");
+    mkdirSync(join(serverDir, "app", "scripts"), { recursive: true });
+    writeFileSync(
+      join(serverDir, "app", "scripts", "install.sh"),
+      "# Maru one-line installer (tree)\n",
+    );
+    writeFileSync(join(serverDir, "installed-by"), "app\n");
+    writeFileSync(join(serverDir, "version"), "release v1.2.3\n");
+    const { run, calls } = recorder([
+      { status: 127, stdout: "", stderr: "sh: maru: not found\n" },
+      { status: 0, stdout: "", stderr: "" },
+      { status: 0, stdout: '{"holds":"nothing"}', stderr: "" },
+    ]);
+    const target = sshCarryTarget({ host: "test-box", serverDir, run });
+    expect(await target.probe()).toEqual({ holds: "nothing" });
+    expect(calls[1]?.stdin).toBe("# Maru one-line installer (tree)\n");
+  });
+
   it("names the last line ssh printed when a step fails", async () => {
     const { run } = recorder([
       {
