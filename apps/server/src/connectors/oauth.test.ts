@@ -70,6 +70,21 @@ describe("oauth connections", () => {
     expect(readConnection(db, "cloud-1")).toBeNull();
   });
 
+  it("stores the icon a custom OAuth connector's server declares after sign-in", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    const issuer = scriptedIssuer();
+    addCloud(db);
+    const icon = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
+    const declaring: McpClient = {
+      listTools: () => Promise.resolve({ ok: true, tools: [tool], icons: [{ src: icon }] }),
+    };
+
+    await addConnection(db, secrets, oauthParams("cloud-1", far()), NOW, { fetch: issuer.fetch, mcp: declaring });
+
+    expect(listConnectors(db).connectors.find((connector) => connector.id === "cloud")?.icon).toBe(icon);
+  });
+
   it("refuses a wrong issuer and a bad resource without writing a seal", async () => {
     const db = open();
     const secrets = memorySecrets();

@@ -27,6 +27,7 @@ import { MethodError } from "../protocol/errors.js";
 import type { FetchLike } from "../providers/types.js";
 import type { SecretStore } from "../secrets/store.js";
 import { STDIO_START_ERROR } from "./client.js";
+import { refreshConnectorIcon, type DeclaredIcon } from "./icon.js";
 import { forgetWorkspaceConnection, forgetWorkspaceConnector } from "./workspace-data.js";
 import {
   assertOAuthCredential,
@@ -41,7 +42,7 @@ import {
 } from "./oauth.js";
 
 const CONNECTOR_COLUMNS =
-  "id, title, plugin_id, transport, url, command, args, cwd, auth, key_fields, guidelines, tool_rules, trust_read_only, default_connection_id, enabled";
+  "id, title, plugin_id, transport, url, command, args, cwd, auth, key_fields, guidelines, tool_rules, trust_read_only, default_connection_id, enabled, icon";
 
 const CONNECTION_COLUMNS =
   "id, connector_id, label, state, detail, issuer, client_id, granted_scopes, settings, notes, tools, tools_fetched_at, last_error, created_at, account";
@@ -106,6 +107,7 @@ export interface McpClient {
         readonly ok: true;
         readonly tools: readonly McpToolList[];
         readonly note?: string;
+        readonly icons?: readonly DeclaredIcon[];
       }
     | { readonly ok: false; readonly unavailable: true }
     | {
@@ -345,7 +347,7 @@ export async function addConnection(
   }
   if (connector.auth === "local") refuseLaterAuth();
   if (connector.auth === "oauth") {
-    return addOAuthConnection(db, secrets, connector, params, now, deps?.fetch ?? fetch, deps?.mcp ?? unavailableMcpClient);
+    return addOAuthConnection(db, secrets, connector, params, now, deps?.fetch, deps?.mcp ?? unavailableMcpClient);
   }
   if (params.oauth !== undefined) {
     throw new MethodError("invalid_params", "this connector does not take an oauth credential");
@@ -462,7 +464,7 @@ export async function testConnection(
   if (connector === null) throw new Error(`connection ${id} has no connector`);
   if (connector.auth === "local") refuseLaterAuth();
   if (connector.auth === "oauth") {
-    return testOAuthConnection(db, secrets, mcp, connector, current, now, fetchImpl ?? fetch);
+    return testOAuthConnection(db, secrets, mcp, connector, current, now, fetchImpl);
   }
   if (!connector.enabled || current.state === "disabled") {
     return { outcome: "failed", error: connectionStateMessage("disabled") };
@@ -499,6 +501,7 @@ export async function testConnection(
   const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools, warning: warning === "" ? null : warning });
   if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
   if (stored.state !== "connected") return { outcome: "failed", error: connectionStateMessage(stored.state) };
+  await refreshConnectorIcon(db, connector, listed.icons ?? [], fetchImpl, now);
   return { outcome: "ok", tools: stored.tools.length };
 }
 
@@ -592,14 +595,14 @@ async function addOAuthConnection(
   connector: Connector,
   params: Params<"connection.add">,
   now: string,
-  fetchImpl: FetchLike,
+  fetchImpl: FetchLike | undefined,
   mcp: McpClient,
 ): Promise<Connection> {
   const credential = params.oauth;
   if (credential === undefined) throw new MethodError("invalid_params", "an oauth connection needs a credential");
   const existing = readConnection(db, params.id);
   if (existing !== null && existing.connector !== params.connector) return existing;
-  await assertOAuthCredential(connector, credential, fetchImpl);
+  await assertOAuthCredential(connector, credential, fetchImpl ?? fetch);
   if (secrets.locked()) throw lockedError(secrets);
   const blob = encodeOAuthSeal(credential);
   if (existing !== null) {
@@ -648,7 +651,7 @@ async function testOAuthConnection(
   connector: Connector,
   current: Connection,
   now: string,
-  fetchImpl: FetchLike,
+  fetchImpl: FetchLike | undefined,
 ): Promise<Result<"connection.test">> {
   if (!connector.enabled || current.state === "disabled") {
     return { outcome: "failed", error: connectionStateMessage("disabled") };
@@ -710,9 +713,9 @@ async function settleOAuthList(
   connector: Connector,
   id: string,
   now: string,
-  fetchImpl: FetchLike,
+  fetchImpl: FetchLike | undefined,
 ): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
-  const exchanged = await withOAuth(db, secrets, id, now, fetchImpl, async (access) => {
+  const exchanged = await withOAuth(db, secrets, id, now, fetchImpl ?? fetch, async (access) => {
     if (mcp.deferred?.(id) === true) return { ok: false as const, error: STDIO_START_ERROR, kind: "error" as const };
     try {
       const listed = await mcp.listTools({
@@ -744,6 +747,7 @@ async function settleOAuthList(
   const stored = applyConnection(db, id, now, { signal: "listed", tools: accepted.tools, warning: accepted.warning });
   if (stored === null) throw new MethodError("not_found", `no connection ${id}`);
   if (stored.state !== "connected") return { ok: false, error: connectionStateMessage(stored.state) };
+  await refreshConnectorIcon(db, connector, exchanged.value.icons ?? [], fetchImpl, now);
   return { ok: true };
 }
 
@@ -1514,6 +1518,7 @@ function toConnector(db: DatabaseSync, row: Row): Connector {
     defaultConnection: textOrNull(row, "default_connection_id"),
     enabled: int(row, "enabled") === 1,
     connections,
+    icon: textOrNull(row, "icon"),
   });
   if (!parsed.ok) throw new Error(`stored connector ${id} is invalid`);
   return parsed.value;

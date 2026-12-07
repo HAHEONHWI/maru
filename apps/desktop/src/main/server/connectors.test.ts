@@ -121,6 +121,35 @@ describe('server connectors service', () => {
     expect(client.connectors.snapshot()).toEqual({ state: 'off' })
   })
 
+  it('keeps only a stored data image as a connector icon', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo='
+    const server = await startServer()
+    server.setConnector(testConnector('wiki', { icon: png }))
+    server.setConnector(testConnector('svg', { icon: 'data:image/svg+xml;base64,PHN2Zy8+' }))
+    server.setConnector(testConnector('older'))
+    server.setConnector(testConnector('remote', { icon: 'https://example.com/favicon.ico' }))
+    server.setConnector(testConnector('html', { icon: 'data:text/html;base64,PHN2Zy8+' }))
+    server.setCatalog([
+      {
+        plugin: Object.assign(testCatalogPlugin('notes'), {
+          image: 'https://example.com/logo.png',
+        }),
+        connectors: [],
+      },
+    ])
+    const client = openClient()
+    await pair(server, client)
+    expect(listed(client).map((connector) => [connector.id, connector.icon])).toEqual([
+      ['html', null],
+      ['older', null],
+      ['remote', null],
+      ['svg', 'data:image/svg+xml;base64,PHN2Zy8+'],
+      ['wiki', png],
+    ])
+    const catalog = await client.connectors.catalog('')
+    expect(catalog.ok && catalog.plugins.map((plugin) => plugin.image)).toEqual([null])
+  })
+
   it('follows connector and connection events', async () => {
     const server = await startServer()
     server.setConnector(testConnector('notes'))
@@ -230,7 +259,7 @@ describe('server connectors service', () => {
     const client = openClient()
     await pair(server, client)
     const catalog = await client.connectors.catalog('mail')
-    expect(catalog).toEqual({ ok: true, plugins: [{ ...workspace, parts: [] }] })
+    expect(catalog).toEqual({ ok: true, plugins: [{ ...workspace, parts: [], image: null }] })
     const connected = await client.connectors.connect({
       connector: 'mail',
       label: 'school',

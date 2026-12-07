@@ -11,6 +11,15 @@ import { GOOGLE_MCP_CONNECTORS, googleMcpEnabled } from '../../shared/google-wor
 
 const AT = '2026-11-20T09:30:00.000Z'
 
+const WIKI_ICON = `data:image/svg+xml;base64,${btoa(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">' +
+    '<rect width="32" height="32" rx="7" fill="#2f6fde"/>' +
+    '<path d="M9 8h9l5 5v11H9z" fill="#fff"/>' +
+    '<path d="M18 8v5h5" fill="#c9d9f6"/>' +
+    '<path d="M12 17h8M12 20.5h6" stroke="#2f6fde" stroke-width="1.6" stroke-linecap="round"/>' +
+    '</svg>',
+)}`
+
 function tool(name: string, effect: ServerConnectorTool['effect'], description: string) {
   return { name, title: name.replace(/_/g, ' '), description, effect, chosen: false }
 }
@@ -43,6 +52,7 @@ function seed(): ServerConnector[] {
       id: 'notes',
       title: 'Notes',
       plugin: 'notes',
+      icon: null,
       transport: 'http',
       target: 'https://notes.example.com/mcp',
       auth: 'oauth',
@@ -67,6 +77,7 @@ function seed(): ServerConnector[] {
       id: 'mail',
       title: 'Mail',
       plugin: 'workspace',
+      icon: null,
       transport: 'http',
       target: 'https://mail.example.com/mcp',
       auth: 'oauth',
@@ -85,6 +96,7 @@ function seed(): ServerConnector[] {
       id: 'chat',
       title: 'Team chat',
       plugin: 'chat',
+      icon: null,
       transport: 'http',
       target: 'https://chat.example.com/mcp',
       auth: 'oauth',
@@ -102,6 +114,7 @@ function seed(): ServerConnector[] {
       id: 'design',
       title: 'Design',
       plugin: 'design',
+      icon: null,
       transport: 'stdio',
       target: 'node server/index.js',
       auth: 'key',
@@ -113,6 +126,7 @@ function seed(): ServerConnector[] {
       id: 'files',
       title: 'Files',
       plugin: 'workspace',
+      icon: null,
       transport: 'http',
       target: 'https://files.example.com/mcp',
       auth: 'oauth',
@@ -124,6 +138,7 @@ function seed(): ServerConnector[] {
       id: 'drive',
       title: 'Google Drive',
       plugin: 'google-drive',
+      icon: null,
       transport: 'http',
       target: 'https://google.maru.chaeyn.com/mcp/drive',
       auth: 'oauth',
@@ -144,6 +159,7 @@ function seed(): ServerConnector[] {
       id: 'drive-mcp',
       title: 'Google Drive (Google MCP)',
       plugin: 'google-drive',
+      icon: null,
       transport: 'http',
       target: 'https://drivemcp.googleapis.com/mcp/v1self',
       auth: 'oauth',
@@ -165,6 +181,7 @@ function seed(): ServerConnector[] {
       id: 'wiki',
       title: 'Team wiki',
       plugin: null,
+      icon: WIKI_ICON,
       transport: 'http',
       target: 'https://wiki.example.com/mcp',
       auth: 'key',
@@ -176,6 +193,7 @@ function seed(): ServerConnector[] {
       id: 'reminders',
       title: 'Reminders',
       plugin: 'reminders',
+      icon: null,
       transport: 'stdio',
       target: 'reminders',
       auth: 'local',
@@ -199,6 +217,7 @@ function catalogPlugin(
     version: '1.0.0',
     installed: false,
     icon: id,
+    image: null,
     category: 'more',
     developer: 'Maru',
     website: '',
@@ -475,6 +494,7 @@ export function createFakeConnectors(options: { demo?: boolean } = {}): ServerCo
           id,
           title: plugin?.title ?? id,
           plugin: id,
+          icon: null,
           transport: 'http',
           target: `https://${id}.example.com/mcp`,
           auth: 'oauth',
@@ -492,6 +512,7 @@ export function createFakeConnectors(options: { demo?: boolean } = {}): ServerCo
           id: input.id,
           title: input.title,
           plugin: null,
+          icon: null,
           transport: input.target.transport,
           target:
             input.target.transport === 'http'
@@ -557,6 +578,7 @@ export function createFakeConnectors(options: { demo?: boolean } = {}): ServerCo
             id: input.connector,
             title: described?.title ?? plugin?.title ?? input.connector,
             plugin: input.plugin ?? plugin?.id ?? null,
+            icon: null,
             transport: 'http',
             target: `https://${input.connector}.example.com/mcp`,
             auth: described?.auth ?? 'oauth',

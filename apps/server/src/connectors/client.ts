@@ -3,6 +3,7 @@ import { Client, INVALID_PARAMS, InsufficientScopeError, METHOD_NOT_FOUND, Proto
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { ConnectorTarget } from "@chaeyn/maru-protocol";
 import type { CallToolOutcome, McpClient, McpToolList } from "./connectors.js";
+import type { DeclaredIcon } from "./icon.js";
 
 export const STDIO_START_ERROR = "the local server failed to start";
 
@@ -120,7 +121,10 @@ export function createMcpClient(options?: {
     try {
       return await withTarget(input, async (client) => {
         const listed = await client.listTools();
-        return listedOk(listed.tools.map((tool) => toToolList(tool)));
+        return listedOk(
+          listed.tools.map((tool) => toToolList(tool)),
+          client.getServerVersion()?.icons ?? [],
+        );
       });
     } catch (error) {
       return listFailure(error);
@@ -374,8 +378,8 @@ function freshSlot(): Slot {
   };
 }
 
-function listedOk(tools: McpToolList[]): { ok: true; tools: McpToolList[] } {
-  return { ok: true, tools };
+function listedOk(tools: McpToolList[], icons: readonly DeclaredIcon[]): { ok: true; tools: McpToolList[]; icons: readonly DeclaredIcon[] } {
+  return { ok: true, tools, icons };
 }
 
 function calledOk(result: unknown): { ok: true; result: unknown } {

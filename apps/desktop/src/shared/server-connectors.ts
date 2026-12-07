@@ -54,6 +54,7 @@ export type ServerConnector = {
   enabled: boolean
   keyFields: readonly ServerKeyField[]
   connections: readonly ServerConnection[]
+  icon: string | null
 }
 
 export type ServerCatalogPart = { id: string; title: string; icon: string }
@@ -65,6 +66,7 @@ export type ServerCatalogPlugin = {
   version: string
   installed: boolean
   icon: string
+  image: string | null
   category: 'productivity' | 'communication' | 'design-media' | 'developer' | 'more' | 'this-mac'
   developer: string
   website: string

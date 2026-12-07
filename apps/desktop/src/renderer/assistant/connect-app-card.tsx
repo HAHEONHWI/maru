@@ -20,7 +20,7 @@ export function ConnectAppCard({
   return (
     <article className="connect-app-card">
       <button type="button" className="connect-app-open" aria-label={plugin.title} onClick={onOpen}>
-        <AppMark id={plugin.icon} />
+        <AppMark id={plugin.icon} image={plugin.image} />
         <span className="connect-app-copy">
           <span className="connect-app-name">{plugin.title}</span>
           <span className="connect-app-line">{cardLine(plugin.summary)}</span>

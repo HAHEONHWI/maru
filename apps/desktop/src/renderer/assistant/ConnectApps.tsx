@@ -486,7 +486,7 @@ function Store({
       <div className="connect-apps-connected">
         <div className="connect-apps-stack">
           {working.slice(0, 5).map((plugin) => (
-            <AppMark key={plugin.id} id={plugin.icon} />
+            <AppMark key={plugin.id} id={plugin.icon} image={plugin.image} />
           ))}
         </div>
         <button type="button" className="text-button" onClick={onConnected}>
@@ -663,7 +663,7 @@ function AppDetail({
   const includes = includedItems(plugin)
   return (
     <div className="connect-apps-hero">
-      <AppMark id={plugin.icon} />
+      <AppMark id={plugin.icon} image={plugin.image} />
       <h3 className="connect-apps-name">{plugin.title}</h3>
       <p className="connect-apps-description">{plugin.summary}</p>
       {connected ? null : onMac ? (
@@ -831,7 +831,7 @@ function AppDetail({
           <ul className="connect-apps-includes">
             {includes.map((item) => (
               <li key={item.key}>
-                <AppMark id={item.icon} />
+                <AppMark id={item.icon} image={item.image} />
                 <span>{item.title}</span>
               </li>
             ))}

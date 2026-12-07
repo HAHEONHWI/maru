@@ -109,12 +109,19 @@ function signInTarget(
   return { url: gatewayResource(gateway, product), reuse }
 }
 
+const STORED_ICON = /^data:image\/(png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,/
+
+function storedIcon(icon: string | null | undefined): string | null {
+  return typeof icon === 'string' && STORED_ICON.test(icon) ? icon : null
+}
+
 function toView(connector: Connector): ServerConnector {
   const rules = new Map(connector.toolRules.map((rule) => [rule.name, rule]))
   return {
     id: connector.id,
     title: connector.title,
     plugin: connector.plugin,
+    icon: storedIcon(connector.icon),
     transport: connector.target.transport,
     target: targetText(connector),
     auth: connector.auth,
@@ -410,7 +417,11 @@ export function createServerConnectorsService(
       return source.call('plugin.catalog', query.trim() ? { query: query.trim() } : {}).then(
         (result): ServerCatalogResult => ({
           ok: true,
-          plugins: result.plugins.map((plugin) => ({ ...plugin, parts: plugin.parts ?? [] })),
+          plugins: result.plugins.map((plugin) => ({
+            ...plugin,
+            parts: plugin.parts ?? [],
+            image: null,
+          })),
         }),
         (failure: unknown): ServerCatalogResult => ({ ok: false, error: errorText(failure) }),
       )

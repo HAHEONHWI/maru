@@ -20,6 +20,7 @@ import {
   addConnector,
   listConnectors,
   readConnection,
+  readConnector,
   removeConnection,
   removeConnector,
   testConnection,
@@ -39,6 +40,8 @@ const PASSPHRASE = "passphrase-canary-9c2e-bb17";
 const T1 = "2026-01-01T00:00:01.000Z";
 const T2 = "2026-01-01T00:00:02.000Z";
 const T3 = "2026-01-01T00:00:03.000Z";
+
+const PNG_ICON = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
 
 const tokenField = { id: "token", label: "token", where: "header" as const, name: "Authorization", secret: true };
 const workspaceField = { id: "workspace", label: "workspace", where: "env" as const, name: "WORKSPACE", secret: false };
@@ -585,6 +588,49 @@ describe("connector methods", () => {
     expect(await testConnection(db, secrets, listed([changed]), "mail-work", T3)).toEqual({ outcome: "ok", tools: 1 });
     expect(readConnection(db, "mail-work")?.tools.map((tool) => [tool.name, tool.effect])).toEqual([["search", "read"]]);
     expect(readBot(db, "bot-1")?.allowlist).toEqual(["npm test"]);
+  });
+});
+
+describe("custom connector icon", () => {
+  const declaring: McpClient = {
+    listTools() {
+      return Promise.resolve({ ok: true, tools: [], icons: [{ src: "https://cdn.example.net/logo.png" }, { src: PNG_ICON }] });
+    },
+  };
+
+  it("stores the icon the server declares when connection.test lists the tools", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    addConnector(db, noneTarget("notes", "https://example.com/mcp"), T1);
+    await addConnection(db, secrets, { id: "conn-a", connector: "notes", label: "a" }, T1);
+    const mark = lastSeq(db);
+
+    expect(await testConnection(db, secrets, declaring, "conn-a", T2)).toEqual({ outcome: "ok", tools: 0 });
+
+    expect(readConnector(db, "notes")?.icon).toBe(PNG_ICON);
+    const frames = render(db, mark).filter((frame) => frame.event === "connector");
+    expect(frames).toMatchObject([{ event: "connector", data: { change: "upsert", connector: { id: "notes", icon: PNG_ICON } } }]);
+  });
+
+  it("never looks up a catalog connector", async () => {
+    const db = open();
+    const secrets = memorySecrets();
+    addConnector(db, noneTarget("notes", "https://example.com/mcp"), T1);
+    db.prepare(
+      "INSERT INTO plugins (id, version, title, source, manifest_hash, installed_at) VALUES ('notes', '1.0.0', 'Notes', 'catalog', ?, ?)",
+    ).run("a".repeat(64), T1);
+    db.prepare("UPDATE connectors SET plugin_id = 'notes' WHERE id = 'notes'").run();
+    await addConnection(db, secrets, { id: "conn-a", connector: "notes", label: "a" }, T1);
+    const requests: string[] = [];
+    const site: typeof fetch = (input) => {
+      requests.push(input instanceof Request ? input.url : input.toString());
+      return Promise.resolve(new Response("x", { status: 404 }));
+    };
+
+    expect(await testConnection(db, secrets, declaring, "conn-a", T2, site)).toEqual({ outcome: "ok", tools: 0 });
+
+    expect(readConnector(db, "notes")?.icon).toBeNull();
+    expect(requests).toEqual([]);
   });
 });
 

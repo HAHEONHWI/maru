@@ -136,11 +136,17 @@ export type IncludedItem = {
   readonly key: string
   readonly title: string
   readonly icon: string
+  readonly image: string | null
 }
 
 export function includedItems(plugin: ServerCatalogPlugin): readonly IncludedItem[] {
   if (plugin.parts.length > 0) {
-    return plugin.parts.map((part) => ({ key: part.id, title: part.title, icon: part.icon }))
+    return plugin.parts.map((part) => ({
+      key: part.id,
+      title: part.title,
+      icon: part.icon,
+      image: null,
+    }))
   }
   const seen = new Set<string>()
   const items: IncludedItem[] = []
@@ -149,7 +155,13 @@ export function includedItems(plugin: ServerCatalogPlugin): readonly IncludedIte
     const key = label.toLowerCase()
     if (key.length === 0 || seen.has(key)) return
     seen.add(key)
-    items.push({ key, title: label, icon: hasLogo(id) ? id : plugin.icon })
+    const own = hasLogo(id)
+    items.push({
+      key,
+      title: label,
+      icon: own ? id : plugin.icon,
+      image: own ? null : plugin.image,
+    })
   }
   for (const connector of plugin.connectors) {
     if (connector.id !== MAC_CONNECTOR) add(connector.title, connector.id)
@@ -264,6 +276,7 @@ function localPlugin(connector: ServerConnector): ServerCatalogPlugin {
     version: '1.0.0',
     installed: true,
     icon: id,
+    image: connector.icon,
     category: 'this-mac',
     developer: '',
     website: '',

@@ -93,6 +93,7 @@ test("every state has a unique id and a known scenario", () => {
     "image-viewer-zoomed",
     "image-viewer-menu",
     "connect-apps-open",
+    "connect-apps-custom-icon",
     "connect-apps-add-account",
     "connect-apps-add-account-waiting",
     "quick-chat-empty",
