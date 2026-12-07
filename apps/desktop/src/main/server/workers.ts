@@ -12,7 +12,6 @@ import type {
 import type {
   WorkerAccountOption,
   WorkerCapability,
-  WorkerDeviceOption,
   WorkerEngineOption,
   WorkerStartOptions,
   WorkerStatus,
@@ -25,17 +24,20 @@ import type {
   WorkersStartResult,
   WorkersTakeControlResult,
 } from '../../shared/jobs'
+import { deviceChoices, machineChoices } from '../../shared/server-devices'
 import {
   createServerWorkerTerminals,
   type ServerWorkerTerminals,
   type WorkerTerminalSink,
 } from './worker-terminal'
 import { MaruServerCallError, type ServerRoster } from './client'
+import { toServerMachine } from './devices'
 
 export type ServerWorkersDeps = {
   call<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>>
   connected(): boolean
   roster?: () => ServerRoster
+  self?: () => string | null
   serverUrl?: () => string | null
   headers?: (url: string) => Record<string, string> | undefined
   log?: (message: string) => void
@@ -190,17 +192,6 @@ function titleFromPrompt(prompt: string): string {
     .map((line) => line.trim())
     .find((line) => line.length > 0)
   return (first ?? prompt.trim()).slice(0, 80)
-}
-
-function runnableDevices(devices: ReadonlyMap<string, Device>): WorkerDeviceOption[] {
-  return [...devices.values()]
-    .filter((device) => !device.revoked && (device.kind === 'primary' || device.kind === 'ssh'))
-    .sort((a, b) => Number(b.kind === 'primary') - Number(a.kind === 'primary'))
-    .map((device) => ({
-      id: device.id,
-      name: device.name,
-      kind: device.kind as 'primary' | 'ssh',
-    }))
 }
 
 function claudeAccounts(accounts: readonly Account[]): WorkerAccountOption[] {
@@ -535,7 +526,7 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
     async startOptions() {
       if (!deps.connected()) {
         return {
-          devices: runnableDevices(devices),
+          devices: deviceChoices([...devices.values()]),
           engines: WORKER_ENGINES.map((engine) => ({
             id: engine.id,
             label: engine.label,
@@ -547,8 +538,9 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
           defaultFolder: null,
         }
       }
-      const [deviceList, accountList, serverSettings] = await Promise.all([
+      const [deviceList, machineList, accountList, serverSettings] = await Promise.all([
         deps.call('device.list', {}).catch(() => null),
+        deps.call('machine.list', {}).catch(() => null),
         deps.call('account.list', {}).catch(() => null),
         deps.call('settings.get', {}).catch(() => null),
       ])
@@ -558,8 +550,11 @@ export function createServerWorkers(deps: ServerWorkersDeps): ServerWorkers {
         devicesLoaded = true
         emitAll()
       }
+      const self = deps.self?.() ?? null
       return {
-        devices: runnableDevices(devices),
+        devices: machineList
+          ? machineChoices(machineList.machines.map((machine) => toServerMachine(machine, self)))
+          : deviceChoices([...devices.values()]),
         engines: engineOptionsFromAccounts(accountList?.accounts ?? []),
         accounts: claudeAccounts(accountList?.accounts ?? []),
         defaultDevice: serverSettings?.device ?? null,

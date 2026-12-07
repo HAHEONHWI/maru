@@ -256,6 +256,46 @@ export function serverLocations(devices: readonly ServerDevice[]): ServerLocatio
   )
 }
 
+export type DeviceChoice = {
+  readonly id: string
+  readonly name: string
+  readonly kind: Exclude<ServerDeviceKind, 'client'>
+  readonly self: boolean
+}
+
+function primaryFirst(choices: DeviceChoice[]): DeviceChoice[] {
+  return choices.sort((a, b) => Number(b.kind === 'primary') - Number(a.kind === 'primary'))
+}
+
+export function machineChoices(machines: readonly ServerMachine[]): DeviceChoice[] {
+  return primaryFirst(
+    machines.flatMap(({ name, self, daemon }): DeviceChoice[] =>
+      daemon && daemon.kind !== 'client' ? [{ id: daemon.id, name, kind: daemon.kind, self }] : [],
+    ),
+  )
+}
+
+export function deviceChoices(
+  devices: readonly {
+    id: string
+    kind: ServerDeviceKind
+    name: string
+    revoked?: boolean
+    self?: boolean
+  }[],
+): DeviceChoice[] {
+  return primaryFirst(
+    devices.flatMap(({ id, kind, name, revoked, self }): DeviceChoice[] =>
+      kind === 'client' || revoked ? [] : [{ id, name, kind, self: self ?? false }],
+    ),
+  )
+}
+
+export function choiceLabel(choice: DeviceChoice, platform: string): string {
+  if (!choice.self) return choice.name
+  return t(platform === 'darwin' ? 'system.mac.title' : 'system.thisComputer')
+}
+
 export function probeFailure(message: string): { problem: SshProbeProblem | null; error: string } {
   const at = message.indexOf(': ')
   const head = at < 0 ? '' : message.slice(0, at)

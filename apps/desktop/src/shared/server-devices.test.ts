@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import {
   canBecomeMain,
   canMachineBecomeMain,
+  choiceLabel,
+  deviceChoices,
   handoverOf,
+  machineChoices,
   machineMoveDevice,
   machineRenameTarget,
   oldMainWay,
@@ -14,6 +17,7 @@ import {
   serverLocations,
   type ServerDevice,
   type ServerMachine,
+  type ServerMachinePart,
 } from './server-devices'
 
 const device = (patch: Partial<ServerDevice>): ServerDevice => ({
@@ -199,5 +203,69 @@ describe('server devices', () => {
     expect(machineRenameTarget(appOnly)).toBe('a')
     expect(machineMoveDevice(ssh)).toMatchObject({ id: 's', kind: 'ssh', sshAlias: 'gpu' })
     expect(machineMoveDevice(appOnly)).toBeNull()
+  })
+})
+
+describe('device choices', () => {
+  const part = (id: string, kind: ServerMachinePart['kind']): ServerMachinePart => ({
+    id,
+    kind,
+    lastSeenAt: null,
+    state: 'online',
+    version: null,
+    sshAlias: null,
+  })
+  const machine = (patch: Partial<ServerMachine>): ServerMachine => ({
+    id: 'm',
+    name: 'Machine',
+    merged: false,
+    state: 'online',
+    version: null,
+    self: false,
+    app: null,
+    daemon: null,
+    ...patch,
+  })
+
+  it('offers one choice per machine with a daemon, by the daemon id and the machine name', () => {
+    const choices = machineChoices([
+      machine({
+        id: 'mac',
+        name: 'Studio',
+        merged: true,
+        self: true,
+        app: part('app-studio', 'client'),
+        daemon: part('daemon-studio', 'joined'),
+      }),
+      machine({ id: 'phone', name: 'Phone', app: part('app-phone', 'client') }),
+      machine({ id: 'gpu', name: 'GPU box', daemon: part('ssh-gpu', 'ssh') }),
+      machine({ id: 'home', name: 'Home server', daemon: part('primary', 'primary') }),
+    ])
+    expect(choices).toEqual([
+      { id: 'primary', name: 'Home server', kind: 'primary', self: false },
+      { id: 'daemon-studio', name: 'Studio', kind: 'joined', self: true },
+      { id: 'ssh-gpu', name: 'GPU box', kind: 'ssh', self: false },
+    ])
+  })
+
+  it('falls back to device rows without client or revoked rows', () => {
+    const choices = deviceChoices([
+      { id: 'app', kind: 'client', name: 'Laptop', self: true },
+      { id: 'mini', kind: 'joined', name: 'Mini' },
+      { id: 'old', kind: 'ssh', name: 'Old box', revoked: true },
+      { id: 'primary', kind: 'primary', name: 'Home server' },
+    ])
+    expect(choices).toEqual([
+      { id: 'primary', name: 'Home server', kind: 'primary', self: false },
+      { id: 'mini', name: 'Mini', kind: 'joined', self: false },
+    ])
+  })
+
+  it('labels the machine of this app This Mac on macOS and This computer elsewhere', () => {
+    const mine = { id: 'd', name: 'Studio', kind: 'joined' as const, self: true }
+    const other = { ...mine, self: false }
+    expect(choiceLabel(mine, 'darwin')).toBe('This Mac')
+    expect(choiceLabel(mine, 'linux')).toBe('This computer')
+    expect(choiceLabel(other, 'darwin')).toBe('Studio')
   })
 })

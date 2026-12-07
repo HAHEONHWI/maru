@@ -32,6 +32,7 @@ async function setup(features: readonly string[] | null = null) {
     call: (method, params) => client.call(method, params),
     connected: () => connected,
     roster: () => client.roster(),
+    self: () => device,
     serverUrl: () => server.url,
     newId: () => `key-${String(++ids)}`,
   })
@@ -63,7 +64,18 @@ async function setup(features: readonly string[] | null = null) {
     const last = () => seen.at(-1)?.workers ?? []
     return { seen, last, stop }
   }
-  return { server, client, api, lists, watch }
+  return { server, client, api, lists, watch, device }
+}
+
+function placeMachines(server: FakeMaruServer, app: string) {
+  const mac = 'a'.repeat(64)
+  const row = { pairedAt: null, lastSeenAt: null, revoked: false }
+  server.setDevice({ id: 'dev-primary', kind: 'primary', name: 'Home server', ...row })
+  server.setDevice({ id: app, kind: 'client', name: 'Maru (desktop)', ...row })
+  server.setDevice({ id: 'dev-studio', kind: 'joined', name: 'Studio', ...row })
+  server.setDevice({ id: 'dev-phone', kind: 'client', name: 'Phone', ...row })
+  server.setMachineId(app, mac)
+  server.setMachineId('dev-studio', mac)
 }
 
 describe('Workers from Maru Server', () => {
@@ -477,8 +489,8 @@ describe('Workers from Maru Server', () => {
 
     const options = await h.api.startOptions?.()
     expect(options?.devices).toEqual([
-      { id: 'dev-primary', name: 'Home server', kind: 'primary' },
-      { id: 'dev-gpu', name: 'GPU box', kind: 'ssh' },
+      { id: 'dev-primary', name: 'Home server', kind: 'primary', self: false },
+      { id: 'dev-gpu', name: 'GPU box', kind: 'ssh', self: false },
     ])
     expect(options?.engines).toEqual([
       { id: 'claude', label: 'Claude Code', status: 'ready' },
@@ -514,6 +526,31 @@ describe('Workers from Maru Server', () => {
     await vi.waitFor(() =>
       expect(chief.last().find((row) => row.id === 'placed')?.deviceName).toBe('Build server'),
     )
+  })
+
+  it("offers one device per machine with a daemon, by its daemon id, and marks this app's machine", async () => {
+    const h = await setup()
+    placeMachines(h.server, h.device)
+
+    const options = await h.api.startOptions?.()
+
+    expect(options?.devices).toEqual([
+      { id: 'dev-primary', name: 'Home server', kind: 'primary', self: false },
+      { id: 'dev-studio', name: 'Studio', kind: 'joined', self: true },
+    ])
+  })
+
+  it('offers device.list rows without app rows on a server without machine.list', async () => {
+    const h = await setup(METHOD_NAMES.filter((method) => method !== 'machine.list'))
+    placeMachines(h.server, h.device)
+
+    const options = await h.api.startOptions?.()
+
+    expect(options?.devices).toEqual([
+      { id: 'dev-primary', name: 'Home server', kind: 'primary', self: false },
+      { id: 'dev-studio', name: 'Studio', kind: 'joined', self: false },
+    ])
+    expect(h.server.requests.some((request) => request.method === 'machine.list')).toBe(false)
   })
 
   it('opens a server Worker terminal in watch and control modes through terminal.open', async () => {

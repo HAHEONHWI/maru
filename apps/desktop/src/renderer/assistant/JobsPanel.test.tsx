@@ -197,7 +197,7 @@ describe('JobsPanel', () => {
     }
     const start = vi.fn(async () => ({ ok: true as const, worker: placed }))
     const startOptions = vi.fn(async () => ({
-      devices: [{ id: 'dev-gpu', name: 'GPU box', kind: 'ssh' as const }],
+      devices: [{ id: 'dev-gpu', name: 'GPU box', kind: 'ssh' as const, self: false }],
       engines: [{ id: 'claude', label: 'Claude Code', status: 'ready' as const }],
       accounts: [],
       defaultDevice: 'dev-gpu',

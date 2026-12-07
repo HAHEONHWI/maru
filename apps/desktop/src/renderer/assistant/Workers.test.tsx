@@ -229,8 +229,8 @@ function stubApi(shown: AssistantIndex = index) {
 
 const defaultServerStartOptions: WorkerStartOptions = {
   devices: [
-    { id: 'dev-primary', name: 'Home server', kind: 'primary' },
-    { id: 'dev-gpu', name: 'GPU box', kind: 'ssh' },
+    { id: 'dev-primary', name: 'Home server', kind: 'primary', self: false },
+    { id: 'dev-gpu', name: 'GPU box', kind: 'ssh', self: false },
   ],
   engines: [
     { id: 'claude', label: 'Claude Code', status: 'ready' },
@@ -342,6 +342,7 @@ async function renderApp(
     writer?: WorkerView[]
     startOptions?: WorkerStartOptions
     subscriptions?: SubscriptionsApi
+    platform?: string
   } = {},
 ) {
   const workers = fakeWorkers(
@@ -352,7 +353,7 @@ async function renderApp(
   render(
     <AssistantApp
       api={api}
-      platform="linux"
+      platform={extra.platform ?? 'linux'}
       versions={null}
       hasApprovals={false}
       connection={null}
@@ -965,6 +966,41 @@ describe('Workers of a Maru Server bot', () => {
     expect(within(pane()).getByText('pinned for this job')).toBeTruthy()
   })
 
+  it("names this app's machine This Mac in New Worker and starts there on its daemon", async () => {
+    const { workers } = await renderApp([fresh], serverIndex, {
+      platform: 'darwin',
+      startOptions: {
+        ...defaultServerStartOptions,
+        devices: [
+          { id: 'dev-primary', name: 'Home server', kind: 'primary', self: false },
+          { id: 'dev-studio', name: 'Studio', kind: 'joined', self: true },
+        ],
+      },
+    })
+    fireEvent.click(within(dock()).getByRole('button', { name: '1 Worker finished' }))
+    fireEvent.click(within(pane()).getByRole('button', { name: 'New Worker' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'New Worker' })
+    const mine = within(dialog).getByRole('radio', { name: /This Mac/ })
+    expect(mine.textContent).toContain('Joined')
+    expect(within(dialog).queryByRole('radio', { name: /Studio/ })).toBeNull()
+    fireEvent.change(within(dialog).getByLabelText('Prompt'), {
+      target: { value: 'Run the integration tests' },
+    })
+    fireEvent.click(mine)
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start Worker' }))
+
+    await waitFor(() =>
+      expect(workers.api.start).toHaveBeenCalledExactlyOnceWith({
+        agentId: 'chief',
+        prompt: 'Run the integration tests',
+        engine: 'claude',
+        device: 'dev-studio',
+        folder: '~/work',
+      }),
+    )
+  })
+
   it('starts a Claude Worker on a chosen account, which keeps it on the primary', async () => {
     const { workers } = await renderApp([fresh], serverIndex, {
       startOptions: {
@@ -1007,7 +1043,7 @@ describe('Workers of a Maru Server bot', () => {
   it('disables starting when every engine from the server is signed out or unavailable', async () => {
     await renderApp([fresh], serverIndex, {
       startOptions: {
-        devices: [{ id: 'dev-primary', name: 'Home server', kind: 'primary' }],
+        devices: [{ id: 'dev-primary', name: 'Home server', kind: 'primary', self: false }],
         engines: [
           { id: 'claude', label: 'Claude Code', status: 'signed-out', reason: 'Signed out' },
           { id: 'codex', label: 'Codex', status: 'unavailable', reason: 'Not installed' },

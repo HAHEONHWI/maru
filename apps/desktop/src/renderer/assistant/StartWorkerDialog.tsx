@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import * as RadioGroup from '@radix-ui/react-radio-group'
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import type { WorkerEngineOption, WorkerStartOptions } from '../../shared/jobs'
+import { DEVICE_KIND_LABEL, choiceLabel } from '../../shared/server-devices'
 import { AgentAvatar } from './Avatar'
 import { useAssistant, usePortalContainer } from './context'
 import { botComputerStore } from './botComputerModel'
@@ -43,7 +44,7 @@ function StartWorkerForm({
   onClose(): void
 }) {
   const t = useT()
-  const { workers: api } = useAssistant()
+  const { workers: api, platform } = useAssistant()
   const [load, setLoad] = useState<LoadState>({ kind: 'loading' })
   const [selectedBot, setSelectedBot] = useState(agentId)
   const [prompt, setPrompt] = useState('')
@@ -254,11 +255,9 @@ function StartWorkerForm({
                 >
                   <span className="worker-choice-main">
                     <Icon name="computer" size={12} />
-                    <span className="worker-choice-label">{candidate.name}</span>
+                    <span className="worker-choice-label">{choiceLabel(candidate, platform)}</span>
                   </span>
-                  <span className="worker-choice-note">
-                    {candidate.kind === 'primary' ? t('work.start.primary') : 'SSH'}
-                  </span>
+                  <span className="worker-choice-note">{t(DEVICE_KIND_LABEL[candidate.kind])}</span>
                 </RadioGroup.Item>
               ))}
             </RadioGroup.Root>
