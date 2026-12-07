@@ -119,6 +119,7 @@ test("every state has a unique id and a known scenario", () => {
     "team-activity-pair-open",
     "team-activity-mixed",
     "team-activity-mixed-open",
+    "models-engine-on-device",
   ]) {
     assert.ok(ids.includes(id), id);
   }

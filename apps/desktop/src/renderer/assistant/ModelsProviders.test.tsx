@@ -196,6 +196,24 @@ describe('Models providers', () => {
     await api.cancel(signIn.mock.calls[1]?.[0] ?? { serverId: '', accountId: '' })
   })
 
+  it('tells a Qwen Code row to sign in on its device with the step the server names', async () => {
+    const api = createFakeSubscriptions()
+    await mount(api)
+    await screen.findByText('Qwen Code')
+    const qwen = () => row('Qwen Code')
+    expect(qwen().querySelector('.models-status')?.textContent).toBe(
+      "Sign-in status isn't reported by Qwen Code",
+    )
+    await openMenu(qwen(), 'Qwen Code actions')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign in again' }))
+    await vi.waitFor(() =>
+      expect(within(qwen()).getByText(/run qwen, then \/auth on that device/)).toBeTruthy(),
+    )
+    expect(within(qwen()).getByText('qwen')).toBeTruthy()
+    fireEvent.click(within(qwen()).getByRole('button', { name: 'Cancel' }))
+    await vi.waitFor(() => expect(qwen().querySelector('.models-signin')).toBeNull())
+  })
+
   it('renames a Claude subscription from the row menu', async () => {
     const api = createFakeSubscriptions()
     const rename = vi.spyOn(api, 'rename')
