@@ -1,6 +1,10 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ServerConnector } from '../../shared/server-connectors'
+import {
+  SERVER_CONNECTORS_CHANNELS,
+  type ServerConnector,
+  type ServerConnectorResult,
+} from '../../shared/server-connectors'
 import { maruServerAccountSource } from './accounts'
 import { connectorPage, desktopConnectorSignIn } from './connector-signin'
 import {
@@ -8,6 +12,7 @@ import {
   type ConnectorSignIn,
   type ServerConnectorsService,
 } from './connectors'
+import { registerServerConnectorsIpc } from './connectors-ipc'
 import {
   FakeMaruServer,
   testCatalogPlugin,
@@ -588,6 +593,53 @@ describe('desktop connector sign-in', () => {
       clientId: undefined,
     })
     expect(asked.every((item) => !item.url.includes('gateway.invalid'))).toBe(true)
+  })
+
+  it('signs in to the gateway the window sends over IPC', async () => {
+    const server = await startServer()
+    server.setConnector(
+      testConnector('gmail', {
+        title: 'Gmail',
+        target: { transport: 'http', url: 'https://gateway.invalid/mcp/gmail' },
+      }),
+    )
+    const asked: string[] = []
+    const client = openClient(async (input) => {
+      asked.push(input.serverUrl)
+      return {
+        ok: true,
+        credential: {
+          ...CREDENTIAL,
+          issuer: 'https://gateway.example.com',
+          resource: 'https://gateway.example.com/mcp/gmail',
+          account: 'ada@example.com',
+        },
+      }
+    })
+    await pair(server, client)
+    type Handler = (event: { sender: unknown }, raw: unknown) => Promise<ServerConnectorResult>
+    const handlers = new Map<string, Handler>()
+    const sender = { isDestroyed: () => false, send: () => undefined }
+    const stop = registerServerConnectorsIpc({
+      ipc: {
+        handle: (channel: string, handler: Handler) => handlers.set(channel, handler),
+        removeHandler: (channel: string) => handlers.delete(channel),
+      } as unknown as Parameters<typeof registerServerConnectorsIpc>[0]['ipc'],
+      service: client.connectors,
+      getWindow: () =>
+        ({ isDestroyed: () => false, webContents: sender }) as unknown as ReturnType<
+          Parameters<typeof registerServerConnectorsIpc>[0]['getWindow']
+        >,
+    })
+    cleanups.push(stop)
+    const connect = handlers.get(SERVER_CONNECTORS_CHANNELS.connect)
+    expect(
+      await connect?.(
+        { sender },
+        { connector: 'gmail', label: 'home', gateway: 'https://gateway.example.com' },
+      ),
+    ).toMatchObject({ ok: true })
+    expect(asked).toEqual(['https://gateway.example.com/mcp/gmail'])
   })
 
   it('names a blank Google label from the mailbox and keeps the first account', async () => {

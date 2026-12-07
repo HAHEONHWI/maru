@@ -30,6 +30,24 @@ describe('server connector inputs', () => {
     expect(parseConnectInput({ connector: 'notes', label: 'work', connection: '../x' })).toBeNull()
   })
 
+  it('keeps a typed gateway and refuses one that is not a bounded string', () => {
+    expect(
+      parseConnectInput({
+        connector: 'gmail',
+        label: '',
+        gateway: ' https://gateway.example.com ',
+      }),
+    ).toEqual({ connector: 'gmail', label: '', gateway: 'https://gateway.example.com' })
+    expect(parseConnectInput({ connector: 'gmail', label: '', gateway: '  ' })).toEqual({
+      connector: 'gmail',
+      label: '',
+    })
+    expect(parseConnectInput({ connector: 'gmail', label: '', gateway: 42 })).toBeNull()
+    expect(
+      parseConnectInput({ connector: 'gmail', label: '', gateway: `https://${'a'.repeat(2048)}` }),
+    ).toBeNull()
+  })
+
   it('accepts a custom connector over http or stdio', () => {
     expect(
       parseCustomConnector({
