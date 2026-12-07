@@ -1090,6 +1090,19 @@ describe('Composer voice input', () => {
       expect(notice.hasAttribute('data-dismissing')).toBe(true)
       await act(() => vi.advanceTimersByTimeAsync(250))
       expect(host.contains(notice)).toBe(false)
+
+      fireEvent.click(voiceButton('Voice input'))
+      await flush()
+      fireEvent.click(within(host).getByRole('button', { name: 'Dismiss' }))
+      expect(within(host).queryByRole('status')).toBeNull()
+      const closing = host.querySelector('.toast[data-dismissing]')
+      expect(closing).not.toBeNull()
+      fireEvent.click(voiceButton('Voice input'))
+      await flush()
+      expect(within(host).getByRole('status')).toBe(closing)
+      fireEvent.click(within(host).getByRole('button', { name: 'Dismiss' }))
+      await act(() => vi.advanceTimersByTimeAsync(250))
+      expect(host.querySelector('.toast')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
