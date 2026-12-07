@@ -171,6 +171,32 @@ describe('provider row names', () => {
       'Subscription · claude-3',
     ])
   })
+
+  it('marks engines that run only as Workers and leaves chat engines plain', () => {
+    const engine = (id: 'antigravity' | 'grok' | 'qwen' | 'opencode'): ServerAccountEntry =>
+      entry(id, {
+        kind: 'subscription',
+        id: 'primary',
+        label: id,
+        engine: id,
+        status: 'signed-in',
+        skipUntil: null,
+        error: null,
+      })
+    const groups = groupsOf([
+      engine('antigravity'),
+      engine('grok'),
+      engine('qwen'),
+      engine('opencode'),
+    ])
+    const lines = new Map(providerRowNames(groups).map((row) => [row.providerKey, row.kindLine]))
+    expect(Object.fromEntries(lines)).toEqual({
+      antigravity: 'Subscription',
+      grok: 'Subscription',
+      qwen: 'Subscription · Workers only',
+      opencode: 'Subscription · Workers only',
+    })
+  })
 })
 
 describe('provider row usage fallback', () => {
