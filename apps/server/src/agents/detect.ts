@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Agent } from "@chaeyn/maru-protocol";
+import { chatAccountAwaitsSignIn, noteEngineSignedIn } from "../accounts/accounts.js";
 import { readPrimary } from "../devices/devices.js";
 import { ENGINES, WORKER_ENGINES, detectEngine, engineRunner, readSignInDetail } from "../engines/worker.js";
 import type { Runner, WorkerEngine } from "../engines/worker.js";
@@ -8,6 +9,8 @@ import { detectDesktopAgents } from "../desktop/mac-detect.js";
 import { applyAgentReport, listAgentsFor, type AgentReport } from "./agents.js";
 import { seedMacConnection } from "../computer/seed.js";
 import type { McpClient } from "../connectors/connectors.js";
+import { noteAccountSignedIn } from "../models/refresh.js";
+import type { FetchLike } from "../providers/index.js";
 import type { SecretStore } from "../secrets/store.js";
 
 export interface DetectHost {
@@ -18,6 +21,7 @@ export interface DetectHost {
   readonly dataDir?: string;
   readonly secrets?: SecretStore;
   readonly mcp?: McpClient;
+  readonly fetch?: FetchLike;
 }
 
 const SIGNED_IN: Readonly<Record<"signed-in" | "signed-out" | "unknown", boolean | null>> = {
@@ -67,11 +71,23 @@ async function detectOwn(host: DetectHost, run: Runner): Promise<Agent[]> {
   if (own === null) return [];
   const agents = applyAgentReport(host.db, own, report, host.now().toISOString());
   host.hub.flush();
+  await noteChatSignIns(host, agents);
   const { dataDir, secrets, mcp } = host;
   if (dataDir !== undefined && secrets !== undefined && mcp !== undefined) {
     await seedMacConnection({ db: host.db, dataDir, secrets, mcp, now: host.now }, own, agents).catch(() => null);
   }
   return agents;
+}
+
+async function noteChatSignIns(host: DetectHost, agents: readonly Agent[]): Promise<void> {
+  for (const agent of agents) {
+    if (agent.signedIn !== true || !agent.connected || !chatAccountAwaitsSignIn(host.db, agent.name)) continue;
+    const id = await noteEngineSignedIn(host.db, agent.name, host.now().toISOString());
+    if (id === null) continue;
+    host.hub.flush();
+    const { secrets, fetch } = host;
+    if (secrets !== undefined && fetch !== undefined) noteAccountSignedIn({ db: host.db, secrets, fetch, now: host.now, hub: host.hub }, id);
+  }
 }
 
 async function detectAgent(engine: WorkerEngine, run: Runner): Promise<AgentReport | null> {

@@ -36,7 +36,7 @@ export type ModelDeps = {
   readonly secrets: SecretStore;
   readonly fetch: FetchLike;
   readonly now: () => Date;
-  readonly hub: Hub;
+  readonly hub: Pick<Hub, "flush">;
   readonly timeoutMs?: number;
 };
 
