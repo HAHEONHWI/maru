@@ -92,7 +92,7 @@ A packaged app on macOS runs one plan at start and when the person turns the swi
 
 **Join.** The app asks its primary for a joined code with `device.add { kind: "joined", name }`, where `name` is this Mac's computer name. It runs `maru join <reach> --code <code>` with the installed launcher, then restarts the service. The reach is the app's own reach: an address, or `ssh:<host>:<port>` from the same ssh config.
 
-`maru join` is a new command. It pairs with the primary (`pairWithPrimary`), writes `join.json`, and exits. It refuses a data directory whose primary database holds a conversation, with "This Mac holds conversations. Move the main device in Settings → Devices instead." A primary database with no conversation, as first launch leaves it, is moved aside to `<data dir>/before-join-<timestamp>/`, not deleted.
+`maru join` is a new command. It pairs with the primary (`pairWithPrimary`), writes `join.json`, and exits. It refuses a data directory whose primary database holds a conversation, with "This Mac holds conversations. Move the main device in Settings → Devices instead." A primary database with no conversation, as first launch leaves it, is moved aside to `<data dir>/before-join-<timestamp>/`, not deleted, with `secrets.enc` and any earlier `join.json` and `device.key`. It pairs before it moves anything, so a refused code leaves the directory as it was. It prints the next step, `maru service install`, which writes the service with `serve --join`.
 
 **Status.** The main process keeps one value and sends it to the renderer:
 
