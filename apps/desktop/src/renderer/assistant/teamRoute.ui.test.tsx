@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import type { TeamRoute } from '@chaeyn/maru-protocol'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Message } from '../../shared/assistant'
 import type { TeamMemberName } from '../../shared/teamRouting'
 import { AssistantContext, type AssistantEnvironment } from './context'
+import { Bubble } from './MessageBubble'
 import type { AssistantStore } from './store'
-import { TeamRouteRow } from './TeamRouteRow'
 import { EMPTY_ARTIFACT_VERSIONS, ThreadContext, type ThreadServices } from './thread-context'
+import { listToasts, resetToasts } from './toasts'
 import { UiProvider } from './ui'
 
 const MEMBERS: TeamMemberName[] = [
@@ -25,11 +27,34 @@ const ROUTE: TeamRoute = {
   done: ['ada', 'lead'],
 }
 
-afterEach(() => {
-  cleanup()
+const RUNNING_ROUTE: TeamRoute = {
+  ...ROUTE,
+  done: [],
+}
+
+function teamPost(teamRoute?: TeamRoute): Message {
+  return {
+    id: 'post-1',
+    role: 'user',
+    text: 'Which format should lead the launch?',
+    timestamp: Date.parse('2026-12-06T10:00:00.000Z'),
+    attachments: [],
+    error: false,
+    tool: null,
+    ...(teamRoute ? { teamRoute } : {}),
+  }
+}
+
+beforeEach(() => {
+  resetToasts()
 })
 
-function renderRow(route: TeamRoute, reroute = vi.fn()) {
+afterEach(() => {
+  cleanup()
+  delete (window as { maru?: unknown }).maru
+})
+
+function renderPost(teamRoute?: TeamRoute, reroute = vi.fn()) {
   const state = { index: { agents: [] } }
   const store = {
     getState: () => state,
@@ -38,6 +63,7 @@ function renderRow(route: TeamRoute, reroute = vi.fn()) {
   } as unknown as AssistantStore
   const services: ThreadServices = {
     actions: null,
+    compactDirectActions: false,
     mentionMembers: MEMBERS,
     mentionTeams: [],
     artifactVersions: EMPTY_ARTIFACT_VERSIONS,
@@ -45,27 +71,59 @@ function renderRow(route: TeamRoute, reroute = vi.fn()) {
     jumpTo: () => undefined,
     announce: () => undefined,
   }
-  render(
+  const view = render(
     <AssistantContext.Provider value={{ store } as AssistantEnvironment}>
       <UiProvider container={null}>
         <ThreadContext.Provider value={services}>
-          <TeamRouteRow post="post-1" route={route} />
+          <Bubble
+            message={teamPost(teamRoute)}
+            delivery={{ state: 'delivered' }}
+            active
+            onActivate={() => undefined}
+          />
         </ThreadContext.Provider>
       </UiProvider>
     </AssistantContext.Provider>,
   )
-  return reroute
+  return { ...view, reroute }
 }
 
-describe('TeamRouteRow', () => {
-  it('names each role, the router, and the members that finished', () => {
-    renderRow(ROUTE)
-    const line = screen.getByText('Ada answers · Scout works on it · Lead reads')
-    expect(line.getAttribute('title')).toBe('Routed by Jev')
-    expect(screen.getByRole('img', { name: 'Read by Ada, Lead' })).toBeTruthy()
+async function openMoreMenu() {
+  const more = screen.getByRole('button', { name: 'More actions' })
+  fireEvent.pointerDown(more, { button: 0, pointerType: 'mouse' })
+  return screen.findByRole('menu')
+}
+
+async function openRerouteSubmenu() {
+  const menu = await openMoreMenu()
+  const trigger = within(menu).getByRole('menuitem', { name: 'Let another bot answer' })
+  trigger.focus()
+  fireEvent.keyDown(trigger, { key: 'ArrowRight' })
+  await waitFor(() => {
+    expect(screen.getAllByRole('menu').length).toBeGreaterThanOrEqual(2)
+  })
+  const submenu = screen.getAllByRole('menu').at(-1)
+  if (!submenu) throw new Error('missing reroute submenu')
+  return submenu
+}
+
+describe('team post routing UI', () => {
+  it('renders no routing row under a team post while running or after', () => {
+    const running = renderPost(RUNNING_ROUTE)
+    expect(running.container.querySelector('.team-route')).toBeNull()
+    expect(screen.queryByText(/answers/i)).toBeNull()
+    expect(screen.queryByRole('img', { name: /Read by/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Let another bot answer' })).toBeNull()
+    cleanup()
+
+    const finished = renderPost(ROUTE)
+    expect(finished.container.querySelector('.team-route')).toBeNull()
+    expect(screen.queryByText(/answers/i)).toBeNull()
+    expect(screen.queryByRole('img', { name: /Read by/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Let another bot answer' })).toBeNull()
   })
 
-  it('lets another member answer instead', async () => {
+  it('lets another member answer from the message actions menu', async () => {
     const rerouted: TeamRoute = {
       ...ROUTE,
       roles: [
@@ -73,16 +131,64 @@ describe('TeamRouteRow', () => {
         { bot: 'ada', role: 'read' },
         { bot: 'scout', role: 'work' },
       ],
-      corrections: [{ bot: 'lead', at: '2026-12-06T10:00:00.000Z' }],
+      corrections: [{ bot: 'lead', at: '2026-12-06T10:01:00.000Z' }],
     }
-    const reroute = renderRow(ROUTE, vi.fn().mockResolvedValue({ ok: true, route: rerouted }))
-    const trigger = screen.getByRole('button', { name: 'Let another bot answer' })
-    fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' })
-    expect(screen.queryByRole('menuitem', { name: 'Let Ada answer instead' })).toBeNull()
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Let Lead answer instead' }))
-    expect(reroute).toHaveBeenCalledWith('post-1', 'lead')
+    const { reroute } = renderPost(ROUTE, vi.fn().mockResolvedValue({ ok: true, route: rerouted }))
+
+    const submenu = await openRerouteSubmenu()
+    expect(within(submenu).queryByRole('menuitem', { name: 'Let Ada answer instead' })).toBeNull()
+    expect(within(submenu).getByRole('menuitem', { name: 'Let Scout answer instead' })).toBeTruthy()
+    fireEvent.click(within(submenu).getByRole('menuitem', { name: 'Let Lead answer instead' }))
+
     await waitFor(() => {
-      expect(screen.getByText('Lead answers · Ada reads · Scout works on it')).toBeTruthy()
+      expect(reroute).toHaveBeenCalledWith('post-1', 'lead')
     })
+
+    const updated = await openRerouteSubmenu()
+    expect(within(updated).queryByRole('menuitem', { name: 'Let Lead answer instead' })).toBeNull()
+    expect(within(updated).getByRole('menuitem', { name: 'Let Ada answer instead' })).toBeTruthy()
+  })
+
+  it('toasts when rerouting fails', async () => {
+    renderPost(ROUTE, vi.fn().mockResolvedValue({ ok: false, error: 'Server offline' }))
+
+    const submenu = await openRerouteSubmenu()
+    fireEvent.click(within(submenu).getByRole('menuitem', { name: 'Let Lead answer instead' }))
+
+    await waitFor(() => {
+      expect(listToasts().map((toast) => toast.message)).toEqual([
+        "Couldn't change who answers: Server offline",
+      ])
+    })
+  })
+
+  it('hides Let another bot answer when the server lacks team.reroute', async () => {
+    const get = vi.fn().mockResolvedValue({
+      configured: true,
+      url: 'http://127.0.0.1:4242',
+      deviceName: 'test-box',
+      status: { kind: 'connected', version: '0.2.0', features: [] },
+    })
+    ;(window as { maru?: unknown }).maru = {
+      connection: {
+        maruServer: {
+          get,
+          onChange: vi.fn(() => () => undefined),
+        },
+      },
+    }
+    renderPost(ROUTE)
+
+    const menu = await openMoreMenu()
+    await waitFor(() => {
+      expect(get).toHaveBeenCalled()
+    })
+    expect(within(menu).queryByRole('menuitem', { name: 'Let another bot answer' })).toBeNull()
+  })
+
+  it('omits Let another bot answer on a message without teamRoute', async () => {
+    renderPost(undefined)
+    const menu = await openMoreMenu()
+    expect(within(menu).queryByRole('menuitem', { name: 'Let another bot answer' })).toBeNull()
   })
 })
