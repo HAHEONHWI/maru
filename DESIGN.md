@@ -991,6 +991,8 @@ A chat message of a kind this app does not know (sent by a newer server) is a ce
 
 When a 1:1 user turn starts a tool without an opening report, the work trace shows a localized introduction with the first tool. Existing reports and tool narration take precedence.
 
+The **Account default model** menu in **Settings → Models → Chat model** offers models and their effort choices even when the bot list is empty. The model menu shows a single localized status if the catalog cannot be loaded.
+
 ## Sign-in callback page
 
 Every browser sign-in that Maru finishes on a loopback address (ChatGPT and the MCP connectors) ends on one page, built by `callbackPage` in `packages/sign-in/src/callback-page.ts`. It is served by the sign-in listener, not the app, so it carries its own copy of the tokens: `--neutral-2` / `--neutral-0` surfaces and `--neutral-5` / `--neutral-4` ink in light, `--neutral-3` / `--neutral-0` and `#f5f5f5` in dark, chosen by `prefers-color-scheme`, and the default accent `#38bdf8` for the Open Maru button. One centred card at most 420 px wide with a 16 px gutter: a round status mark (green check, red `!`, grey arrow), the title, the message, an optional details box, the Open Maru button, and "You can close this tab." The card grows past the window and the page scrolls instead of clipping.
