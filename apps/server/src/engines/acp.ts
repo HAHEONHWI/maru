@@ -26,11 +26,13 @@ export type AcpEngineConfig = {
   readonly command: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
   readonly installDirs?: readonly string[];
+  readonly versionBin?: string;
   readonly versionArgs?: readonly string[];
   readonly modes?: Readonly<Partial<Record<PermissionMode, readonly string[]>>>;
   readonly authMethod?: string;
   readonly authMethods?: readonly string[];
   readonly sessionModel?: boolean;
+  readonly modelOption?: boolean;
   readonly detachedRequests?: boolean;
   readonly continueAfterSettle?: boolean;
   readonly deferWhileBackground?: boolean;
@@ -113,7 +115,7 @@ type AcpState = {
 };
 
 export function acpEngine(config: AcpEngineConfig): WorkerEngine {
-  const bin = config.command[0];
+  const bin = config.versionBin ?? config.command[0];
   if (bin === undefined || bin.length === 0) throw new Error("the acp engine needs a command");
   return {
     name: config.name,
@@ -287,11 +289,7 @@ async function openSession(
 }
 
 async function chooseModel(peer: Peer, state: AcpState, opened: unknown, wanted: string | undefined, effort: string | undefined): Promise<void> {
-  const models = field(opened, "models");
-  const offered = list(field(models, "availableModels"))
-    .map((item) => text(field(item, "modelId")))
-    .filter((id): id is string => id !== undefined && id.length > 0);
-  const current = text(field(models, "currentModelId")) ?? null;
+  const { offered, current, configId } = offeredModels(state.config, opened);
   if (wanted === undefined) {
     state.model = current;
     return;
@@ -302,8 +300,26 @@ async function chooseModel(peer: Peer, state: AcpState, opened: unknown, wanted:
     const now = current === null ? "" : ` Without a model it runs ${current}.`;
     throw new Error(`${state.config.label} has no model ${wanted}. It offers: ${offered.join(", ")}.${now}`);
   }
-  await peer.request("session/set_model", { sessionId: state.sessionId, modelId });
+  if (configId === null) await peer.request("session/set_model", { sessionId: state.sessionId, modelId });
+  else await peer.request("session/set_config_option", { sessionId: state.sessionId, configId, value: modelId });
   state.model = modelId;
+}
+
+type OfferedModels = { readonly offered: readonly string[]; readonly current: string | null; readonly configId: string | null };
+
+function offeredModels(config: AcpEngineConfig, opened: unknown): OfferedModels {
+  if (config.modelOption === true) {
+    const option = list(field(opened, "configOptions")).find((item) => text(field(item, "category")) === "model");
+    const values = list(field(option, "options")).map((item) => text(field(item, "value")));
+    return { offered: present(values), current: text(field(option, "currentValue")) ?? null, configId: text(field(option, "id")) ?? "model" };
+  }
+  const models = field(opened, "models");
+  const ids = list(field(models, "availableModels")).map((item) => text(field(item, "modelId")));
+  return { offered: present(ids), current: text(field(models, "currentModelId")) ?? null, configId: null };
+}
+
+function present(values: readonly (string | undefined)[]): string[] {
+  return values.filter((value): value is string => value !== undefined && value.length > 0);
 }
 
 async function authenticate(peer: Peer, methodId: string): Promise<void> {

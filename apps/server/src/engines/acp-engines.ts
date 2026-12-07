@@ -8,13 +8,14 @@ export interface AcpSignIn {
   readonly tokenEnv: string | null;
   readonly tokenSource?: string;
   readonly tokenFormat?: "json";
+  readonly onDevice?: string;
 }
 
 export interface AcpEngineEntry extends AcpEngineConfig {
   readonly signIn: AcpSignIn;
 }
 
-export const ACP_ENGINE_NAMES = ["copilot", "auggie", "kiro", "grok", "antigravity"] as const;
+export const ACP_ENGINE_NAMES = ["copilot", "auggie", "kiro", "grok", "antigravity", "qwen", "opencode", "pi"] as const;
 
 export type AcpEngineName = (typeof ACP_ENGINE_NAMES)[number];
 
@@ -73,6 +74,34 @@ export const ACP_ENGINES: Readonly<Record<AcpEngineName, AcpEngineEntry>> = {
     runningToolTitles: true,
     continueOnStepLimit: true,
     signIn: { deviceArgs: null, pasteCodeArgs: ["acp", "--login"], tokenEnv: null },
+  },
+  qwen: {
+    name: "qwen",
+    label: "Qwen Code",
+    command: ["qwen", "--acp"],
+    versionArgs: ["--version"],
+    sessionModel: true,
+    signIn: { deviceArgs: null, tokenEnv: null, onDevice: "qwen, then /auth" },
+  },
+  opencode: {
+    name: "opencode",
+    label: "OpenCode",
+    command: ["opencode", "acp"],
+    installDirs: ["~/.opencode/bin"],
+    versionArgs: ["--version"],
+    sessionModel: true,
+    modelOption: true,
+    signIn: { deviceArgs: null, tokenEnv: null, onDevice: "opencode auth login" },
+  },
+  pi: {
+    name: "pi",
+    label: "Pi",
+    command: ["pi-acp"],
+    versionBin: "pi",
+    versionArgs: ["--version"],
+    sessionModel: true,
+    modelOption: true,
+    signIn: { deviceArgs: null, tokenEnv: null, onDevice: "pi, then /login" },
   },
 };
 

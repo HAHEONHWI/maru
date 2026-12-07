@@ -32,6 +32,18 @@ export const ENGINE_INSTALL: Readonly<Record<WorkerEngineName, EngineInstall>> =
     },
     grok: { command: null, url: "https://x.ai/cli" },
     antigravity: { command: null, url: "https://antigravity.google/download" },
+    qwen: {
+      command: "npm install -g @qwen-code/qwen-code",
+      url: "https://qwenlm.github.io/qwen-code-docs/",
+    },
+    opencode: {
+      command: "npm install -g opencode-ai",
+      url: "https://opencode.ai/docs/",
+    },
+    pi: {
+      command: "npm install -g @earendil-works/pi-coding-agent pi-acp@0.0.35",
+      url: "https://github.com/svkozak/pi-acp",
+    },
   };
 
 export type InstallOutcome =

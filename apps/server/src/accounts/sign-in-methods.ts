@@ -109,6 +109,14 @@ function acpDeviceRecipe(engine: WorkerEngine, args: readonly string[]): DeviceC
   return { engine, args };
 }
 
+function refuseOnDeviceSignIn(services: SignInServices, id: string, engine: SignInEngine): void {
+  const command = acpEngineEntry(engine)?.signIn.onDevice;
+  if (command === undefined) return;
+  const device = readDevice(services.db, id);
+  if (device === null) throw new MethodError("not_found", `no device ${id}`);
+  throw new MethodError("unavailable", `${engineOf(engine).label} has no sign-in that Maru Server can run; run ${command} on ${device.name}`);
+}
+
 function requirePrimaryDevice(services: SignInServices, id: string, engine: WorkerEngine): void {
   if (readPrimary(services.db) === id) return;
   const device = readDevice(services.db, id);
@@ -144,6 +152,7 @@ export async function signIn(services: SignInServices, raw: Params<"account.sign
   if (params.engine === undefined || isAccountEngine(params.engine)) {
     return signInAccount(services.db, params.id, services.runEnv, progressFor(services, params.id, "claude"));
   }
+  refuseOnDeviceSignIn(services, params.id, params.engine);
   const recipe = deviceRecipe(params.engine);
   requirePrimaryDevice(services, params.id, recipe.engine);
   const host = signInHost(services, params.id, params.engine);

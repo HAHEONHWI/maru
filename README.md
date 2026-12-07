@@ -34,7 +34,7 @@ Light theme: [Workers](images/screenshots/workers-light.png), [Models](images/sc
 
 **Personal assistant**
 
-- Routines on a schedule, and Workers for long jobs on any of your machines.
+- Routines on a schedule, and Workers for long jobs on any of your machines. A Worker runs Claude Code, Codex, Copilot, Kiro, Auggie, Grok Build, Antigravity, Qwen Code, OpenCode, or Pi.
 - Connectors: Gmail, Google Calendar, Google Drive, Notion, GitHub, Slack, Figma, Cloudflare, Flow, iCloud, and an iPhone through a paired Mac.
 - Approval cards: sending mail, posting, deleting, and other outward actions wait for you.
 - Each bot keeps a SOUL (role, scope, duties) and offers out-of-scope requests to the bot they fit.
