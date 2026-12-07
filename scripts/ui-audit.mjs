@@ -676,6 +676,13 @@ export const STATES = [
     reveal: ".chat-model-settings",
   },
   {
+    id: "models-chat-defaults-no-bots",
+    scenario: "first-run-bot",
+    enter: ["models-page", "chat-default-menu"],
+    enterEachSize: true,
+    localizedEntry: true,
+  },
+  {
     id: "composer-model-default",
     scenario: "default",
     enter: ["composer-model", "default"],
@@ -2801,7 +2808,7 @@ export async function enterState(action, arg, mac) {
     const tab = await wait(
       () =>
         [...document.querySelectorAll(".modal [role='tab']")].find(
-          (item) => item.textContent.trim() === "Models",
+          (item) => ["Models", "모델"].includes(item.textContent.trim()),
         ),
       "Models tab",
     );
@@ -2923,6 +2930,26 @@ export async function enterState(action, arg, mac) {
       if (!edit) throw new Error("no fallback Edit button");
       edit.click();
       await wait(() => document.querySelector(".model-chain-editor"), "fallback editor");
+    } else if (arg === "chat-default-menu") {
+      const labels = ["Account default model", "계정 기본 모델"];
+      const triggers = labels.map((label) => `.chat-model-settings button[aria-label^="${label}:"]`).join(", ");
+      const items = labels.map((label) => `[role="menu"][aria-label="${label}"] [role="menuitemradio"]`).join(", ");
+      const menu = await wait(() => document.querySelector(triggers), "account default model button");
+      menu.scrollIntoView({ block: "center" });
+      let visibleSince = null;
+      await wait(() => {
+        const rect = document.querySelector(items)?.getBoundingClientRect();
+        if (!rect || rect.width === 0 || rect.top < 0 || rect.bottom > innerHeight) {
+          visibleSince = null;
+          if (menu.getAttribute("aria-expanded") === "false") {
+            menu.focus({ preventScroll: true });
+            menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+          }
+          return false;
+        }
+        visibleSince ??= performance.now();
+        return performance.now() - visibleSince >= 200;
+      }, "account models without bots");
     } else if (arg === "chat") {
       await wait(
         () => document.querySelector(".chat-model-settings"),
@@ -5597,20 +5624,23 @@ async function runScenario(name, states, sizes, themes, langs, options, mac) {
         );
       }, theme);
       for (const state of states) {
-        await setSize(cdp, sizes[sizes.length - 1]);
-        await cdp.evaluate(setLanguage, state.localizedEntry ? lang : "en");
-        await reload(cdp, Boolean(scenario.empty));
-        await cdp.evaluate(inspect);
-        let enterError = null;
-        if (state.enter) {
+        const enterAtSize = async (size) => {
+          await setSize(cdp, size);
+          await cdp.evaluate(setLanguage, state.localizedEntry ? lang : "en");
+          await reload(cdp, Boolean(scenario.empty));
+          await cdp.evaluate(inspect);
+          if (!state.enter) return null;
           try {
             await cdp.evaluate(enterState, state.enter[0], state.enter[1] ?? null, mac);
+            return null;
           } catch (error) {
-            enterError = String(error.message || error);
+            return String(error.message || error);
           }
-        }
+        };
+        const initialError = state.enterEachSize ? null : await enterAtSize(sizes[sizes.length - 1]);
         for (const size of sizes) {
-          await setSize(cdp, size);
+          const enterError = state.enterEachSize ? await enterAtSize(size) : initialError;
+          if (!state.enterEachSize) await setSize(cdp, size);
           await cdp.evaluate(settle);
           if (state.reveal) {
             await cdp.evaluate((selector) => {
