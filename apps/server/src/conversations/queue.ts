@@ -3,14 +3,16 @@ import type { Params, QueuedItem, Result } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { int, text, textOrNull } from "../db/rows.js";
 import { MethodError } from "../protocol/errors.js";
-import { QUEUE_ORDER, readProtocolMessage, readProtocolTurn } from "./messages.js";
+import { DELIVERED_ELSEWHERE, QUEUE_ORDER, readProtocolMessage, readProtocolTurn } from "./messages.js";
 
 const QUEUE_SQL = `
 SELECT turns.id AS turn_id, messages.id AS message_id,
        json_extract(messages.data, '$.editedAt') AS edited_at,
-       COALESCE(turns.queue_order, turns.rowid) AS sort_key
+       COALESCE(turns.queue_order, turns.rowid) AS sort_key,
+       CASE WHEN ${DELIVERED_ELSEWHERE} THEN conversations.bot_id END AS waiting_for
 FROM turns
 JOIN messages ON messages.turn_id = turns.id AND messages.kind = 'user' AND messages.replaced_by IS NULL
+JOIN conversations ON conversations.id = turns.conversation_id
 WHERE turns.conversation_id = ?
   AND turns.status = 'running'
   AND turns.queued = 1
@@ -27,6 +29,7 @@ interface QueueRow {
   readonly messageId: string;
   readonly editedAt: string | null;
   readonly sortKey: number;
+  readonly waitingFor: string | null;
 }
 
 export function listQueue(db: DatabaseSync, conversationId: string): QueuedItem[] {
@@ -42,6 +45,7 @@ export function listQueue(db: DatabaseSync, conversationId: string): QueuedItem[
       createdAt: message.createdAt,
       editedAt: row.editedAt,
       position: items.length,
+      ...(row.waitingFor === null ? {} : { waitingFor: row.waitingFor }),
     });
   }
   return items;
@@ -65,6 +69,9 @@ export function editQueued(db: DatabaseSync, params: Params<"conversation.queue.
     withTransaction(db, () => {
       const messageId = requireQueued(db, params.conversation, params.turn);
       requireUnread(db, params.conversation, params.turn, messageId);
+      if (deliveredElsewhere(db, params.conversation, params.turn)) {
+        throw new MethodError("conflict", `turn ${params.turn} is queued, but another member already has this post`);
+      }
       db.prepare("UPDATE messages SET text = ?, data = json_set(COALESCE(data, '{}'), '$.editedAt', ?) WHERE id = ?").run(
         params.text,
         now,
@@ -85,8 +92,9 @@ export function removeQueued(db: DatabaseSync, params: Params<"conversation.queu
     withTransaction(db, () => {
       const messageId = requireQueued(db, params.conversation, params.turn);
       requireUnread(db, params.conversation, params.turn, messageId);
+      const shared = deliveredElsewhere(db, params.conversation, params.turn);
       db.prepare("UPDATE turns SET status = 'stopped', queued = 0, ended_at = ? WHERE id = ?").run(now, params.turn);
-      db.prepare("UPDATE messages SET replaced_by = id WHERE id = ?").run(messageId);
+      if (!shared) db.prepare("UPDATE messages SET replaced_by = id WHERE id = ?").run(messageId);
       appendEvent(db, { type: "message", ref: messageId, createdAt: now });
       appendEvent(db, { type: "turn", ref: params.turn, createdAt: now });
       appendEvent(db, { type: "conversation", ref: params.conversation, createdAt: now });
@@ -156,6 +164,10 @@ export function applyOnce<T>(db: DatabaseSync, key: string, apply: () => T): T {
   return result;
 }
 
+function deliveredElsewhere(db: DatabaseSync, conversationId: string, turnId: string): boolean {
+  return queueRows(db, conversationId).some((row) => row.turnId === turnId && row.waitingFor !== null);
+}
+
 function requireUnread(db: DatabaseSync, conversationId: string, turnId: string, messageId: string): void {
   const row = db.prepare("SELECT seq FROM messages WHERE id = ?").get(messageId);
   if (row === undefined || !wasRead(db, conversationId, int(row, "seq"))) return;
@@ -171,6 +183,7 @@ function queueRows(db: DatabaseSync, conversationId: string): QueueRow[] {
       messageId: text(row, "message_id"),
       editedAt: textOrNull(row, "edited_at"),
       sortKey: int(row, "sort_key"),
+      waitingFor: textOrNull(row, "waiting_for"),
     }));
 }
 

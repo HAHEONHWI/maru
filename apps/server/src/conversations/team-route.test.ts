@@ -30,6 +30,7 @@ interface Script {
   routes: Record<string, Pick | "fail">;
   reader: string;
   worker: string;
+  held?: Map<string, Promise<void>>;
 }
 
 const running: RunningDaemon[] = [];
@@ -401,6 +402,66 @@ describe("team route rules", () => {
     expect(finish({ answer: null, work: [], read: ["lead", "ada"] }, input)).toBeNull();
     expect(finish({ answer: "ghost", work: ["ghost"], read: [] }, input)).toBeNull();
   });
+
+  it("keeps a post another member answered out of the queue and above that answer while the leader is busy", async () => {
+    let release = (): void => undefined;
+    const busy = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const script: Script = {
+      routes: {
+        "what is next for the launch?": { answer: "lead" },
+        "@ada check the plan": { answer: "lead" },
+        "@scout draft the notes": { answer: "lead" },
+        "and the budget?": { answer: "lead" },
+      },
+      reader: "",
+      worker: "ok",
+      held: new Map([["what is next for the launch?", busy]]),
+    };
+    const world = await boot(script);
+    const teamId = await launchTeam(world);
+    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p1", text: "what is next for the launch?" }));
+    await until(() => world.turnRequests.length >= 1, "the leader did not start");
+
+    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p2", text: "@ada check the plan" }));
+    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p3", text: "@scout draft the notes" }));
+    ok<"conversation.send">(await world.a.call("conversation.send", { conversation: teamId, id: "p4", text: "and the budget?" }));
+    const adaSeat = await seatId(world.a, teamId, "ada");
+    const scoutSeat = await seatId(world.a, teamId, "scout");
+    await until(() => turnsIn(world.db, teamId) === 4 && answered(world.db, adaSeat) && answered(world.db, scoutSeat), "the members did not answer");
+
+    const thread = (await read(world.a, teamId)).messages.map((row) => row.id);
+    expect(thread).toEqual(expect.arrayContaining(["p2", "p3"]));
+    expect(thread).not.toContain("p4");
+
+    const queue = ok<"conversation.queue.list">(await world.a.call("conversation.queue.list", { conversation: teamId })).items;
+    expect(queue.map((item) => [item.message, item.waitingFor])).toEqual([
+      ["p2", "lead"],
+      ["p3", "lead"],
+      ["p4", undefined],
+    ]);
+    const [p2, p3] = queue;
+    if (p2 === undefined || p3 === undefined) throw new Error("no queued posts");
+    const edit = await world.a.call("conversation.queue.edit", { conversation: teamId, turn: p2.turn, text: "changed", key: "edit-p2" });
+    expect(codeOf(edit)).toBe("conflict");
+    ok<"conversation.queue.remove">(await world.a.call("conversation.queue.remove", { conversation: teamId, turn: p3.turn, key: "cancel-p3" }));
+    const cancelled = await teamPost(world, teamId, "p3");
+    expect(cancelled).toMatchObject({ kind: "user", text: "@scout draft the notes" });
+    expect(cancelled.replaced).toBeFalsy();
+
+    const sentAt = (await teamPost(world, teamId, "p2")).createdAt;
+    const sentAlone = text(world.db.prepare("SELECT created_at FROM messages WHERE id = 'p4'").get() ?? {}, "created_at");
+    release();
+    await untilIdle(world.db);
+    const p2After = await teamPost(world, teamId, "p2");
+    expect(p2After.createdAt).toBe(sentAt);
+    const adaAnswer = (await read(world.a, adaSeat)).messages.find((row) => row.kind === "assistant");
+    if (adaAnswer === undefined) throw new Error("no answer from ada");
+    expect(p2After.createdAt <= adaAnswer.createdAt).toBe(true);
+    expect((await teamPost(world, teamId, "p4")).createdAt > sentAlone).toBe(true);
+    expect(assistantTexts(await read(world.a, teamId))).toHaveLength(3);
+  });
 });
 
 interface World {
@@ -493,6 +554,8 @@ function provider(script: Script, routerPrompts: string[], systems: string[], tu
       }
       turnRequests.push(request);
       systems.push(system);
+      const gate = script.held?.get(userTexts(request).at(-1) ?? "");
+      if (gate !== undefined) return held(gate, reply("answer from Lead"));
       if (system.includes("shared with you for context only")) return events(reply(script.reader));
       if (system.includes("start or continue a task")) return events(reply(script.worker));
       const named = Object.values(NAMES).find((name) => system.includes(`# ${name}`));
@@ -564,6 +627,23 @@ async function seatId(client: TestClient, teamId: string, botId: string): Promis
 
 async function read(client: TestClient, conversationId: string): Promise<Result<"conversation.read">> {
   return ok<"conversation.read">(await client.call("conversation.read", { conversation: conversationId }));
+}
+
+async function until(ready: () => boolean, label: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error(label);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+function answered(db: DatabaseSync, conversationId: string): boolean {
+  return db.prepare("SELECT 1 FROM messages WHERE conversation_id = ? AND kind = 'assistant'").get(conversationId) !== undefined;
+}
+
+async function* held(gate: Promise<void>, list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+  await gate;
+  yield* list;
 }
 
 async function untilIdle(db: DatabaseSync): Promise<void> {

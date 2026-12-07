@@ -89,6 +89,8 @@ The turn's team tag carries the role: `team = { conversation, post, role }`. `ro
 
 `conversation.send` on a team waits for the router before it stores the post, so the stored post and its turns are those of the decision. Posts to one team are routed one after another in the order they arrive, so a fast decision never overtakes a slow one. A repeated send with the same id while the post is being routed waits for that decision and returns the same result. The person's own app shows the post as sending until then. The method's result is unchanged: `turn` is the leader's turn in the team conversation, or the first seat turn.
 
+When the leader is busy, its turn on the post waits in the team conversation while the members' turns start in their seats. The post is then delivered, not queued: it shows in the thread at its send time, and the queue strip lists only the leader's waiting copy as "Waiting for <leader>" with Send now and Cancel, and no Edit (spec 0027 §2.3 Queue, issue #1576).
+
 ### What the post carries
 
 The team post (the user row in the team conversation) carries the decision as `teamRoute`:
