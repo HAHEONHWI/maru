@@ -202,7 +202,7 @@ async function seed(options: { fast: boolean; instructions: string }): Promise<W
   createBot(db, { id: "other-bot", name: "Other", chain: [{ account: "acct-1", model: "model-a" }] }, NOW);
   await provisionBotFolder(dataDir, "bot-1", "Dev", options.instructions);
   if (options.fast) applyTaskUpdate(db, { tier: "fast", model: { account: "acct-1", model: "fast-model" } });
-  const conversation = listBots(db).conversations[0];
+  const conversation = listBots(db).conversations.find((item) => item.bot === "bot-1" && item.kind === "main");
   if (conversation === undefined) throw new Error("no conversation");
   const hub = new Hub(db);
   const world: World = { host: null as unknown as LoopHost, soulHost: { db, hub, now: () => new Date(NOW), dataDir }, botId: "bot-1", conversationId: conversation.id, answer: "", requests: [] };
