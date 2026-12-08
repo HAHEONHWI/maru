@@ -374,6 +374,8 @@ const Item = memo(function Item({
       )
     case 'system-event':
       return <SystemEvent event={item.event} work={item.work} />
+    case 'routine-quiet':
+      return <RoutineQuietLine item={item} />
     case 'no-reply':
       return (
         <p className="no-reply-line" data-message-id={item.message.id}>
@@ -1397,5 +1399,17 @@ export function Thread({
         </div>
       </div>
     </ThreadContext.Provider>
+  )
+}
+
+function RoutineQuietLine({ item }: { item: Extract<TimelineItem, { kind: 'routine-quiet' }> }) {
+  const t = useT()
+  const parts = [t('chat.routine.quiet'), item.name, item.stamp]
+  if (item.runs > 1) parts.push(t('chat.routine.quietRuns', { count: item.runs }))
+  return (
+    <p className="routine-quiet-line" data-routine={item.routine}>
+      <Icon name="clock" size={12} />
+      <span>{parts.join(' · ')}</span>
+    </p>
   )
 }

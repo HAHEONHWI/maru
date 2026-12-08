@@ -288,6 +288,28 @@ it('localizes only the server model fallback notice when the app language change
   }
 })
 
+it('shows a folded routine quiet line with the name, time, and run count in both languages', () => {
+  renderThread([
+    {
+      kind: 'routine-quiet',
+      key: 'q1',
+      routine: 'brief',
+      name: 'Morning brief',
+      at: NOW,
+      stamp: 'Today 9:00 AM',
+      runs: 3,
+    },
+  ])
+  try {
+    const line = document.querySelector('.routine-quiet-line')
+    expect(line?.textContent).toBe('Routine: nothing new · Morning brief · Today 9:00 AM · 3 runs')
+    act(() => setCurrentLanguage('ko'))
+    expect(line?.textContent).toBe('Routine 결과 없음 · Morning brief · Today 9:00 AM · 3회')
+  } finally {
+    act(() => setCurrentLanguage('en'))
+  }
+})
+
 describe('Thread streaming focus', () => {
   it('pins actions only to the newest completed reply in the main conversation', () => {
     const olderReply = bubble('a1', 'assistant', 'First answer.')

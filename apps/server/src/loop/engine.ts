@@ -1471,7 +1471,7 @@ function writeEndRow(
 ): void {
   const botId = botOf(db, conversationId);
   if (trigger === "routine" && options.hush === true) {
-    routineFinisher(db, now, { turnId, outcome: "quiet", card: null });
+    endQuietRoutine(db, conversationId, turnId, routineId, now);
     return;
   }
   if ((trigger === "wake" || trigger === "bot" || trigger === "worker") && options.hush === true) return;
@@ -1487,6 +1487,10 @@ function writeEndRow(
       writeTurnNotice(db, conversationId, delivered, now);
       flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
       routineFinisher(db, now, { turnId, outcome: "done", card: delivered, answer });
+      return;
+    }
+    if (answer.trim().length === 0) {
+      endQuietRoutine(db, conversationId, turnId, routineId, now);
       return;
     }
     const messageId = options.answer?.messageId ?? randomUUID();
@@ -1946,6 +1950,25 @@ function markTeamPostDone(db: DatabaseSync, postId: string, bot: string, now: st
     text(post, "id"),
   );
   appendEvent(db, { type: "message", ref: text(post, "id"), createdAt: now });
+}
+
+function endQuietRoutine(db: DatabaseSync, conversationId: string, turnId: string, routineId: string | null, now: string): void {
+  routineFinisher(db, now, { turnId, outcome: "quiet", card: null });
+  const routine = routineId === null ? undefined : db.prepare("SELECT name FROM routines WHERE id = ?").get(routineId);
+  if (routineId === null || routine === undefined) return;
+  const id = randomUUID();
+  insertMessage(db, {
+    id,
+    conversationId,
+    kind: "event",
+    authorBotId: null,
+    turnId,
+    text: "Routine: nothing new",
+    data: { type: "routine-quiet", routine: routineId, routineName: text(routine, "name") },
+    createdAt: now,
+    unread: false,
+  });
+  appendEvent(db, { type: "message", ref: id, createdAt: now });
 }
 
 function silentBotAnswer(db: DatabaseSync, turnId: string, trigger: TurnTrigger, answer: string): boolean {

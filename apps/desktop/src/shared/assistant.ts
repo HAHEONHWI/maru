@@ -314,6 +314,7 @@ export type Message = {
   seq?: number
   card?: RoutineCard
   routineLabel?: string
+  routineQuiet?: { routine: string; name: string }
   connect?: ConnectCard
   draft?: DraftCard
   choice?: ChoiceCard

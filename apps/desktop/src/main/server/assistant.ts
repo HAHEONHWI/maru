@@ -634,6 +634,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         return [linked]
       }
       if (row.kind === 'card') return [{ ...message, card: cardOf(row) }]
+      if (row.kind === 'event' && row.type === 'routine-quiet' && row.routine) {
+        const name = row.routineName ?? deps.routineName?.(row.routine) ?? 'Routine'
+        return [{ ...message, routineQuiet: { routine: row.routine, name } }]
+      }
       if (row.kind === 'assistant' && row.routine) {
         const routineLabel = row.routineName ?? deps.routineName?.(row.routine) ?? 'Routine'
         return [{ ...message, routineLabel }]

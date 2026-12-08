@@ -375,6 +375,7 @@ function toMessage(row: Row): Message {
         ...(forUser ? { forUser: true } : {}),
         ...(soul === null ? {} : { soul }),
         ...(route === null ? {} : { route }),
+        ...withRoutine(data),
       };
       break;
     }

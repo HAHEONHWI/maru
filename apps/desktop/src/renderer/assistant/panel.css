@@ -2071,6 +2071,24 @@ html:lang(ko) .system-line-model-name {
   margin: 0;
 }
 
+.routine-quiet-line {
+  display: flex;
+  align-self: center;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 80%;
+  margin: var(--space-1) 0;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.routine-quiet-line > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .no-reply-line {
   align-self: center;
   margin: var(--space-1) 0;

@@ -95,6 +95,15 @@ export type TimelineItem =
       handledSilently?: boolean
     }
   | { kind: 'no-reply'; key: string; message: Message }
+  | {
+      kind: 'routine-quiet'
+      key: string
+      routine: string
+      name: string
+      at: number
+      stamp: string
+      runs: number
+    }
   | { kind: 'work'; key: string; work: Work }
   | { kind: 'streaming-run'; key: string; run: Run; statusInWork?: true }
   | TypingRow
@@ -170,15 +179,14 @@ export function needsDayStamp(previousAt: number | undefined, at: number): boole
 }
 
 export function firstUnreadId(messages: Message[], lastReadAt: number | null): string | null {
-  let index: number
-  if (lastReadAt === null) {
-    const lastUser = messages.findLastIndex((message) => message.role === 'user')
-    index = lastUser + 1 < messages.length ? lastUser + 1 : -1
-  } else {
-    index = messages.findIndex(
-      (message) => message.role !== 'user' && message.timestamp > lastReadAt,
-    )
-  }
+  const lastUser = messages.findLastIndex((message) => message.role === 'user')
+  const index = messages.findIndex((message, at) =>
+    message.routineQuiet
+      ? false
+      : lastReadAt === null
+        ? at > lastUser
+        : message.role !== 'user' && message.timestamp > lastReadAt,
+  )
   return index > 0 ? (messages[index]?.id ?? null) : null
 }
 
@@ -839,6 +847,16 @@ export function buildTimeline(input: {
       items.push({ kind: 'run-card', key: message.id, message, card: message.run })
     } else if (message.secret) {
       items.push({ kind: 'secret-card', key: message.id, message, card: message.secret })
+    } else if (message.routineQuiet) {
+      items.push({
+        kind: 'routine-quiet',
+        key: message.id,
+        routine: message.routineQuiet.routine,
+        name: message.routineQuiet.name,
+        at: message.timestamp,
+        stamp: formatStamp(message.timestamp, input.now),
+        runs: 1,
+      })
     } else if (message.card) {
       items.push({
         kind: 'briefing-card',
@@ -887,6 +905,19 @@ export function buildTimeline(input: {
   entries.forEach((entry, index) => {
     const stampPlaced = pushUnits(index, isAnswer(entry) ? entry.message : undefined)
     if (foldedProgress.has(entry.message.id)) return
+    const quiet = entry.message.routineQuiet
+    const last = items.at(-1)
+    if (quiet && last?.kind === 'routine-quiet' && last.routine === quiet.routine) {
+      items[items.length - 1] = {
+        ...last,
+        name: quiet.name,
+        at: entry.message.timestamp,
+        stamp: formatStamp(entry.message.timestamp, input.now),
+        runs: last.runs + 1,
+      }
+      previous = entry.message
+      return
+    }
     const { failure } = entry.message
     if (failure && entry.message.text.trim() === '') {
       pushStamp(entry.message)
