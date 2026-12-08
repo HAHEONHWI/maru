@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
 const panelCss = read('./renderer/assistant/panel.css')
+const workersCss = read('./renderer/assistant/workers.css')
 const workspaceCss = read('./renderer/workspace/workspace.css')
 
 function squash(css: string): string {
@@ -227,5 +228,26 @@ describe('shell layout CSS contracts', () => {
 
     const tab = blockBody(workspaceCss, '.workspace-tab')
     expect(tab).toMatch(/max-width:\s*min\(var\(--tab-max-width\),\s*100%\)/)
+  })
+
+  it('uses solid semantic surface tokens on chat, Workers dock, Worker pane, and sidebar-matched Worker rows', () => {
+    expect(hasDecl(blockBody(panelCss, '.conversation'), 'background', 'var(--bg-pane)')).toBe(true)
+    expect(hasDecl(blockBody(panelCss, '.worker-pane'), 'background', 'var(--bg-pane)')).toBe(true)
+    expect(hasDecl(blockBody(panelCss, '.composer-bar'), 'background', 'var(--bg-elevated)')).toBe(
+      true,
+    )
+    expect(hasDecl(blockBody(workersCss, '.worker-dock'), 'background', 'var(--bg-elevated)')).toBe(
+      true,
+    )
+    expect(
+      hasDecl(blockBody(workersCss, '.worker-pane-bar'), 'background', 'var(--bg-chrome)'),
+    ).toBe(true)
+    expect(
+      hasDecl(
+        blockBody(workersCss, ".worker-row:hover, .worker-row[aria-current='true']"),
+        'background',
+        'var(--bg-hover)',
+      ),
+    ).toBe(true)
   })
 })

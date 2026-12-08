@@ -363,7 +363,7 @@
   padding: var(--space-1-5) var(--space-2) var(--space-1-5) var(--space-3);
   border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-2xl);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
 }
 
 :where(:root[data-theme='light']) .quick-chat-composer {

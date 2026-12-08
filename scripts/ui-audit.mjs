@@ -1252,6 +1252,11 @@ export const STATES = [
     enter: ["server-workers", "detail"],
   },
   {
+    id: "worker-pane-terminal",
+    scenario: "server",
+    enter: ["server-workers", "terminal"],
+  },
+  {
     id: "worker-start-dialog",
     scenario: "server",
     enter: ["server-workers", "start"],
@@ -3837,7 +3842,7 @@ export async function enterState(action, arg, mac) {
         "activity rail hidden",
       );
     }
-    if (arg === "detail") {
+    if (arg === "detail" || arg === "terminal") {
       const row = await wait(
         () =>
           [...document.querySelectorAll(".worker-dock .worker-row")].find((button) =>
@@ -3850,6 +3855,26 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".worker-pane .worker-pane-placement .worker-device-chip"),
         "worker detail pane with device chip",
       );
+      const wanted = arg === "terminal" ? /terminal|터미널/i : /conversation|대화/i;
+      const tab = await wait(
+        () =>
+          [...document.querySelectorAll(".worker-view-toggle .segment")].find((button) =>
+            wanted.test(button.textContent || ""),
+          ),
+        arg === "terminal" ? "worker terminal tab" : "worker conversation tab",
+      );
+      if (tab.getAttribute("data-state") !== "checked") tab.click();
+      if (arg === "terminal") {
+        await wait(
+          () => document.querySelector(".worker-pane-scroll[data-view='terminal'] .runs-terminal-frame"),
+          "worker terminal frame",
+        );
+      } else {
+        await wait(
+          () => document.querySelector(".worker-pane-scroll[data-view='conversation']"),
+          "worker conversation view",
+        );
+      }
     }
     if (arg === "start" || arg === "start-account") {
       const summary = await wait(
