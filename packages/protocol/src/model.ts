@@ -311,9 +311,16 @@ const runBindingText = string({
   message: "must be a sha256 hex digest",
 });
 
+export const RUN_CARD_OUTPUT_MAX = 1000;
+
+const runFinished = object(
+  { exitCode: integer({ min: 0, max: 255 }) },
+  { output: string({ max: RUN_CARD_OUTPUT_MAX }), result: id },
+);
+
 export const runOutcome = tagged("by", {
-  ran: object({ exitCode: integer({ min: 0, max: 255 }) }),
-  failed: object({ exitCode: integer({ min: 0, max: 255 }) }),
+  ran: runFinished,
+  failed: runFinished,
   dismissed: object({}),
 });
 export type RunOutcome = Infer<typeof runOutcome>;
@@ -574,7 +581,7 @@ export const soulEvent = object({ bot: id, change: id, section: soulSection, sta
 export type SoulEvent = Infer<typeof soulEvent>;
 
 export const message = tagged("kind", {
-  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange, team: teamTag, teamRoute }),
+  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange, team: teamTag, teamRoute, runResult: id }),
   assistant: object(
     {
       ...messageCommon,

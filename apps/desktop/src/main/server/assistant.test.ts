@@ -588,6 +588,26 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
     expect(toMessage(row)?.team).toBeUndefined()
   })
 
+  it('keeps a run result out of the person’s own messages', () => {
+    const row = {
+      id: 'm-2',
+      conversation: CONVERSATION,
+      seq: 4,
+      turn: 'turn-8',
+      createdAt: '2026-12-06T10:00:00Z',
+      replaced: false,
+      kind: 'user' as const,
+      text: 'wrote profile',
+      attachments: [],
+    }
+    expect(toMessage({ ...row, runResult: 'appr-1' })).toMatchObject({
+      role: 'user',
+      runResult: 'appr-1',
+      display: false,
+    })
+    expect(toMessage(row)?.display).toBeUndefined()
+  })
+
   it('marks a running stop for timing and hides the server’s confirmation', async () => {
     const h = await setup()
     await h.chat.send({ sessionKey: KEY, text: 'Go', attachments: [] })

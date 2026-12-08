@@ -1224,7 +1224,7 @@ export const STATES = [
     scenario: "choice-after-message",
     enter: null,
   },
-  ...["open", "ran", "failed", "dismissed", "device", "running"].map((name) => ({
+  ...["open", "ran", "failed", "pending", "dismissed", "device", "running"].map((name) => ({
     id: `run-card-${name}`,
     scenario: "server",
     enter: ["draft-card"],

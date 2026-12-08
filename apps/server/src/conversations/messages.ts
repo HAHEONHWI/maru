@@ -5,6 +5,7 @@ import {
   artifactFile,
   attempt,
   chainEntry,
+  id as messageId,
   CONNECTION_STATES,
   message,
   parse,
@@ -327,6 +328,7 @@ function toMessage(row: Row): Message {
         attachments: attachmentsOf(data["attachments"]),
         ...(replyTo === null ? {} : { replyTo }),
         ...(parse(teamRoute, data["teamRoute"]).ok ? { teamRoute: data["teamRoute"] as TeamRoute } : {}),
+        ...withRunResult(data["runResult"]),
       };
       break;
     }
@@ -530,6 +532,10 @@ function withChoice(card: Choice | null): { readonly choice?: Choice } {
 
 function withRun(card: RunCard | null): { readonly run?: RunCard } {
   return card === null ? {} : { run: card };
+}
+
+function withRunResult(value: unknown): { readonly runResult?: string } {
+  return parse(messageId, value).ok ? { runResult: value as string } : {};
 }
 
 export function secretOf(value: unknown): SecretCard | null {

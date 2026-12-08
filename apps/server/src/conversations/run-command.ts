@@ -1,4 +1,4 @@
-import { RUN_COMMAND_MAX, RUN_REASON_MAX } from "@chaeyn/maru-protocol";
+import { RUN_CARD_OUTPUT_MAX, RUN_COMMAND_MAX, RUN_REASON_MAX } from "@chaeyn/maru-protocol";
 import { approvalBinding } from "../permissions/canonical.js";
 import { redactStoredText } from "../tools/redact.js";
 
@@ -82,6 +82,11 @@ export function presentOutput(stdout: string, stderr: string): string {
   if (redacted.length === 0) return "(no output)";
   if (redacted.length <= RUN_OUTPUT_MAX) return redacted;
   return `${redacted.slice(0, RUN_OUTPUT_MAX)}… trimmed`;
+}
+
+export function cardOutput(output: string): string {
+  if (output.length <= RUN_CARD_OUTPUT_MAX) return output;
+  return `${output.slice(0, RUN_CARD_OUTPUT_MAX - 1)}…`;
 }
 
 function tokenize(command: string): string[] {

@@ -1400,17 +1400,41 @@ function runCard(
   return msg('assistant', `${reason}\n\n${command}`, timestamp, { id: `run:fake-${name}`, run })
 }
 
+const RUN_FAILED_OUTPUT = 'unknown command not-a-command\nRun maru --help to see the commands.'
+
+function runResult(name: string, text: string, timestamp: number): Message {
+  return msg('user', text, timestamp, {
+    id: `run-result:fake-${name}`,
+    runResult: `appr-${name}`,
+    display: false,
+  })
+}
+
 function seedRunCards(start: number): Message[] {
   return [
     msg('user', 'Save that I like tea.', start),
-    runCard('ran', start + SECOND, RUN_COMMAND, { by: 'ran', exitCode: 0 }, 'Save a preference'),
-    msg('user', 'wrote profile', start + 30 * SECOND),
+    runCard(
+      'ran',
+      start + SECOND,
+      RUN_COMMAND,
+      { by: 'ran', exitCode: 0, output: 'wrote profile', result: 'run-result:fake-ran' },
+      'Save a preference',
+    ),
+    runResult('ran', 'wrote profile', start + 30 * SECOND),
     runCard(
       'failed',
       start + 60 * SECOND,
       'maru not-a-command',
-      { by: 'failed', exitCode: 2 },
+      { by: 'failed', exitCode: 2, output: RUN_FAILED_OUTPUT, result: 'run-result:fake-failed' },
       'Try an unknown command',
+    ),
+    runResult('failed', RUN_FAILED_OUTPUT, start + 61 * SECOND),
+    runCard(
+      'pending',
+      start + 75 * SECOND,
+      'maru profile read',
+      { by: 'ran', exitCode: 0, output: 'Likes tea', result: 'run-result:fake-pending' },
+      'Read the profile',
     ),
     runCard('dismissed', start + 90 * SECOND, RUN_COMMAND, { by: 'dismissed' }, 'Skip this one'),
     runCard('open', start + 120 * SECOND, RUN_LONG, null, 'Save a long preference'),

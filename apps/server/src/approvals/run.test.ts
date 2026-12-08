@@ -54,9 +54,12 @@ describe("maru ask --run", () => {
 
     const after = await readMessages(world);
     const locked = runMessage(after, card.id);
-    expect(locked.run.outcome).toEqual({ by: "ran", exitCode: 0, output: "wrote profile", result: expect.any(String) });
+    const result = resultOf(world.db, card.run.approval);
+    expect(locked.run.outcome).toEqual({ by: "ran", exitCode: 0, output: "wrote profile", result });
     const delivered = after.filter((message) => message.kind === "user" && message.text === "wrote profile");
-    expect(delivered.map((message) => message.id)).toEqual([resultOf(locked)]);
+    expect(delivered.map((message) => (message.kind === "user" ? [message.id, message.runResult] : []))).toEqual([
+      [result, card.run.approval],
+    ]);
     expect(after.at(-1)).toMatchObject({ kind: "assistant", text: "Waiting." });
     expect(readFileSync(profilePath(world), "utf8")).toBe("Likes tea");
 
@@ -151,7 +154,8 @@ describe("maru ask --run", () => {
     );
     const locked = runMessage(await readMessages(world), card.id);
     expect(locked.run.outcome).toMatchObject({ by: "ran", exitCode: 0, output: "wrote profile" });
-    const result = resultOf(locked);
+    const result = resultOf(world.db, card.run.approval);
+    expect(locked.run.outcome).toMatchObject({ result });
     expect(turnStatus(world.db, busy.turn)).toBe("running");
 
     const queue = ok<"conversation.queue.list">(await world.a.call("conversation.queue.list", { conversation: world.conversation }));
@@ -171,7 +175,11 @@ describe("maru ask --run", () => {
     release();
     await untilDone(world.db, resultTurn);
     const after = await readMessages(world);
-    expect(after.find((message) => message.id === result)).toMatchObject({ kind: "user", text: "wrote profile" });
+    expect(after.find((message) => message.id === result)).toMatchObject({
+      kind: "user",
+      text: "wrote profile",
+      runResult: card.run.approval,
+    });
     expect(after.at(-1)).toMatchObject({ kind: "assistant", text: "Waiting." });
   });
 
@@ -306,10 +314,10 @@ function runMessage(messages: readonly Message[], id: string): Message & { kind:
   return { ...card, run: card.run };
 }
 
-function resultOf(card: Message & { kind: "assistant"; run: RunCard }): string {
-  const outcome = card.run.outcome;
-  if (outcome === undefined || outcome.by === "dismissed" || outcome.result === undefined) throw new Error("no result on the card");
-  return outcome.result;
+function resultOf(db: DatabaseSync, approval: string): string {
+  const row = db.prepare("SELECT id FROM messages WHERE json_extract(data, '$.runResult') = ?").get(approval);
+  if (row === undefined) throw new Error("no run result was sent");
+  return text(row, "id");
 }
 
 function outputOf(card: Message & { kind: "assistant"; run: RunCard }): string {

@@ -84,7 +84,7 @@ export type TimelineItem =
   | { kind: 'connect-card'; key: string; message: Message; card: ConnectCard }
   | { kind: 'draft-card'; key: string; message: Message; card: DraftCard }
   | { kind: 'choice-card'; key: string; message: Message; card: ChoiceCard; keys: boolean }
-  | { kind: 'run-card'; key: string; message: Message; card: RunCard }
+  | { kind: 'run-card'; key: string; message: Message; card: RunCard; pending: boolean }
   | { kind: 'secret-card'; key: string; message: Message; card: SecretCard }
   | {
       kind: 'system-event'
@@ -211,9 +211,19 @@ function isReply(entry: TimelineEntry | undefined): boolean {
   return !!entry && entry.message.role !== 'user' && entry.message.role !== 'tool'
 }
 
+function runResults(entries: readonly TimelineEntry[]): ReadonlySet<string> {
+  return new Set(entries.flatMap((entry) => (entry.message.runResult ? [entry.message.id] : [])))
+}
+
+function isRunPending(card: RunCard, delivered: ReadonlySet<string>): boolean {
+  const outcome = card.outcome
+  if (outcome === null || outcome.by === 'dismissed' || outcome.result === undefined) return false
+  return !delivered.has(outcome.result)
+}
+
 function isHiddenBubble(entry: TimelineEntry): boolean {
   const { message } = entry
-  if (message.role === 'tool') return true
+  if (message.role === 'tool' || message.runResult) return true
   if (readSystemEvent(message)) return false
   if (message.display === false) return true
   if (
@@ -687,6 +697,7 @@ export function buildTimeline(input: {
 }): TimelineItem[] {
   if (input.group) return buildGroupTimeline({ ...input, group: input.group })
   const { entries } = input
+  const delivered = runResults(entries)
   const items: TimelineItem[] = []
   const turns = new Turns(entries)
   const runUnits = [...input.runs]
@@ -844,7 +855,13 @@ export function buildTimeline(input: {
       const keys = message.id === lastOpenChoice
       items.push({ kind: 'choice-card', key: message.id, message, card: message.choice, keys })
     } else if (message.run) {
-      items.push({ kind: 'run-card', key: message.id, message, card: message.run })
+      items.push({
+        kind: 'run-card',
+        key: message.id,
+        message,
+        card: message.run,
+        pending: isRunPending(message.run, delivered),
+      })
     } else if (message.secret) {
       items.push({ kind: 'secret-card', key: message.id, message, card: message.secret })
     } else if (message.routineQuiet) {
@@ -1172,6 +1189,7 @@ export function buildGroupTimeline(input: {
   now: number
   group: TeamThread
 }): TimelineItem[] {
+  const delivered = runResults(input.entries)
   const indexed = input.entries.map((entry, index) => ({ entry, index }))
   indexed.sort((a, b) => a.entry.message.timestamp - b.entry.message.timestamp || a.index - b.index)
 
@@ -1229,7 +1247,13 @@ export function buildGroupTimeline(input: {
       const keys = message.id === lastOpenChoice
       items.push({ kind: 'choice-card', key, message, card: message.choice, keys })
     } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.run) {
-      items.push({ kind: 'run-card', key, message, card: message.run })
+      items.push({
+        kind: 'run-card',
+        key,
+        message,
+        card: message.run,
+        pending: isRunPending(message.run, delivered),
+      })
     } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.secret) {
       items.push({ kind: 'secret-card', key, message, card: message.secret })
     } else if (visible.kind === 'bubble' && visible.speakerAgentId && message.draft) {
