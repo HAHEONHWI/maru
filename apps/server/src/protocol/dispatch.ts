@@ -361,7 +361,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     });
     return { agents };
   },
-  "features.report": ({ db }, caller, params) => {
+  "features.report": ({ db, now }, caller, params) => {
     if (caller.kind !== "device") throw new MethodError("forbidden", "features.report runs for a connected device");
     if (params.deviceRequests !== undefined) {
       if (readDevice(db, caller.id)?.kind !== "joined") {
@@ -374,7 +374,7 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
       if (readDevice(db, caller.id)?.kind !== "joined") {
         throw new MethodError("forbidden", "version comes from a joined device");
       }
-      recordDeviceVersion(db, caller.id, params.version);
+      recordDeviceVersion(db, caller.id, params.version, now().toISOString());
       resumeQueuedUpdate(db, caller.id);
     }
     if (params.events !== undefined && caller.connection !== undefined) {
