@@ -1300,6 +1300,11 @@ function seedServerThread(): Message[] {
       digestAt + 40 * SECOND,
       { routineLabel: 'Morning digest' },
     ),
+    ...[9, 10].map((hour) =>
+      msg('system', 'Routine: nothing new', at(0, hour, 0), {
+        routineQuiet: { routine: 'srv-digest', name: 'Morning digest' },
+      }),
+    ),
     msg(
       'assistant',
       'The deploy service did not answer within 30 seconds.',

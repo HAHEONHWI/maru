@@ -814,6 +814,12 @@ export const STATES = [
   { id: "routine-run-progress", scenario: "server", enter: ["routine-run", "running"] },
   { id: "routine-run-done", scenario: "server", enter: ["routine-run", "done"] },
   {
+    id: "routine-quiet",
+    scenario: "server",
+    enter: ["routine-card", "quiet"],
+    reveal: ".message-routine",
+  },
+  {
     id: "routine-card",
     scenario: "server",
     enter: ["routine-card", "collapsed"],
@@ -3737,6 +3743,14 @@ export async function enterState(action, arg, mac) {
         () => document.querySelector(".assistant[data-rail='closed']"),
         "activity rail hidden",
       );
+    }
+    if (arg === "quiet") {
+      await wait(
+        () =>
+          document.querySelectorAll(".thread-scroll .routine-quiet-line").length === 1,
+        "one folded routine quiet line",
+      );
+      return true;
     }
     const card = document.querySelector(".briefing-card");
     if (arg === "collapsed") {

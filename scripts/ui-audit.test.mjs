@@ -474,6 +474,7 @@ test("every state has a unique id and a known scenario", () => {
   }
   for (const [id, enter, reveal] of [
     ["routine-message", ["routine-card", "message"], ".message-routine"],
+    ["routine-quiet", ["routine-card", "quiet"], ".message-routine"],
     ["routine-run-progress", ["routine-run", "running"], undefined],
     ["routine-run-done", ["routine-run", "done"], undefined],
     ["routine-card", ["routine-card", "collapsed"], ".briefing-card"],
@@ -760,6 +761,31 @@ test("routine-card open waits for the card's step", async () => {
   try {
     assert.equal(await enterState("routine-card", "open"), true);
     assert.equal(steps, 1);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test("routine-card quiet waits for one folded routine quiet line", async () => {
+  let lines = 0;
+  const server = serverBotDocument({ card: {}, onEdit: () => null });
+  const previousDocument = globalThis.document;
+  globalThis.document = {
+    ...server,
+    querySelectorAll: (selector) => {
+      if (selector === ".thread-scroll .routine-quiet-line") {
+        setTimeout(() => {
+          lines = 1;
+        }, 10);
+        return Array.from({ length: lines });
+      }
+      return server.querySelectorAll(selector);
+    },
+  };
+  try {
+    assert.equal(await enterState("routine-card", "quiet"), true);
+    assert.equal(lines, 1);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;

@@ -111,6 +111,47 @@ const works = (items: TimelineItem[]): Work[] =>
 const stepIds = (work: Work | undefined) => work?.steps.map((s) => s.id)
 
 describe('buildTimeline', () => {
+  it('never puts the new divider on a routine quiet line', () => {
+    const quiet: Message = {
+      ...message('q', 'system', at(15, 10, 0)),
+      routineQuiet: { routine: 'brief', name: 'Morning brief' },
+    }
+    const messages = [
+      message('u', 'user', at(15, 9, 0)),
+      quiet,
+      message('a', 'assistant', at(15, 11, 0)),
+    ]
+    expect(firstUnreadId(messages, at(15, 9, 30))).toBe('a')
+    expect(firstUnreadId(messages, null)).toBe('a')
+    expect(firstUnreadId(messages.slice(0, 2), at(15, 9, 30))).toBeNull()
+  })
+
+  it('folds consecutive quiet runs of one routine into one line at the latest time', () => {
+    const quiet = (id: string, routine: string, timestamp: number): Message => ({
+      ...message(id, 'system', timestamp),
+      text: 'Routine: nothing new',
+      routineQuiet: { routine, name: routine === 'brief' ? 'Morning brief' : 'Inbox' },
+    })
+    const items = build([
+      quiet('q1', 'brief', at(15, 9, 0)),
+      quiet('q2', 'brief', at(15, 10, 0)),
+      quiet('q3', 'brief', at(15, 11, 0)),
+      quiet('q4', 'inbox', at(15, 11, 30)),
+      message('a', 'assistant', at(15, 12, 0)),
+      quiet('q5', 'brief', at(15, 13, 0)),
+    ])
+    expect(
+      items.flatMap((item) =>
+        item.kind === 'routine-quiet' ? [[item.key, item.name, item.stamp, item.runs]] : [],
+      ),
+    ).toEqual([
+      ['q1', 'Morning brief', 'Today 11:00 AM', 3],
+      ['q4', 'Inbox', 'Today 11:30 AM', 1],
+      ['q5', 'Morning brief', 'Today 1:00 PM', 1],
+    ])
+    expect(items.filter((item) => item.kind === 'system-line')).toEqual([])
+  })
+
   it.each(['direct', 'team'])(
     'stamps the first message and gaps over an hour in %s chats',
     (kind) => {

@@ -1817,6 +1817,7 @@ export class FakeMaruServer {
       sends?: { id: string; text: string }[]
       text?: string
       error?: string
+      quiet?: true
     } = {},
   ): { turn: Turn; card: Message; run: RoutineRun } {
     const routine = this.#routines.get(id)
@@ -1863,28 +1864,41 @@ export class FakeMaruServer {
     const text = run.error ?? run.text ?? ''
     const card =
       sent.at(-1) ??
-      (failed
+      (run.quiet
         ? this.addRow({
-            kind: 'card',
-            id: `card-${turn.id}`,
+            kind: 'event',
+            id: `quiet-${turn.id}`,
             conversation,
             turn: turn.id,
-            text,
+            type: 'routine-quiet',
+            text: 'Routine: nothing new',
             routine: id,
+            routineName: routine.name,
           })
-        : this.addRow({
-            kind: 'assistant',
-            id: `card-${turn.id}`,
-            conversation,
-            turn: turn.id,
-            text,
-            post: 'reply',
-            attachments: [],
-            model: null,
-            routine: id,
-          }))
+        : failed
+          ? this.addRow({
+              kind: 'card',
+              id: `card-${turn.id}`,
+              conversation,
+              turn: turn.id,
+              text,
+              routine: id,
+            })
+          : this.addRow({
+              kind: 'assistant',
+              id: `card-${turn.id}`,
+              conversation,
+              turn: turn.id,
+              text,
+              post: 'reply',
+              attachments: [],
+              model: null,
+              routine: id,
+            }))
     const noticeText = run.sends?.at(-1)?.text ?? text
-    this.notice(failed ? 'failed' : 'reply', conversation, noticeText.split('\n')[0] ?? '')
+    if (!run.quiet) {
+      this.notice(failed ? 'failed' : 'reply', conversation, noticeText.split('\n')[0] ?? '')
+    }
     const endedAt = this.#at()
     this.#setTurn({
       ...this.turn(turn.id),
@@ -1894,8 +1908,8 @@ export class FakeMaruServer {
     })
     const ended: RoutineRun = {
       ...record,
-      status: failed ? 'error' : 'done',
-      card: card.id,
+      status: run.quiet ? 'quiet' : failed ? 'error' : 'done',
+      card: run.quiet ? null : card.id,
       endedAt,
     }
     this.#store({ event: 'routine.run', seq: 0, data: ended })

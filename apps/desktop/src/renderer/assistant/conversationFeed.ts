@@ -32,6 +32,7 @@ function itemTimestamp(item: ConversationItem): number | null {
     case 'streaming-run':
       return item.run.startedAt
     case 'run-error':
+    case 'routine-quiet':
       return item.at
     case 'exchange':
       return item.at

@@ -341,6 +341,27 @@ describe('Maru Server routine cards', () => {
     })
   })
 
+  it('shows a quiet run as one routine quiet line and no bot message', async () => {
+    const h = await setup([routine('brief', { name: 'Morning brief' })])
+    await h.chat.openSession(KEY)
+
+    const { card, run } = h.server.runRoutine('brief', { quiet: true })
+
+    expect(run.status).toBe('quiet')
+    await vi.waitFor(() =>
+      expect(h.lastMessage(card.id)?.routineQuiet).toEqual({
+        routine: 'brief',
+        name: 'Morning brief',
+      }),
+    )
+    expect(h.messages().some((message) => message.role === 'assistant')).toBe(false)
+
+    const history = await h.chat.openSession(KEY)
+    expect(history.messages.filter((message) => message.routineQuiet)).toMatchObject([
+      { role: 'system', routineQuiet: { routine: 'brief', name: 'Morning brief' } },
+    ])
+  })
+
   it('names a message whose routine was deleted as a routine', async () => {
     const h = await setup([routine('gone', { name: 'Gone soon' })])
     h.server.runRoutine('gone', { text: 'Done.' })
