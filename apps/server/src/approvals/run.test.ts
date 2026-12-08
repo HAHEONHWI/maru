@@ -54,8 +54,9 @@ describe("maru ask --run", () => {
 
     const after = await readMessages(world);
     const locked = runMessage(after, card.id);
-    expect(locked.run.outcome).toEqual({ by: "ran", exitCode: 0 });
-    expect(after.filter((message) => message.kind === "user" && message.text === "wrote profile")).toHaveLength(1);
+    expect(locked.run.outcome).toEqual({ by: "ran", exitCode: 0, output: "wrote profile", result: expect.any(String) });
+    const delivered = after.filter((message) => message.kind === "user" && message.text === "wrote profile");
+    expect(delivered.map((message) => message.id)).toEqual([resultOf(locked)]);
     expect(after.at(-1)).toMatchObject({ kind: "assistant", text: "Waiting." });
     expect(readFileSync(profilePath(world), "utf8")).toBe("Likes tea");
 
@@ -128,9 +129,50 @@ describe("maru ask --run", () => {
     ok<"approval.resolve">(await world.a.call("approval.resolve", { id: card.run.approval, decision: "allow-once", key: "fail-1" }));
     await untilReply(world);
     const after = await readMessages(world);
-    expect(runMessage(after, card.id).run.outcome).toEqual({ by: "failed", exitCode: 2 });
+    expect(runMessage(after, card.id).run.outcome).toMatchObject({ by: "failed", exitCode: 2 });
+    expect(outputOf(runMessage(after, card.id))).toContain("unknown command not-a-command");
     expect(after.some((message) => message.kind === "user" && message.text.includes("unknown command not-a-command"))).toBe(true);
     expect(existsSync(profilePath(world))).toBe(false);
+  });
+
+  it("keeps the output on the card, out of the person's queue, until the bot's running turn ends", async () => {
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const world = await boot(undefined, COMMAND, gate);
+    const card = await postedCard(world);
+    const busy = ok<"conversation.send">(
+      await world.a.call("conversation.send", { conversation: world.conversation, id: randomUUID(), text: "are you there?" }),
+    );
+    ok<"approval.resolve">(await world.a.call("approval.resolve", { id: card.run.approval, decision: "allow-once", key: "busy-1" }));
+    await world.b.waitFor(
+      (event) => event.event === "message" && event.data.id === card.id && outcomeOf(event.data) === "ran",
+    );
+    const locked = runMessage(await readMessages(world), card.id);
+    expect(locked.run.outcome).toMatchObject({ by: "ran", exitCode: 0, output: "wrote profile" });
+    const result = resultOf(locked);
+    expect(turnStatus(world.db, busy.turn)).toBe("running");
+
+    const queue = ok<"conversation.queue.list">(await world.a.call("conversation.queue.list", { conversation: world.conversation }));
+    expect(queue.items).toEqual([]);
+    expect((await readMessages(world)).some((message) => message.id === result)).toBe(false);
+    const resultTurn = turnOfMessage(world.db, result);
+    const edited = await world.a.call("conversation.queue.edit", {
+      conversation: world.conversation,
+      turn: resultTurn,
+      text: "something else",
+      key: "edit-1",
+    });
+    expect(edited.ok).toBe(false);
+    const removed = await world.a.call("conversation.queue.remove", { conversation: world.conversation, turn: resultTurn, key: "remove-1" });
+    expect(removed.ok).toBe(false);
+
+    release();
+    await untilDone(world.db, resultTurn);
+    const after = await readMessages(world);
+    expect(after.find((message) => message.id === result)).toMatchObject({ kind: "user", text: "wrote profile" });
+    expect(after.at(-1)).toMatchObject({ kind: "assistant", text: "Waiting." });
   });
 
   it("dismisses without running or starting a turn", async () => {
@@ -176,9 +218,9 @@ interface World {
   readonly b: TestClient;
 }
 
-async function boot(post?: (env: PostEnv) => Promise<void>, command: string = COMMAND): Promise<World> {
+async function boot(post?: (env: PostEnv) => Promise<void>, command: string = COMMAND, busy?: Promise<void>): Promise<World> {
   const { home, dataDir } = tempHome();
-  const model = provider();
+  const model = provider(busy);
   const daemon = await startDaemon({
     dataDir,
     home,
@@ -264,6 +306,29 @@ function runMessage(messages: readonly Message[], id: string): Message & { kind:
   return { ...card, run: card.run };
 }
 
+function resultOf(card: Message & { kind: "assistant"; run: RunCard }): string {
+  const outcome = card.run.outcome;
+  if (outcome === undefined || outcome.by === "dismissed" || outcome.result === undefined) throw new Error("no result on the card");
+  return outcome.result;
+}
+
+function outputOf(card: Message & { kind: "assistant"; run: RunCard }): string {
+  const outcome = card.run.outcome;
+  if (outcome === undefined || outcome.by === "dismissed") return "";
+  return outcome.output ?? "";
+}
+
+function turnStatus(db: DatabaseSync, id: string): string {
+  const row = db.prepare("SELECT status FROM turns WHERE id = ?").get(id);
+  return row === undefined ? "" : text(row, "status");
+}
+
+function turnOfMessage(db: DatabaseSync, id: string): string {
+  const row = db.prepare("SELECT turn_id FROM messages WHERE id = ?").get(id);
+  if (row === undefined) throw new Error(`no message ${id}`);
+  return text(row, "turn_id");
+}
+
 function outcomeOf(message: Message): string | undefined {
   return message.kind === "assistant" ? message.run?.outcome?.by : undefined;
 }
@@ -304,13 +369,14 @@ function ok<M extends MethodName>(frame: ResponseFrame): Result<M> {
   return frame.result as Result<M>;
 }
 
-function provider(): Provider {
+function provider(busy?: Promise<void>): Provider {
   let calls = 0;
   return {
     wire: "messages",
     models: () => Promise.resolve({ models: [], builtIn: false }),
     stream: () => {
       calls += 1;
+      if (calls === 2 && busy !== undefined) return events([{ type: "text", text: "Busy." }, done("end")], busy);
       if (calls > 1) return events([{ type: "text", text: "Waiting." }, done("end")]);
       return events([{ type: "tool_call", call: { id: "call-1", name: "shell", arguments: "{}" } }, done("tool_use")]);
     },
@@ -326,15 +392,16 @@ function done(stop: Stop): ModelEvent {
   return { type: "done", stop, rawStop: stop, refusal: "", output: [], error: undefined };
 }
 
-function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
+function events(list: readonly ModelEvent[], before: Promise<void> = Promise.resolve()): AsyncIterable<ModelEvent> {
   let index = 0;
   return {
     [Symbol.asyncIterator]: () => ({
-      next: (): Promise<IteratorResult<ModelEvent>> => {
+      next: async (): Promise<IteratorResult<ModelEvent>> => {
+        await before;
         const value = list[index];
-        if (value === undefined) return Promise.resolve({ done: true, value: undefined });
+        if (value === undefined) return { done: true, value: undefined };
         index += 1;
-        return Promise.resolve({ done: false, value });
+        return { done: false, value };
       },
     }),
   };

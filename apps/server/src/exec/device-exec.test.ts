@@ -321,6 +321,10 @@ describe("a run card with a device", () => {
     });
     const reply = primary.services.db.prepare("SELECT text FROM messages WHERE kind = 'user' ORDER BY rowid DESC LIMIT 1").get();
     expect(String(reply?.["text"])).toContain("read 17 characters: [typed]");
+    const locked = primary.services.db.prepare("SELECT data FROM messages WHERE json_extract(data, '$.run.approval') = ?").get(posted.approval);
+    const outcome = runOfData(locked?.["data"]).outcome as { by: string; output?: string };
+    expect(outcome.by).toBe("ran");
+    expect(outcome.output).toContain("read 17 characters: [typed]");
     expect(storedText(primary)).not.toContain(SECRET);
   });
 

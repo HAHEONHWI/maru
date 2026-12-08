@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -127,6 +128,41 @@ describe("running a command in a terminal the person types into", () => {
     );
     expect(outcome).toEqual({ code: "unavailable", message: "the command timed out after 2 s and was stopped. The person did not answer in the terminal. Ask them in chat instead of opening the terminal again." });
     expect(fake.panes.get("maru-exec:@1")?.killed).toBe(true);
+  });
+});
+
+function tmuxAvailable(): boolean {
+  try {
+    execFileSync("tmux", ["-V"], { stdio: "ignore", timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe.skipIf(!tmuxAvailable())("a finished command in a real tmux terminal", () => {
+  it("leaves no dead-pane footer for the person watching the terminal", async () => {
+    const { host } = await testHost();
+    const sockets = mkdtempSync("/tmp/maru-exec-");
+    scratch.push(sockets);
+    const env = { ...process.env, TMUX_TMPDIR: sockets };
+    const real = await localHost({ ...env, SHELL: "/bin/sh" });
+    const footers: string[] = [];
+    try {
+      const result = await execInteractive({ ...host, tmux: real.tmux }, request(["sh", "-c", "echo done; exit 3"]), {
+        onTarget: (target) => {
+          footers.push(execFileSync("tmux", ["show-options", "-wAqv", "-t", target, "remain-on-exit-format"], { env, encoding: "utf8" }));
+        },
+        pollMs: 20,
+      });
+      expect(result.exitCode).toBe(3);
+      expect(result.stdout).toContain("done");
+      expect(footers).toEqual(["\n"]);
+    } finally {
+      try {
+        execFileSync("tmux", ["kill-server"], { env, stdio: "ignore" });
+      } catch {} // oxlint-disable-line no-empty
+    }
   });
 });
 
