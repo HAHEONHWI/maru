@@ -510,6 +510,32 @@ describe('joint update', () => {
     expect(second?.result).toBeUndefined()
   })
 
+  it('drops a joined device from the plan once it reconnects on the target version', async () => {
+    let devices: readonly UpdateDevice[] = [joinedMac('0.3.0')]
+    const peer = { ...fakePeer('0.4.0'), devices: async () => devices }
+    let deviceChanged: () => void = () => undefined
+    const service = createUpdaterService({
+      eligibility: signedMac,
+      currentVersion: '0.4.0',
+      settings: memorySettings({ ...UPDATER_DEFAULTS, autoCheck: false }),
+      createAutoUpdater: fakeUpdater,
+      peer,
+      onDeviceChange: (listener) => {
+        deviceChanged = listener
+        return () => {
+          deviceChanged = () => undefined
+        }
+      },
+    })
+    const stop = service.start()
+    await service.refreshServer()
+    expect(service.snapshot().devices).toEqual([joinedMac('0.3.0')])
+    devices = [joinedMac('0.4.0')]
+    deviceChanged()
+    await vi.waitFor(() => expect(service.snapshot().devices).toEqual([joinedMac('0.4.0')]))
+    stop()
+  })
+
   it('clears the row once the device reports the new version', async () => {
     let reported = '0.2.0'
     const peer = fakePeer('0.3.0', undefined, [], async () => [
@@ -631,7 +657,7 @@ describe('joint update with Maru Server installed by this Mac app', () => {
     expect(auto.quitAndInstall).toHaveBeenCalledWith(false, true)
   })
 
-  it('hides the failed row of this Mac’s own daemon and keeps other failures', async () => {
+  it('never lists this Mac’s own daemon as a device to update', async () => {
     const devices = [
       { ...joinedMac('0.3.0'), id: 'own' },
       { ...joinedMac('0.3.0'), id: 'other', name: 'Test other' },
@@ -655,14 +681,11 @@ describe('joint update with Maru Server installed by this Mac app', () => {
       clock: instantClock,
     })
     await service.refreshServer()
+    expect(service.snapshot().devices.map((item) => item.id)).toEqual(['other'])
     await service.updateDevices()
-    const results = Object.fromEntries(
-      service.snapshot().devices.map((item) => [item.id, item.result]),
-    )
-    expect(results).toEqual({
-      own: undefined,
-      other: { state: 'failed', message: 'No network.' },
-    })
+    expect(service.snapshot().devices.map((item) => [item.id, item.result])).toEqual([
+      ['other', { state: 'failed', message: 'No network.' }],
+    ])
   })
 
   it('runs the Mac plan instead of server.update when this Mac’s server is behind', async () => {
