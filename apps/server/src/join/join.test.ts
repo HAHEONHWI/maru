@@ -496,8 +496,10 @@ describe("maru serve --join", () => {
     await until(async () => (await listed(joined.socketPath))?.state === "online", "the state in the joined cache");
 
     const online = () => events.filter((frame) => frame.event === "device" && frame.data.id === id && frame.data.state === "online");
-    await until(() => online().length === 1, "the device event for the change of state");
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await until(() => online().length >= 1, "the device event for the change of state");
+    await createBot(primary, "before-report");
+    await until(() => botEvents(events, "before-report").length === 1, "an event before the second report");
+    const settled = online().length;
     for (const tick of ticks) tick();
     await until(
       async () => (await listed(primary.socketPath))?.capacity?.reportedAt !== first?.capacity?.reportedAt,
@@ -505,7 +507,7 @@ describe("maru serve --join", () => {
     );
     await createBot(primary, "after-report");
     await until(() => botEvents(events, "after-report").length === 1, "an event after the second report");
-    expect(online()).toHaveLength(1);
+    expect(online()).toHaveLength(settled);
 
     const cli = await run(["device", "report"], { env: { MARU_HOME: dataDir }, home });
     expect(cli.exitCode).toBe(0);

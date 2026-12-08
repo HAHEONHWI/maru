@@ -74,6 +74,7 @@ export type UpdaterServiceDeps = {
   ownServer?: OwnServer
   clock?: JointClock
   onResume?: (listener: () => void) => () => void
+  onDeviceChange?: (listener: () => void) => () => void
   setIntervalFn?: typeof setInterval
   clearIntervalFn?: typeof clearInterval
   log?: (message: string, error?: unknown) => void
@@ -206,7 +207,9 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
   async function readServer(): Promise<boolean> {
     if (!deps.peer) return false
     const next = await deps.peer.version().catch(() => null)
-    const nextDevices = next === null ? [] : await deps.peer.devices().catch(() => devices)
+    const listed = next === null ? [] : await deps.peer.devices().catch(() => devices)
+    const own = await deps.ownServer?.daemon().catch(() => null)
+    const nextDevices = listed.filter((device) => device.id !== own)
     let marksChanged = false
     for (const [id, mark] of marks) {
       if (nextDevices.find((device) => device.id === id)?.version === mark.from) continue
@@ -294,14 +297,12 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     notify()
     try {
       const outcomes = await peer.updateDevices(target, only)
-      const own = await deps.ownServer?.daemon().catch(() => null)
       for (const device of asking) marks.delete(device.id)
       const started: string[] = []
       for (const outcome of outcomes) {
         const device = devices.find((item) => item.id === outcome.device)
         const result = deviceResultOf(outcome)
         if (!device || !result) continue
-        if (result.state === 'failed' && device.id === own) continue
         marks.set(device.id, { from: device.version, result })
         if (result.state === 'updating') started.push(device.id)
       }
@@ -370,6 +371,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
       if (allowed && settingsCache.autoCheck) void check()
       else void refreshServer()
     })
+    const stopDeviceChange = deps.onDeviceChange?.(() => void refreshServer())
     void deps.settings.load().then((loaded) => {
       if (cancelled) return
       settingsCache = loaded
@@ -383,6 +385,7 @@ export function createUpdaterService(deps: UpdaterServiceDeps): UpdaterService {
     return () => {
       cancelled = true
       stopResume?.()
+      stopDeviceChange?.()
       if (timer) {
         clearIntervalFn(timer)
         timer = null

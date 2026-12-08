@@ -145,7 +145,7 @@ Settings → Devices → this Mac → **Run Maru Server on this Mac**, on by def
 ### Update
 
 - An app install is not updated by `server.update` or `device.update`. Both answer `unavailable` with "Maru Server on this Mac updates with the Maru app." when `installed-by` is `app`.
-- The desktop update (spec 0048) skips `server.update` when the paired server is this Mac's app install, and hides a failed `devices.update` row for this Mac's own daemon. It updates the other joined devices, then the app. The next launch swaps in the new server.
+- The desktop update (spec 0048) skips `server.update` when the paired server is this Mac's app install, and never lists this Mac's own daemon as a joined device to update. It updates the other joined devices, then the app. The next launch swaps in the new server.
 - A Mac server installed by `install.sh` still updates with `server.update` until the app adopts it. `install.sh --server` keeps working for that self-update (below).
 - A device on another computer is unchanged.
 

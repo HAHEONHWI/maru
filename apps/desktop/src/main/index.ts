@@ -970,6 +970,10 @@ async function runApp(): Promise<void> {
       powerMonitor.on('resume', listener)
       return () => powerMonitor.off('resume', listener)
     },
+    onDeviceChange: (listener) =>
+      maruServer.onEvent((frame) => {
+        if (frame.event === 'device') listener()
+      }),
     log: (message, error) => log.warn('updater', message, error),
     beforeRestart: async () => {
       session.defaultSession.flushStorageData()

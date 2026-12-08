@@ -160,6 +160,19 @@ describe("an offline device that cannot update itself", () => {
     await dispatch(live, { kind: "device", id: "dev-a" }, { id: 1, method: "features.report", params: { deviceRequests: ["computer.screenshot"], version: "0.3.0" } });
     expect(db.prepare("SELECT device_requests FROM devices WHERE id = 'dev-a'").get()).toEqual({ device_requests: '["computer.screenshot"]' });
   });
+
+  it("tells the apps when a device reconnects on a new version", async () => {
+    const { db } = box([{ id: "dev-a", version: "0.3.0" }]);
+    const live = { db, move: { assertAllows: () => undefined }, now: () => new Date("2026-01-03T00:00:00.000Z") } as unknown as Services;
+    const deviceEvents = () => db.prepare("SELECT ref FROM events WHERE type = 'device'").all();
+    const report = (version: string) => dispatch(live, { kind: "device", id: "dev-a" }, { id: 1, method: "features.report", params: { version } });
+    await report("0.3.0");
+    expect(deviceEvents()).toEqual([]);
+    await report("0.4.0");
+    expect(deviceEvents()).toEqual([{ ref: "dev-a" }]);
+    await report("0.4.0");
+    expect(deviceEvents()).toEqual([{ ref: "dev-a" }]);
+  });
 });
 
 describe("devices.update", () => {
