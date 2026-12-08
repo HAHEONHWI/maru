@@ -43,18 +43,48 @@ function changedFiles(baseRef) {
   return result.stdout.split("\n").filter(Boolean);
 }
 
+/** @param {string} route @param {RequestInit} [init] */
+export async function githubApi(route, init = {}) {
+  const response = await fetch(`${process.env.GITHUB_API_URL ?? "https://api.github.com"}${route}`, {
+    ...init,
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${process.env.GITHUB_TOKEN ?? ""}`,
+      "x-github-api-version": "2022-11-28",
+    },
+  });
+  if (!response.ok) throw new Error(`GitHub ${init.method ?? "GET"} ${route} failed: ${response.status}`);
+  return response.json();
+}
+
+/** @param {string} route */
+export async function githubPages(route) {
+  const items = [];
+  for (let page = 1; ; page += 1) {
+    const batch = await githubApi(`${route}?per_page=100&page=${page}`);
+    items.push(...batch);
+    if (batch.length < 100) return items;
+  }
+}
+
+export function pullRequestFromEvent() {
+  return JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8")).pull_request;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"));
-  const raw = event.pull_request;
+  const event = pullRequestFromEvent();
   const problems = [];
-  if (raw) {
+  if (event) {
+    const repo = process.env.GITHUB_REPOSITORY ?? "";
+    const raw = await githubApi(`/repos/${repo}/pulls/${event.number}`);
     problems.push(...pullRequestProblems({
       title: raw.title ?? "",
       body: raw.body ?? "",
-      labels: (raw.labels ?? []).map((label) => label.name),
+      labels: raw.labels.map((label) => label.name),
       bot: raw.user?.type === "Bot",
     }));
-    problems.push(...imageOnlyProblems(changedFiles(`origin/${raw.base.ref}`)));
+    const files = await githubPages(`/repos/${repo}/pulls/${event.number}/files`);
+    problems.push(...imageOnlyProblems(files.map((file) => file.filename)));
   } else {
     problems.push(...imageOnlyProblems(changedFiles(process.env.MARU_PR_BASE ?? "origin/main")));
   }
