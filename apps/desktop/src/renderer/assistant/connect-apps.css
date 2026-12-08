@@ -106,7 +106,7 @@
   min-height: var(--size-chip);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   color: var(--text-primary);
 }
 
@@ -213,7 +213,7 @@
   display: grid;
   place-items: center;
   border-radius: var(--radius-lg);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   color: var(--text-primary);
   font-size: var(--font-size-sm);
   font-weight: var(--weight-medium);

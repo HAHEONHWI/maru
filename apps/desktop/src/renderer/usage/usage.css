@@ -307,7 +307,7 @@
   display: block;
   height: 100%;
   border-radius: var(--radius-full);
-  background: var(--text-primary);
+  background: var(--bg-primary);
 }
 
 .usage-meter[data-warn] > span {

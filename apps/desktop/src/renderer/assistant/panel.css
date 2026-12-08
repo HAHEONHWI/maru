@@ -296,7 +296,7 @@ html:lang(ko)
   --lg-field-shine: 0.82;
   --lg-field-outline: var(--border-secondary-translucent);
   --lg-field-shade: var(--border-tertiary-translucent);
-  --titlebar-glass-reflection: rgb(255 255 255 / 0.5);
+  --titlebar-glass-reflection: var(--specular-primary);
 
   background-image:
     var(--lg-rim, none), linear-gradient(155deg, var(--titlebar-glass-reflection), transparent 62%);
@@ -304,7 +304,6 @@ html:lang(ko)
 
 .titlebar[data-theme='dark'] .lg-button {
   --lg-field-shine: 0.48;
-  --titlebar-glass-reflection: rgb(255 255 255 / 0.13);
 }
 
 .titlebar .lg-button:focus-visible {
@@ -659,7 +658,7 @@ html:lang(ko)
   padding: var(--space-0) var(--space-1-5);
   border: var(--hairline) solid var(--border-primary-translucent);
   border-radius: var(--radius-xs);
-  background: var(--bg-active);
+  background: var(--bg-secondary);
   color: var(--text-secondary);
   font-family: var(--font-sans);
   font-size: var(--text-xs);
@@ -696,11 +695,11 @@ html:lang(ko)
 }
 
 .menu-item[data-highlighted] {
-  background: var(--bg-active);
+  background: var(--bg-hover);
 }
 
 .menu-item[data-state='open'] {
-  background: var(--bg-active);
+  background: var(--bg-hover);
 }
 
 .menu-item[data-tone='danger']:not([data-disabled]) {
@@ -717,7 +716,7 @@ html:lang(ko)
 }
 
 .menu-item[aria-current='true'] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-hover);
 }
 
 .menu-item > .icon {
@@ -1327,7 +1326,7 @@ html:lang(ko)
   padding: 0 var(--space-2);
   border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-full);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
 }
 
 .typing-row-dot {
@@ -1649,7 +1648,7 @@ html:lang(ko)
   margin-bottom: var(--space-2);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   color: var(--text-secondary);
   font-size: var(--text-sm);
@@ -2032,7 +2031,7 @@ html:lang(ko) .system-line-model-name {
   flex-shrink: 0;
   padding: 0 var(--space-1-5);
   border-radius: var(--radius-full);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   color: var(--text-secondary);
   white-space: nowrap;
 }
@@ -2056,7 +2055,7 @@ html:lang(ko) .system-line-model-name {
   color: var(--text-quaternary);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
-  line-height: var(--leading-normal);
+  line-height: var(--leading);
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 12rem;
@@ -2466,8 +2465,8 @@ button.mention-chip:focus-visible {
   height: var(--size-control-sm);
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
-  background: var(--bg-active);
-  box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
+  background: var(--bg-secondary);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   color: var(--text-secondary);
   font-size: var(--text-sm);
 }
@@ -2478,7 +2477,7 @@ button.mention-chip:focus-visible {
 }
 
 .reaction-chip[aria-pressed='true'] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-active);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
   color: var(--text-primary);
 }
@@ -2520,7 +2519,7 @@ button.mention-chip:focus-visible {
 }
 
 .reaction-option[data-mine] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-active);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
 }
 
@@ -2896,15 +2895,15 @@ button.mention-chip:focus-visible {
   margin: 0 0 var(--space-2) max(0px, calc((100% - var(--column-width)) / 2));
   padding: 0 var(--space-3) 0 var(--space-2);
   border-radius: var(--radius-full);
-  background: var(--bg-active);
-  box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
 }
 
 .subagent-chip:hover {
-  background: var(--bg-elevated);
+  background: var(--bg-elevated-hover);
   color: var(--text-primary);
 }
 
@@ -2990,7 +2989,7 @@ button.mention-chip:focus-visible {
 .markdown code {
   padding: 1px var(--space-1);
   border-radius: var(--radius-xs);
-  background: var(--bg-active);
+  background: var(--bg-secondary);
   font-family: var(--font-mono);
   font-size: 0.88em;
 }
@@ -3160,8 +3159,8 @@ button.mention-chip:focus-visible {
   max-width: 420px;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border-radius: var(--radius-lg);
-  background: var(--bg-active);
-  box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   color: var(--text-primary);
   font-size: var(--text-sm);
 }
@@ -3173,7 +3172,7 @@ button.mention-chip:focus-visible {
   width: var(--size-control);
   height: var(--size-control);
   border-radius: var(--radius-md);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   color: var(--text-secondary);
 }
 
@@ -3408,7 +3407,7 @@ button.mention-chip:focus-visible {
 }
 
 .attachment-thumb-actions .icon-button.attachment-thumb-action:hover:not(:disabled) {
-  background: var(--bg-active);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -3446,7 +3445,7 @@ button.mention-chip:focus-visible {
 }
 
 .chip-remove:hover {
-  background: var(--bg-secondary-active);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -3472,7 +3471,7 @@ button.mention-chip:focus-visible {
 .terminal-wait-notice {
   display: flex;
   flex-direction: column;
-  gap: var(--space-0-5, 2px);
+  gap: var(--space-0);
   max-width: var(--column-width);
   margin: 0 auto var(--space-2);
   padding: 0 var(--space-1) var(--space-1-5);
@@ -3860,7 +3859,7 @@ button.mention-chip:focus-visible {
   margin-bottom: var(--space-2);
   padding: var(--space-1-5) var(--space-3);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text-danger-primary) 12%, transparent);
+  background: var(--bg-danger-secondary);
   color: var(--text-danger-primary);
   font-size: var(--text-sm);
 }
@@ -3872,7 +3871,7 @@ button.mention-chip:focus-visible {
   gap: var(--space-1);
   padding: var(--space-2) var(--space-2) var(--space-1-5);
   border-radius: var(--radius-2xl);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   transition:
     background-color var(--duration) var(--easing),
@@ -3916,7 +3915,7 @@ button.mention-chip:focus-visible {
 
 .mention-option[aria-selected='true'],
 .mention-option[data-highlighted] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-hover);
 }
 
 .mention-option-name {
@@ -4277,7 +4276,7 @@ html:lang(ko) .composer-input {
 }
 
 .send-button:disabled:not([data-variant='stop']) {
-  background: var(--bg-secondary-active);
+  background: var(--bg-primary-disabled);
   color: var(--text-quaternary);
 }
 
@@ -4434,7 +4433,7 @@ html:lang(ko) .composer-input {
   padding: var(--space-3);
   border: none;
   border-radius: var(--radius-md);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   color: var(--text-primary);
   font: inherit;
@@ -4443,11 +4442,12 @@ html:lang(ko) .composer-input {
 }
 
 .place-card:hover {
+  background: var(--bg-elevated-hover);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
 }
 
 .place-card:focus-visible {
-  background: var(--bg-hover);
+  background: var(--bg-elevated-hover);
 }
 
 .place-card-title {
@@ -4573,7 +4573,7 @@ html:lang(ko) .composer-input {
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-full);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   color: var(--text-secondary);
   font-size: var(--text-sm);
@@ -4635,14 +4635,14 @@ html:lang(ko) .composer-input {
   width: 100%;
   padding: var(--space-5);
   border-radius: var(--radius-card);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow:
     inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
     var(--shadow-card);
 }
 
 .briefing-card:focus-visible {
-  background: var(--bg-hover);
+  background: var(--bg-elevated-hover);
 }
 
 .briefing-card[data-flash='true'] {
@@ -4693,7 +4693,7 @@ html:lang(ko) .composer-input {
   gap: var(--space-2);
   color: var(--text-primary);
   font-size: var(--text-base);
-  line-height: var(--leading-normal);
+  line-height: var(--leading);
 }
 
 .briefing-card[data-state='error'] {
@@ -4722,7 +4722,7 @@ html:lang(ko) .composer-input {
   width: 100%;
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-card);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow:
     inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
     var(--shadow-card);
@@ -4748,7 +4748,7 @@ html:lang(ko) .composer-input {
   width: var(--space-5);
   height: var(--space-5);
   border-radius: var(--radius-sm);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   color: var(--text-secondary);
 }
 
@@ -4778,7 +4778,7 @@ html:lang(ko) .composer-input {
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  line-height: var(--leading-normal);
+  line-height: var(--leading);
 }
 
 .connect-card-address {
@@ -5002,7 +5002,7 @@ html:lang(ko) .composer-input {
 .rail-card {
   padding: var(--space-3) var(--space-3) var(--space-1);
   border-radius: var(--radius-card);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow:
     inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
     var(--shadow-card);
@@ -5280,8 +5280,8 @@ html:lang(ko) .composer-input {
 }
 
 .filter-chip[aria-pressed='true'] {
-  background: var(--text-primary);
-  color: var(--bg-pane);
+  background: var(--bg-primary);
+  color: var(--text-inverted);
   box-shadow: none;
 }
 
@@ -5297,7 +5297,7 @@ html:lang(ko) .composer-input {
   gap: var(--space-3);
   padding: var(--space-2);
   border-radius: var(--radius-md);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
 }
 
@@ -5311,7 +5311,7 @@ button.library-row {
 }
 
 button.library-row:hover {
-  background: var(--bg-hover);
+  background: var(--bg-elevated-hover);
 }
 
 .pane-library-dialog:focus {
@@ -5331,7 +5331,7 @@ button.library-row:hover {
   width: var(--size-avatar-md);
   height: var(--size-avatar-md);
   border-radius: var(--radius-md);
-  background: var(--bg-elevated);
+  background: var(--bg-secondary);
   color: var(--text-secondary);
 }
 
@@ -5461,7 +5461,7 @@ button.library-row:hover {
 }
 
 .palette-row[aria-selected='true'] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-hover);
 }
 
 .palette-row[data-disabled='true'] {
@@ -5691,7 +5691,7 @@ button.library-row:hover {
 }
 
 .modal-nav-item[data-state='active'] {
-  background: var(--bg-active);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -6019,7 +6019,7 @@ button.library-row:hover {
 }
 
 .new-bot-template[data-selected] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-active);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
   color: var(--text-primary);
 }
@@ -6163,7 +6163,7 @@ button.library-row:hover {
   gap: var(--space-3);
   padding: var(--space-4);
   border-radius: var(--radius-lg);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
 }
 
@@ -6219,13 +6219,13 @@ button.library-row:hover {
 }
 
 .schedule-day-chip[aria-pressed='true'] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-active);
   color: var(--text-primary);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
 }
 
 .schedule-day-chip[aria-pressed='true']:focus-visible {
-  background: color-mix(in srgb, var(--bg-secondary-active) 88%, var(--text-primary));
+  background: color-mix(in srgb, var(--bg-active) 88%, var(--text-primary));
 }
 
 @media (forced-colors: active) {
@@ -6450,7 +6450,7 @@ button.library-row:hover {
 .settings-card {
   container-type: inline-size;
   border-radius: var(--radius-card);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow:
     inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
     var(--shadow-card);
@@ -6993,7 +6993,7 @@ button.library-row:hover {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text-warn-primary) 12%, var(--bg-active));
+  background: var(--bg-warn-secondary);
   box-shadow: inset 0 0 0 var(--hairline)
     color-mix(in srgb, var(--text-warn-primary) 35%, var(--border-secondary-translucent));
   color: var(--text-primary);
@@ -7007,7 +7007,7 @@ button.library-row:hover {
   gap: var(--space-2);
   padding: var(--space-5);
   border-radius: var(--radius-card);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
   box-shadow:
     inset 0 0 0 var(--hairline) var(--border-secondary-translucent),
     var(--shadow-card);
@@ -7331,7 +7331,7 @@ button.library-row:hover {
 .problem-cause {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
-  background: var(--bg-active);
+  background: var(--bg-secondary);
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: var(--text-sm);
@@ -7349,7 +7349,7 @@ button.library-row:hover {
 .approve-command {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
-  background: var(--bg-active);
+  background: var(--bg-secondary);
   overflow-wrap: anywhere;
   user-select: all;
 }
@@ -7387,7 +7387,7 @@ button.library-row:hover {
 }
 
 .job-filter[aria-pressed='true'] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-active);
   color: var(--text-primary);
   border-color: var(--border-primary-translucent);
 }
@@ -7420,8 +7420,8 @@ button.library-row:hover {
 .worker-pane {
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border-secondary-translucent);
-  background: var(--bg-active);
+  border-left: var(--hairline) solid var(--border-secondary-translucent);
+  background: var(--bg-pane);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -7746,7 +7746,7 @@ button.library-row:hover {
 }
 
 .subscription-rail-more {
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
   color: var(--text-secondary);
   font-size: var(--text-xs);
@@ -7777,7 +7777,7 @@ button.library-row:hover {
   width: var(--size-avatar-md);
   height: var(--size-avatar-md);
   border-radius: var(--radius-full);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
   color: var(--text-secondary);
   flex-shrink: 0;
@@ -7849,7 +7849,7 @@ button.library-row:hover {
   width: calc(100% - 6px);
   height: calc(100% - 6px);
   border-radius: var(--radius-full);
-  background: var(--bg-hover);
+  background: var(--bg-secondary);
   color: var(--text-primary);
 }
 

@@ -7,8 +7,6 @@ import { t, type MessageKey } from '../i18n'
 
 const SPAWN_TOOL = 'sessions_spawn'
 
-const DOT_COUNT = 6
-
 export function visibleSteps(work: Work): RunStep[] {
   if (work.subagents.length === 0) return work.steps
   return work.steps.filter((step) => step.tool !== SPAWN_TOOL)
@@ -106,6 +104,16 @@ export function subagentElapsed(subagent: Subagent, now: number): string {
   return subagent.state !== 'running' && elapsed <= 0 ? '' : formatDuration(elapsed)
 }
 
+const SUBAGENT_GROUP_TOKENS = [
+  '--group-blue',
+  '--group-purple',
+  '--group-green',
+  '--group-yellow',
+  '--group-red',
+  '--group-orange',
+] as const
+
 export function subagentColor(sessionKey: string): string {
-  return `var(--dot-${colorSlot(sessionKey, DOT_COUNT)})`
+  const token = SUBAGENT_GROUP_TOKENS[colorSlot(sessionKey, SUBAGENT_GROUP_TOKENS.length) - 1]
+  return `var(${token ?? '--group-blue'})`
 }

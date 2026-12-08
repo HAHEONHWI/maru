@@ -103,7 +103,7 @@
 }
 
 .cm-md-table th {
-  background: var(--bg-active);
+  background: var(--bg-secondary);
   font-weight: 650;
 }
 
