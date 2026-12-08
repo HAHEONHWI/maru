@@ -174,8 +174,8 @@ const NAVIGATION: { label: MessageKey; items: NavigationItem[] }[] = [
         icon: 'mic',
         keywords: [
           'voice.autoRead.label',
-          'voice.gpu.title',
-          'voice.api.title',
+          'voice.engine.title',
+          'voice.engine.external',
           'voice.readAloud',
           'composer.voiceInput',
         ],

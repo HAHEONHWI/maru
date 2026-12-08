@@ -15,7 +15,8 @@ const VOICE_METHODS = [
   "voice.tts.read",
   "voice.tts.cancel",
   "voice.gpu.set",
-  "voice.api.set",
+  "voice.external.set",
+  "voice.install",
 ] as const;
 
 function base64Of(bytes: number): string {
@@ -108,31 +109,34 @@ describe("voice methods", () => {
     }
   });
 
-  it("saves or clears the API key and explicit allow switch, and reads status with api state", () => {
-    const set = METHODS["voice.api.set"].params;
-    expect(parse(set, { apiKey: "test-soniox-key-0001" }).ok).toBe(true);
-    expect(parse(set, { apiKey: null }).ok).toBe(true);
-    expect(parse(set, { enabled: true }).ok).toBe(true);
-    expect(parse(set, { enabled: false }).ok).toBe(true);
-    expect(parse(set, { apiKey: "test-soniox-key-0001", enabled: false }).ok).toBe(true);
-    expect(parse(set, { apiKey: "" }).ok).toBe(false);
-    expect(parse(set, { apiKey: "x".repeat(513) }).ok).toBe(false);
+  it("saves an external address with an optional key, or clears it", () => {
+    const set = METHODS["voice.external.set"].params;
+    expect(parse(set, { url: "https://speech.example.com" }).ok).toBe(true);
+    expect(parse(set, { url: "http://gpu-box:8000", apiKey: "test-key-0001" }).ok).toBe(true);
+    expect(parse(set, { url: "http://gpu-box:8000", apiKey: null }).ok).toBe(true);
+    expect(parse(set, { url: null }).ok).toBe(true);
+    expect(parse(set, { apiKey: "test-key-0001" }).ok).toBe(false);
+    expect(parse(set, { url: "ftp://gpu-box" }).ok).toBe(false);
+    expect(parse(set, { url: "http://gpu-box:8000", apiKey: "" }).ok).toBe(false);
+    expect(parse(set, { url: "http://gpu-box:8000", apiKey: "x".repeat(513) }).ok).toBe(false);
+    expect(parse(set, { url: null, enabled: true }).ok).toBe(false);
+  });
 
+  it("reads the built-in install state, the external choice, and a phase it does not know", () => {
     const status = METHODS["voice.status"].result;
-    expect(
-      parse(status, {
-        stt: [],
-        tts: [],
-        gpuServer: null,
-        api: { configured: true, enabled: false, last4: "0001" },
-      }).ok,
-    ).toBe(true);
-    expect(
-      parse(status, {
-        stt: [],
-        api: { configured: false, enabled: false },
-      }).ok,
-    ).toBe(true);
+    const external = { url: "http://gpu-box:8000", keySaved: false };
+    expect(parse(status, { stt: [], builtin: { phase: "installing", done: 10, total: 100 }, external }).ok).toBe(true);
+    expect(parse(status, { stt: [], builtin: { phase: "failed", error: "checksum mismatch" }, external: null }).ok).toBe(true);
+    expect(parse(status, { stt: [], builtin: { phase: "paused" }, notice: "soniox_removed" }).ok).toBe(true);
+    expect(parse(status, { stt: [], builtin: { phase: "installing", done: -1 } }).ok).toBe(false);
+    expect(parse(status, { stt: [], external: { url: "gpu-box" , keySaved: false } }).ok).toBe(false);
+  });
+
+  it("lets an older app read a newer status and a newer app read a status with the removed api field", () => {
+    const status = METHODS["voice.status"].result;
+    const newer = { stt: [], builtin: { phase: "installed" }, external: null, gpuServer: null };
+    expect(parse(status, newer, "open").ok).toBe(true);
+    expect(parse(status, { stt: [], api: { configured: true, enabled: false } }, "open").ok).toBe(true);
   });
 
   it("advertises voice.stt.partial in EVENT_NAMES and parses partial transcript frames", () => {

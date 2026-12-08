@@ -4,7 +4,7 @@ import { showToast } from '../assistant/toasts'
 import { IconButton } from '../assistant/ui'
 import { t as translate, useT } from '../i18n'
 import { openLinkInBrowserPane } from '../links/openLink'
-import { engineName, engineProgram } from './engines'
+import { builtinEngine, engineName } from './engines'
 import { createVoiceInput, type VoiceInputDeps } from './voiceInput'
 import type { VoiceInputState, VoiceNotice } from './voiceMachine'
 
@@ -15,7 +15,9 @@ function noticeText(notice: VoiceNotice): string {
     case 'outdated':
       return translate('system.updateNeeded.server')
     case 'not-installed':
-      return translate('composer.voice.notInstalled', { program: engineProgram(notice.engine) })
+      return builtinEngine(notice.engine)
+        ? translate('composer.voice.installBuiltin')
+        : translate('composer.voice.notInstalled', { program: notice.engine })
     case 'no-model':
       return translate('composer.voice.noModel', { engine: engineName(notice.engine) })
     case 'no-engine':

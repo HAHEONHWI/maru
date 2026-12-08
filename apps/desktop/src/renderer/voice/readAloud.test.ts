@@ -10,7 +10,7 @@ const flush = async () => {
 
 const SUPERTONIC: VoiceEngineState = {
   engine: 'supertonic',
-  backend: 'local',
+  backend: 'builtin',
   remote: false,
   ready: true,
   reason: null,

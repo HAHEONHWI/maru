@@ -767,9 +767,9 @@ describe('Composer Esc stops running turn', () => {
   })
 })
 
-const WHISPER: VoiceEngineState = {
-  engine: 'whisper-cpp',
-  backend: 'local',
+const NANO: VoiceEngineState = {
+  engine: 'cohere-nano',
+  backend: 'builtin',
   remote: false,
   ready: true,
   reason: null,
@@ -778,13 +778,13 @@ const WHISPER: VoiceEngineState = {
 function fakeVoice({ transcript = 'big' } = {}) {
   let onAudio: (chunk: Uint8Array) => void = () => undefined
   const api = {
-    status: vi.fn<VoiceApi['status']>(async () => ({ ok: true, value: { stt: [WHISPER] } })),
+    status: vi.fn<VoiceApi['status']>(async () => ({ ok: true, value: { stt: [NANO] } })),
     microphone: vi.fn<VoiceApi['microphone']>(async () => true),
     open: vi.fn<VoiceApi['open']>(async () => ({ ok: true, value: { session: 'stt-1' } })),
     push: vi.fn<VoiceApi['push']>(async () => ({ ok: true, value: null })),
     close: vi.fn<VoiceApi['close']>(async () => ({
       ok: true,
-      value: { text: ` ${transcript} `, engine: 'whisper-cpp' },
+      value: { text: ` ${transcript} `, engine: 'cohere-nano' },
     })),
     cancel: vi.fn<VoiceApi['cancel']>(async () => ({ ok: true, value: null })),
   }
@@ -936,7 +936,7 @@ describe('Composer voice input', () => {
     voice.api.close.mockImplementation(
       () =>
         new Promise((resolve) => {
-          answer = (text) => resolve({ ok: true, value: { text, engine: 'whisper-cpp' } })
+          answer = (text) => resolve({ ok: true, value: { text, engine: 'cohere-nano' } })
         }),
     )
     const { input } = renderComposer({ voice: voice.deps })
@@ -966,22 +966,33 @@ describe('Composer voice input', () => {
       text: 'This needs a newer Maru Server. Update Maru Server.',
     },
     {
-      name: 'no whisper-cli',
+      name: 'no built-in engine installed',
       setup: (voice: ReturnType<typeof fakeVoice>) =>
         voice.api.status.mockResolvedValue({
           ok: true,
-          value: { stt: [{ ...WHISPER, ready: false, reason: 'not_installed' }] },
+          value: { stt: [{ ...NANO, ready: false, reason: 'not_installed' }] },
         }),
-      text: 'Voice input needs whisper-cli on Maru Server. The setup guide has the steps.',
+      text: 'Voice input needs the built-in voice engine. Install it in Settings > Voice.',
+    },
+    {
+      name: 'an older server without whisper-cli',
+      setup: (voice: ReturnType<typeof fakeVoice>) =>
+        voice.api.status.mockResolvedValue({
+          ok: true,
+          value: {
+            stt: [{ ...NANO, engine: 'whisper-cpp', ready: false, reason: 'not_installed' }],
+          },
+        }),
+      text: 'Voice input needs whisper-cpp on Maru Server. The setup guide has the steps.',
     },
     {
       name: 'no model',
       setup: (voice: ReturnType<typeof fakeVoice>) =>
         voice.api.status.mockResolvedValue({
           ok: true,
-          value: { stt: [{ ...WHISPER, ready: false, reason: 'no_model' }] },
+          value: { stt: [{ ...NANO, ready: false, reason: 'no_model' }] },
         }),
-      text: 'Voice input needs a whisper.cpp model on Maru Server. The setup guide has the steps.',
+      text: 'Voice input needs a Cohere Transcribe Nano model on Maru Server. The setup guide has the steps.',
     },
     {
       name: 'a refused microphone',
@@ -1046,7 +1057,7 @@ describe('Composer voice input', () => {
     voice.api.close.mockResolvedValue({
       ok: false,
       code: 'failed',
-      error: 'whisper-cli exited with code 1',
+      error: 'the built-in engine stopped',
     })
     const { input } = renderComposer({ voice: voice.deps })
     const host = titlebar()
@@ -1055,7 +1066,7 @@ describe('Composer voice input', () => {
     fireEvent.click(voiceButton('Stop recording'))
     await settle()
     expect(within(host).getByRole('alert').textContent).toContain(
-      'Voice input failed. whisper-cli exited with code 1',
+      'Voice input failed. the built-in engine stopped',
     )
     expect(input.value).toBe('')
   })
@@ -1066,7 +1077,7 @@ describe('Composer voice input', () => {
       const voice = fakeVoice()
       voice.api.status.mockResolvedValue({
         ok: true,
-        value: { stt: [{ ...WHISPER, ready: false, reason: 'not_installed' }] },
+        value: { stt: [{ ...NANO, ready: false, reason: 'not_installed' }] },
       })
       renderComposer({ voice: voice.deps })
       const host = titlebar()

@@ -117,9 +117,11 @@ import { attachWebSocket, type WebSocketHub } from "./websocket.js";
 import { releaseFeedUrl, startReleaseCheck } from "../release/check.js";
 import { systemSelfUpdate } from "../release/update.js";
 import { serverVersion } from "../release/version.js";
+import { createInstaller } from "../voice/install.js";
+import { pinnedFor, type Pinned } from "../voice/pinned.js";
 import { voiceEngines } from "../voice/registry.js";
 import { createVoice } from "../voice/sessions.js";
-import { chosenEngines, readGpuServer, readSonioxKey, readVoiceApiEnabled, readVoiceApiState } from "../voice/settings.js";
+import { chosenEngines, readExternal, readExternalState, readExternalUrl, removeSonioxKey, takeNotice } from "../voice/settings.js";
 
 export { STOP_DEADLINE_MS } from "./listen.js";
 
@@ -145,6 +147,8 @@ export interface ServeOptions {
   readonly iphoneRun?: CommandRunner;
   readonly keychain?: Keychain;
   readonly fetch?: FetchLike;
+  readonly voiceFiles?: readonly Pinned[] | null;
+  readonly voiceWorker?: string;
   readonly mediaLimitBytes?: number;
   readonly mediaPartBytes?: number;
   readonly mediaFreeBytes?: FreeBytes;
@@ -355,17 +359,25 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     },
     onSwitch: (_previous, next) => linkAllBotMemory({ db, dataDir: paths.root }, next),
   });
-  const gpuServer = (): string | null => readGpuServer(db);
-  const platform = options.platform ?? process.platform;
   const fetchFn = options.fetch ?? globalThis.fetch;
+  const voiceInstaller = createInstaller({
+    dataDir: paths.root,
+    files: options.voiceFiles === undefined ? pinnedFor(options.platform ?? process.platform, process.arch) : options.voiceFiles,
+    fetch: fetchFn,
+    env: runEnv,
+    log: (level, event, fields) => {
+      logger.write(level, event, fields);
+    },
+  });
   const engines = voiceEngines({
     dataDir: paths.root,
     env: runEnv,
-    platform,
-    gpuServer,
-    sonioxKey: () => readSonioxKey(secrets),
+    installer: voiceInstaller,
+    external: () => readExternal(db, secrets),
     fetch: fetchFn,
+    ...(options.voiceWorker === undefined ? {} : { worker: options.voiceWorker }),
   });
+  void removeSonioxKey(secrets);
   const services: Services = {
     vault,
     db,
@@ -420,9 +432,13 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
     voice: createVoice({
       stt: engines.stt,
       tts: engines.tts,
-      gpuServer,
-      api: () => readVoiceApiState(db, secrets),
-      chosen: () => chosenEngines(engines, gpuServer(), readVoiceApiEnabled(db)),
+      settings: async () => {
+        const [builtin, external] = await Promise.all([voiceInstaller.state(), readExternalState(db, secrets)]);
+        const notice = takeNotice(db);
+        return { gpuServer: external?.url ?? null, builtin, external, ...(notice === null ? {} : { notice }) };
+      },
+      install: () => void voiceInstaller.start(),
+      chosen: () => chosenEngines(engines, readExternalUrl(db)),
       onPartial: (connection, partial) => {
         hub.deliver(connection as Subscriber, {
           event: "voice.stt.partial",
@@ -578,6 +594,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       mcp,
       state: snapshot(state),
       stopModels: () => {
+        engines.nano.stop();
         manifestRefresh.stop();
         releaseCheck.stop();
         maintenance.stop();

@@ -42,62 +42,61 @@ function options(): { language: null; signal: AbortSignal } {
 }
 
 describe("voice registry", () => {
-  it("picks gpu-server engines, then local ones, then api ones", async () => {
-    const api = fake("soniox", "api", { remote: true });
-    const local = fake("whisper-cpp", "local");
-    const gpu = fake("qwen3-asr", "gpu-server", { remote: true });
-    const surveyed = await survey([api, local, gpu], new Set(["soniox", "qwen3-asr"]));
-    expect(readyEngines(surveyed).map((engine) => engine.id)).toEqual(["qwen3-asr", "whisper-cpp", "soniox"]);
+  it("picks the external engine, then the built-in one", async () => {
+    const builtin = fake("cohere-nano", "builtin");
+    const external = fake("external", "external", { remote: true });
+    const surveyed = await survey([builtin, external], new Set(["external"]));
+    expect(readyEngines(surveyed).map((engine) => engine.id)).toEqual(["external", "cohere-nano"]);
   });
 
   it("skips a remote engine the person has not chosen without asking it anything", async () => {
-    const gpu = fake("qwen3-asr", "gpu-server", { remote: true });
-    const local = fake("whisper-cpp", "local");
-    const surveyed = await survey([gpu, local], new Set());
+    const external = fake("external", "external", { remote: true });
+    const local = fake("cohere-nano", "builtin");
+    const surveyed = await survey([external, local], new Set());
     expect(engineStates(surveyed)).toEqual([
-      { engine: "qwen3-asr", backend: "gpu-server", remote: true, ready: false, reason: "not_chosen" },
-      { engine: "whisper-cpp", backend: "local", remote: false, ready: true, reason: null },
+      { engine: "external", backend: "external", remote: true, ready: false, reason: "not_chosen" },
+      { engine: "cohere-nano", backend: "builtin", remote: false, ready: true, reason: null },
     ]);
     await transcribe(readyEngines(surveyed), AUDIO, options());
-    expect(gpu.checked).toEqual([]);
-    expect(gpu.heard).toEqual([]);
+    expect(external.checked).toEqual([]);
+    expect(external.heard).toEqual([]);
   });
 
   it("reports why an engine is not ready", async () => {
-    const surveyed = await survey([fake("whisper-cpp", "local", { check: { ready: false, reason: "no_model" } })], new Set());
+    const surveyed = await survey([fake("cohere-nano", "builtin", { check: { ready: false, reason: "no_model" } })], new Set());
     expect(readyEngines(surveyed)).toEqual([]);
     expect(engineStates(surveyed)).toEqual([
-      { engine: "whisper-cpp", backend: "local", remote: false, ready: false, reason: "no_model" },
+      { engine: "cohere-nano", backend: "builtin", remote: false, ready: false, reason: "no_model" },
     ]);
   });
 
   it("joins the final text of the first engine that answers", async () => {
-    const result = await transcribe([fake("whisper-cpp", "local", { text: "Hello there." })], AUDIO, options());
-    expect(result).toEqual({ text: "Hello there.", engine: "whisper-cpp" });
+    const result = await transcribe([fake("cohere-nano", "builtin", { text: "Hello there." })], AUDIO, options());
+    expect(result).toEqual({ text: "Hello there.", engine: "cohere-nano" });
   });
 
   it("gives the same audio to the next engine when one fails", async () => {
-    const broken = fake("qwen3-asr", "gpu-server", { fails: "connection refused" });
-    const local = fake("whisper-cpp", "local", { text: "Hello there." });
+    const broken = fake("external", "external", { fails: "connection refused" });
+    const local = fake("cohere-nano", "builtin", { text: "Hello there." });
     const result = await transcribe([broken, local], AUDIO, options());
-    expect(result).toEqual({ text: "Hello there.", engine: "whisper-cpp" });
+    expect(result).toEqual({ text: "Hello there.", engine: "cohere-nano" });
     expect(broken.heard).toEqual([AUDIO]);
     expect(local.heard).toEqual([AUDIO]);
   });
 
   it("answers one error naming every engine when all of them fail", async () => {
-    const engines = [fake("qwen3-asr", "gpu-server", { fails: "connection refused" }), fake("whisper-cpp", "local", { fails: "exit 1" })];
+    const engines = [fake("external", "external", { fails: "connection refused" }), fake("cohere-nano", "builtin", { fails: "exit 1" })];
     const failed = await transcribe(engines, AUDIO, options()).catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(MethodError);
     expect(failed).toMatchObject({ code: "unavailable" });
-    expect((failed as Error).message).toContain("qwen3-asr: connection refused");
-    expect((failed as Error).message).toContain("whisper-cpp: exit 1");
+    expect((failed as Error).message).toContain("external: connection refused");
+    expect((failed as Error).message).toContain("cohere-nano: exit 1");
   });
 
   it("stops at the first failure once the session is cancelled", async () => {
     const abort = new AbortController();
-    const first = fake("qwen3-asr", "gpu-server", { fails: "aborted" });
-    const second = fake("whisper-cpp", "local");
+    const first = fake("external", "external", { fails: "aborted" });
+    const second = fake("cohere-nano", "builtin");
     abort.abort();
     const failed = await transcribe([first, second], AUDIO, { language: null, signal: abort.signal }).catch((error: unknown) => error);
     expect(failed).toMatchObject({ code: "conflict" });
@@ -106,21 +105,20 @@ describe("voice registry", () => {
 
   it("logs the engine and the outcome, never the words", async () => {
     const lines: Readonly<Record<string, string>>[] = [];
-    await transcribe([fake("whisper-cpp", "local", { text: "secret words" })], AUDIO, options(), (_level, _event, fields) => {
+    await transcribe([fake("cohere-nano", "builtin", { text: "secret words" })], AUDIO, options(), (_level, _event, fields) => {
       lines.push(fields);
     });
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatchObject({ engine: "whisper-cpp", outcome: "ok" });
+    expect(lines[0]).toMatchObject({ engine: "cohere-nano", outcome: "ok" });
     expect(JSON.stringify(lines)).not.toContain("secret");
   });
 
-  it("forwards partial chunks from streaming engines and falls back through gpu-server -> local -> api", async () => {
+  it("forwards partial chunks from a streaming engine and falls back from external to built-in", async () => {
     const partials: { text: string; engine: string }[] = [];
-    const gpu = fake("vllm", "gpu-server", { remote: true, fails: "offline" });
-    const local = fake("whisper-cpp", "local", { fails: "exit 1" });
-    const api = fake("soniox", "api", { remote: true, text: "from api" });
-    const result = await transcribe([gpu, local, api], AUDIO, options(), undefined, (partial) => partials.push(partial));
-    expect(result).toEqual({ text: "from api", engine: "soniox" });
-    expect(partials).toEqual([{ text: "partial", engine: "soniox" }]);
+    const external = fake("external", "external", { remote: true, fails: "offline" });
+    const builtin = fake("cohere-nano", "builtin", { text: "from built-in" });
+    const result = await transcribe([external, builtin], AUDIO, options(), undefined, (partial) => partials.push(partial));
+    expect(result).toEqual({ text: "from built-in", engine: "cohere-nano" });
+    expect(partials).toEqual([{ text: "partial", engine: "cohere-nano" }]);
   });
 });

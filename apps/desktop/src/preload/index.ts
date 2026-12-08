@@ -355,8 +355,8 @@ const voice: VoiceApi = {
   ttsOpen: (text) => ipcRenderer.invoke(VOICE_CHANNELS.ttsOpen, text),
   ttsRead: (session) => ipcRenderer.invoke(VOICE_CHANNELS.ttsRead, session),
   ttsCancel: (session) => ipcRenderer.invoke(VOICE_CHANNELS.ttsCancel, session),
-  setGpu: (url) => ipcRenderer.invoke(VOICE_CHANNELS.setGpu, url),
-  setApi: (input) => ipcRenderer.invoke(VOICE_CHANNELS.setApi, input),
+  setExternal: (input) => ipcRenderer.invoke(VOICE_CHANNELS.setExternal, input),
+  install: () => ipcRenderer.invoke(VOICE_CHANNELS.install),
   onPartial(listener) {
     const handle = (_event: Electron.IpcRendererEvent, partial: VoicePartial) => {
       listener(partial)

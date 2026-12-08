@@ -462,17 +462,29 @@ export const voiceEngineState = object({
 });
 export type VoiceEngineState = Infer<typeof voiceEngineState>;
 
-export const voiceApiState = object(
-  { configured: boolean, enabled: boolean },
-  { last4: string({ min: 1, max: 8 }) },
+export const VOICE_BUILTIN_PHASES = ["missing", "installing", "installed", "failed", "unsupported"] as const;
+export type VoiceBuiltinPhase = (typeof VOICE_BUILTIN_PHASES)[number];
+
+export const voiceBuiltinState = object(
+  { phase: voiceName },
+  { done: integer({ min: 0 }), total: integer({ min: 0 }), error: string({ min: 1, max: 500 }) },
 );
-export type VoiceApiState = Infer<typeof voiceApiState>;
+export type VoiceBuiltinState = Infer<typeof voiceBuiltinState>;
+
+export const voiceExternalState = object({ url, keySaved: boolean });
+export type VoiceExternalState = Infer<typeof voiceExternalState>;
 
 export const voiceApiKey = string({ min: 1, max: 512 });
 
 export const voiceStatus = object(
   { stt: array(voiceEngineState, { max: 32 }) },
-  { tts: array(voiceEngineState, { max: 32 }), gpuServer: nullable(url), api: voiceApiState },
+  {
+    tts: array(voiceEngineState, { max: 32 }),
+    gpuServer: nullable(url),
+    builtin: voiceBuiltinState,
+    external: nullable(voiceExternalState),
+    notice: voiceName,
+  },
 );
 export type VoiceStatus = Infer<typeof voiceStatus>;
 

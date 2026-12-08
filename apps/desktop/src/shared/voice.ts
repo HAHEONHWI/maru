@@ -19,8 +19,8 @@ export const VOICE_CHANNELS = {
   ttsOpen: 'voice:tts-open',
   ttsRead: 'voice:tts-read',
   ttsCancel: 'voice:tts-cancel',
-  setGpu: 'voice:gpu-set',
-  setApi: 'voice:api-set',
+  setExternal: 'voice:external-set',
+  install: 'voice:install',
   partial: 'voice:partial',
 } as const
 
@@ -30,7 +30,7 @@ export type VoiceSpeech = { audio: Uint8Array; rate: number; done: boolean }
 
 export type VoicePartial = SttPartial
 
-export type VoiceApiSetInput = Params<'voice.api.set'>
+export type VoiceExternalInput = Params<'voice.external.set'>
 
 export type VoiceResult<T> =
   | { ok: true; value: T }
@@ -47,8 +47,8 @@ export type VoiceApi = {
   ttsOpen(text: string): Promise<VoiceResult<{ session: string }>>
   ttsRead(session: string): Promise<VoiceResult<VoiceSpeech>>
   ttsCancel(session: string): Promise<VoiceResult<null>>
-  setGpu(url: string | null): Promise<VoiceResult<VoiceStatus>>
-  setApi(input: VoiceApiSetInput): Promise<VoiceResult<VoiceStatus>>
+  setExternal(input: VoiceExternalInput): Promise<VoiceResult<VoiceStatus>>
+  install(): Promise<VoiceResult<VoiceStatus>>
   onPartial?(listener: (partial: VoicePartial) => void): () => void
 }
 
@@ -68,14 +68,7 @@ export function parseSpeechText(raw: unknown): string | null {
   return parsed.ok ? parsed.value.text : null
 }
 
-export function parseGpuAddress(raw: unknown): Params<'voice.gpu.set'> | null {
-  const parsed = parse(METHODS['voice.gpu.set'].params, { url: raw })
+export function parseVoiceExternal(raw: unknown): VoiceExternalInput | null {
+  const parsed = parse(METHODS['voice.external.set'].params, raw)
   return parsed.ok ? parsed.value : null
-}
-
-export function parseVoiceApiSet(raw: unknown): VoiceApiSetInput | null {
-  const parsed = parse(METHODS['voice.api.set'].params, raw)
-  if (!parsed.ok) return null
-  if (parsed.value.apiKey === undefined && parsed.value.enabled === undefined) return null
-  return parsed.value
 }

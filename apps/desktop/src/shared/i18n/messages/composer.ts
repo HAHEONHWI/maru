@@ -108,6 +108,8 @@ export const composer = defineMessages(
       'Voice input needs {program} on Maru Server. The setup guide has the steps.',
     'composer.voice.noModel':
       'Voice input needs a {engine} model on Maru Server. The setup guide has the steps.',
+    'composer.voice.installBuiltin':
+      'Voice input needs the built-in voice engine. Install it in Settings > Voice.',
     'composer.voice.noEngine':
       'No speech engine is ready on Maru Server. The setup guide has the steps.',
     'composer.voice.guide': 'Setup guide',
@@ -263,6 +265,8 @@ export const composer = defineMessages(
       '음성 입력에는 Maru Server에 {program}이(가) 필요해요. 설정 가이드에 방법이 있어요.',
     'composer.voice.noModel':
       '음성 입력에는 Maru Server에 {engine} 모델이 필요해요. 설정 가이드에 방법이 있어요.',
+    'composer.voice.installBuiltin':
+      '음성 입력에는 내장 음성 엔진이 필요해요. 설정 > 음성에서 설치하세요.',
     'composer.voice.noEngine':
       'Maru Server에 준비된 음성 인식 엔진이 없어요. 설정 가이드에 방법이 있어요.',
     'composer.voice.guide': '설정 가이드',

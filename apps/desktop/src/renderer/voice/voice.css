@@ -31,11 +31,12 @@
   padding: var(--space-4);
 }
 
-.voice-gpu {
+.voice-external {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--hairline) solid var(--border-tertiary-translucent);
 }
 
 .voice-field-label {
@@ -50,7 +51,7 @@
   overflow-wrap: anywhere;
 }
 
-.voice-gpu-row {
+.voice-external-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -58,15 +59,14 @@
   min-width: 0;
 }
 
-.voice-gpu-row > .websearch-secret {
+.voice-external-row > .websearch-secret {
   flex: 1 1 var(--url-input-width);
   min-width: 0;
 }
 
 .text-input.voice-input {
-  flex: 1 1 var(--url-input-width);
   box-sizing: border-box;
-  width: auto;
+  width: 100%;
   min-width: 0;
   font-family: var(--font-mono);
 }
@@ -78,33 +78,44 @@
   overflow-wrap: anywhere;
 }
 
-.voice-api-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+.voice-builtin {
   border-top: var(--hairline) solid var(--border-tertiary-translucent);
 }
 
-.voice-api-allow {
-  border-top: var(--hairline) solid var(--border-tertiary-translucent);
+.voice-builtin .status-line {
+  margin: var(--space-1) 0 0;
 }
 
-.voice-engines {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.voice-progress {
+  width: 100%;
+  height: 4px;
+  margin-top: var(--space-2);
+  overflow: hidden;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--bg-tertiary);
+  appearance: none;
 }
 
-.settings-row .status-line.voice-engine-state {
+.voice-progress::-webkit-progress-bar {
+  background: var(--bg-tertiary);
+}
+
+.voice-progress::-webkit-progress-value {
+  border-radius: var(--radius-full);
+  background: var(--accent-text);
+}
+
+.status-line.voice-state {
   flex: none;
   margin: 0;
 }
 
-.settings-lede.voice-order {
-  margin-top: var(--space-2);
+.voice-state > .spinner {
+  width: var(--size-spinner);
+  height: var(--size-spinner);
 }
 
-.inline-controls.voice-engine-actions {
+.inline-controls.voice-actions {
   margin-inline-start: var(--space-1);
 }

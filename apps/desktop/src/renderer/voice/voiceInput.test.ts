@@ -15,7 +15,7 @@ function setup() {
       ok: true,
       value: {
         stt: [
-          { engine: 'whisper-cpp', backend: 'local', remote: false, ready: true, reason: null },
+          { engine: 'cohere-nano', backend: 'builtin', remote: false, ready: true, reason: null },
         ],
       },
     }),
@@ -27,7 +27,7 @@ function setup() {
     },
     close: vi.fn<VoiceApi['close']>(async () => ({
       ok: true,
-      value: { text: 'heard', engine: 'whisper-cpp' },
+      value: { text: 'heard', engine: 'cohere-nano' },
     })),
     cancel: async () => ({ ok: true, value: null }),
   }
@@ -107,7 +107,9 @@ describe('voice input uploads', () => {
       status: async () => ({
         ok: true,
         value: {
-          stt: [{ engine: 'soniox', backend: 'api', remote: true, ready: true, reason: null }],
+          stt: [
+            { engine: 'external', backend: 'external', remote: true, ready: true, reason: null },
+          ],
         },
       }),
       microphone: async () => true,
@@ -136,14 +138,14 @@ describe('voice input uploads', () => {
     await flush()
     expect(voice.getState().phase).toBe('transcribing')
 
-    hooks.emitPartial?.({ session: 'stt-other', text: 'wrong', engine: 'soniox' })
+    hooks.emitPartial?.({ session: 'stt-other', text: 'wrong', engine: 'external' })
     expect(voice.getState()).toMatchObject({ phase: 'transcribing' })
     expect((voice.getState() as { partial?: string }).partial).toBeUndefined()
 
-    hooks.emitPartial?.({ session: 'stt-live', text: '안녕', engine: 'soniox' })
+    hooks.emitPartial?.({ session: 'stt-live', text: '안녕', engine: 'external' })
     expect(voice.getState()).toMatchObject({ phase: 'transcribing', partial: '안녕' })
 
-    hooks.finishClose?.({ ok: true, value: { text: '안녕하세요', engine: 'soniox' } })
+    hooks.finishClose?.({ ok: true, value: { text: '안녕하세요', engine: 'external' } })
     await flush()
     expect(voice.getState().phase).toBe('idle')
     expect(transcripts).toEqual(['안녕하세요'])

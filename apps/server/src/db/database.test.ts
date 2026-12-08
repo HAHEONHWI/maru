@@ -177,8 +177,9 @@ describe("migrate from an empty file", () => {
         { version: 63, name: "account_identity" },
         { version: 64, name: "connector_icon" },
         { version: 65, name: "agent_connected_default" },
+        { version: 66, name: "voice_two_choices" },
       ]);
-      expect(SCHEMA_VERSION).toBe(65);
+      expect(SCHEMA_VERSION).toBe(66);
       expect(tableNames(db).has("agent_disconnects")).toBe(true);
       expect(columnNames(db, "connectors")).toEqual(expect.arrayContaining(["icon", "icon_checked_at"]));
       expect(tableNames(db).has("web_search_providers")).toBe(true);
@@ -422,6 +423,7 @@ describe("migrate from an empty file", () => {
         { version: 63, name: "account_identity" },
         { version: 64, name: "connector_icon" },
         { version: 65, name: "agent_connected_default" },
+        { version: 66, name: "voice_two_choices" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -445,6 +447,36 @@ describe("migrate from an empty file", () => {
       expect(db.prepare("SELECT id, icon, icon_checked_at FROM connectors").all()).toEqual([
         { id: "wiki", icon: null, icon_checked_at: null },
       ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("moves the GPU server address to the external voice address and drops the Soniox settings with a notice", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 65),
+      );
+      const insert = db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)");
+      insert.run("voice.gpuServer", JSON.stringify("http://gpu-box:8000"));
+      insert.run("voice.api", JSON.stringify({ enabled: true, last4: "0042" }));
+      migrate(db);
+      expect(db.prepare("SELECT key, value FROM settings WHERE key LIKE 'voice.%' ORDER BY key").all()).toEqual([
+        { key: "voice.external", value: JSON.stringify("http://gpu-box:8000") },
+        { key: "voice.notice", value: JSON.stringify("soniox_removed") },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("leaves voice settings alone when nothing older was saved", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(db);
+      expect(db.prepare("SELECT key FROM settings WHERE key LIKE 'voice.%'").all()).toEqual([]);
     } finally {
       db.close();
     }
@@ -612,6 +644,7 @@ describe("migrate from an empty file", () => {
         { version: 63, name: "account_identity" },
         { version: 64, name: "connector_icon" },
         { version: 65, name: "agent_connected_default" },
+        { version: 66, name: "voice_two_choices" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)

@@ -41,3 +41,24 @@ export function writeSherpaStub(bin: string): string {
   chmodSync(cli, 0o755);
   return cli;
 }
+
+const NANO_STUB = `
+import { appendFileSync } from "node:fs";
+const [model, runtime] = process.argv.slice(2);
+appendFileSync(new URL("./started", import.meta.url), JSON.stringify({ pid: process.pid, model, runtime }) + "\\n");
+process.on("message", (request) => {
+  const bytes = request.audio.byteLength;
+  if (bytes === 6) return process.send({ id: request.id, error: "bad audio" });
+  if (bytes === 8) return process.exit(9);
+  if (bytes === 10) return setInterval(() => undefined, 1000);
+  process.send({ id: request.id, text: " Heard " + bytes + " bytes" + (request.language ? " in " + request.language : "") + ". " });
+});
+process.on("disconnect", () => process.exit(0));
+`;
+
+export function writeNanoStub(folder: string): string {
+  mkdirSync(folder, { recursive: true });
+  const script = join(folder, "nano-stub.mjs");
+  writeFileSync(script, NANO_STUB);
+  return script;
+}

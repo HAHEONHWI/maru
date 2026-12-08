@@ -5,7 +5,6 @@ import {
   VOICE_TTS_READ_MAX_BYTES,
   type SttPartial,
   type TtsPiece,
-  type VoiceApiState,
   type VoiceStatus,
 } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
@@ -31,8 +30,8 @@ export interface VoiceOptions {
   readonly stt: readonly SttEngine[];
   readonly tts?: readonly TtsEngine[];
   readonly chosen?: () => ReadonlySet<string>;
-  readonly gpuServer?: () => string | null;
-  readonly api?: () => Promise<VoiceApiState>;
+  readonly settings?: () => Promise<Omit<VoiceStatus, "stt" | "tts">>;
+  readonly install?: () => void;
   readonly onPartial?: (connection: object, partial: SttPartial) => void;
   readonly after?: After;
   readonly log?: AccountLog;
@@ -40,6 +39,7 @@ export interface VoiceOptions {
 
 export interface Voice {
   status(): Promise<VoiceStatus>;
+  install(): Promise<VoiceStatus>;
   open(connection: object, language: string | null): Promise<{ session: string }>;
   push(connection: object, session: string, audio: Uint8Array): void;
   close(connection: object, session: string): Promise<Transcript>;
@@ -150,17 +150,17 @@ export function createVoice(options: VoiceOptions): Voice {
   return {
     async status() {
       const picked = chosen();
-      const [stt, speech, api] = await Promise.all([
+      const [stt, speech, settings] = await Promise.all([
         survey(options.stt, picked),
         survey(tts, picked),
-        options.api === undefined ? Promise.resolve(undefined) : options.api(),
+        options.settings?.() ?? Promise.resolve({ gpuServer: null }),
       ]);
-      return {
-        stt: engineStates(stt),
-        tts: engineStates(speech),
-        gpuServer: options.gpuServer?.() ?? null,
-        ...(api === undefined ? {} : { api }),
-      };
+      return { stt: engineStates(stt), tts: engineStates(speech), ...settings };
+    },
+
+    install() {
+      options.install?.();
+      return this.status();
     },
 
     async open(connection, language) {

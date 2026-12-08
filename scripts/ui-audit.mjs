@@ -292,6 +292,31 @@ export const STATES = [
     enter: ["settings", "Web search"],
   },
   {
+    id: "settings-voice-missing",
+    scenario: "voice-unavailable",
+    enter: ["settings", "Voice"],
+  },
+  {
+    id: "settings-voice-installing",
+    scenario: "voice-installing",
+    enter: ["settings", "Voice"],
+  },
+  {
+    id: "settings-voice-failed",
+    scenario: "voice-failed",
+    enter: ["settings", "Voice"],
+  },
+  {
+    id: "settings-voice-external",
+    scenario: "voice-external",
+    enter: ["settings", "Voice"],
+  },
+  {
+    id: "settings-voice-unsupported",
+    scenario: "voice-unsupported",
+    enter: ["settings", "Voice"],
+  },
+  {
     id: "settings-team-routing-set",
     scenario: "typesafe-set",
     enter: ["settings", "Team routing"],
@@ -1456,6 +1481,10 @@ export const SCENARIOS = {
   "typesafe-invalid": { messages: 0, query: { fakeTypesafe: "invalid" } },
   "typesafe-outdated": { messages: 0, query: { fakeTypesafe: "outdated" } },
   "voice-unavailable": { messages: 0, query: { fakeVoice: "unavailable" } },
+  "voice-installing": { messages: 0, query: { fakeVoice: "installing" } },
+  "voice-failed": { messages: 0, query: { fakeVoice: "failed" } },
+  "voice-external": { messages: 0, query: { fakeVoice: "external" } },
+  "voice-unsupported": { messages: 0, query: { fakeVoice: "unsupported" } },
   "search-suggestions": { messages: 0, query: { fakeSuggestions: "1" } },
   "handoff-one": { messages: 0, query: { fakeHandoff: "one" } },
   "handoff-two": { messages: 0, query: { fakeHandoff: "two" } },

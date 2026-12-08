@@ -1784,6 +1784,15 @@ ALTER TABLE connectors ADD COLUMN icon_checked_at TEXT;
     name: "agent_connected_default",
     sql: AGENT_CONNECTED_DEFAULT_SQL,
   },
+  {
+    version: 66,
+    name: "voice_two_choices",
+    sql: `
+UPDATE OR IGNORE settings SET key = 'voice.external' WHERE key = 'voice.gpuServer';
+INSERT OR IGNORE INTO settings (key, value) SELECT 'voice.notice', '"soniox_removed"' WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'voice.api');
+DELETE FROM settings WHERE key IN ('voice.api', 'voice.gpuServer');
+`,
+  },
 ];
 
 const latestMigration = MIGRATIONS.at(-1);

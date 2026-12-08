@@ -1,93 +1,60 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { VoiceEngineState } from '@chaeyn/maru-protocol'
+import type { VoiceBuiltinState, VoiceEngineState } from '@chaeyn/maru-protocol'
 import type { MaruServerApi, MaruServerView } from '../../shared/connection'
 import type { VoiceApi, VoiceStatus } from '../../shared/voice'
 import { UiProvider } from '../assistant/ui'
 import { VoiceSettings } from './VoiceSettings'
 import { readRepliesAloudStore } from './voicePrefs'
 
-const VLLM: VoiceEngineState = {
-  engine: 'vllm',
-  backend: 'gpu-server',
+const EXTERNAL: VoiceEngineState = {
+  engine: 'external',
+  backend: 'external',
   remote: true,
   ready: false,
   reason: 'not_chosen',
 }
-const WHISPER: VoiceEngineState = {
-  engine: 'whisper-cpp',
-  backend: 'local',
+const NANO: VoiceEngineState = {
+  engine: 'cohere-nano',
+  backend: 'builtin',
   remote: false,
   ready: true,
   reason: null,
 }
-const SUPERTONIC: VoiceEngineState = {
-  ...WHISPER,
-  engine: 'supertonic',
-  ready: false,
-  reason: 'no_model',
-}
-const SONIOX: VoiceEngineState = {
-  engine: 'soniox',
-  backend: 'api',
-  remote: true,
-  ready: false,
-  reason: 'not_chosen',
+const SUPERTONIC: VoiceEngineState = { ...NANO, engine: 'supertonic' }
+
+function statusOf(
+  builtin: VoiceBuiltinState,
+  external: VoiceStatus['external'] = null,
+): VoiceStatus {
+  const remote = external ? { ...EXTERNAL, ready: true, reason: null } : EXTERNAL
+  return {
+    stt: [remote, NANO],
+    tts: [remote, SUPERTONIC],
+    gpuServer: external?.url ?? null,
+    builtin,
+    external,
+  }
 }
 
-function fakeApi(
-  initial: VoiceStatus = {
-    stt: [VLLM, WHISPER],
-    tts: [SUPERTONIC],
-    gpuServer: null,
-    api: { configured: false, enabled: false },
-  },
-) {
+function fakeApi(initial: VoiceStatus = statusOf({ phase: 'installed' })) {
   let status = initial
   const api = {
     status: vi.fn<VoiceApi['status']>(async () => ({ ok: true, value: status })),
-    setGpu: vi.fn<VoiceApi['setGpu']>(async (url) => {
-      status = {
-        ...status,
-        gpuServer: url,
-        stt: [url ? { ...VLLM, ready: true, reason: null } : VLLM, WHISPER],
-      }
+    install: vi.fn<VoiceApi['install']>(async () => {
+      status = { ...status, builtin: { phase: 'installing', done: 0, total: 997_000_000 } }
       return { ok: true, value: status }
     }),
-    setApi: vi.fn<VoiceApi['setApi']>(async (input) => {
-      const prev = status.api ?? { configured: false, enabled: false }
-      let next = prev
-      if (input.apiKey === null) {
-        next = { configured: false, enabled: false }
-      } else if (input.apiKey !== undefined) {
-        next = {
-          configured: true,
-          enabled: input.enabled ?? prev.enabled,
-          ...(input.apiKey.length >= 12 ? { last4: input.apiKey.slice(-4) } : {}),
-        }
-      } else if (input.enabled !== undefined) {
-        next = { ...prev, enabled: input.enabled }
-      }
-      const sonioxReady = next.configured && next.enabled
-      status = {
-        ...status,
-        api: next,
-        stt: status.stt.map((engine) =>
-          engine.engine === 'soniox'
-            ? { ...engine, ready: sonioxReady, reason: sonioxReady ? null : 'not_chosen' }
-            : engine,
-        ),
-        ...(status.tts
-          ? {
-              tts: status.tts.map((engine) =>
-                engine.engine === 'soniox'
-                  ? { ...engine, ready: sonioxReady, reason: sonioxReady ? null : 'not_chosen' }
-                  : engine,
-              ),
-            }
-          : {}),
-      }
+    setExternal: vi.fn<VoiceApi['setExternal']>(async ({ url, apiKey }) => {
+      const keySaved =
+        apiKey === undefined
+          ? status.external?.url === url && status.external.keySaved
+          : apiKey !== null
+      status = statusOf(
+        status.builtin ?? { phase: 'installed' },
+        url === null ? null : { url, keySaved },
+      )
       return { ok: true, value: status }
     }),
   }
@@ -120,11 +87,19 @@ function serve(api: Partial<VoiceApi>, features?: readonly string[]) {
   )
 }
 
-function rows(): string[] {
-  const list = screen.getByRole('list', { name: 'Voice engines' })
-  return within(list)
-    .getAllByRole('listitem')
-    .map((row) => row.textContent ?? '')
+function engineChoice(name: 'Built-in' | 'External'): HTMLElement {
+  return screen.getByRole('radio', { name })
+}
+
+async function chooseExternal(): Promise<HTMLInputElement> {
+  fireEvent.click(await screen.findByRole('radio', { name: 'External' }))
+  return (await screen.findByLabelText('Server address')) as HTMLInputElement
+}
+
+function save(field: HTMLElement): void {
+  fireEvent.click(
+    within(field.closest('form') as HTMLFormElement).getByRole('button', { name: 'Save' }),
+  )
 }
 
 afterEach(() => {
@@ -144,81 +119,136 @@ describe('Voice settings', () => {
     expect(api.status).not.toHaveBeenCalled()
   })
 
-  it('lists voice input engines, then read aloud engines, with their backend and state', async () => {
+  it('keeps Read replies aloud and shows the update notice for the engine on a server with the old engines', async () => {
+    const { api } = fakeApi({ stt: [], tts: [SUPERTONIC], gpuServer: null })
+    serve(api, ['hello', 'app.version', 'voice.status', 'voice.tts.open', 'voice.gpu.set'])
+    expect(await screen.findByRole('switch', { name: 'Read replies aloud' })).toBeTruthy()
+    expect(screen.getByText('This needs a newer Maru Server. Update Maru Server.')).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: 'Built-in' })).toBeNull()
+  })
+
+  it('offers exactly two engines with Built-in chosen by default and installed', async () => {
     serve(fakeApi().api)
-    await screen.findByRole('list', { name: 'Voice engines' })
-    expect(rows()).toEqual([
-      'vLLMVoice input · GPU serverNot chosen',
-      'whisper.cppVoice input · Maru ServerReady',
-      'Supertonic 3Read aloud · Maru ServerNo model',
-    ])
+    const group = await screen.findByRole('radiogroup', { name: 'Engine' })
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((radio) => radio.textContent),
+    ).toEqual(['Built-in', 'External'])
+    expect(engineChoice('Built-in').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('Installed')).toBeTruthy()
+    expect(screen.queryByLabelText('Server address')).toBeNull()
   })
 
-  it('reads a slice-1 answer with no read aloud engines', async () => {
-    serve(fakeApi({ stt: [WHISPER] }).api)
-    await screen.findByRole('list', { name: 'Voice engines' })
-    expect(rows()).toEqual(['whisper.cppVoice input · Maru ServerReady'])
+  it('installs the built-in engine with progress until it is installed', async () => {
+    const { api, change } = fakeApi(statusOf({ phase: 'missing' }))
+    serve(api)
+    fireEvent.click(await screen.findByRole('button', { name: 'Install' }))
+    expect(await screen.findByText('Installing…')).toBeTruthy()
+    expect(screen.getByText('0 MB of 997 MB')).toBeTruthy()
+    expect(api.install).toHaveBeenCalledOnce()
+    change(statusOf({ phase: 'installing', done: 498_000_000, total: 997_000_000 }))
+    expect(await screen.findByText('498 MB of 997 MB', {}, { timeout: 3_000 })).toBeTruthy()
+    change(statusOf({ phase: 'installed' }))
+    expect(await screen.findByText('Installed', {}, { timeout: 3_000 })).toBeTruthy()
   })
 
-  it('refuses an address that is not http or https in the field without sending it', async () => {
+  it('shows a failed install with its reason and retries', async () => {
+    const { api } = fakeApi(
+      statusOf({ phase: 'failed', error: 'encoder.int8.onnx: checksum mismatch' }),
+    )
+    serve(api)
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'The install failed: encoder.int8.onnx: checksum mismatch',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Installing…')).toBeTruthy()
+    expect(api.install).toHaveBeenCalledOnce()
+  })
+
+  it('says when this system has no built-in engine', async () => {
+    serve(fakeApi(statusOf({ phase: 'unsupported' })).api)
+    expect(await screen.findByText('Not available on this system')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Install' })).toBeNull()
+  })
+
+  it('sends nothing when External is chosen until the address is saved', async () => {
     const { api } = fakeApi()
     serve(api)
-    const field = await screen.findByLabelText('GPU server address')
+    const field = await chooseExternal()
+    expect(engineChoice('External').getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByText('Takes over when the external server is unreachable.')).toBeTruthy()
+    expect(api.setExternal).not.toHaveBeenCalled()
     fireEvent.change(field, { target: { value: 'gpu-box:8000' } })
-    fireEvent.click(
-      within(field.closest('form') as HTMLFormElement).getByRole('button', { name: 'Save' }),
-    )
+    save(field)
     expect(screen.getByRole('alert').textContent).toBe(
       'Enter an address that starts with http:// or https://.',
     )
     expect(field.getAttribute('aria-invalid')).toBe('true')
-    expect(api.setGpu).not.toHaveBeenCalled()
+    expect(api.setExternal).not.toHaveBeenCalled()
   })
 
-  it('saves an address, shows the new engine state, and removes it again', async () => {
+  it('saves an address with a key, shows it reachable, removes the key, and goes back to Built-in', async () => {
     const { api } = fakeApi()
     serve(api)
-    const field = await screen.findByLabelText('GPU server address')
-    fireEvent.change(field, { target: { value: ' http://gpu-box:8000 ' } })
-    fireEvent.click(
-      within(field.closest('form') as HTMLFormElement).getByRole('button', { name: 'Save' }),
-    )
-    await waitFor(() => expect(rows()[0]).toBe('vLLMVoice input · GPU serverReady'))
-    expect(api.setGpu).toHaveBeenCalledExactlyOnceWith('http://gpu-box:8000')
-    const savedField = screen.getByLabelText('GPU server address') as HTMLInputElement
-    expect(savedField.value).toBe('http://gpu-box:8000')
-    fireEvent.click(
-      within(savedField.closest('form') as HTMLFormElement).getByRole('button', { name: 'Remove' }),
-    )
-    await waitFor(() => expect(rows()[0]).toBe('vLLMVoice input · GPU serverNot chosen'))
-    expect(api.setGpu).toHaveBeenLastCalledWith(null)
-    const clearedField = screen.getByLabelText('GPU server address') as HTMLInputElement
-    expect(clearedField.value).toBe('')
-    expect(
-      within(clearedField.closest('form') as HTMLFormElement).queryByRole('button', {
-        name: 'Remove',
-      }),
-    ).toBeNull()
+    const field = await chooseExternal()
+    fireEvent.change(field, { target: { value: ' https://speech.example.com ' } })
+    const key = screen.getByLabelText('API key (optional)') as HTMLInputElement
+    fireEvent.input(key, { target: { value: 'test-key-0001' } })
+    save(field)
+    expect(await screen.findByText('Reachable · Key saved')).toBeTruthy()
+    expect(api.setExternal).toHaveBeenCalledExactlyOnceWith({
+      url: 'https://speech.example.com',
+      apiKey: 'test-key-0001',
+    })
+    expect((screen.getByLabelText('Replace API key') as HTMLInputElement).value).toBe('')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove key' }))
+    expect(await screen.findByText('Reachable')).toBeTruthy()
+    expect(api.setExternal).toHaveBeenLastCalledWith({
+      url: 'https://speech.example.com',
+      apiKey: null,
+    })
+
+    fireEvent.click(engineChoice('Built-in'))
+    await waitFor(() => expect(screen.queryByLabelText('Server address')).toBeNull())
+    expect(api.setExternal).toHaveBeenLastCalledWith({ url: null })
+    expect(engineChoice('Built-in').getAttribute('aria-checked')).toBe('true')
   })
 
-  it('shows a failed save under the card and keeps the address', async () => {
-    const { api } = fakeApi()
-    api.setGpu.mockResolvedValueOnce({ ok: false, code: 'failed', error: 'timed out' })
-    serve(api)
-    const field = await screen.findByLabelText('GPU server address')
-    fireEvent.change(field, { target: { value: 'http://gpu-box:8000' } })
-    fireEvent.click(
-      within(field.closest('form') as HTMLFormElement).getByRole('button', { name: 'Save' }),
-    )
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Couldn’t change the GPU server: timed out',
-    )
-    expect((screen.getByLabelText('GPU server address') as HTMLInputElement).value).toBe(
+  it('opens on External when an address is saved and says when it is unreachable', async () => {
+    const saved = statusOf({ phase: 'installed' }, { url: 'http://gpu-box:8000', keySaved: false })
+    serve(fakeApi({ ...saved, stt: [{ ...EXTERNAL, reason: 'unreachable' }, NANO] }).api)
+    expect(await screen.findByText('Unreachable, using the built-in engine')).toBeTruthy()
+    expect(engineChoice('External').getAttribute('aria-checked')).toBe('true')
+    expect((screen.getByLabelText('Server address') as HTMLInputElement).value).toBe(
       'http://gpu-box:8000',
     )
   })
 
-  it('offers Check again after the engines could not be read', async () => {
+  it('shows a failed save under the card and keeps the address', async () => {
+    const { api } = fakeApi()
+    api.setExternal.mockResolvedValueOnce({ ok: false, code: 'failed', error: 'timed out' })
+    serve(api)
+    const field = await chooseExternal()
+    fireEvent.change(field, { target: { value: 'http://gpu-box:8000' } })
+    save(field)
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Couldn’t change the voice engine: timed out',
+    )
+    expect((screen.getByLabelText('Server address') as HTMLInputElement).value).toBe(
+      'http://gpu-box:8000',
+    )
+  })
+
+  it('tells once that the saved Soniox key was removed', async () => {
+    serve(fakeApi({ ...statusOf({ phase: 'installed' }), notice: 'soniox_removed' }).api)
+    expect(
+      await screen.findByText('Soniox is no longer supported. Maru deleted the saved Soniox key.'),
+    ).toBeTruthy()
+  })
+
+  it('offers Check again after the settings could not be read', async () => {
     const { api } = fakeApi()
     api.status.mockResolvedValueOnce({
       ok: false,
@@ -227,24 +257,10 @@ describe('Voice settings', () => {
     })
     serve(api)
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Couldn’t read the voice engines: Maru Server is not connected.',
+      'Couldn’t read the voice settings: Maru Server is not connected.',
     )
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
-    expect(await screen.findByRole('list', { name: 'Voice engines' })).toBeTruthy()
-  })
-
-  it('checks the engines again on request', async () => {
-    const { api, change } = fakeApi()
-    serve(api)
-    await screen.findByRole('list', { name: 'Voice engines' })
-    change({
-      stt: [VLLM, WHISPER],
-      tts: [{ ...SUPERTONIC, ready: true, reason: null }],
-      gpuServer: null,
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expect(rows()[2]).toBe('Supertonic 3Read aloud · Maru ServerReady'))
-    expect(api.status).toHaveBeenCalledTimes(2)
+    expect(await screen.findByRole('radiogroup', { name: 'Engine' })).toBeTruthy()
   })
 
   it('toggles Read replies aloud and persists the preference', async () => {
@@ -257,50 +273,5 @@ describe('Voice settings', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     expect(readRepliesAloudStore.get()).toBe(false)
-  })
-
-  it('saves a Soniox key without enabling it, requires explicit allow toggle, and removes cleanly', async () => {
-    const { api } = fakeApi({
-      stt: [VLLM, { ...WHISPER, engine: 'mlx-audio' }, WHISPER, SONIOX],
-      tts: [{ ...VLLM, engine: 'qwen3-tts' }, SUPERTONIC, SONIOX],
-      gpuServer: null,
-      api: { configured: false, enabled: false },
-    })
-    serve(api)
-    await screen.findByRole('list', { name: 'Voice engines' })
-    expect(rows()).toContain('Qwen3-ASR (mlx-audio)Voice input · Maru ServerReady')
-    expect(rows()).toContain('Qwen3-TTSRead aloud · GPU serverNot chosen')
-    expect(rows()).toContain('SonioxVoice input · APINot chosen')
-
-    const allow = screen.getByRole('switch', { name: 'Allow Soniox API' }) as HTMLButtonElement
-    expect(allow.disabled).toBe(true)
-
-    const keyInput = screen.getByLabelText('Soniox API key') as HTMLInputElement
-    keyInput.value = 'test-soniox-key-0042'
-    fireEvent.input(keyInput)
-    const keyForm = keyInput.closest('form') as HTMLFormElement
-    fireEvent.click(within(keyForm).getByRole('button', { name: 'Save' }))
-
-    await waitFor(() => expect(screen.getByText('Key saved · ••••0042')).toBeTruthy())
-    expect(api.setApi).toHaveBeenCalledWith({ apiKey: 'test-soniox-key-0042' })
-    expect(allow.disabled).toBe(false)
-    expect(allow.getAttribute('aria-checked')).toBe('false')
-    expect(rows()).toContain('SonioxVoice input · APINot chosen')
-
-    fireEvent.click(allow)
-    await waitFor(() => expect(rows()).toContain('SonioxVoice input · APIReady'))
-    expect(api.setApi).toHaveBeenLastCalledWith({ enabled: true })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
-    await waitFor(() => expect(screen.getByText('No key saved')).toBeTruthy())
-    expect(api.setApi).toHaveBeenLastCalledWith({ apiKey: null })
-    expect(rows()).toContain('SonioxVoice input · APINot chosen')
-  })
-
-  it('hides the Soniox API card when the server does not advertise voice.api.set', async () => {
-    const { api } = fakeApi()
-    serve(api, ['hello', 'app.version', 'voice.status', 'voice.tts.open', 'voice.gpu.set'])
-    await screen.findByRole('list', { name: 'Voice engines' })
-    expect(screen.queryByRole('switch', { name: 'Allow Soniox API' })).toBeNull()
   })
 })
