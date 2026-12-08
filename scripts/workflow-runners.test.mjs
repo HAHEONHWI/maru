@@ -41,10 +41,16 @@ test("no workflow runs on a self-hosted runner", () => {
   );
 });
 
-test("no workflow uses pull_request_target", () => {
-  for (const { name, triggers } of workflows) {
-    assert.ok(!triggers.includes("pull_request_target"), `${name} uses pull_request_target`);
-  }
+test("only PR rules uses pull_request_target, and it never runs pull request code", () => {
+  assert.deepEqual(
+    workflows.filter((w) => w.triggers.includes("pull_request_target")).map((w) => w.name),
+    ["pr-rules.yml"],
+  );
+  const text = readFileSync(path.join(dir, "pr-rules.yml"), "utf8");
+  assert.match(text, /^permissions: \{\}$/m);
+  assert.doesNotMatch(text, /^\s+ref:/m, "checkout must use the base branch");
+  assert.doesNotMatch(text, /pull_request\.head|head_ref|head\.sha/, "no pull request head refs");
+  assert.doesNotMatch(text, /actions: write|contents: write/);
 });
 
 test("pull requests get checks", () => {
