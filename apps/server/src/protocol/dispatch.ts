@@ -125,7 +125,7 @@ import {
 import type { CommandRunner } from "../desktop/runner.js";
 import { findOnAnyDevice, pullFromAnyDevice, pushToAnyDevice, readOnAnyDevice } from "../devices/work-methods.js";
 import type { Voice } from "../voice/sessions.js";
-import { writeGpuServer, writeVoiceApi } from "../voice/settings.js";
+import { writeExternal } from "../voice/settings.js";
 import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
@@ -448,16 +448,17 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     voice.speakCancel(connection, params.session);
     return {};
   },
-  "voice.gpu.set": (services, caller, params) => {
+  "voice.gpu.set": async (services, caller, params) => {
     const { voice } = voiceOf(services, caller);
-    writeGpuServer(services.db, params.url);
+    await writeExternal(services.db, services.secrets, params);
     return voice.status();
   },
-  "voice.api.set": async (services, caller, params) => {
+  "voice.external.set": async (services, caller, params) => {
     const { voice } = voiceOf(services, caller);
-    await writeVoiceApi(services.db, services.secrets, params);
+    await writeExternal(services.db, services.secrets, params);
     return voice.status();
   },
+  "voice.install": (services, caller) => voiceOf(services, caller).voice.install(),
   "voice.stt.cancel": (services, caller, params) => {
     const { voice, connection } = voiceOf(services, caller);
     voice.cancel(connection, params.session);

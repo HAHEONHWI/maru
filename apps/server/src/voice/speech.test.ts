@@ -26,7 +26,7 @@ function fakeTts(options: FakeOptions = {}): FakeTts {
   });
   return {
     id: options.id ?? "supertonic",
-    backend: "local",
+    backend: "builtin",
     remote: false,
     spoken,
     signals,
@@ -204,13 +204,14 @@ describe("speech sessions", () => {
     expect((await reading).done).toBe(true);
   });
 
-  it("lists text-to-speech engines and the GPU server address in the status", async () => {
+  it("lists text-to-speech engines and the saved settings in the status", async () => {
     const time = clock();
-    const voice = createVoice({ stt: [], tts: [fakeTts()], gpuServer: () => "http://gpu-box:8000", after: time.after });
+    const settings = { gpuServer: "http://gpu-box:8000", builtin: { phase: "missing" }, external: { url: "http://gpu-box:8000", keySaved: false } };
+    const voice = createVoice({ stt: [], tts: [fakeTts()], settings: () => Promise.resolve(settings), after: time.after });
     await expect(voice.status()).resolves.toEqual({
       stt: [],
-      tts: [{ engine: "supertonic", backend: "local", remote: false, ready: true, reason: null }],
-      gpuServer: "http://gpu-box:8000",
+      tts: [{ engine: "supertonic", backend: "builtin", remote: false, ready: true, reason: null }],
+      ...settings,
     });
   });
 });

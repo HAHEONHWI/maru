@@ -2,6 +2,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveEngine } from "../engines/resolve.js";
+import { voiceDir } from "./install.js";
+import { SHERPA_DIR, SUPERTONIC_DIR } from "./pinned.js";
 import { firstFile, run, setting } from "./program.js";
 import type { TtsEngine } from "./registry.js";
 import { readWav } from "./wav.js";
@@ -37,9 +39,10 @@ export function sentenceLanguage(sentence: string): "ko" | "ja" | "en" {
 export function supertonic(options: SupertonicOptions): TtsEngine {
   const timeoutMs = options.timeoutMs ?? SUPERTONIC_TIMEOUT_MS;
   const locate = async (): Promise<Located> => {
-    const cli = await resolveEngine({ label: SHERPA_TTS, bin: setting(options.env, SHERPA_TTS_ENV) ?? SHERPA_TTS }, options.env);
+    const installed = await firstFile([join(voiceDir(options.dataDir), SHERPA_DIR, "bin", SHERPA_TTS)]);
+    const cli = await resolveEngine({ label: SHERPA_TTS, bin: setting(options.env, SHERPA_TTS_ENV) ?? installed ?? SHERPA_TTS }, options.env);
     if (!cli.found) return { ready: false, reason: "not_installed" };
-    const dir = setting(options.env, SUPERTONIC_DIR_ENV) ?? join(options.dataDir, "voice", "supertonic");
+    const dir = setting(options.env, SUPERTONIC_DIR_ENV) ?? join(voiceDir(options.dataDir), SUPERTONIC_DIR);
     const model: string[] = [];
     for (const network of NETWORKS) {
       const name = network.replaceAll("-", "_");
@@ -56,7 +59,7 @@ export function supertonic(options: SupertonicOptions): TtsEngine {
   };
   return {
     id: "supertonic",
-    backend: "local",
+    backend: "builtin",
     remote: false,
     async check() {
       const found = await locate();

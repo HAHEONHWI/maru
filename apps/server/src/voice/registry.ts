@@ -2,14 +2,12 @@ import type { VoiceEngineState } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { MethodError } from "../protocol/errors.js";
 import type { FetchLike } from "../providers/types.js";
-import { mlxAudio } from "./mlx-audio.js";
-import { qwen3Tts } from "./qwen3-tts.js";
-import { sonioxStt, sonioxTts } from "./soniox.js";
+import { externalEngines, type ExternalEndpoint } from "./external.js";
+import type { Installer } from "./install.js";
+import { cohereNano, type NanoEngine } from "./nano.js";
 import { supertonic } from "./supertonic.js";
-import { vllmStt } from "./vllm.js";
-import { whisperCpp } from "./whisper-cpp.js";
 
-const VOICE_BACKENDS = ["gpu-server", "local", "api"] as const;
+const VOICE_BACKENDS = ["external", "builtin"] as const;
 export type VoiceBackend = (typeof VOICE_BACKENDS)[number];
 
 export type VoiceUnreadyReason = "not_installed" | "no_model" | "not_chosen" | "unreachable";
@@ -77,28 +75,23 @@ const REASON_TEXT: Readonly<Record<VoiceUnreadyReason, string>> = {
 export interface VoiceEngineConfig {
   readonly dataDir: string;
   readonly env: NodeJS.ProcessEnv;
-  readonly platform?: NodeJS.Platform;
-  readonly gpuServer: () => string | null;
-  readonly sonioxKey?: () => Promise<string | null>;
+  readonly installer: Installer;
+  readonly external: () => Promise<ExternalEndpoint | null>;
   readonly fetch?: FetchLike;
+  readonly worker?: string;
 }
 
-export function voiceEngines(config: VoiceEngineConfig): VoiceEngines {
-  const { dataDir, env, gpuServer, fetch } = config;
-  const platform = config.platform ?? process.platform;
-  const sonioxKey = config.sonioxKey ?? (() => Promise.resolve(null));
+export function voiceEngines(config: VoiceEngineConfig): VoiceEngines & { readonly nano: NanoEngine } {
+  const external = externalEngines({ endpoint: config.external, ...(config.fetch === undefined ? {} : { fetch: config.fetch }) });
+  const nano = cohereNano({
+    dataDir: config.dataDir,
+    installed: () => config.installer.installed(),
+    ...(config.worker === undefined ? {} : { worker: config.worker }),
+  });
   return {
-    stt: [
-      vllmStt({ address: gpuServer, ...(fetch === undefined ? {} : { fetch }) }),
-      ...(platform === "darwin" ? [mlxAudio({ dataDir, env })] : []),
-      whisperCpp({ dataDir, env }),
-      sonioxStt({ apiKey: sonioxKey, env }),
-    ],
-    tts: [
-      qwen3Tts({ address: gpuServer, env, ...(fetch === undefined ? {} : { fetch }) }),
-      supertonic({ dataDir, env }),
-      sonioxTts({ apiKey: sonioxKey, env, ...(fetch === undefined ? {} : { fetch }) }),
-    ],
+    stt: [external.stt, nano],
+    tts: [external.tts, supertonic({ dataDir: config.dataDir, env: config.env })],
+    nano,
   };
 }
 

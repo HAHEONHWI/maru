@@ -17,8 +17,8 @@ function engine(check: EngineCheck = { ready: true }, hold = false): Engine {
     release = resolve;
   });
   return {
-    id: "whisper-cpp",
-    backend: "local",
+    id: "cohere-nano",
+    backend: "builtin",
     remote: false,
     heardBytes,
     signals,
@@ -74,7 +74,7 @@ describe("voice sessions", () => {
     const { session } = await voice.open(app, null);
     voice.push(app, session, chunk(4));
     voice.push(app, session, chunk(6));
-    await expect(voice.close(app, session)).resolves.toEqual({ text: "10 bytes", engine: "whisper-cpp" });
+    await expect(voice.close(app, session)).resolves.toEqual({ text: "10 bytes", engine: "cohere-nano" });
     expect(stt.heardBytes).toEqual([10]);
   });
 
@@ -82,7 +82,7 @@ describe("voice sessions", () => {
     const { voice, stt } = setup();
     const app = {};
     const { session } = await voice.open(app, "ko");
-    await expect(voice.close(app, session)).resolves.toEqual({ text: "", engine: "whisper-cpp" });
+    await expect(voice.close(app, session)).resolves.toEqual({ text: "", engine: "cohere-nano" });
     expect(stt.heardBytes).toEqual([]);
   });
 
@@ -99,7 +99,7 @@ describe("voice sessions", () => {
     expect(() => {
       voice.push(app, session, chunk(2));
     }).toThrow(expect.objectContaining({ code: "conflict" }));
-    await expect(voice.close(app, session)).resolves.toEqual({ text: `${String(VOICE_SESSION_MAX_BYTES)} bytes`, engine: "whisper-cpp" });
+    await expect(voice.close(app, session)).resolves.toEqual({ text: `${String(VOICE_SESSION_MAX_BYTES)} bytes`, engine: "cohere-nano" });
   });
 
   it("keeps one session per connection and cancels the first when a second opens", async () => {
@@ -193,10 +193,10 @@ describe("voice sessions", () => {
     const { voice } = setup(engine({ ready: false, reason: "not_installed" }));
     await expect(voice.open({}, null)).rejects.toMatchObject({
       code: "unavailable",
-      message: "No speech-to-text engine is ready on Maru Server (whisper-cpp: not installed).",
+      message: "No speech-to-text engine is ready on Maru Server (cohere-nano: not installed).",
     });
     await expect(voice.status()).resolves.toEqual({
-      stt: [{ engine: "whisper-cpp", backend: "local", remote: false, ready: false, reason: "not_installed" }],
+      stt: [{ engine: "cohere-nano", backend: "builtin", remote: false, ready: false, reason: "not_installed" }],
       tts: [],
       gpuServer: null,
     });
