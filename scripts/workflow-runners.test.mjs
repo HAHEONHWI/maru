@@ -53,6 +53,14 @@ test("only PR rules uses pull_request_target, and it never runs pull request cod
   assert.doesNotMatch(text, /actions: write|contents: write/);
 });
 
+test("the Actions policy allows exactly the events of PR rules", () => {
+  const policy = JSON.parse(readFileSync(path.join(dir, "..", "actions-policy.json"), "utf8"));
+  assert.deepEqual(policy.conditions.workflow_path, { include: [".github/workflows/pr-rules.yml"], exclude: [] });
+  const events = policy.rules.find((rule) => rule.type === "restrict_action_events").parameters.allowed_events;
+  const prRules = workflows.find((w) => w.name === "pr-rules.yml");
+  assert.deepEqual([...events].sort(), [...prRules.triggers].sort());
+});
+
 test("pull requests get checks", () => {
   assert.ok(workflows.some((w) => w.triggers.includes("pull_request")), "no workflow runs on pull requests");
 });
