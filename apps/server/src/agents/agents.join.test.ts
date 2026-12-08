@@ -63,22 +63,22 @@ describe("a joined device reports its agents", () => {
     expect(listed.find((agent) => agent.device === device && agent.name === "codex")).toMatchObject({
       version: "dummy-codex 0.9.0",
       signedIn: false,
-      connected: false,
-    });
-
-    expect(await callMethod(primary.socketPath, "agent.connect", { device, name: "codex", key: randomUUID() })).toMatchObject({
-      device,
-      name: "codex",
       connected: true,
     });
-    const afterConnect = await agentsOf(primary);
-    expect(afterConnect.find((agent) => agent.device === device && agent.name === "codex")).toMatchObject({ connected: true });
-    expect(afterConnect.some((agent) => agent.device === own && agent.name === "codex")).toBe(false);
+
+    expect(await callMethod(primary.socketPath, "agent.disconnect", { device, name: "codex", key: randomUUID() })).toMatchObject({
+      device,
+      name: "codex",
+      connected: false,
+    });
+    const afterDisconnect = await agentsOf(primary);
+    expect(afterDisconnect.find((agent) => agent.device === device && agent.name === "codex")).toMatchObject({ connected: false });
+    expect(afterDisconnect.some((agent) => agent.device === own && agent.name === "codex")).toBe(false);
 
     if (services === undefined) throw new Error("no services");
     const live = services;
     const eventsBefore = agentEvents(live);
-    const checkedBefore = afterConnect.find((agent) => agent.device === device)?.checkedAt ?? "";
+    const checkedBefore = afterDisconnect.find((agent) => agent.device === device)?.checkedAt ?? "";
 
     const report = await run(["agent", "report"], {
       env: { MARU_HOME: joinedHome.dataDir, PATH: joinedPath },
@@ -87,7 +87,7 @@ describe("a joined device reports its agents", () => {
     expect(report.exitCode).toBe(0);
     expect(report.stdout).toBe("codex  dummy-codex 0.9.0  signed out\n");
     expect(agentEvents(live)).toBe(eventsBefore);
-    expect((await agentsOf(primary)).find((agent) => agent.device === device && agent.name === "codex")).toMatchObject({ connected: true });
+    expect((await agentsOf(primary)).find((agent) => agent.device === device && agent.name === "codex")).toMatchObject({ connected: false });
 
     await stop(joined);
     const again = await startJoined(joinedHome, url, joinedEnv);
@@ -97,7 +97,13 @@ describe("a joined device reports its agents", () => {
       return row !== undefined && row.checkedAt !== checkedBefore;
     }, "the second report");
     expect(agentEvents(live)).toBe(eventsBefore);
-    expect((await agentsOf(primary)).find((agent) => agent.device === device && agent.name === "codex")).toMatchObject({ connected: true });
+    expect((await agentsOf(primary)).find((agent) => agent.device === device && agent.name === "codex")).toMatchObject({ connected: false });
+
+    expect(await callMethod(primary.socketPath, "agent.connect", { device, name: "codex", key: randomUUID() })).toMatchObject({
+      device,
+      name: "codex",
+      connected: true,
+    });
 
     await expect(callMethod(primary.socketPath, "agent.report", { agents: [] })).rejects.toMatchObject({ code: "forbidden" });
     const key = newKey();

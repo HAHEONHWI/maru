@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { PERMISSION_MODES, type MethodName } from "@chaeyn/maru-protocol";
-import { applyAgentReport } from "../agents/agents.js";
+import { applyAgentReport, disconnectAgent } from "../agents/agents.js";
 import { callMethod } from "../cli/client.js";
 import { DATABASE_FILENAME } from "../daemon/paths.js";
 import { startDaemon, type RunningDaemon } from "../daemon/serve.js";
@@ -185,7 +185,9 @@ function setOrchestrator(fixture: Fixture, botId: string): void {
 
 function reportAgent(fixture: Fixture, device: string, name: string): void {
   withDatabase(fixture, (db) => {
-    applyAgentReport(db, device, [{ name, version: "2.0.0", signedIn: true }], new Date().toISOString());
+    const now = new Date().toISOString();
+    applyAgentReport(db, device, [{ name, version: "2.0.0", signedIn: true }], now);
+    disconnectAgent(db, { device, name, key: randomUUID() }, now);
   });
 }
 

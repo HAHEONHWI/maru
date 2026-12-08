@@ -1423,6 +1423,26 @@ CREATE TABLE turn_usage (
 );
 `;
 
+const AGENT_CONNECTED_DEFAULT_SQL = `
+CREATE TABLE agent_disconnects (
+  device_id TEXT NOT NULL REFERENCES devices (id),
+  name TEXT NOT NULL,
+  disconnected_at TEXT NOT NULL,
+  PRIMARY KEY (device_id, name)
+);
+
+INSERT OR IGNORE INTO agent_disconnects (device_id, name, disconnected_at)
+SELECT agents.device_id, agents.name, agents.checked_at
+FROM agents
+JOIN devices ON devices.id = agents.device_id
+WHERE devices.kind = 'primary' AND agents.connected = 0;
+
+UPDATE agents
+SET connected = 1
+WHERE connected = 0
+  AND device_id IN (SELECT id FROM devices WHERE kind IN ('joined', 'ssh') AND revoked_at IS NULL);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -1758,6 +1778,11 @@ CREATE INDEX devices_machine_id ON devices (machine_id) WHERE machine_id IS NOT 
 ALTER TABLE connectors ADD COLUMN icon TEXT;
 ALTER TABLE connectors ADD COLUMN icon_checked_at TEXT;
 `,
+  },
+  {
+    version: 65,
+    name: "agent_connected_default",
+    sql: AGENT_CONNECTED_DEFAULT_SQL,
   },
 ];
 

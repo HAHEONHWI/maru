@@ -176,8 +176,10 @@ describe("migrate from an empty file", () => {
         { version: 62, name: "turn_usage" },
         { version: 63, name: "account_identity" },
         { version: 64, name: "connector_icon" },
+        { version: 65, name: "agent_connected_default" },
       ]);
-      expect(SCHEMA_VERSION).toBe(64);
+      expect(SCHEMA_VERSION).toBe(65);
+      expect(tableNames(db).has("agent_disconnects")).toBe(true);
       expect(columnNames(db, "connectors")).toEqual(expect.arrayContaining(["icon", "icon_checked_at"]));
       expect(tableNames(db).has("web_search_providers")).toBe(true);
       expect(columnNames(db, "devices")).toEqual(expect.arrayContaining(["update_target", "machine_id", "device_requests"]));
@@ -419,6 +421,7 @@ describe("migrate from an empty file", () => {
         { version: 62, name: "turn_usage" },
         { version: 63, name: "account_identity" },
         { version: 64, name: "connector_icon" },
+        { version: 65, name: "agent_connected_default" },
       ]);
       expect(tableNames(db).has("entry_skips")).toBe(true);
       expect(columnNames(db, "turns")).toEqual(expect.arrayContaining(["partial_text", "prompt", "routine_id"]));
@@ -608,6 +611,7 @@ describe("migrate from an empty file", () => {
         { version: 62, name: "turn_usage" },
         { version: 63, name: "account_identity" },
         { version: 64, name: "connector_icon" },
+        { version: 65, name: "agent_connected_default" },
       ]);
       db.prepare(
         `INSERT INTO entry_skips (account_id, model_id, skip_until, error)
@@ -1369,6 +1373,60 @@ describe("migrate from an empty file", () => {
       db.prepare("UPDATE settings SET value = ? WHERE key = 'skill_loop'").run(JSON.stringify(off));
       migrate(db);
       expect(JSON.parse(String(db.prepare("SELECT value FROM settings WHERE key = 'skill_loop'").get()?.value))).toEqual(off);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("connects existing agents on live joined and ssh devices and records primary disconnects (migration 65)", () => {
+    const db = openDatabase(tempDatabaseFile());
+    try {
+      migrate(
+        db,
+        MIGRATIONS.filter((migration) => migration.version <= 64),
+      );
+      const at = "2026-01-02T03:04:05.000Z";
+      const addDevice = db.prepare(
+        "INSERT INTO devices (id, name, kind, ssh_alias, paired_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)",
+      );
+      addDevice.run("dev-primary", "Primary", "primary", null, at, null);
+      addDevice.run("dev-joined", "Joined", "joined", null, at, null);
+      addDevice.run("dev-joined-old", "Old Joined", "joined", null, at, at);
+      addDevice.run("dev-ssh", "SSH", "ssh", "test-box", at, null);
+      addDevice.run("dev-ssh-old", "Old SSH", "ssh", "old-box", at, at);
+      addDevice.run("dev-client", "Client", "client", null, at, null);
+      const addAgent = db.prepare(
+        "INSERT INTO agents (device_id, name, version, signed_in, connected, checked_at) VALUES (?, ?, '1.0.0', ?, ?, ?)",
+      );
+      addAgent.run("dev-primary", "claude", 1, 1, at);
+      addAgent.run("dev-primary", "codex", 1, 0, at);
+      addAgent.run("dev-joined", "claude", 1, 0, at);
+      addAgent.run("dev-joined", "codex", 0, 0, at);
+      addAgent.run("dev-joined", "grok", null, 1, at);
+      addAgent.run("dev-joined-old", "claude", 1, 0, at);
+      addAgent.run("dev-ssh", "claude", 1, 0, at);
+      addAgent.run("dev-ssh-old", "claude", 1, 0, at);
+      addAgent.run("dev-client", "claude", 1, 0, at);
+
+      migrate(db);
+      expect(db.prepare("SELECT device_id, name, connected FROM agents ORDER BY device_id, name").all()).toEqual([
+        { device_id: "dev-client", name: "claude", connected: 0 },
+        { device_id: "dev-joined", name: "claude", connected: 1 },
+        { device_id: "dev-joined", name: "codex", connected: 1 },
+        { device_id: "dev-joined", name: "grok", connected: 1 },
+        { device_id: "dev-joined-old", name: "claude", connected: 0 },
+        { device_id: "dev-primary", name: "claude", connected: 1 },
+        { device_id: "dev-primary", name: "codex", connected: 0 },
+        { device_id: "dev-ssh", name: "claude", connected: 1 },
+        { device_id: "dev-ssh-old", name: "claude", connected: 0 },
+      ]);
+      expect(db.prepare("SELECT device_id, name, disconnected_at FROM agent_disconnects ORDER BY device_id, name").all()).toEqual([
+        { device_id: "dev-primary", name: "codex", disconnected_at: at },
+      ]);
+      migrate(db);
+      expect(db.prepare("SELECT device_id, name FROM agent_disconnects ORDER BY device_id, name").all()).toEqual([
+        { device_id: "dev-primary", name: "codex" },
+      ]);
     } finally {
       db.close();
     }

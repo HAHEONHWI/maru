@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Worker } from "@chaeyn/maru-protocol";
-import { applyAgentReport, connectAgent } from "../agents/agents.js";
+import { applyAgentReport, connectAgent, disconnectAgent } from "../agents/agents.js";
 import { refreshOwnAgents } from "../agents/detect.js";
 import { callMethod } from "../cli/client.js";
 import { run } from "../cli/run.js";
@@ -437,7 +437,7 @@ describe("automatic placement from real data", () => {
     });
   }, 60_000);
 
-  it("reads a second device's agent and does not place there while it is not connected", async () => {
+  it("places on a joined device once it reports a signed-in agent, and skips it when disconnected or signed out", async () => {
     const world = await bootTmuxWorld();
     await callMethod(world.daemon.socketPath, "agent.list", { refresh: true });
     addJoinedDevice(world.services.db, "dev-joined", "Joined");
@@ -447,14 +447,34 @@ describe("automatic placement from real data", () => {
       { cores: 8, load: 1, totalMemory: BIG_MEMORY * 2, freeMemory: BIG_MEMORY * 2, workers: 0 },
       world.services.now(),
     );
-    applyAgentReport(world.services.db, "dev-joined", [{ name: "claude", version: "2.0.0", signedIn: true }], world.services.now().toISOString());
-    const input = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) }, "claude");
-    expect(input.devices.find((device) => device.id === "dev-joined")).toMatchObject({
+    const at = world.services.now().toISOString();
+    applyAgentReport(world.services.db, "dev-joined", [{ name: "claude", version: "2.0.0", signedIn: true }], at);
+    const ready = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) }, "claude");
+    expect(ready.devices.find((device) => device.id === "dev-joined")).toMatchObject({
+      online: true,
+      freeMemory: BIG_MEMORY * 2,
+      engineProblem: null,
+    });
+    expect(placeWorker(ready)).toEqual({ placed: true, device: "dev-joined", reason: "most free memory" });
+
+    applyAgentReport(world.services.db, "dev-joined", [{ name: "claude", version: "2.0.0", signedIn: false }], at);
+    const signedOut = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) }, "claude");
+    expect(signedOut.devices.find((device) => device.id === "dev-joined")).toMatchObject({
+      online: true,
+      freeMemory: BIG_MEMORY * 2,
+      engineProblem: "the agent claude is not signed in on the device Joined",
+    });
+    expect(placeWorker(signedOut)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
+
+    applyAgentReport(world.services.db, "dev-joined", [{ name: "claude", version: "2.0.0", signedIn: true }], at);
+    disconnectAgent(world.services.db, { device: "dev-joined", name: "claude", key: "k-off" }, at);
+    const disconnected = await inputOf(world, { local: { ...LOCAL, freeMemory: SMALL_MEMORY }, folder: false, probe: onlineProbe(null) }, "claude");
+    expect(disconnected.devices.find((device) => device.id === "dev-joined")).toMatchObject({
       online: true,
       freeMemory: BIG_MEMORY * 2,
       engineProblem: "the agent claude is not connected on the device Joined",
     });
-    expect(placeWorker(input)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
+    expect(placeWorker(disconnected)).toEqual({ placed: true, device: world.primary, reason: "most free memory" });
   }, 60_000);
 
   it("refuses a job pinned to an offline device with the reason and the choices, and creates no Worker", async () => {
@@ -765,7 +785,7 @@ while IFS= read -r line; do :; done
 `;
 
 const BYPASS_SCRIPT = `#!/bin/sh
-case " $* " in *" --version "*) echo 1.0.0; exit 0 ;; *" --dangerously-skip-permissions "*) ;; *) exit 3 ;; esac
+case " $* " in *" --version "*) echo 1.0.0; exit 0 ;; *" auth status "*) exit 0 ;; *" --dangerously-skip-permissions "*) ;; *) exit 3 ;; esac
 printf ' WARNING: Claude Code running in Bypass Permissions mode\\n ❯ 1. No, exit\\n   2. Yes, I accept\\n Enter to confirm\\n'
 IFS= read -r answer
 printf '%s\\n' "$answer" > bypass.log
