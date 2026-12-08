@@ -777,6 +777,7 @@ export function Thread({
   const lastUserScroll = useRef(0)
   const olderLock = useRef(false)
   const olderBurst = useRef(0)
+  const olderRef = useRef(older)
   const onLoadOlderRef = useRef(onLoadOlder)
   const [fromKey, setFromKey] = useState(() => firstMountedKey(latestItems))
   const fromKeyRef = useRef(fromKey)
@@ -856,6 +857,21 @@ export function Thread({
     },
     [applyStick, rememberAnchor],
   )
+  const requestOlder = useCallback(() => {
+    const element = scroller.current
+    if (!element || !placedRef.current || !visibleRef.current || !isScrollerVisible(element)) return
+    if (element.scrollTop > NEAR_TOP_PX) {
+      olderBurst.current = 0
+      olderLock.current = false
+      return
+    }
+    if (olderRef.current !== 'more' || fromKeyRef.current !== null) return
+    if (olderLock.current || olderBurst.current >= 8 || !onLoadOlderRef.current) return
+    olderLock.current = true
+    olderBurst.current += 1
+    onLoadOlderRef.current()
+  }, [])
+
   const tail = tailSignature(items)
   const tailRef = useRef(tail)
   const userMessageId = trailingUserMessageId(items)
@@ -877,8 +893,9 @@ export function Thread({
       topEdge.current.last = rowsRef.current.at(-1)?.key ?? null
       rememberAnchor(element)
       updateThreadEdgeFades(element)
+      requestOlder()
     },
-    [applyStick, rememberAnchor],
+    [applyStick, rememberAnchor, requestOlder],
   )
   const syncVisibility = useCallback(
     (force = false) => {
@@ -995,6 +1012,7 @@ export function Thread({
   useLayoutEffect(() => {
     itemsRef.current = items
     visibleRef.current = visible
+    olderRef.current = older
     onLoadOlderRef.current = onLoadOlder
     rowsRef.current = rows
     tailRef.current = tail
@@ -1133,6 +1151,7 @@ export function Thread({
     const before = topEdge.current
     const prepended =
       before.first !== null && first !== null && first !== before.first && last === before.last
+    if (prepended) olderBurst.current = 0
     if (prepended && !stickRef.current.following) holdReadingPosition(element, true)
     else rememberAnchor(element)
     topEdge.current.first = first
@@ -1250,23 +1269,8 @@ export function Thread({
     }
   }, [applyStick, noteJumpDistance])
 
-  const requestOlder = useCallback(() => {
-    const element = scroller.current
-    if (!element || !placedRef.current || !visibleRef.current || !isScrollerVisible(element)) return
-    if (element.scrollTop > NEAR_TOP_PX) {
-      olderBurst.current = 0
-      olderLock.current = false
-      return
-    }
-    if (older !== 'more' || fromKeyRef.current !== null) return
-    if (olderLock.current || olderBurst.current >= 8 || !onLoadOlderRef.current) return
-    olderLock.current = true
-    olderBurst.current += 1
-    onLoadOlderRef.current()
-  }, [older])
-
   useEffect(() => {
-    if (older !== 'loading') olderLock.current = false
+    if (older === 'loading') olderLock.current = false
     requestOlder()
   }, [older, fromKey, requestOlder])
 

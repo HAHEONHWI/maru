@@ -115,6 +115,7 @@ type ThreadTestOptions = {
   compactWorkTrace?: boolean
   actions?: MessageActions
   onOpenMention?: (target: MentionTarget) => void
+  visible?: boolean
 }
 
 function renderThread(
@@ -139,6 +140,7 @@ function renderThread(
           compactWorkTrace={extra.compactWorkTrace}
           actions={extra.actions ?? null}
           onOpenMention={extra.onOpenMention}
+          visible={extra.visible}
         />
       </UiProvider>
     </AssistantContext.Provider>
@@ -2193,6 +2195,113 @@ describe('Thread older history', () => {
     expect(onLoadOlder).not.toHaveBeenCalled()
     await waitFor(() => expect(document.querySelector('[data-message-id="m0"]')).not.toBeNull())
     expect(onLoadOlder).toHaveBeenCalledTimes(1)
+  })
+
+  describe('in a column the loaded rows do not fill', () => {
+    beforeEach(() => {
+      Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+        configurable: true,
+        get(this: ScrollBox) {
+          return this._scrollHeight ?? 400
+        },
+      })
+    })
+
+    const page = (index: number) => [bubble(`old-${index}`, 'assistant', `Older ${index}`)]
+
+    function loadPages(
+      rerenderItems: (next: ThreadItem[], extra?: ThreadTestOptions) => void,
+      onLoadOlder: () => void,
+      latest: ThreadItem[],
+      pages: number,
+    ) {
+      let rows = latest
+      for (let index = 0; index < pages; index += 1) {
+        act(() => rerenderItems(rows, { older: 'loading', onLoadOlder }))
+        rows = [...page(index), ...rows]
+        const last = index === pages - 1
+        act(() => rerenderItems(rows, { older: last ? 'start' : 'more', onLoadOlder }))
+      }
+    }
+
+    it('keeps loading older pages without a scroll until the history starts', () => {
+      const onLoadOlder = vi.fn()
+      const latest = [bubble('only', 'assistant', 'Routine report.')]
+      const { rerenderItems } = renderThread(latest, { older: 'more', onLoadOlder })
+      expect(onLoadOlder).toHaveBeenCalledTimes(1)
+
+      loadPages(rerenderItems, onLoadOlder, latest, 12)
+      expect(onLoadOlder).toHaveBeenCalledTimes(12)
+    })
+
+    it('loads older pages once a thread mounted hidden becomes visible', () => {
+      const onLoadOlder = vi.fn()
+      const latest = [bubble('only', 'assistant', 'Routine report.')]
+      const { rerenderItems } = renderThread(latest, {
+        older: 'more',
+        onLoadOlder,
+        visible: false,
+      })
+      expect(onLoadOlder).not.toHaveBeenCalled()
+
+      act(() => rerenderItems(latest, { older: 'more', onLoadOlder, visible: true }))
+      expect(onLoadOlder).toHaveBeenCalledTimes(1)
+    })
+
+    it('loads older pages once the scroller is placed by a shown pane', () => {
+      const onLoadOlder = vi.fn()
+      const latest = [bubble('only', 'assistant', 'Routine report.')]
+      const host = document.createElement('div')
+      host.className = 'workspace-slot-host'
+      host.style.display = 'none'
+      document.body.append(host)
+      try {
+        render(
+          <AssistantContext.Provider value={stubEnvironment()}>
+            <UiProvider container={null}>
+              <Thread items={latest} label="Conversation" older="more" onLoadOlder={onLoadOlder} />
+            </UiProvider>
+          </AssistantContext.Provider>,
+          { container: host },
+        )
+        expect(onLoadOlder).not.toHaveBeenCalled()
+
+        host.style.display = ''
+        act(() => {
+          host.dispatchEvent(new CustomEvent(PANE_SHOWN_EVENT))
+        })
+        expect(onLoadOlder).toHaveBeenCalledTimes(1)
+      } finally {
+        host.remove()
+      }
+    })
+
+    it('resumes loading when the chat is switched back to after a page landed hidden', () => {
+      const onLoadOlder = vi.fn()
+      const latest = [bubble('only', 'assistant', 'Routine report.')]
+      const { rerenderItems } = renderThread(latest, { older: 'more', onLoadOlder })
+      expect(onLoadOlder).toHaveBeenCalledTimes(1)
+
+      act(() => rerenderItems(latest, { older: 'loading', onLoadOlder }))
+      act(() => rerenderItems(latest, { older: 'loading', onLoadOlder, visible: false }))
+      const rows = [...page(0), ...latest]
+      act(() => rerenderItems(rows, { older: 'more', onLoadOlder, visible: false }))
+      expect(onLoadOlder).toHaveBeenCalledTimes(1)
+
+      act(() => rerenderItems(rows, { older: 'more', onLoadOlder, visible: true }))
+      expect(onLoadOlder).toHaveBeenCalledTimes(2)
+    })
+
+    it('stops asking after repeated pages that add nothing', () => {
+      const onLoadOlder = vi.fn()
+      const latest = [bubble('only', 'assistant', 'Routine report.')]
+      const { rerenderItems } = renderThread(latest, { older: 'more', onLoadOlder })
+      for (let round = 0; round < 12; round += 1) {
+        act(() => rerenderItems(latest, { older: 'loading', onLoadOlder }))
+        act(() => rerenderItems(latest, { older: 'more', onLoadOlder }))
+      }
+      expect(onLoadOlder).toHaveBeenCalledTimes(8)
+    })
   })
 })
 
