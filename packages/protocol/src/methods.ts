@@ -779,8 +779,12 @@ export const METHODS = {
     params: object({ url: nullable(url) }),
     result: voiceStatus,
   },
-  "voice.api.set": {
-    params: object({}, { apiKey: nullable(voiceApiKey), enabled: boolean }),
+  "voice.external.set": {
+    params: object({ url: nullable(url) }, { apiKey: nullable(voiceApiKey) }),
+    result: voiceStatus,
+  },
+  "voice.install": {
+    params: empty,
     result: voiceStatus,
   },
 

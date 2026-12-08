@@ -1338,10 +1338,22 @@ export const METHOD_SAMPLES: MethodSamples = {
       { stt: [] },
       {
         stt: [
-          { engine: "qwen3-asr", backend: "gpu-server", remote: true, ready: false, reason: "not_chosen" },
-          { engine: "whisper-cpp", backend: "local", remote: false, ready: true, reason: null },
+          { engine: "external", backend: "external", remote: true, ready: false, reason: "not_chosen" },
+          { engine: "cohere-nano", backend: "builtin", remote: false, ready: true, reason: null },
         ],
+        tts: [{ engine: "supertonic", backend: "builtin", remote: false, ready: true, reason: null }],
+        gpuServer: null,
+        builtin: { phase: "installed" },
+        external: null,
       },
+      {
+        stt: [{ engine: "cohere-nano", backend: "builtin", remote: false, ready: false, reason: "not_installed" }],
+        builtin: { phase: "installing", done: 1_048_576, total: 1_000_000_000 },
+        external: { url: "http://gpu-box:8000", keySaved: true },
+        gpuServer: "http://gpu-box:8000",
+        notice: "soniox_removed",
+      },
+      { stt: [], builtin: { phase: "failed", error: "checksum mismatch" } },
     ],
   },
   "voice.stt.open": { params: [{ language: null }, { language: "ko" }], result: [{ session: "stt-1" }] },
@@ -1364,31 +1376,22 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [{ url: "http://gpu-box:8000" }, { url: null }],
     result: [
       {
-        stt: [{ engine: "vllm", backend: "gpu-server", remote: true, ready: true, reason: null }],
-        tts: [{ engine: "supertonic", backend: "local", remote: false, ready: false, reason: "no_model" }],
+        stt: [{ engine: "external", backend: "external", remote: true, ready: true, reason: null }],
+        tts: [{ engine: "supertonic", backend: "builtin", remote: false, ready: false, reason: "not_installed" }],
         gpuServer: "http://gpu-box:8000",
       },
       { stt: [], tts: [], gpuServer: null },
     ],
   },
-  "voice.api.set": {
-    params: [{ apiKey: "test-soniox-key-0001" }, { enabled: true }, { enabled: false }, { apiKey: null }],
-    result: [
-      {
-        stt: [{ engine: "soniox", backend: "api", remote: true, ready: false, reason: "not_chosen" }],
-        tts: [{ engine: "soniox", backend: "api", remote: true, ready: false, reason: "not_chosen" }],
-        gpuServer: null,
-        api: { configured: true, enabled: false, last4: "0001" },
-      },
-      {
-        stt: [{ engine: "soniox", backend: "api", remote: true, ready: true, reason: null }],
-        tts: [{ engine: "soniox", backend: "api", remote: true, ready: true, reason: null }],
-        gpuServer: null,
-        api: { configured: true, enabled: true, last4: "0001" },
-      },
-      { stt: [], tts: [], gpuServer: null, api: { configured: false, enabled: false } },
-    ],
+  "voice.external.set": {
+    params: [{ url: "https://speech.example.com" }, { url: "http://gpu-box:8000", apiKey: "test-key-0001" }, { url: null }, { url: "http://gpu-box:8000", apiKey: null }],
+    result: [{ stt: [], tts: [], gpuServer: "http://gpu-box:8000", external: { url: "http://gpu-box:8000", keySaved: true } }],
   },
+  "voice.install": {
+    params: [{}],
+    result: [{ stt: [], builtin: { phase: "installing", done: 0, total: 1_000 } }],
+  },
+
   "skill.list": {
     params: [{}],
     result: [
