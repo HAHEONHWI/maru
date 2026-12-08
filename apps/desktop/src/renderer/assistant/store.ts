@@ -81,6 +81,7 @@ import type { MediaUploadApi } from '../../shared/media-upload'
 import { isImageFile, type UploadedFile } from './attachmentModel'
 import { lastPrompt, messageTargets, promptFor, quoteMarkdown, truncateAt } from './messages'
 import { applyQueueAction } from './messageQueueModel'
+import { waitingOnTerminal } from './terminalWait'
 import {
   createLocalReactionStore,
   LOCAL_ONLY_REASON,
@@ -163,6 +164,10 @@ export type ComposeIntent =
   | { kind: 'reply'; sessionKey: string; reply: ReplyRef }
   | { kind: 'edit'; sessionKey: string; message: Message }
 
+export type PendingQueueItem = QueuedMessage & {
+  settled?: true
+}
+
 export type AssistantState = {
   index: AssistantIndex
   runs: Record<string, Run>
@@ -184,6 +189,7 @@ export type AssistantState = {
   rosterOrder: string[]
   chatActivity: Record<string, number>
   queues: Record<string, QueuedMessage[]>
+  pendingQueues: Record<string, PendingQueueItem[]>
   synced: boolean
 }
 
@@ -218,7 +224,19 @@ export type LocalEvent =
     }
   | { type: 'history-older-failed'; sessionKey: string }
   | { type: 'outbox-add'; sessionKey: string; message: Message; clientKey?: string }
+  | { type: 'outbox-move-to-queue'; sessionKey: string; messageId: string; item: PendingQueueItem }
   | { type: 'queue'; sessionKey: string; items: QueuedMessage[] }
+  | { type: 'queue-optimistic'; sessionKey: string; items: QueuedMessage[] }
+  | { type: 'pending-queue-add'; sessionKey: string; item: PendingQueueItem }
+  | { type: 'pending-queue-update'; sessionKey: string; items: PendingQueueItem[] }
+  | {
+      type: 'pending-queue-settled'
+      sessionKey: string
+      message: Message
+      clientKey: string
+      delivery: Delivery
+      runId?: string
+    }
   | { type: 'outbox-settled'; sessionKey: string; messageId: string; delivery: Delivery }
   | { type: 'reactions-loaded'; sessionKey: string; reactions: SessionReactions }
   | { type: 'reactions-set'; sessionKey: string; messageId: string; views: ReactionView[] }
@@ -257,6 +275,7 @@ export const initialState: AssistantState = {
   rosterOrder: [],
   chatActivity: {},
   queues: {},
+  pendingQueues: {},
   synced: false,
 }
 
@@ -466,6 +485,59 @@ function pruneRuns(runs: Record<string, Run>): Record<string, Run> {
   return Object.fromEntries(Object.entries(runs).filter(([runId]) => !stale.has(runId)))
 }
 
+function pendingTurnId(clientKey: string): string {
+  return `pending:${clientKey}`
+}
+
+function setPendingQueue(
+  pendingQueues: AssistantState['pendingQueues'],
+  sessionKey: string,
+  items: PendingQueueItem[],
+): AssistantState['pendingQueues'] {
+  return items.length ? { ...pendingQueues, [sessionKey]: items } : omit(pendingQueues, sessionKey)
+}
+
+function reconcilePendingQueues(
+  pendingQueues: AssistantState['pendingQueues'],
+  sessionKey: string,
+  serverItems: readonly QueuedMessage[],
+): AssistantState['pendingQueues'] {
+  if (Object.keys(pendingQueues).length === 0) return pendingQueues
+  const confirmedMessages = new Set(serverItems.map((item) => item.messageId))
+  const confirmedTurns = new Set(serverItems.map((item) => item.turnId))
+  let next = pendingQueues
+  for (const [key, pending] of Object.entries(pendingQueues)) {
+    const remaining = pending.filter((item) => {
+      if (confirmedMessages.has(item.messageId)) return false
+      if (item.settled && confirmedTurns.has(item.turnId)) return false
+      if (key === sessionKey && item.settled) return false
+      return true
+    })
+    if (remaining.length !== pending.length) next = setPendingQueue(next, key, remaining)
+  }
+  return next
+}
+
+function dropPendingForRun(
+  pendingQueues: AssistantState['pendingQueues'],
+  run: Run,
+  stillWorking: boolean,
+): AssistantState['pendingQueues'] {
+  if (Object.keys(pendingQueues).length === 0) return pendingQueues
+  let next = pendingQueues
+  for (const [key, pending] of Object.entries(pendingQueues)) {
+    const remaining = pending.filter((item) => {
+      if (item.turnId === run.runId) return false
+      if (key === run.sessionKey && run.state !== 'running' && !stillWorking && item.settled) {
+        return false
+      }
+      return true
+    })
+    if (remaining.length !== pending.length) next = setPendingQueue(next, key, remaining)
+  }
+  return next
+}
+
 function applyRun(state: AssistantState, run: Run): AssistantState {
   const runs = pruneRuns({ ...state.runs, [run.runId]: run })
   let streaming = state.streaming
@@ -474,16 +546,16 @@ function applyRun(state: AssistantState, run: Run): AssistantState {
       streaming = { ...streaming, [run.sessionKey]: run.runId }
     }
   } else if (streaming[run.sessionKey] === run.runId) streaming = omit(streaming, run.sessionKey)
+  const stillRunning = Object.values(runs).some(
+    (candidate) =>
+      candidate.sessionKey === run.sessionKey &&
+      candidate.state === 'running' &&
+      !candidate.routine,
+  )
   let stopping = state.stopping
   const currentStopping = stopping[run.sessionKey]
   if (currentStopping !== undefined) {
     if (run.state !== 'running') {
-      const stillRunning = Object.values(runs).some(
-        (candidate) =>
-          candidate.sessionKey === run.sessionKey &&
-          candidate.state === 'running' &&
-          !candidate.routine,
-      )
       if (!stillRunning || currentStopping === run.runId) {
         stopping = omit(stopping, run.sessionKey)
       }
@@ -491,7 +563,8 @@ function applyRun(state: AssistantState, run: Run): AssistantState {
       stopping = omit(stopping, run.sessionKey)
     }
   }
-  return { ...state, runs, streaming, stopping }
+  const pendingQueues = dropPendingForRun(state.pendingQueues, run, stillRunning)
+  return { ...state, runs, streaming, stopping, pendingQueues }
 }
 
 function applySubagent(state: AssistantState, subagent: Subagent): AssistantState {
@@ -937,7 +1010,118 @@ export function applyPush(state: AssistantState, event: StoreEvent): AssistantSt
         queues: event.items.length
           ? { ...state.queues, [event.sessionKey]: event.items }
           : omit(state.queues, event.sessionKey),
+        pendingQueues: reconcilePendingQueues(state.pendingQueues, event.sessionKey, event.items),
       }
+    case 'queue-optimistic':
+      return {
+        ...state,
+        queues: event.items.length
+          ? { ...state.queues, [event.sessionKey]: event.items }
+          : omit(state.queues, event.sessionKey),
+      }
+    case 'pending-queue-add': {
+      const existing = state.pendingQueues[event.sessionKey] ?? []
+      if (existing.some((item) => item.messageId === event.item.messageId)) return state
+      return {
+        ...state,
+        pendingQueues: setPendingQueue(state.pendingQueues, event.sessionKey, [
+          ...existing,
+          event.item,
+        ]),
+      }
+    }
+    case 'pending-queue-update':
+      return {
+        ...state,
+        pendingQueues: setPendingQueue(state.pendingQueues, event.sessionKey, event.items),
+      }
+    case 'outbox-move-to-queue': {
+      const currentOutbox = state.outbox[event.sessionKey] ?? []
+      const remainingOutbox = currentOutbox.filter((entry) => entry.message.id !== event.messageId)
+      const outbox = remainingOutbox.length
+        ? { ...state.outbox, [event.sessionKey]: remainingOutbox }
+        : omit(state.outbox, event.sessionKey)
+      const existing = state.pendingQueues[event.sessionKey] ?? []
+      const pendingQueues = existing.some((item) => item.messageId === event.item.messageId)
+        ? state.pendingQueues
+        : setPendingQueue(state.pendingQueues, event.sessionKey, [...existing, event.item])
+      return { ...state, outbox, pendingQueues }
+    }
+    case 'pending-queue-settled': {
+      const current = state.pendingQueues[event.sessionKey] ?? []
+      const pendingItem = current.find((item) => item.messageId === event.clientKey)
+      const view =
+        event.delivery.state === 'delivered'
+          ? mapViewSession(state.view, (session) =>
+              session.key === event.sessionKey &&
+              (session.kind === 'draft' || session.unread.kind !== 'none')
+                ? { kind: 'existing', key: session.key, unread: { kind: 'none' } }
+                : session,
+            )
+          : state.view
+      if (event.delivery.state !== 'delivered') {
+        const pendingQueues = setPendingQueue(
+          state.pendingQueues,
+          event.sessionKey,
+          current.filter((item) => item.messageId !== event.clientKey),
+        )
+        const entry: TimelineEntry = {
+          message: event.message,
+          delivery: event.delivery,
+          clientKey: event.clientKey,
+        }
+        const outbox = {
+          ...state.outbox,
+          [event.sessionKey]: [...(state.outbox[event.sessionKey] ?? []), entry],
+        }
+        return { ...state, pendingQueues, outbox, view }
+      }
+      if (!pendingItem) return view === state.view ? state : { ...state, view }
+      const runId = event.runId
+      const inServerQueue = Object.values(state.queues).some((items) =>
+        items.some(
+          (item) =>
+            item.messageId === event.clientKey || (runId !== undefined && item.turnId === runId),
+        ),
+      )
+      const started = runId !== undefined && runId in state.runs
+      if (inServerQueue || started || !selectWorking(state, event.sessionKey)) {
+        const pendingQueues = setPendingQueue(
+          state.pendingQueues,
+          event.sessionKey,
+          current.filter((item) => item.messageId !== event.clientKey),
+        )
+        const transcript = state.transcripts[event.sessionKey]
+        const inTranscript =
+          transcript?.status === 'ready' &&
+          transcript.messages.some((message) => message.id === event.clientKey)
+        const outbox =
+          !inServerQueue && !inTranscript
+            ? {
+                ...state.outbox,
+                [event.sessionKey]: [
+                  ...(state.outbox[event.sessionKey] ?? []),
+                  {
+                    message: event.message,
+                    delivery: { state: 'delivered' as const },
+                    clientKey: event.clientKey,
+                  },
+                ],
+              }
+            : state.outbox
+        return { ...state, pendingQueues, outbox, view }
+      }
+      const pendingQueues = setPendingQueue(
+        state.pendingQueues,
+        event.sessionKey,
+        current.map((item) =>
+          item.messageId === event.clientKey
+            ? { ...item, ...(runId ? { turnId: runId } : {}), settled: true as const }
+            : item,
+        ),
+      )
+      return { ...state, pendingQueues, view }
+    }
     case 'send-checked':
       return {
         ...state,
@@ -1101,7 +1285,14 @@ export function selectRoutines(state: AssistantState): Routine[] {
 const NO_QUEUE: QueuedMessage[] = []
 
 export function selectQueue(state: AssistantState, sessionKey: string | null): QueuedMessage[] {
-  return sessionKey ? (state.queues[sessionKey] ?? NO_QUEUE) : NO_QUEUE
+  if (!sessionKey) return NO_QUEUE
+  const confirmed = state.queues[sessionKey] ?? NO_QUEUE
+  const pending = state.pendingQueues[sessionKey]
+  if (!pending?.length) return confirmed
+  const seen = new Set(confirmed.map((item) => item.messageId))
+  const extra = pending.filter((item) => !seen.has(item.messageId))
+  if (extra.length === 0) return confirmed
+  return confirmed.length === 0 ? extra : [...confirmed, ...extra]
 }
 
 export type KeyedQueueItem = { sessionKey: string; item: QueuedMessage }
@@ -1164,6 +1355,14 @@ export function selectWorking(state: AssistantState, sessionKey: string | null):
   return Object.values(state.runs).some(
     (run) => run.sessionKey === sessionKey && run.state === 'running' && !run.routine,
   )
+}
+
+function willQueueOnSend(state: AssistantState, sessionKey: string, replaceId?: string): boolean {
+  if (replaceId) return false
+  if (!selectWorking(state, sessionKey)) return false
+  const transcript = state.transcripts[sessionKey]
+  if (transcript?.status === 'ready' && waitingOnTerminal(transcript.messages)) return false
+  return true
 }
 
 export function selectStopping(state: AssistantState, sessionKey: string | null): boolean {
@@ -1504,6 +1703,7 @@ export function createAssistantStore(
     })
   }
   const unsent = new Map<string, SendInput>()
+  const pendingSends = new Map<string, Promise<string | null>>()
   const pendingModelChanges = new Map<
     string,
     { previous: ControlsView | undefined; notice: SettingsChangeNotice }
@@ -1552,6 +1752,41 @@ export function createAssistantStore(
     }
     dispatch({ type: 'outbox-settled', sessionKey, messageId, delivery })
     return delivery
+  }
+
+  async function deliverQueued(
+    sessionKey: string,
+    message: Message,
+    clientKey: string,
+    prepare: () => Promise<SendInput>,
+  ): Promise<string | null> {
+    let delivery: Delivery
+    let runId: string | undefined
+    try {
+      const input = await prepare()
+      const result = await api.send(input)
+      if (result.ok) {
+        unsent.delete(clientKey)
+        runId = result.runId
+        delivery = { state: 'delivered' }
+      } else {
+        unsent.set(clientKey, input)
+        delivery = result.unconfirmed
+          ? { state: 'unconfirmed', error: result.error }
+          : { state: 'failed', error: result.error, retryable: true as const }
+      }
+    } catch (error) {
+      delivery = { state: 'failed', error: errorText(error) }
+    }
+    dispatch({
+      type: 'pending-queue-settled',
+      sessionKey,
+      message,
+      clientKey,
+      delivery,
+      ...(runId ? { runId } : {}),
+    })
+    return runId ?? null
   }
 
   function loadReactions(sessionKey: string): void {
@@ -1985,6 +2220,28 @@ export function createAssistantStore(
         pendingModelChanges.delete(sessionKey)
         recordSettingsNotice(pending.notice, [message.id, clientKey])
       }
+      if (clientKey && willQueueOnSend(state, sessionKey, replaceId)) {
+        const pendingId = pendingTurnId(clientKey)
+        dispatch({
+          type: 'pending-queue-add',
+          sessionKey,
+          item: { turnId: pendingId, messageId: clientKey, text: outgoing },
+        })
+        const request = deliverQueued(sessionKey, message, clientKey, async () => ({
+          sessionKey,
+          text: outgoing,
+          attachments: files.map((file) => file.attachment),
+          ...(linked ? { replyToId: linked } : {}),
+          clientKey,
+        }))
+        pendingSends.set(pendingId, request)
+        try {
+          await request
+        } finally {
+          if (pendingSends.get(pendingId) === request) pendingSends.delete(pendingId)
+        }
+        return
+      }
       dispatch({ type: 'outbox-add', sessionKey, message, ...(clientKey ? { clientKey } : {}) })
       const delivery = await deliver(sessionKey, message.id, async () => ({
         sessionKey,
@@ -2009,6 +2266,26 @@ export function createAssistantStore(
       const entry = state.outbox[sessionKey]?.find((row) => row.message.id === messageId)
       const input = entry?.clientKey ? unsent.get(entry.clientKey) : undefined
       if (!entry || entry.delivery.state !== 'failed' || !input) return
+      if (entry.clientKey && willQueueOnSend(state, sessionKey)) {
+        const clientKey = entry.clientKey
+        const pendingId = pendingTurnId(clientKey)
+        dispatch({
+          type: 'outbox-move-to-queue',
+          sessionKey,
+          messageId,
+          item: { turnId: pendingId, messageId: clientKey, text: entry.message.text },
+        })
+        const request = deliverQueued(sessionKey, entry.message, clientKey, () =>
+          Promise.resolve(input),
+        )
+        pendingSends.set(pendingId, request)
+        try {
+          await request
+        } finally {
+          if (pendingSends.get(pendingId) === request) pendingSends.delete(pendingId)
+        }
+        return
+      }
       dispatch({ type: 'outbox-settled', sessionKey, messageId, delivery: { state: 'sending' } })
       await deliver(sessionKey, messageId, () => Promise.resolve(input))
     },
@@ -2106,15 +2383,40 @@ export function createAssistantStore(
     },
     async queue(sessionKey, action) {
       if (!api.queue) return
-      const before = selectQueue(state, sessionKey)
+      const pendingBefore = state.pendingQueues[sessionKey] ?? []
+      if (pendingBefore.some((item) => item.turnId === action.turnId)) {
+        const nextPending = applyQueueAction(pendingBefore, action) as PendingQueueItem[]
+        dispatch({ type: 'pending-queue-update', sessionKey, items: nextPending })
+        const inflight = pendingSends.get(action.turnId)
+        const turnId = inflight ? await inflight : action.turnId
+        if (!turnId || turnId.startsWith('pending:') || turnId in state.runs) return
+        const serverBefore = state.queues[sessionKey] ?? NO_QUEUE
+        const resolvedAction = { ...action, turnId }
+        const serverHas = serverBefore.some((item) => item.turnId === turnId)
+        const serverOptimistic = serverHas ? applyQueueAction(serverBefore, resolvedAction) : null
+        if (serverOptimistic) {
+          dispatch({ type: 'queue-optimistic', sessionKey, items: serverOptimistic })
+        }
+        const result = await api
+          .queue(sessionKey, resolvedAction)
+          .catch((error: unknown) => ({ ok: false as const, error: errorText(error) }))
+        if (result.ok) return
+        if (serverOptimistic && state.queues[sessionKey] === serverOptimistic) {
+          dispatch({ type: 'queue-optimistic', sessionKey, items: serverBefore })
+        }
+        showToast(t('composer.queue.failed', { error: result.error }))
+        return
+      }
+      const before = state.queues[sessionKey] ?? NO_QUEUE
       const optimistic = applyQueueAction(before, action)
-      dispatch({ type: 'queue', sessionKey, items: optimistic })
+      dispatch({ type: 'queue-optimistic', sessionKey, items: optimistic })
       const result = await api
         .queue(sessionKey, action)
         .catch((error: unknown) => ({ ok: false as const, error: errorText(error) }))
       if (result.ok) return
-      if (state.queues[sessionKey] === optimistic)
-        dispatch({ type: 'queue', sessionKey, items: before })
+      if (state.queues[sessionKey] === optimistic) {
+        dispatch({ type: 'queue-optimistic', sessionKey, items: before })
+      }
       showToast(t('composer.queue.failed', { error: result.error }))
     },
     async setRoutineEnabled(id, enabled) {
