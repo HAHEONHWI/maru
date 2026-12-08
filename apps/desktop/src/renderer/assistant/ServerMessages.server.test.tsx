@@ -110,6 +110,7 @@ async function serverPanel(seed = twoTurns, shown = 'Blocked Tuesday.') {
     readSession: (sessionKey: string) => serverChat.openSession(sessionKey),
     send: (input) => serverChat.send(input),
     abort: (sessionKey: string) => serverChat.abort(sessionKey),
+    queue: (sessionKey, action) => serverChat.queue(sessionKey, action),
     react: (input) => serverChat.react(input),
     listReactions: async (sessionKey: string) => serverChat.reactions(sessionKey),
     retryTurn: (sessionKey: string, turnId: string) => serverChat.retry(sessionKey, turnId),
@@ -350,5 +351,40 @@ describe('a Maru Server bot’s failed turn', () => {
         model: 'claude-sonnet',
       }),
     )
+  })
+
+  it('queues a send while a turn runs without flashing in the thread and supports Send now', async () => {
+    const { server, log, composer } = await serverPanel((srv) => {
+      srv.userMessage(CONVERSATION, 'q-1', 'Check the build')
+    }, 'Check the build')
+    const followUp = 'Also check the release notes'
+    let sawInThread = false
+    const observer = new MutationObserver(() => {
+      if (log.textContent?.includes(followUp)) sawInThread = true
+    })
+    observer.observe(log, { childList: true, subtree: true, characterData: true })
+
+    fireEvent.change(composer, { target: { value: followUp } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+
+    const strip = await screen.findByTestId('message-queue')
+    expect(within(strip).getByDisplayValue(followUp)).toBeTruthy()
+    const pendingRow = strip.querySelector('.message-queue-item')
+    expect(within(log).queryByText(followUp)).toBeNull()
+
+    await vi.waitFor(() => expect(server.queue(CONVERSATION)).toHaveLength(1))
+    expect(screen.getByTestId('message-queue').querySelector('.message-queue-item')).toBe(
+      pendingRow,
+    )
+    expect(within(log).queryByText(followUp)).toBeNull()
+    expect(sawInThread).toBe(false)
+    observer.disconnect()
+
+    fireEvent.click(
+      within(screen.getByTestId('message-queue')).getByRole('button', { name: 'Send now' }),
+    )
+    await vi.waitFor(() => expect(server.queue(CONVERSATION)).toEqual([]))
+    expect(screen.queryByTestId('message-queue')).toBeNull()
+    expect(await within(log).findByText(followUp)).toBeTruthy()
   })
 })

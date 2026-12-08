@@ -249,7 +249,7 @@ export function MessageQueue({ items: queue, names, onAction }: Props): ReactNod
       <div className="message-queue-list" role="listbox" aria-label={t('composer.queue.label')}>
         {queue.map((item, index) => (
           <QueueRow
-            key={item.turnId}
+            key={item.waitingFor ? item.turnId : item.messageId}
             item={item}
             waitingFor={item.waitingFor ? (names?.[item.waitingFor] ?? item.waitingFor) : null}
             index={index}
