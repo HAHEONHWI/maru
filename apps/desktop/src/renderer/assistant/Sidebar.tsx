@@ -52,6 +52,8 @@ import { t as translate, useT, type T } from '../i18n'
 import { useJobSubtitles } from './useJobSubtitles'
 import './sidebar-account-menu.css'
 import { demoAccountName } from './demoMode'
+import { useServerDevices } from './useServerDevices'
+import { selfDeviceName } from '../../shared/server-devices'
 
 export type SettingsSection =
   | 'general'
@@ -749,7 +751,8 @@ export function Sidebar({
   const rail = layout === 'rail'
   const [demoName] = useState(() => demoAccountName(window.location.search))
   const [lookedUpName, setAccountName] = useState<string | null>(null)
-  const accountName = demoName ?? lookedUpName
+  const deviceName = selfDeviceName(useServerDevices())
+  const accountName = demoName ?? deviceName ?? lookedUpName
   useEffect(() => {
     if (demoName) return
     const lookup = window.maru?.localAccountName

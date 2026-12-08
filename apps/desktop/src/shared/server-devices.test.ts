@@ -14,6 +14,7 @@ import {
   parseHandover,
   parseMoveInput,
   probeFailure,
+  selfDeviceName,
   snapshotChoices,
   type ServerDevice,
   type ServerMachine,
@@ -262,6 +263,29 @@ describe('device choices', () => {
     expect(snapshotChoices({ state: 'ready', devices, machines, main })).toEqual([home])
     expect(snapshotChoices({ state: 'offline', devices, machines: null, main })).toEqual([home])
     expect(snapshotChoices({ state: 'loading' })).toEqual([])
+  })
+
+  it('names this computer from its machine, then its device row, and not before the list loads', () => {
+    const main = { reach: null, previous: null, handover: null, move: null }
+    const devices: ServerDevice[] = [
+      device({ id: 'primary', kind: 'primary', name: 'Home server' }),
+      device({ id: 'app', kind: 'client', name: 'test-box', self: true }),
+    ]
+    const machines = [
+      machine({ id: 'home', name: 'Home server', daemon: part('primary', 'primary') }),
+      machine({ id: 'mac', name: 'Studio', self: true, app: part('app', 'client') }),
+    ]
+    expect(selfDeviceName({ state: 'ready', devices, machines, main })).toBe('Studio')
+    expect(selfDeviceName({ state: 'offline', devices, machines: null, main })).toBe('test-box')
+    expect(selfDeviceName({ state: 'offline', devices: null, main })).toBeNull()
+    expect(
+      selfDeviceName({ state: 'ready', devices: [device({ name: '  ', self: true })], main }),
+    ).toBeNull()
+    expect(
+      selfDeviceName({ state: 'ready', devices: [device({ name: 'Other' })], main }),
+    ).toBeNull()
+    expect(selfDeviceName({ state: 'loading' })).toBeNull()
+    expect(selfDeviceName({ state: 'off' })).toBeNull()
   })
 
   it('labels the machine of this app This Mac on macOS and This computer elsewhere', () => {
