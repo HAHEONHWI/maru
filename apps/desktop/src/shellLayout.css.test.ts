@@ -250,4 +250,52 @@ describe('shell layout CSS contracts', () => {
       ),
     ).toBe(true)
   })
+
+  it('uses solid elevated surfaces on cards and banners and sidebar-matched hover/selected rows everywhere', () => {
+    for (const selector of [
+      '.connection-banner',
+      '.artifact-card',
+      '.place-card',
+      '.briefing-card',
+      '.connect-card',
+      '.rail-card',
+      '.library-row',
+      '.briefing-schedule-card',
+      '.settings-card',
+      '.memory-file',
+    ]) {
+      expect(
+        hasDecl(blockBody(panelCss, selector), 'background', 'var(--bg-elevated)'),
+        selector,
+      ).toBe(true)
+    }
+
+    for (const selector of [
+      '.menu-item[data-highlighted]',
+      ".menu-item[aria-current='true']",
+      ".mention-option[aria-selected='true'], .mention-option[data-highlighted]",
+      ".palette-row[aria-selected='true']",
+      ".modal-nav-item[data-state='active']",
+    ]) {
+      expect(
+        hasDecl(blockBody(panelCss, selector), 'background', 'var(--bg-hover)'),
+        selector,
+      ).toBe(true)
+    }
+
+    expect(
+      hasDecl(
+        blockBody(workspaceCss, '.workspace-tab[data-active]'),
+        'background',
+        'var(--bg-hover)',
+      ),
+    ).toBe(true)
+    expect(
+      hasDecl(
+        blockBody(workspaceCss, '.workspace-layout-notice'),
+        'background',
+        'var(--bg-elevated)',
+      ),
+    ).toBe(true)
+  })
 })
