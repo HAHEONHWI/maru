@@ -80,14 +80,14 @@ The weekday morning briefing is written briefly in this order. Other variants on
 
 - A routine run is a turn inside the bot's `main` conversation. There is no separate routine session key to read (the `:briefing` and `:cron:` keys were removed in spec 0027 §1 item 47).
 - Unread: unread routine cards are counted in the bot's avatar badge. There is no separately counted briefing badge. `conversation.markRead` moves the read position up to that conversation's `seq` (spec 0027 §2.3).
-- Notifications: a notification for a routine reply opens that bot's main conversation. A quiet run (`maru send --quiet`) leaves nothing in the conversation and creates neither a `notice` nor an unread count (spec 0027 §2.5).
+- Notifications: a notification for a routine reply opens that bot's main conversation. A quiet run (`maru send --quiet`, or a final reply that is empty or only whitespace) leaves no bot message, only one `event` row of type `routine-quiet` (`routine`, `routineName`, text "Routine: nothing new") that is not unread, and creates neither a `notice` nor an unread count (spec 0027 §2.5, issue #1604).
 
 | Item | Behavior |
 |---|---|
 | Scheduler turn | A routine run is a turn that starts without a user row. Only its one delivery remains, and the scheduler prompt does not become a message. There is no text to hide and no heartbeat (spec 0027 §2.3, §2.5). |
 | One run | One delivery: either the run's `maru send` rows, or one bot message with the bot's output (Markdown) and a small label with the routine name (the `routineName` stored on the row). It appears in the bot's main conversation in time order, in the same bubble as `maru send` posts. A failed run is an error card carrying `error { code, message }` (spec 0027 §2.4). |
-| Session and palette preview | A conversation's `preview` is the first line of the latest row that is not a step and not replaced. A routine card becomes that row, and a quiet run writes no row (spec 0027 §2.4). |
-| Quiet run | When the bot ends with `maru send --quiet`, nothing is shown in the conversation. |
+| Session and palette preview | A conversation's `preview` is the first line of the latest row that is not a step and not replaced. A routine card becomes that row. A quiet run writes only its `routine-quiet` event row, which the desktop draws as a muted line (spec 0027 §2.4). |
+| Quiet run | When the bot ends with `maru send --quiet` or with an empty or whitespace-only reply, on any engine, the desktop shows one collapsed muted line, "Routine: nothing new" (Korean "Routine 결과 없음") with the routine name and time. Consecutive quiet runs of the same routine fold into that one line, which shows the latest run's time and how many runs it holds. An app built before #1604 shows the row's text as a plain system line. |
 | Follow-up questions | The user answers with the ordinary composer below the card. The card has no separate action such as "Ask about this". A person's follow-up stays as a bubble in the main conversation. |
 
 ### Panel: Upcoming routines (#71, #89)
@@ -117,7 +117,7 @@ The protocol has no `routine.enable` and no separate `routine.patch` method. On/
 | One-time reminder | `once { at }` |
 | Alert on mail arrival | A 30-minute routine for now. Hooks exist (spec [0033](0033-bot-hooks.md)): a sender that can post a signed request to `/hooks/<id>` starts a run at once, but no mail provider is wired to one yet. |
 | New collaboration-tool posts | Same as above. A routine on fixed slots polls. |
-| Ending quietly | `maru send --quiet`. It leaves neither a row nor a `notice`. |
+| Ending quietly | `maru send --quiet`, or a final reply that is empty or only whitespace, on every engine. The run is recorded `quiet`. It leaves no bot message and no `notice`, only one `event` row of type `routine-quiet` (`routine`, `routineName`, text "Routine: nothing new") that is not unread. |
 | Delivering the result | One delivery per run. When the run posted at least one `maru send` row (text or `--file`; `--progress` and `--quiet` do not count), those rows are the delivery: the final text is not shown and is kept only in the run record (`routine_runs.answer`), and the run's `card_message_id` points to the last of those rows. A run that posted nothing turns its final text into one `assistant` row in the bot's `main` conversation, carrying `routine` and `routineName`. It renders as a normal bot message with a small routine label. There are no chat channels (spec 0027 §1 item 67). |
 | Progress during a run | `maru send --progress` in a routine or hook run writes no chat row: it is not shown in the conversation, is not unread, and sends no notice. Its text becomes the turn's status (`turns.status_text`), which a client shows as one passing status line (a spinner and the latest progress text) while the run is going; the status is cleared when the run ends, so after the run only the delivered message remains. Each progress line is kept in the run record (`routine_runs.progress`, a JSON list of `{ id, at, text }`) for debugging. In a normal chat turn, `--progress` still posts a progress row. |
 | What the bot is told | The system text of a routine or hook turn says that its final answer is shown exactly as written unless it already posted with `maru send`, and that internal bookkeeping (files written, paths, filter reasons) never goes in it. |
@@ -228,13 +228,14 @@ roster_check:
 
 - Run each routine manually with `routine.run` and check the result.
 - The maru-brief and maru-mail-send scripts are checked with `npm run test:skills`: ICS and CalDAV parsing, time zone windows, the deduplication file, and the **mock sender** (no real mail).
-- Check that a quiet routine sends no message when there are no new items.
+- Check that a quiet routine sends no message when there are no new items: an empty reply, a whitespace-only reply, and `maru send --quiet` on the messages wire and on the agent wire (ACP, as Antigravity runs it) each store no `assistant` row, raise no `notice` or unread, record the run `quiet`, and write one `routine-quiet` row (`scheduler.test.ts`, `agent.test.ts`).
+- Desktop: a `routine-quiet` row maps to the quiet line, and consecutive quiet runs of one routine fold into one line at the latest time (`routines.test.ts`, `timeline.test.ts`, `Thread.test.tsx`); `npm run ui:audit` state `routine-quiet`.
 - Put the same test mail in twice and check that the alert arrives only once.
 - Change the triage rules file and check that the result changes.
 - Check that a one-time routine turns off after it runs.
 - Run the previous setup and Maru side by side for three days and compare them for missed alerts.
 - Panel (#71, #89): with a mock server, check the `routine.list` / `routine.update` / `routine.run` calls, the error code wording, optimistic rollback of the Switch and the schedule, the Run now confirmation Dialog, and assembling and validating days and times → `weekly` (with a `tz`, for example `Asia/Seoul`).
-- Briefings feed (#166): check with unit tests that a card goes only into the `main` conversation, that a quiet run writes no row, and that a person's follow-up stays as a bubble.
+- Briefings feed (#166): check with unit tests that a card goes only into the `main` conversation, that a quiet run writes no bot message, and that a person's follow-up stays as a bubble.
 - M2 (#192 / spec 0018): check that cards exist only in the bot conversation, the unread count on the bot badge, that a notification opens that conversation, and that a quiet run creates no notification (`store.test.ts`, `notices.test.ts`, `service.test.ts`).
 
 ## Open questions
