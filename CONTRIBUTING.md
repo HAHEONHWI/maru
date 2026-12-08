@@ -33,7 +33,7 @@ npm run dev -w @chaeyn/maru-desktop    # the desktop app with hot reload
 3. **Spec first.** A non-trivial feature starts with a spec in `docs/specs/`. Architecture decisions get an ADR in `docs/adr/`.
 4. **Branch** as `type/short-description`, for example `feat/assistant-panel`.
 5. **Commit** with [Conventional Commits](https://www.conventionalcommits.org/): `feat(desktop): …`, `fix(server): …`, `docs: …`. Types and scopes: [commit-titles skill](.claude/skills/commit-titles/SKILL.md).
-6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title becomes the merge commit and a changelog line. `PR checks` runs `npm run check`, and `PR rules` checks the title, the issue link, the labels, and English text. Desktop builds run only when the maintainer dispatches them or publishes a release, so they never run code from a fork pull request. AI agents also follow [AGENTS.md](AGENTS.md).
+6. **Run `npm run check`** and open a pull request to `main` with the template. Paste the command and its result. The PR title becomes the merge commit and a changelog line. `PR checks` runs `npm run check`, and `PR rules` labels the pull request (see [Labels](#labels)) and then checks the title, the issue link, the labels, and English text. Desktop builds run only when the maintainer dispatches them or publishes a release, so they never run code from a fork pull request. AI agents also follow [AGENTS.md](AGENTS.md).
 7. **Merging.** `main` is protected and the maintainer merges. Pull requests land as merge commits.
 
 ## Privacy: never commit personal data
@@ -53,6 +53,26 @@ Keep private material in a private directory outside the repo and never referenc
 - `type:*` — bug, feature, task, docs, chore
 - `area:*` — assistant, desktop, web, ios, notes, calendar, sync, infra, docs
 - `priority:*` — p0 (now), p1 (this milestone), p2 (later)
+
+You do not need to label your pull request. `PR rules` adds labels automatically (`scripts/pr-labels.mjs`). For each kind the pull request does not have yet, it copies the labels of the first linked issue (`Closes #N`, `Fixes #N`, `Resolves #N`, `Part of #N`) that has that kind, and otherwise takes it from the title. It never removes a label, and it never adds a kind someone already set.
+
+| Title type | Label |
+| --- | --- |
+| `feat` | `type:feature` |
+| `fix`, `perf`, `revert` | `type:bug` |
+| `docs` | `type:docs` |
+| `refactor`, `test`, `style`, `ci`, `build`, `chore` | `type:chore` |
+
+| Title scope | Label |
+| --- | --- |
+| a scope that names an area (`desktop`, `web`, `assistant`, `docs`, …) | that `area:*` |
+| `server`, `protocol` | `area:assistant` |
+| `site` | `area:web` |
+| `spec`, `adr` | `area:docs` |
+| `ci`, `release`, `scripts`, `deps`, `install`, `build` | `area:infra` |
+| no scope, with type `docs` or `ci` | `area:docs` or `area:infra` |
+
+The priority is `priority:p2` unless the issue has one. A scope with no matching area (`openclaw-bridge`) adds no area, so the maintainer adds it.
 
 ## Code borrowed from other projects
 
