@@ -44,15 +44,18 @@ export function applyAgentReport(
   }
   return withTransaction(db, () => {
     const before = listAgents(db, device);
+    const disconnected = disconnectedNames(db, device);
+    const defaultConnected = owner.kind === "primary" || owner.kind === "joined" || owner.kind === "ssh" || connectNew;
     for (const agent of before) {
       if (!reported.has(agent.name)) db.prepare("DELETE FROM agents WHERE device_id = ? AND name = ?").run(device, agent.name);
     }
     for (const entry of reported.values()) {
+      const connected = defaultConnected && !disconnected.has(entry.name) ? 1 : 0;
       db.prepare(
         `INSERT INTO agents (device_id, name, version, signed_in, connected, checked_at, identity) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (device_id, name) DO UPDATE SET
            version = excluded.version, signed_in = excluded.signed_in, checked_at = excluded.checked_at, identity = excluded.identity`,
-      ).run(device, entry.name, entry.version, flagOrNull(entry.signedIn), owner.kind === "primary" || connectNew ? 1 : 0, now, identityOf(entry));
+      ).run(device, entry.name, entry.version, flagOrNull(entry.signedIn), connected, now, identityOf(entry));
     }
     const after = listAgents(db, device);
     if (!sameFacts(before, after)) appendEvent(db, { type: "agent", ref: AGENTS_REF, createdAt: now });
@@ -77,19 +80,33 @@ export function agentProblem(db: DatabaseSync, device: Device, engine: string | 
   if (name === null) return null;
   const agent = readAgent(db, device.id, name);
   if (agent === null) return `the agent ${name} is not installed on the device ${device.name}`;
-  if (agent.connected) return null;
-  return `the agent ${name} is not connected on the device ${device.name}`;
+  if (!agent.connected) return `the agent ${name} is not connected on the device ${device.name}`;
+  if (agent.signedIn === false) return `the agent ${name} is not signed in on the device ${device.name}`;
+  return null;
 }
 
 function setConnected(db: DatabaseSync, device: string, name: string, connected: boolean, now: string): Agent {
   return withTransaction(db, () => {
     const agent = readAgent(db, device, name);
     if (agent === null) throw new MethodError("not_found", `the device ${device} reported no agent ${name}`);
+    if (connected) {
+      db.prepare("DELETE FROM agent_disconnects WHERE device_id = ? AND name = ?").run(device, name);
+    } else {
+      db.prepare(
+        `INSERT INTO agent_disconnects (device_id, name, disconnected_at) VALUES (?, ?, ?)
+         ON CONFLICT (device_id, name) DO UPDATE SET disconnected_at = excluded.disconnected_at`,
+      ).run(device, name, now);
+    }
     if (agent.connected === connected) return agent;
     db.prepare("UPDATE agents SET connected = ? WHERE device_id = ? AND name = ?").run(connected ? 1 : 0, device, name);
     appendEvent(db, { type: "agent", ref: AGENTS_REF, createdAt: now });
     return { ...agent, connected };
   });
+}
+
+function disconnectedNames(db: DatabaseSync, device: string): Set<string> {
+  const rows = db.prepare("SELECT name FROM agent_disconnects WHERE device_id = ?").all(device);
+  return new Set(rows.map((row) => text(row, "name")));
 }
 
 function readAgent(db: DatabaseSync, device: string, name: string): Agent | null {

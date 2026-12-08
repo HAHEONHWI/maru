@@ -34,8 +34,19 @@ function open(): { db: DatabaseSync; primary: string } {
   dbs.push(db);
   migrate(db);
   registerPrimary(db, NOW);
-  for (const [id, revokedAt] of [["test-box", null], ["test-gone", NOW]] as const) {
-    db.prepare("INSERT INTO devices (id, name, kind, paired_at, revoked_at) VALUES (?, ?, 'joined', ?, ?)").run(id, id, NOW, revokedAt);
+  for (const [id, kind, sshAlias, revokedAt] of [
+    ["test-box", "joined", null, null],
+    ["test-ssh", "ssh", "test-host", null],
+    ["test-gone", "joined", null, NOW],
+  ] as const) {
+    db.prepare("INSERT INTO devices (id, name, kind, ssh_alias, paired_at, revoked_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+      id,
+      id,
+      kind,
+      sshAlias,
+      NOW,
+      revokedAt,
+    );
   }
   const primary = readPrimary(db);
   if (primary === null) throw new Error("missing primary");
@@ -78,19 +89,44 @@ describe("agent reports", () => {
     expect(connectAgent(db, { device: "test-box", name: "cursor", key: "k-old" }, NOW)).toMatchObject({ name: "grok", connected: true });
   });
 
-  it("starts a primary agent connected and a joined one not connected", () => {
+  it("starts reported agents connected on primary, joined, and ssh devices", () => {
     const { db, primary } = open();
     expect(applyAgentReport(db, primary, [CLAUDE, CODEX], NOW)).toEqual([
       { device: primary, ...CLAUDE, connected: true, checkedAt: NOW },
       { device: primary, ...CODEX, connected: true, checkedAt: NOW },
     ]);
-    expect(applyAgentReport(db, "test-box", [CLAUDE], NOW)).toEqual([
-      { device: "test-box", ...CLAUDE, connected: false, checkedAt: NOW },
+    expect(applyAgentReport(db, "test-box", [CLAUDE, CODEX], NOW)).toEqual([
+      { device: "test-box", ...CLAUDE, connected: true, checkedAt: NOW },
+      { device: "test-box", ...CODEX, connected: true, checkedAt: NOW },
     ]);
-    expect(listAgents(db)).toHaveLength(3);
-    expect(listAgentsFor(db, { device: "test-box" }).map((agent) => agent.name)).toEqual(["claude"]);
+    expect(applyAgentReport(db, "test-ssh", [CLAUDE], NOW)).toEqual([
+      { device: "test-ssh", ...CLAUDE, connected: true, checkedAt: NOW },
+    ]);
+    expect(listAgents(db)).toHaveLength(5);
+    expect(listAgentsFor(db, { device: "test-box" }).map((agent) => agent.name)).toEqual(["claude", "codex"]);
     expect(codeOf(() => listAgentsFor(db, { device: "test-nowhere" }))).toBe("not_found");
     expect(codeOf(() => applyAgentReport(db, "test-nowhere", [CLAUDE], NOW))).toBe("not_found");
+  });
+
+  it("keeps an explicitly disconnected agent off across reports, even after disappearing and returning", () => {
+    const { db } = open();
+    applyAgentReport(db, "test-box", [CLAUDE, CODEX], NOW);
+    disconnectAgent(db, { device: "test-box", name: "claude", key: "k-off" }, NOW);
+    expect(applyAgentReport(db, "test-box", [CLAUDE, CODEX], LATER).map((agent) => [agent.name, agent.connected])).toEqual([
+      ["claude", false],
+      ["codex", true],
+    ]);
+    applyAgentReport(db, "test-box", [CODEX], LATER);
+    expect(applyAgentReport(db, "test-box", [CLAUDE, CODEX], LATER).map((agent) => [agent.name, agent.connected])).toEqual([
+      ["claude", false],
+      ["codex", true],
+    ]);
+    connectAgent(db, { device: "test-box", name: "claude", key: "k-on" }, LATER);
+    applyAgentReport(db, "test-box", [CODEX], LATER);
+    expect(applyAgentReport(db, "test-box", [CLAUDE, CODEX], LATER).map((agent) => [agent.name, agent.connected])).toEqual([
+      ["claude", true],
+      ["codex", true],
+    ]);
   });
 
   it("sends the event for a change only and keeps the connected flag", () => {
@@ -125,6 +161,8 @@ describe("agent.connect and agent.disconnect", () => {
     applyAgentReport(db, primary, [CLAUDE], NOW);
     applyAgentReport(db, "test-box", [CLAUDE, CODEX], NOW);
     disconnectAgent(db, { device: primary, name: "claude", key: "k1" }, NOW);
+    disconnectAgent(db, { device: "test-box", name: "claude", key: "k1b" }, NOW);
+    disconnectAgent(db, { device: "test-box", name: "codex", key: "k1c" }, NOW);
     const events = agentEvents(db);
     expect(connectAgent(db, { device: "test-box", name: "codex", key: "k2" }, NOW)).toMatchObject({ signedIn: false, connected: true });
     expect(connectAgent(db, { device: "test-box", name: "codex", key: "k3" }, NOW).connected).toBe(true);
@@ -150,24 +188,22 @@ describe("agent.connect and agent.disconnect", () => {
     expect(agentEvents(db)).toBe(1);
   });
 
-  it("names the problem for an engine that is not connected on a device", () => {
+  it("names the problem for an engine that is not installed, not connected, or not signed in on a device", () => {
     const { db, primary } = open();
     applyAgentReport(db, primary, [CLAUDE], NOW);
     const device = { id: primary, name: "primary", kind: "primary", pairedAt: NOW, lastSeenAt: null, revoked: false } as const;
+    const joined = { ...device, id: "test-box", name: "test-box", kind: "joined" } as const;
     expect(agentProblem(db, device, "claude")).toBeNull();
     expect(agentProblem(db, device, "claude-code")).toBeNull();
     expect(agentProblem(db, device, "codex")).toBe("the agent codex is not installed on the device primary");
-    expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(
-      "the agent claude is not installed on the device test-box",
-    );
-    expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "grok")).toBe(
-      "the agent grok is not installed on the device test-box",
-    );
-    applyAgentReport(db, "test-box", [CLAUDE], NOW);
+    expect(agentProblem(db, joined, "claude")).toBe("the agent claude is not installed on the device test-box");
+    expect(agentProblem(db, joined, "grok")).toBe("the agent grok is not installed on the device test-box");
+    applyAgentReport(db, "test-box", [CLAUDE, CODEX, { name: "grok", version: "1.0.0", signedIn: null }], NOW);
+    expect(agentProblem(db, joined, "claude")).toBeNull();
+    expect(agentProblem(db, joined, "grok")).toBeNull();
+    expect(agentProblem(db, joined, "codex")).toBe("the agent codex is not signed in on the device test-box");
     disconnectAgent(db, { device: "test-box", name: "claude", key: "k-off" }, NOW);
-    expect(agentProblem(db, { ...device, id: "test-box", name: "test-box", kind: "joined" }, "claude")).toBe(
-      "the agent claude is not connected on the device test-box",
-    );
+    expect(agentProblem(db, joined, "claude")).toBe("the agent claude is not connected on the device test-box");
     expect(agentProblem(db, { ...device, id: "test-ssh", kind: "ssh", sshAlias: "test-box" }, "codex")).toBeNull();
     expect(agentProblem(db, device, "nope")).toBeNull();
   });

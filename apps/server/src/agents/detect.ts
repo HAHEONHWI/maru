@@ -60,7 +60,8 @@ export async function recheckMissingAgent(host: DetectHost, engine: string | nul
   const name = workerEngineName(engine ?? null);
   const own = readPrimary(host.db);
   if (name === null || own === null) return;
-  if (listAgentsFor(host.db, { device: own }).some((agent) => agent.name === name)) return;
+  const current = listAgentsFor(host.db, { device: own }).find((agent) => agent.name === name);
+  if (current !== undefined && current.signedIn !== false) return;
   await refreshOwnAgents(host).catch(() => undefined);
 }
 

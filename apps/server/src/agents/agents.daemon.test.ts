@@ -76,7 +76,7 @@ describe("agents on the daemon", () => {
     const started = await callMethod(socket, "worker.start", { ...START, id: "wrk-on", folder: world.work });
     expect(started).toMatchObject({ status: "running", device: world.primary });
     expect(tmuxWindows(world.runEnv)).toEqual([started.tmux]);
-    expect(agentEvents(world)).toBe(5);
+    expect(agentEvents(world)).toBe(4);
 
     const missing = await cli(world, ["agent", "connect", world.primary, "cursor"]);
     expect(missing.exitCode).toBe(1);
