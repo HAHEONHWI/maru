@@ -1,9 +1,8 @@
 import type { IpcMain } from 'electron'
 import {
-  parseGpuAddress,
   parseSpeechText,
-  parseVoiceApiSet,
   parseVoiceAudio,
+  parseVoiceExternal,
   parseVoiceSession,
   VOICE_CHANNELS,
   type VoiceApi,
@@ -27,8 +26,8 @@ const HANDLE_CHANNELS = [
   VOICE_CHANNELS.ttsOpen,
   VOICE_CHANNELS.ttsRead,
   VOICE_CHANNELS.ttsCancel,
-  VOICE_CHANNELS.setGpu,
-  VOICE_CHANNELS.setApi,
+  VOICE_CHANNELS.setExternal,
+  VOICE_CHANNELS.install,
 ] as const
 
 function invalid(what: string): VoiceResult<never> {
@@ -84,16 +83,14 @@ export function registerVoiceIpc({
   })
   ipc.handle(VOICE_CHANNELS.ttsRead, withSession(service.ttsRead))
   ipc.handle(VOICE_CHANNELS.ttsCancel, withSession(service.ttsCancel))
-  ipc.handle(VOICE_CHANNELS.setGpu, (event, raw: unknown) => {
+  ipc.handle(VOICE_CHANNELS.setExternal, (event, raw: unknown) => {
     if (!fromWindow(event.sender)) return invalid('sender')
-    const address = parseGpuAddress(raw)
-    return address ? service.setGpu(address.url) : invalid('GPU server address')
+    const input = parseVoiceExternal(raw)
+    return input ? service.setExternal(input) : invalid('external server settings')
   })
-  ipc.handle(VOICE_CHANNELS.setApi, (event, raw: unknown) => {
-    if (!fromWindow(event.sender)) return invalid('sender')
-    const input = parseVoiceApiSet(raw)
-    return input ? service.setApi(input) : invalid('API settings')
-  })
+  ipc.handle(VOICE_CHANNELS.install, (event) =>
+    fromWindow(event.sender) ? service.install() : invalid('sender'),
+  )
   const stopPartial = service.onPartial?.((partial) => {
     const window = getWindow?.()
     if (window && !window.isDestroyed()) window.webContents.send?.(VOICE_CHANNELS.partial, partial)

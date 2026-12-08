@@ -110,6 +110,11 @@ test("every state has a unique id and a known scenario", () => {
     "composer-voice-unavailable",
     "reply-read-aloud",
     "settings-voice",
+    "settings-voice-missing",
+    "settings-voice-installing",
+    "settings-voice-failed",
+    "settings-voice-external",
+    "settings-voice-unsupported",
     "launch-saved-tabs",
     "launch-saved-tabs-open",
     "settings-web-search",
@@ -242,6 +247,10 @@ test("every state has a unique id and a known scenario", () => {
         "typesafe-invalid",
         "typesafe-outdated",
         "voice-unavailable",
+        "voice-installing",
+        "voice-failed",
+        "voice-external",
+        "voice-unsupported",
         "search-suggestions",
       ].includes(state.scenario),
       state.id,
@@ -290,6 +299,17 @@ test("every state has a unique id and a known scenario", () => {
   assert.equal(readAloud?.scenario, "default");
   assert.deepEqual(readAloud?.enter, ["read-aloud", "playing"]);
   assert.deepEqual(STATES.find((state) => state.id === "settings-voice")?.enter, ["settings", "Voice"]);
+  for (const [variant, fakeVoice] of [
+    ["missing", "unavailable"],
+    ["installing", "installing"],
+    ["failed", "failed"],
+    ["external", "external"],
+    ["unsupported", "unsupported"],
+  ]) {
+    const state = STATES.find((entry) => entry.id === `settings-voice-${variant}`);
+    assert.deepEqual(state?.enter, ["settings", "Voice"], variant);
+    assert.equal(SCENARIOS[state?.scenario ?? ""]?.query?.fakeVoice, fakeVoice, variant);
+  }
   const live = STATES.find((state) => state.id === "team-live");
   assert.equal(live?.scenario, "team");
   assert.deepEqual(live?.enter, ["team-live"]);

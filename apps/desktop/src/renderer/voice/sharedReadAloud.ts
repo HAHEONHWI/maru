@@ -2,7 +2,7 @@ import { showToast } from '../assistant/toasts'
 import { t as translate } from '../i18n'
 import { openLinkInBrowserPane } from '../links/openLink'
 import { readAloudDeps } from './client'
-import { engineName, engineProgram } from './engines'
+import { builtinEngine, engineName } from './engines'
 import { createReadAloud, type ReadAloud, type ReadAloudNotice } from './readAloud'
 import { VOICE_GUIDE_URL } from './VoiceButton'
 
@@ -13,7 +13,9 @@ function noticeText(notice: ReadAloudNotice): string {
     case 'outdated':
       return translate('system.updateNeeded.server')
     case 'not-installed':
-      return translate('voice.read.notInstalled', { program: engineProgram(notice.engine) })
+      return builtinEngine(notice.engine)
+        ? translate('voice.read.installBuiltin')
+        : translate('voice.read.notInstalled', { program: notice.engine })
     case 'no-model':
       return translate('voice.read.noModel', { engine: engineName(notice.engine) })
     case 'no-engine':

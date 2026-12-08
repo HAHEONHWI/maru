@@ -72,7 +72,7 @@ describe('voice service', () => {
     })
     expect(await service.close(session)).toEqual({
       ok: true,
-      value: { text: 'Book a table for two', engine: 'whisper-cpp' },
+      value: { text: 'Book a table for two', engine: 'cohere-nano' },
     })
     expect(server.voiceHeard).toEqual([{ session, audio: Buffer.from([1, 0, 255, 127, 7, 6]) }])
   })
@@ -81,8 +81,8 @@ describe('voice service', () => {
     const { service } = await connected((server) => {
       server.voiceEngines = [
         {
-          engine: 'whisper-cpp',
-          backend: 'local',
+          engine: 'cohere-nano',
+          backend: 'builtin',
           remote: false,
           ready: false,
           reason: 'no_model',
@@ -94,16 +94,19 @@ describe('voice service', () => {
       value: {
         stt: [
           {
-            engine: 'whisper-cpp',
-            backend: 'local',
+            engine: 'cohere-nano',
+            backend: 'builtin',
             remote: false,
             ready: false,
             reason: 'no_model',
           },
         ],
-        tts: [{ engine: 'supertonic', backend: 'local', remote: false, ready: true, reason: null }],
+        tts: [
+          { engine: 'supertonic', backend: 'builtin', remote: false, ready: true, reason: null },
+        ],
         gpuServer: null,
-        api: { configured: false, enabled: false },
+        builtin: { phase: 'installed' },
+        external: null,
       },
     })
     expect(await service.open()).toMatchObject({ ok: false, code: 'failed' })
@@ -133,8 +136,8 @@ describe('voice service', () => {
       ['voice.tts.open', () => service.ttsOpen('Hello')],
       ['voice.tts.read', () => service.ttsRead('tts-1')],
       ['voice.tts.cancel', () => service.ttsCancel('tts-1')],
-      ['voice.gpu.set', () => service.setGpu('http://gpu-box:8000')],
-      ['voice.api.set', () => service.setApi({ enabled: false })],
+      ['voice.external.set', () => service.setExternal({ url: 'http://gpu-box:8000' })],
+      ['voice.install', () => service.install()],
     ] as const
     for (const [method, call] of calls) {
       expect(await call()).toEqual({
@@ -173,7 +176,7 @@ describe('voice service', () => {
     const { server, service } = await connected()
     expect(await service.ttsOpen('```')).toMatchObject({ ok: false, code: 'unspeakable' })
     server.ttsEngines = [
-      { engine: 'supertonic', backend: 'local', remote: false, ready: false, reason: 'no_model' },
+      { engine: 'supertonic', backend: 'builtin', remote: false, ready: false, reason: 'no_model' },
     ]
     expect(await service.ttsOpen('Hello')).toMatchObject({ ok: false, code: 'failed' })
   })
@@ -189,31 +192,48 @@ describe('voice service', () => {
     })
   })
 
-  it('saves and clears the GPU server address and answers with the new status', async () => {
+  it('saves and clears the external server with a key and answers with the new status', async () => {
     const { server, service } = await connected()
-    const saved = await service.setGpu('http://gpu-box:8000')
-    expect(saved).toMatchObject({ ok: true, value: { gpuServer: 'http://gpu-box:8000' } })
-    expect(server.gpuServer).toBe('http://gpu-box:8000')
-    expect(await service.setGpu(null)).toMatchObject({ ok: true, value: { gpuServer: null } })
-    expect(await service.status()).toMatchObject({ ok: true, value: { gpuServer: null } })
+    expect(
+      await service.setExternal({ url: 'http://gpu-box:8000', apiKey: 'test-key-0001' }),
+    ).toMatchObject({
+      ok: true,
+      value: {
+        external: { url: 'http://gpu-box:8000', keySaved: true },
+        gpuServer: 'http://gpu-box:8000',
+      },
+    })
+    expect(server.voiceExternal).toEqual({ url: 'http://gpu-box:8000', apiKey: 'test-key-0001' })
+    expect(await service.setExternal({ url: null })).toMatchObject({
+      ok: true,
+      value: { external: null, gpuServer: null },
+    })
   })
 
-  it('saves, enables, and removes the Soniox API settings through voice.api.set', async () => {
+  it('starts the built-in install and answers with the install state', async () => {
     const { server, service } = await connected()
-    expect(await service.setApi({ apiKey: 'test-soniox-key-0042' })).toMatchObject({
+    expect(await service.install()).toMatchObject({
       ok: true,
-      value: { api: { configured: true, enabled: false, last4: '0042' } },
+      value: { builtin: { phase: 'installing' } },
     })
-    expect(server.voiceApiKey).toBe('test-soniox-key-0042')
-    expect(await service.setApi({ enabled: true })).toMatchObject({
-      ok: true,
-      value: { api: { configured: true, enabled: true, last4: '0042' } },
+    expect(server.voiceInstalls).toBe(1)
+  })
+
+  it('shows the update notice for the new voice settings on a server that has only the GPU address', async () => {
+    const { server, service } = await connected((server) => {
+      server.features = ['hello', 'app.version', 'voice.status', 'voice.gpu.set', 'voice.api.set']
     })
-    expect(await service.setApi({ apiKey: null })).toMatchObject({
-      ok: true,
-      value: { api: { configured: false, enabled: false } },
+    expect(await service.install()).toMatchObject({
+      ok: false,
+      code: 'outdated',
+      missing: { side: 'server', feature: 'voice.install' },
     })
-    expect(server.voiceApiKey).toBeNull()
+    expect(await service.setExternal({ url: 'http://gpu-box:8000' })).toMatchObject({
+      ok: false,
+      code: 'outdated',
+      missing: { side: 'server', feature: 'voice.external.set' },
+    })
+    expect(server.requests.some((request) => request.method === 'voice.install')).toBe(false)
   })
 
   it('maps unknown_method from a server that lists nothing to the update notice', async () => {
@@ -248,13 +268,13 @@ describe('voice IPC', () => {
       ttsOpen: vi.fn(async () => ({ ok: true as const, value: { session: 'tts-1' } })),
       ttsRead: vi.fn(),
       ttsCancel: vi.fn(),
-      setGpu: vi.fn(async () => ({
+      setExternal: vi.fn(async () => ({
         ok: true as const,
-        value: { stt: [], tts: [], gpuServer: null },
+        value: { stt: [], tts: [], gpuServer: null, external: null },
       })),
-      setApi: vi.fn(async () => ({
+      install: vi.fn(async () => ({
         ok: true as const,
-        value: { stt: [], tts: [], gpuServer: null, api: { configured: false, enabled: false } },
+        value: { stt: [], builtin: { phase: 'installing' } },
       })),
       onPartial: vi.fn(() => () => undefined),
     } satisfies VoiceApi
@@ -307,24 +327,33 @@ describe('voice IPC', () => {
     expect(service.ttsOpen).toHaveBeenCalledTimes(1)
   })
 
-  it('passes an http or https GPU server address or null and refuses anything else', async () => {
+  it('passes an http or https external address with an optional key and refuses anything else', async () => {
     const { service, invoke } = registered()
-    for (const url of ['http://gpu-box:8000', 'https://gpu.example.com', null]) {
-      expect(await invoke(VOICE_CHANNELS.setGpu, url)).toMatchObject({ ok: true })
+    const good = [
+      { url: 'http://gpu-box:8000' },
+      { url: 'https://speech.example.com', apiKey: 'test-key-0001' },
+      { url: 'https://speech.example.com', apiKey: null },
+      { url: null },
+    ]
+    for (const input of good) {
+      expect(await invoke(VOICE_CHANNELS.setExternal, input)).toMatchObject({ ok: true })
     }
-    expect(service.setGpu.mock.calls).toEqual([
-      ['http://gpu-box:8000'],
-      ['https://gpu.example.com'],
-      [null],
-    ])
-    for (const url of ['gpu-box:8000', 'ftp://gpu-box', '', undefined]) {
-      expect(await invoke(VOICE_CHANNELS.setGpu, url)).toEqual({
+    expect(service.setExternal.mock.calls).toEqual(good.map((input) => [input]))
+    for (const bad of [
+      { url: 'gpu-box:8000' },
+      { url: 'ftp://gpu-box' },
+      { apiKey: 'k' },
+      { url: null, enabled: true },
+      'raw',
+      null,
+    ]) {
+      expect(await invoke(VOICE_CHANNELS.setExternal, bad)).toEqual({
         ok: false,
         code: 'failed',
-        error: 'Invalid GPU server address.',
+        error: 'Invalid external server settings.',
       })
     }
-    expect(service.setGpu).toHaveBeenCalledTimes(3)
+    expect(service.setExternal).toHaveBeenCalledTimes(good.length)
   })
 
   it('refuses calls that do not come from an app window', async () => {
@@ -338,32 +367,15 @@ describe('voice IPC', () => {
     expect(await handlers.get(VOICE_CHANNELS.ttsRead)?.(frame, 'tts-1')).toMatchObject({
       ok: false,
     })
-    expect(await handlers.get(VOICE_CHANNELS.setGpu)?.(frame, null)).toMatchObject({ ok: false })
-    expect(await handlers.get(VOICE_CHANNELS.setApi)?.(frame, { enabled: false })).toMatchObject({
+    expect(await handlers.get(VOICE_CHANNELS.setExternal)?.(frame, { url: null })).toMatchObject({
       ok: false,
     })
+    expect(await handlers.get(VOICE_CHANNELS.install)?.(frame)).toMatchObject({ ok: false })
     expect(service.microphone).not.toHaveBeenCalled()
     expect(service.open).not.toHaveBeenCalled()
     expect(service.ttsOpen).not.toHaveBeenCalled()
     expect(service.ttsRead).not.toHaveBeenCalled()
-    expect(service.setGpu).not.toHaveBeenCalled()
-    expect(service.setApi).not.toHaveBeenCalled()
-  })
-
-  it('validates API settings payloads before calling setApi', async () => {
-    const { service, invoke } = registered()
-    expect(await invoke(VOICE_CHANNELS.setApi, { apiKey: 'test-key-0001' })).toMatchObject({
-      ok: true,
-    })
-    expect(await invoke(VOICE_CHANNELS.setApi, { enabled: true })).toMatchObject({ ok: true })
-    expect(await invoke(VOICE_CHANNELS.setApi, { apiKey: null })).toMatchObject({ ok: true })
-    for (const bad of [{}, { apiKey: '' }, 'raw', null]) {
-      expect(await invoke(VOICE_CHANNELS.setApi, bad)).toEqual({
-        ok: false,
-        code: 'failed',
-        error: 'Invalid API settings.',
-      })
-    }
-    expect(service.setApi).toHaveBeenCalledTimes(3)
+    expect(service.setExternal).not.toHaveBeenCalled()
+    expect(service.install).not.toHaveBeenCalled()
   })
 })

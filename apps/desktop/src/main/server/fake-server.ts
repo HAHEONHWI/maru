@@ -62,7 +62,6 @@ import {
   type Schedule,
   type SecretCard,
   type Settings,
-  type VoiceApiState,
   type VoiceEngineState,
   type Turn,
   type WebSearchProvider,
@@ -382,14 +381,14 @@ export class FakeMaruServer {
   readonly withoutMethods = new Set<string>()
   webSearch: WebSearchProvider[] = []
   voiceEngines: VoiceEngineState[] = [
-    { engine: 'whisper-cpp', backend: 'local', remote: false, ready: true, reason: null },
+    { engine: 'cohere-nano', backend: 'builtin', remote: false, ready: true, reason: null },
   ]
   voiceTranscript = 'Hello there'
   readonly voiceHeard: { session: string; audio: Buffer }[] = []
   readonly #voiceSessions = new Map<string, Buffer[]>()
   #voiceOpened = 0
   ttsEngines: VoiceEngineState[] = [
-    { engine: 'supertonic', backend: 'local', remote: false, ready: true, reason: null },
+    { engine: 'supertonic', backend: 'builtin', remote: false, ready: true, reason: null },
   ]
   ttsPieces: { audio: Buffer; rate: number }[] = [
     { audio: Buffer.from([1, 0, 255, 127]), rate: 44_100 },
@@ -398,9 +397,8 @@ export class FakeMaruServer {
   readonly ttsTexts: string[] = []
   readonly #ttsSessions = new Map<string, { audio: Buffer; rate: number }[]>()
   #ttsOpened = 0
-  gpuServer: string | null = null
-  voiceApi: VoiceApiState = { configured: false, enabled: false }
-  voiceApiKey: string | null = null
+  voiceExternal: { url: string; apiKey: string | null } | null = null
+  voiceInstalls = 0
   ignoreHello = false
   beforeReadAnswer: (() => void) | null = null
   holdEvents = false
@@ -2019,8 +2017,15 @@ export class FakeMaruServer {
     return {
       stt: this.voiceEngines,
       tts: this.ttsEngines,
-      gpuServer: this.gpuServer,
-      api: this.voiceApi,
+      gpuServer: this.voiceExternal?.url ?? null,
+      builtin:
+        this.voiceInstalls > 0
+          ? { phase: 'installing', done: 0, total: 1 }
+          : { phase: 'installed' },
+      external:
+        this.voiceExternal === null
+          ? null
+          : { url: this.voiceExternal.url, keySaved: this.voiceExternal.apiKey !== null },
     }
   }
 
@@ -2297,7 +2302,7 @@ export class FakeMaruServer {
         if (!chunks) return fail('not_found', 'no such voice session')
         this.#voiceSessions.delete(session)
         this.voiceHeard.push({ session, audio: Buffer.concat(chunks) })
-        return { ok: true, result: { text: this.voiceTranscript, engine: 'whisper-cpp' } }
+        return { ok: true, result: { text: this.voiceTranscript, engine: 'cohere-nano' } }
       }
       case 'voice.stt.cancel':
         this.#voiceSessions.delete(request.params.session)
@@ -2334,29 +2339,28 @@ export class FakeMaruServer {
         this.#ttsSessions.delete(request.params.session)
         return { ok: true, result: {} }
       case 'voice.gpu.set':
-        this.gpuServer = request.params.url
+        this.voiceExternal =
+          request.params.url === null ? null : { url: request.params.url, apiKey: null }
         return { ok: true, result: this.#voiceStatus() }
-      case 'voice.api.set': {
-        const { apiKey, enabled } = request.params
-        if (apiKey === null) {
-          if (enabled === true) return fail('invalid_params', 'save a Soniox API key first')
-          this.voiceApiKey = null
-          this.voiceApi = { configured: false, enabled: false }
-        } else if (apiKey !== undefined) {
-          this.voiceApiKey = apiKey
-          this.voiceApi = {
-            configured: true,
-            enabled: enabled ?? this.voiceApi.enabled,
-            ...(apiKey.length >= 12 ? { last4: apiKey.slice(-4) } : {}),
-          }
-        } else if (enabled !== undefined) {
-          if (enabled && !this.voiceApi.configured) {
-            return fail('invalid_params', 'save a Soniox API key first')
-          }
-          this.voiceApi = { ...this.voiceApi, enabled }
-        }
+      case 'voice.external.set': {
+        const { url, apiKey } = request.params
+        this.voiceExternal =
+          url === null
+            ? null
+            : {
+                url,
+                apiKey:
+                  apiKey !== undefined
+                    ? apiKey
+                    : this.voiceExternal?.url === url
+                      ? this.voiceExternal.apiKey
+                      : null,
+              }
         return { ok: true, result: this.#voiceStatus() }
       }
+      case 'voice.install':
+        this.voiceInstalls += 1
+        return { ok: true, result: this.#voiceStatus() }
       case 'account.add': {
         const params = request.params
         let created: Account

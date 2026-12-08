@@ -72,8 +72,8 @@ export function createVoiceService(
         await source.call('voice.tts.cancel', { session })
         return null
       }),
-    setGpu: (url) => run(() => source.call('voice.gpu.set', { url })),
-    setApi: (input) => run(() => source.call('voice.api.set', input)),
+    setExternal: (input) => run(() => source.call('voice.external.set', input)),
+    install: () => run(() => source.call('voice.install', {})),
     onPartial(listener) {
       if (!source.onEvent) return () => undefined
       return source.onEvent((frame) => {
