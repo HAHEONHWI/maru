@@ -595,7 +595,10 @@ export const message = tagged("kind", {
     },
     { worker: id, exchange, team: teamTag, arguments: text, result: text, suggestions: webSearchSuggestions },
   ),
-  event: object({ ...messageCommon, type: label, text }, { exchange, team: teamTag, handoff: handoffBrief, forUser: boolean, soul: soulEvent, route: handoffRoute }),
+  event: object(
+    { ...messageCommon, type: label, text },
+    { exchange, team: teamTag, handoff: handoffBrief, forUser: boolean, soul: soulEvent, route: handoffRoute, routine: id, routineName: label },
+  ),
   card: object(
     { ...messageCommon, text, routine: nullable(id) },
     { routineName: label, error: object({ code: label, message: text }), exchange, team: teamTag, link: handoffLink },

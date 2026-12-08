@@ -398,6 +398,10 @@ async function prompt(params: unknown): Promise<unknown> {
     say(sessionId, "wrapped up after limit");
     return { stopReason: "end_turn" };
   }
+  if (said.includes("MARU_FAKE_SILENT")) {
+    say(sessionId, " \n ");
+    return { stopReason: "end_turn" };
+  }
   if (newest.includes("MARU_FAKE_WAIT")) {
     if (fakeDir !== undefined) await writeFile(join(fakeDir, "ready"), "ready");
     await new Promise<void>((resolve) => {

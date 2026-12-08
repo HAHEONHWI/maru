@@ -395,6 +395,25 @@ describe("routine scheduler", () => {
     expect(countOf(db, ROUTINE_MESSAGES)).toBe(0);
     expect(countOf(db, "SELECT count(*) AS n FROM events WHERE type = 'notice'")).toBe(0);
     expect(unreadOf(db, conversationId)).toBe(before);
+    expect(quietLines(db, conversationId)).toEqual([{ routine: "routine-due", routineName: "routine-due" }]);
+  });
+
+  it.each([
+    ["an empty reply", ""],
+    ["a whitespace-only reply", "  \n\t "],
+  ])("records a quiet run with one quiet line for %s", async (_label, body) => {
+    const db = open();
+    const { conversationId } = seed(db);
+    insertRoutine(db, "routine-due", "check the calendar", { kind: "once", at: NOW }, NOW);
+    const host = hostAt(db, mutableClock(Date.parse(NOW)), providerOf({ wire: "messages", stream: () => answer(body) }));
+    const before = unreadOf(db, conversationId);
+    stops.push(startScheduler(host, fakeLater().later));
+    await settle(db, routineTurn(db));
+    expect(runStatus(db, "routine-due")).toBe("quiet");
+    expect(countOf(db, "SELECT count(*) AS n FROM messages WHERE kind = 'assistant'")).toBe(0);
+    expect(countOf(db, "SELECT count(*) AS n FROM events WHERE type = 'notice'")).toBe(0);
+    expect(unreadOf(db, conversationId)).toBe(before);
+    expect(quietLines(db, conversationId)).toEqual([{ routine: "routine-due", routineName: "routine-due" }]);
   });
 
   it("writes an error card when every model fails", async () => {
@@ -596,6 +615,14 @@ function routineTurn(db: DatabaseSync): string {
   const row = db.prepare("SELECT id FROM turns WHERE trigger = 'routine' ORDER BY rowid DESC LIMIT 1").get();
   if (row === undefined) throw new Error("no routine turn");
   return text(row, "id");
+}
+
+function quietLines(db: DatabaseSync, conversationId: string): { routine: string; routineName: string }[] {
+  return listStoredMessages(db, conversationId).flatMap((row) =>
+    row.message.kind === "event" && row.message.type === "routine-quiet"
+      ? [{ routine: row.message.routine ?? "", routineName: row.message.routineName ?? "" }]
+      : [],
+  );
 }
 
 function countOf(db: DatabaseSync, sql: string): number {

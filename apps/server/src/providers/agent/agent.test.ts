@@ -39,6 +39,13 @@ import { updateSettings } from "../../settings/settings.js";
 import type { ModelEvent, Provider } from "../types.js";
 import type { SecretStore } from "../../secrets/store.js";
 import { installToolRunner } from "../../tools/run.js";
+import { postConversation } from "../../approvals/post.js";
+import { unavailableMcpClient } from "../../connectors/connectors.js";
+import { PairingCodes } from "../../devices/pairing.js";
+import { idleMoveLock } from "../../primary/lock.test-util.js";
+import { createRoutine } from "../../routines/routines.js";
+import { startScheduler } from "../../routines/scheduler.js";
+import { createTicketStore } from "../../terminal/tickets.js";
 import { STEP_LIMIT_NOTE } from "../../loop/step-limit.js";
 import { liveAgentProcesses, setAgentWritingBeatMs } from "./pool.js";
 import { runAgentTool } from "./turn.js";
@@ -54,8 +61,10 @@ const PNG_BASE64 =
 const FAKE = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 const dbs: DatabaseSync[] = [];
 const dirs: string[] = [];
+const schedulers: (() => void)[] = [];
 
 afterEach(async () => {
+  for (const stop of schedulers.splice(0)) stop();
   setAgentWritingBeatMs(null);
   setToolRunner(unavailableTool);
   await closeAgentProcesses();
@@ -245,6 +254,35 @@ describe("agent wire", () => {
       engine: "claude",
       status: "needs-sign-in",
     });
+  });
+
+  it("records a routine run quiet when the agent replies with only whitespace", async () => {
+    const fixture = await harness({});
+    const turnId = startRoutine(fixture, "MARU_FAKE_SILENT");
+    expect(await settle(fixture.db, turnId)).toBe("done");
+    expectQuietRun(fixture);
+  });
+
+  it("records a routine run quiet when the agent runs maru send --quiet mid-turn", async () => {
+    const fixture = await harness({});
+    const turnId = startRoutine(fixture, "MARU_FAKE_WAIT");
+    await waitFor(() => exists(join(fixture.fakeDir, "ready")));
+    await postConversation(
+      {
+        ...fixture.host,
+        dataDir: fixture.dataDir,
+        pairing: new PairingCodes(),
+        mcp: unavailableMcpClient,
+        runEnv: {},
+        tickets: createTicketStore(fixture.host.now),
+        move: idleMoveLock(),
+      },
+      { kind: "bot", botId: "bot-1", conversationId: fixture.conversationId, turnId, orchestrator: false },
+      { id: "quiet-1", text: "", key: "quiet-key", post: "quiet", conversation: fixture.conversationId },
+    );
+    expect(await settle(fixture.db, turnId)).toBe("done");
+    await waitFor(() => exists(join(fixture.fakeDir, "cancel")));
+    expectQuietRun(fixture);
   });
 
   it("stops the CLI when the turn is stopped", async () => {
@@ -858,6 +896,33 @@ function events(list: readonly ModelEvent[]): AsyncIterable<ModelEvent> {
       };
     },
   };
+}
+
+function startRoutine(fixture: { readonly db: DatabaseSync; readonly host: LoopHost }, prompt: string): string {
+  createRoutine(
+    fixture.db,
+    { kind: "local" },
+    { id: "routine-1", bot: "bot-1", name: "Inbox check", prompt, schedule: { kind: "once", at: NOW } },
+    new Date(NOW),
+  );
+  schedulers.push(startScheduler(fixture.host, () => ({ unref: () => undefined, cancel: () => undefined })));
+  const row = fixture.db.prepare("SELECT id FROM turns WHERE trigger = 'routine'").get();
+  if (row === undefined) throw new Error("the routine did not start a turn");
+  return text(row, "id");
+}
+
+function expectQuietRun(fixture: { readonly db: DatabaseSync; readonly conversationId: string }): void {
+  const run = fixture.db.prepare("SELECT status FROM routine_runs WHERE routine_id = 'routine-1'").get();
+  expect(run === undefined ? "missing" : text(run, "status")).toBe("quiet");
+  const rows = listStoredMessages(fixture.db, fixture.conversationId).map((row) => row.message);
+  expect(rows.filter((row) => row.kind === "assistant")).toEqual([]);
+  expect(rows.flatMap((row) => (row.kind === "event" && row.type === "routine-quiet" ? [row.routineName] : []))).toEqual([
+    "Inbox check",
+  ]);
+  expect(fixture.db.prepare("SELECT count(*) AS n FROM events WHERE type = 'notice'").get()).toEqual({ n: 0 });
+  expect(
+    fixture.db.prepare("SELECT unread_count AS n FROM conversations WHERE id = ?").get(fixture.conversationId),
+  ).toEqual({ n: 0 });
 }
 
 function baseHost(
