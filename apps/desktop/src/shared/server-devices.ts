@@ -277,6 +277,14 @@ export function snapshotChoices(snapshot: ServerDevicesSnapshot): DeviceChoice[]
     : deviceChoices(snapshot.devices ?? [])
 }
 
+export function selfDeviceName(snapshot: ServerDevicesSnapshot): string | null {
+  if (snapshot.state !== 'ready' && snapshot.state !== 'offline') return null
+  const self =
+    snapshot.machines?.find((machine) => machine.self) ??
+    snapshot.devices?.find((device) => device.self)
+  return self?.name.trim() || null
+}
+
 export function choiceLabel(choice: DeviceChoice, platform: string): string {
   if (!choice.self) return choice.name
   return t(platform === 'darwin' ? 'system.mac.title' : 'system.thisComputer')

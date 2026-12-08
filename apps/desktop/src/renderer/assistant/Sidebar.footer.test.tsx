@@ -154,6 +154,41 @@ describe('sidebar footer', () => {
     expect(onOpenSettings).toHaveBeenCalledWith('usage')
   })
 
+  it('names the account chip after this computer on Maru Server, then the local account', async () => {
+    const main = { reach: null, previous: null, handover: null, move: null }
+    const self = {
+      id: 'app',
+      kind: 'client' as const,
+      name: 'test-box',
+      sshAlias: null,
+      pairedAt: null,
+      lastSeenAt: null,
+      online: true,
+      self: true,
+    }
+    Object.assign(window, {
+      maru: {
+        localAccountName: vi.fn(async () => 'Test Person'),
+        serverDevices: {
+          snapshot: vi.fn(async () => ({ state: 'ready', devices: [self], main })),
+          onChange: vi.fn(() => () => undefined),
+        },
+      },
+    })
+    await renderSidebar(false)
+    const account = screen.getByRole('button', { name: 'Account menu' })
+    await waitFor(() => expect(account.textContent).toBe('Ttest-box'))
+    cleanup()
+
+    Object.assign(window, {
+      maru: { localAccountName: vi.fn(async () => 'Test Person') },
+    })
+    await renderSidebar(false)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Account menu' }).textContent).toBe('TTest Person'),
+    )
+  })
+
   it('keeps a single Connect apps icon in the rail', async () => {
     await renderSidebar(true)
     const connect = screen.getAllByRole('button', { name: 'Connect apps' })
