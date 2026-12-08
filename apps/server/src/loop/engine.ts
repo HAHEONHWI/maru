@@ -293,9 +293,11 @@ export interface TeamSendDecision {
   readonly roles: readonly TeamAssignment[];
 }
 
+export type ConversationSend = Params<"conversation.send"> & { readonly runResult?: string };
+
 export function sendConversation(
   host: LoopHost,
-  params: Params<"conversation.send">,
+  params: ConversationSend,
   decision?: TeamSendDecision,
 ): Result<"conversation.send"> {
   const created = withTransaction(host.db, () => {
@@ -406,7 +408,7 @@ function storePassiveRead(host: LoopHost, params: Params<"conversation.send">, d
 
 function storeUserSend(
   host: LoopHost,
-  params: Params<"conversation.send">,
+  params: ConversationSend,
   delivery: Delivery,
 ): { messageId: string; turnId: string; launches: string[]; interrupted: string[]; answered: boolean } {
   const { conversationId, messageId } = delivery;
@@ -432,6 +434,7 @@ function storeUserSend(
       attachments: bindAttachments(host.db, conversationId, params.attachments ?? []),
       ...(sent.replyTo === undefined ? {} : { replyTo: sent.replyTo }),
       ...(delivery.post === undefined ? {} : { teamRoute: teamRouteData(delivery.post) }),
+      ...(params.runResult === undefined ? {} : { runResult: params.runResult }),
     },
     createdAt: nowIso(host),
     unread: false,

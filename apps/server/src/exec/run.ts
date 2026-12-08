@@ -58,6 +58,7 @@ export async function execInteractive(host: ExecHost, request: ExecRequest, opti
   const target = await openWindow(host.tmux);
   try {
     await tmuxStep(host.tmux, ["set-option", "-w", "-t", target, "remain-on-exit", "on"]);
+    await host.tmux(["set-option", "-w", "-t", target, "remain-on-exit-format", ""]);
     options.onTarget(target);
     const paneArgs = host.paneCommand(execScript(request.command, request.cwd, "run"));
     await tmuxStep(host.tmux, ["respawn-pane", "-k", "-t", target, ...paneArgs]);

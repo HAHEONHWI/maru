@@ -427,7 +427,7 @@ const Item = memo(function Item({
     case 'choice-card':
       return <ChoiceCard message={item.message} card={item.card} keys={item.keys} />
     case 'run-card':
-      return <RunCard message={item.message} card={item.card} />
+      return <RunCard message={item.message} card={item.card} pending={item.pending} />
     case 'secret-card':
       return <SecretCard message={item.message} card={item.card} />
     case 'handoff-card':

@@ -12,6 +12,7 @@ SELECT turns.id AS turn_id, messages.id AS message_id,
        CASE WHEN ${DELIVERED_ELSEWHERE} THEN conversations.bot_id END AS waiting_for
 FROM turns
 JOIN messages ON messages.turn_id = turns.id AND messages.kind = 'user' AND messages.replaced_by IS NULL
+  AND json_extract(messages.data, '$.runResult') IS NULL
 JOIN conversations ON conversations.id = turns.conversation_id
 WHERE turns.conversation_id = ?
   AND turns.status = 'running'
@@ -130,9 +131,9 @@ export function requireQueued(db: DatabaseSync, conversationId: string, turnId: 
   }
   if (turn.state !== "queued") throw new MethodError("conflict", `turn ${turnId} is ${turn.state}`);
   const row = db
-    .prepare("SELECT id FROM messages WHERE turn_id = ? AND kind = 'user' AND replaced_by IS NULL ORDER BY seq ASC LIMIT 1")
+    .prepare("SELECT id, json_extract(data, '$.runResult') AS run_result FROM messages WHERE turn_id = ? AND kind = 'user' AND replaced_by IS NULL ORDER BY seq ASC LIMIT 1")
     .get(turnId);
-  if (row === undefined) throw new MethodError("not_found", `no queued turn ${turnId}`);
+  if (row === undefined || textOrNull(row, "run_result") !== null) throw new MethodError("not_found", `no queued turn ${turnId}`);
   return text(row, "id");
 }
 

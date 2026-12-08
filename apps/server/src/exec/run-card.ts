@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { writeAudit } from "../approvals/audit.js";
 import { markRunExec, writeRunOutcome } from "../conversations/run-card.js";
-import { deviceCommandArgv, presentOutput } from "../conversations/run-command.js";
+import { cardOutput, deviceCommandArgv, presentOutput } from "../conversations/run-command.js";
 import { withTransaction } from "../db/database.js";
 import { sendConversation, type LoopHost } from "../loop/engine.js";
 import { MethodError } from "../protocol/errors.js";
@@ -43,13 +43,23 @@ export async function runCardOnDevice(host: DeviceRunHost, card: DeviceRunCard, 
     output = `Could not run the command: ${error instanceof Error ? error.message : "it failed"}`;
     audit(host, card, deviceId, error instanceof MethodError ? `error ${error.code}` : "error internal");
   }
-  try {
-    sendConversation(host, { conversation: card.conversation, id: randomUUID(), text: output });
-  } catch {} // oxlint-disable-line no-empty
-  const outcome = exitCode === 0 ? { by: "ran" as const, exitCode } : { by: "failed" as const, exitCode };
+  settleRunCard(host, card, exitCode, output);
+}
+
+export function settleRunCard(
+  host: LoopHost,
+  card: { readonly id: string; readonly conversation: string },
+  exitCode: number,
+  output: string,
+): void {
+  const finished = { exitCode, output: cardOutput(output), result: randomUUID() };
+  const outcome = exitCode === 0 ? { by: "ran" as const, ...finished } : { by: "failed" as const, ...finished };
   withTransaction(host.db, () => {
     writeRunOutcome(host.db, card.id, outcome, host.now().toISOString());
   });
+  try {
+    sendConversation(host, { conversation: card.conversation, id: finished.result, text: output, runResult: card.id });
+  } catch {} // oxlint-disable-line no-empty
   host.hub.flush();
 }
 

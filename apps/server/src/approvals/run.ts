@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Approval, Params, Result } from "@chaeyn/maru-protocol";
 import { appendEvent, withTransaction } from "../db/database.js";
 import { text, textOrNull } from "../db/rows.js";
-import { sendConversation, endTurnWithChoice, type LoopHost } from "../loop/engine.js";
+import { endTurnWithChoice, type LoopHost } from "../loop/engine.js";
 import { writeTurnNotice } from "../loop/notice.js";
 import { insertMessage } from "../conversations/messages.js";
 import {
@@ -14,10 +14,10 @@ import {
   runBindingOf,
   runText,
 } from "../conversations/run-command.js";
-import { readRunCard, writeRunOutcome } from "../conversations/run-card.js";
+import { readRunCard } from "../conversations/run-card.js";
 import { MethodError } from "../protocol/errors.js";
 import { requireExecDevice } from "../exec/device-exec.js";
-import { runCardOnDevice } from "../exec/run-card.js";
+import { runCardOnDevice, settleRunCard } from "../exec/run-card.js";
 import type { Caller } from "../protocol/dispatch.js";
 import { writeAudit } from "./audit.js";
 import { APPROVAL_TTL_MS, TURN_TOKEN_ENV } from "./constants.js";
@@ -119,19 +119,12 @@ export async function finishRunApproval(host: RunHost, approval: RunApproval): P
     return;
   }
   const executed = await execute(host, approval.command);
-  const output = presentOutput(executed.stdout, executed.stderr);
-  const now = host.now().toISOString();
-  try {
-    sendConversation(host, { conversation: approval.conversation, id: randomUUID(), text: output });
-  } catch {} // oxlint-disable-line no-empty
-  const outcome =
-    executed.exitCode === 0
-      ? { by: "ran" as const, exitCode: executed.exitCode }
-      : { by: "failed" as const, exitCode: executed.exitCode };
-  withTransaction(host.db, () => {
-    writeRunOutcome(host.db, approval.id, outcome, now);
-  });
-  host.hub.flush();
+  settleRunCard(
+    host,
+    { id: approval.id, conversation: approval.conversation },
+    executed.exitCode,
+    presentOutput(executed.stdout, executed.stderr),
+  );
 }
 
 async function execute(

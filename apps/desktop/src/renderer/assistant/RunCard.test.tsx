@@ -119,17 +119,47 @@ describe('run card', () => {
     expect(resolve).toHaveBeenCalledTimes(2)
   })
 
-  it('locks a ran card with the exit code and no buttons', () => {
-    const article = renderCard({ by: 'ran', exitCode: 0 })
+  it('reads a successful run as done, with its output and no buttons', () => {
+    const article = renderCard({ by: 'ran', exitCode: 0, output: 'wrote profile' })
     expect(article.getAttribute('data-state')).toBe('ran')
-    expect(screen.getByText('Exit 0')).toBeTruthy()
+    expect(screen.getByText('Done')).toBeTruthy()
+    expect(screen.queryByText('Exit 0')).toBeNull()
+    expect(article.querySelector('pre.run-card-output')?.textContent).toBe('wrote profile')
     expect(screen.queryByRole('button')).toBeNull()
   })
 
-  it('locks a failed card with its exit code', () => {
-    const article = renderCard({ by: 'failed', exitCode: 2 })
+  it('locks a failed card with its exit code and its output', () => {
+    const article = renderCard({
+      by: 'failed',
+      exitCode: 2,
+      output: 'unknown command not-a-command',
+    })
     expect(article.getAttribute('data-state')).toBe('failed')
     expect(screen.getByText('Exit 2')).toBeTruthy()
+    expect(article.querySelector('pre.run-card-output')?.textContent).toBe(
+      'unknown command not-a-command',
+    )
+  })
+
+  it('shows a finished device command as its result, with no terminal left behind', () => {
+    const ended = {
+      ...card({ by: 'failed', exitCode: 1, output: 'read 3 characters' }),
+      device: 'dev-1',
+      exec: 'exec-1',
+    }
+    render(<RunCard message={message('run-3', 'assistant', '', 1)} card={ended} />)
+    const article = screen.getByRole('article', { name: REASON })
+    expect(article.querySelector('[data-exec]')).toBeNull()
+    expect(screen.queryByText('Waiting for your answer in this terminal')).toBeNull()
+    expect(screen.getByText('Exit 1')).toBeTruthy()
+    expect(article.querySelector('pre.run-card-output')?.textContent).toBe('read 3 characters')
+  })
+
+  it('says the result waits on the card while the bot is still replying', () => {
+    const outcome = { by: 'ran' as const, exitCode: 0, output: 'wrote profile' }
+    const row = message('run-1', 'assistant', `${REASON}\n\n${COMMAND}`, 1, { run: card(outcome) })
+    render(<RunCard message={row} card={card(outcome)} pending />)
+    expect(screen.getByText('Sends to the bot when its current reply ends')).toBeTruthy()
   })
 
   it('shows a dismissed card as Dismissed', () => {
@@ -202,5 +232,37 @@ describe('run card', () => {
     expect(items.some((item) => item.kind === 'bubble')).toBe(false)
     const found = items.find((item) => item.kind === 'run-card')
     expect(found?.kind === 'run-card' ? found.card.approval : null).toBe('appr-1')
+  })
+
+  it('keeps the run result off the thread and marks the card pending until it is delivered', () => {
+    const outcome = { by: 'ran' as const, exitCode: 0, output: 'wrote profile', result: 'result-1' }
+    const row = message('run-1', 'assistant', `${REASON}\n\n${COMMAND}`, 2, { run: card(outcome) })
+    const build = (rows: Message[]) =>
+      buildTimeline({
+        entries: rows.map((entry) => ({
+          message: entry,
+          delivery: { state: 'delivered' as const },
+        })),
+        firstUnreadId: null,
+        runs: [],
+        draft: null,
+        subagents: [],
+        now,
+      })
+    const pendingCard = build([row]).find((item) => item.kind === 'run-card')
+    expect(pendingCard?.kind === 'run-card' ? pendingCard.pending : null).toBe(true)
+
+    const result = message('result-1', 'user', 'wrote profile', 1, {
+      runResult: 'appr-1',
+      display: false,
+    })
+    const delivered = build([row, result])
+    expect(delivered.map((item) => item.kind)).toEqual(['day-stamp', 'run-card'])
+    const sentCard = delivered.find((item) => item.kind === 'run-card')
+    expect(sentCard?.kind === 'run-card' ? sentCard.pending : null).toBe(false)
+
+    const answered = { by: 'ran' as const, exitCode: 0, output: 'read 3 characters' }
+    const own = build([{ ...row, run: card(answered) }]).find((item) => item.kind === 'run-card')
+    expect(own?.kind === 'run-card' ? own.pending : null).toBe(false)
   })
 })

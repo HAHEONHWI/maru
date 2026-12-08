@@ -172,6 +172,7 @@ export function toMessage(
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
         ...(row.replyTo ? { replyTo: quote(row.replyTo) } : {}),
         ...(row.teamRoute ? { teamRoute: row.teamRoute } : {}),
+        ...(row.runResult ? { runResult: row.runResult, display: false } : {}),
       }
     case 'assistant':
       return {

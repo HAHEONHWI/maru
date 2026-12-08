@@ -133,7 +133,9 @@ export type ChoiceCard = {
 }
 
 export type RunOutcome =
-  { by: 'ran'; exitCode: number } | { by: 'failed'; exitCode: number } | { by: 'dismissed' }
+  | { by: 'ran'; exitCode: number; output?: string; result?: string }
+  | { by: 'failed'; exitCode: number; output?: string; result?: string }
+  | { by: 'dismissed' }
 
 export type RunCard = {
   command: string
@@ -319,6 +321,7 @@ export type Message = {
   draft?: DraftCard
   choice?: ChoiceCard
   run?: RunCard
+  runResult?: string
   secret?: SecretCard
   exchange?: BotExchange
   team?: TeamPostRef

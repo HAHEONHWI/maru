@@ -2,7 +2,7 @@
 
 - Status: accepted (with first implementation)
 - Milestone: after M2
-- Issue: #779
+- Issue: #779, #1614 (the result on the card and its delivery)
 - Related: spec [0027](0027-maru-server.md) (§2.3 turns, `conversation.post`), spec [0039](0039-choice-card.md) (the choice card and the turn that ends on the card), spec [0028](0028-connectors.md) (draft cards and approval rows)
 
 ## Goal
@@ -38,13 +38,13 @@ run: {
   reason: string              // 1 to 200 characters, one line
   binding: string             // sha256 hex of the command, 64 characters
   approval: string            // the approval row
-  outcome?: { by: "ran" | "failed"; exitCode: number } | { by: "dismissed" }
+  outcome?: { by: "ran" | "failed"; exitCode: number; output?: string; result?: string } | { by: "dismissed" }
   device?: string             // a device card: the command runs there, in a terminal (#957)
   exec?: string               // set while that terminal is open (terminal.open target exec)
 }
 ```
 
-`outcome` is absent while the card is open. The row is stored like any assistant message, with `post: "reply"`, and its `text` is a plain-text copy:
+`outcome` is absent while the card is open. A finished outcome carries `output`, the start of the redacted output cut at 1000 characters with `…`, and `result`, the id of the message that carries the whole output to the bot (#1614). That message is a `user` row with `runResult` set to the card's `approval`. The card's own row is stored like any assistant message, with `post: "reply"`, and its `text` is a plain-text copy:
 
 ```text
 Save a preference
@@ -68,23 +68,27 @@ The binding is `approvalBinding` of `{ address: "maru", tool: "run", arguments: 
 
 Run calls `approval.resolve` with `allow-once`. Before the row leaves `pending`, the server checks that the hash of the stored command still equals `binding`, and that the message carries that same command and hash. A command changed after posting is refused with `invalid_params` and the card stays open. The desktop treats `conflict` as already resolved, so a changed command does not use that code.
 
-The winner of the pending update runs the command once, on the primary, as the person: the nested `maru` call has no turn token, so it is a local caller and not the bot. The command is the stored argv, not a shell. Exit 0 locks the card as `ran`. Any other exit locks it as `failed` and still posts the output, so the bot can continue. The output is redacted (a line that looks like a token, a password, or a key becomes `[redacted]`), trimmed, and cut at 4000 characters with `… trimmed`. Empty output is `(no output)`. The text is posted with `conversation.send` as the person's next message, which starts the bot's next turn.
+The winner of the pending update runs the command once, on the primary, as the person: the nested `maru` call has no turn token, so it is a local caller and not the bot. The command is the stored argv, not a shell. Exit 0 locks the card as `ran`. Any other exit locks it as `failed` and still posts the output, so the bot can continue. The output is redacted (a line that looks like a token, a password, or a key becomes `[redacted]`), trimmed, and cut at 4000 characters with `… trimmed`. Empty output is `(no output)`. The server locks the card with the outcome, its `output`, and `result` first, so the card shows the result the moment the command exits. Then it posts the text with `conversation.send` as message `result`, marked `runResult`, which starts the bot's next turn (#1614).
+
+The run result is not the person's message. If the bot has a running turn, the result's turn waits like a queued message, but it is not in `conversation.queue.list` and `conversation.queue` events, and `conversation.queue.edit`, `remove`, `move`, and `sendNow` answer `not_found` for it. While it waits, reads leave it out like any queued message, so the card shows the result as pending. When the running turn ends, the result's turn starts and the message appears. Stop ends it with the other queued turns, as it did before. The model context reads it as before, as the user's next message with the output.
 
 Dismiss calls `approval.resolve` with `deny`. The card's outcome becomes `dismissed`. An approval that expires is concluded the same way, with no decided-by, and the card shows Dismissed. Neither one starts a turn.
 
-After Run the card shows `Exit N` and locks on every client through the message event. A second resolve does not run the command again.
+After Run the card shows the result and locks on every client through the message event. A second resolve does not run the command again.
+
+The new fields are optional, so older peers keep working (spec [0048](0048-joint-update.md#feature-lists)): an app built before #1614 parses frames with open fields, ignores `output`, `result`, and `runResult`, and shows the result as the person's message, as it did before. A newer app talking to an older server gets no `output`, so the card shows the exit code alone and the result message as a bubble. No method, event kind, or device request is added.
 
 ### A command on a device (#957)
 
-`maru ask --run "<command>" --device <device> "<why>"` posts a card whose command may be any program with its arguments, still without shell syntax. The card carries `device`, and the binding hashes `{ command, device }`, so Run cannot move it to another device. Run starts the command as an interactive `device.exec` (spec 0027 §2.9, Running a command on a device) and returns at once. When the window is open the card gains `exec`, and the app draws the terminal inside the card; the person answers prompts there. When the command ends the card locks with the exit code, and the tail of the terminal, with each typed line hidden, arrives as the person's next message. A bot's `maru device exec --interactive` posts the same card already running: it has `exec` and a Skip button. While the card waits, the composer shows a notice instead of the queued-message strip, and a chat reply cancels the exec and reaches the bot (spec 0027 §2.9).
+`maru ask --run "<command>" --device <device> "<why>"` posts a card whose command may be any program with its arguments, still without shell syntax. The card carries `device`, and the binding hashes `{ command, device }`, so Run cannot move it to another device. Run starts the command as an interactive `device.exec` (spec 0027 §2.9, Running a command on a device) and returns at once. When the window is open the card gains `exec`, and the app draws the terminal inside the card; the person answers prompts there. When the command ends the card locks with the exit code and the output, and the tail of the terminal, with each typed line hidden, arrives as the run result. The window sets an empty `remain-on-exit-format`, so between the exit and the lock the terminal shows no `Pane is dead` footer (tmux 3.3 or newer; an older tmux ignores the option). A bot's interactive exec card also locks with the output; its result goes to the bot as the tool result, so it has no `result`. A bot's `maru device exec --interactive` posts the same card already running: it has `exec` and a Skip button. While the card waits, the composer shows a notice instead of the queued-message strip, and a chat reply cancels the exec and reaches the bot (spec 0027 §2.9).
 
 ### Desktop and web
 
-The card is drawn in place of the bubble (DESIGN.md, Run card). Desktop and web share that renderer. The reason is the title. The command is a monospace block that scrolls when it is long. Run and Dismiss use the same buttons as a draft card's Send and Discard. A double click resolves once. The buttons stay disabled, labelled Running… or Dismissing…, until the message arrives with an outcome. A refusal is shown on the card and the buttons work again. A run approval is tracked so Run can resolve it, and it does not join the ask dock.
+The card is drawn in place of the bubble (DESIGN.md, Run card). Desktop and web share that renderer. The reason is the title. The command is a monospace block that scrolls when it is long. Run and Dismiss use the same buttons as a draft card's Send and Discard. A double click resolves once. The buttons stay disabled, labelled Running… or Dismissing…, until the message arrives with an outcome. A finished card reads Done for exit 0 and `Exit N` otherwise, and shows `output` in a monospace block under the command. While the message named by `result` has not arrived, a note says it goes to the bot when its current reply ends. The result message itself is not drawn as a bubble; the app maps `runResult` to a hidden message. A refusal is shown on the card and the buttons work again. A run approval is tracked so Run can resolve it, and it does not join the ask dock.
 
 A device card's Run reads Run in terminal, with a line under the command saying that what the person types stays out of the chat. While `exec` is set the card shows Waiting for your answer in this terminal, a line saying that replying in chat also cancels it, a terminal in control mode, and a Skip button that cancels the exec and tells the bot it was skipped.
 
-`npm run ui:audit` states: `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-dismissed`, `run-card-device`.
+`npm run ui:audit` states: `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-pending`, `run-card-dismissed`, `run-card-device`, `run-card-running`.
 
 ## Security & approvals
 
@@ -97,4 +101,7 @@ Only a `maru` command can be posted. The press runs the command whose hash was s
 - `apps/desktop/src/renderer/assistant/RunCard.test.tsx`: the command, one resolve for a double click, Dismiss, a refusal that can be tried again, and the ran, failed, and dismissed states.
 - `apps/desktop/src/main/server/approvals.test.ts`: a run approval resolves and stays out of the ask dock.
 - `apps/server/src/exec/device-exec.test.ts`: a device card binds its device, Run opens the terminal on a joined device, and the typed line stays out of the posted output and every stored row; a card for an unknown device is refused.
-- `npm run ui:audit` states `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-dismissed`, and `run-card-device`.
+- `apps/server/src/approvals/run.test.ts` (#1614): the card's outcome has the output and the id of the result message; with the bot's turn still running, the result is not in the queue, cannot be edited or removed, and is left out of reads until that turn ends, and then its turn runs.
+- `apps/server/src/exec/run.test.ts` (#1614, real tmux): the exec window has an empty `remain-on-exit-format`.
+- `apps/desktop/src/renderer/assistant/RunCard.test.tsx` (#1614): Done with the output, `Exit N` with the output, a finished device card with no terminal, the pending note, and a timeline that hides the result message and marks the card pending until it arrives. `apps/desktop/src/main/server/assistant.test.ts`: a `runResult` row maps to a hidden message.
+- `npm run ui:audit` states `run-card-open`, `run-card-ran`, `run-card-failed`, `run-card-pending`, `run-card-dismissed`, `run-card-device`, and `run-card-running`.

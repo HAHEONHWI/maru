@@ -10,6 +10,7 @@ import { shellJoin } from "@chaeyn/maru-runner";
 import { writeAudit } from "../approvals/audit.js";
 import { requestApproval } from "../approvals/store.js";
 import { writeRunOutcome } from "../conversations/run-card.js";
+import { cardOutput, presentOutput } from "../conversations/run-command.js";
 import { withTransaction } from "../db/database.js";
 import { readDevice } from "../devices/devices.js";
 import { deviceAsks } from "../join/ask.js";
@@ -75,13 +76,13 @@ export async function deviceExec(services: Services, caller: Caller, params: Par
 }
 
 async function lockCardAfter(services: ExecServices, exec: string, running: Promise<ExecResult>): Promise<ExecResult> {
-  let exitCode = 1;
+  let finished: { exitCode: number; output?: string } = { exitCode: 1 };
   try {
     const result = await running;
-    exitCode = result.exitCode;
+    finished = { exitCode: result.exitCode, output: cardOutput(presentOutput(result.stdout, result.stderr)) };
     return result;
   } finally {
-    const outcome = exitCode === 0 ? { by: "ran" as const, exitCode } : { by: "failed" as const, exitCode };
+    const outcome = finished.exitCode === 0 ? { by: "ran" as const, ...finished } : { by: "failed" as const, ...finished };
     withTransaction(services.db, () => {
       writeRunOutcome(services.db, exec, outcome, services.now().toISOString());
     });

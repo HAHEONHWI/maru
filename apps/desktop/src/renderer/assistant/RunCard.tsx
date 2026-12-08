@@ -21,7 +21,15 @@ function stateOf(card: RunCardData): 'open' | 'running' | 'ran' | 'failed' | 'di
   return card.exec ? 'running' : 'open'
 }
 
-export function RunCard({ message, card }: { message: Message; card: RunCardData }) {
+export function RunCard({
+  message,
+  card,
+  pending = false,
+}: {
+  message: Message
+  card: RunCardData
+  pending?: boolean
+}) {
   const t = useT()
   const [sending, setSending] = useState<ApprovalDecision | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,6 +39,7 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
   const state = stateOf(card)
   const open = state === 'open'
   const running = state === 'running' && card.exec !== null
+  const finished = card.outcome?.by === 'ran' || card.outcome?.by === 'failed' ? card.outcome : null
 
   const decide = (decision: ApprovalDecision) => {
     if (!open || once.current) return
@@ -87,10 +96,11 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
     >
       <header className="run-card-head">
         <span className="run-card-title">{card.reason}</span>
-        {card.outcome?.by === 'ran' || card.outcome?.by === 'failed' ? (
-          <span className="run-card-state">
-            {t('chat.run.exit', { code: card.outcome.exitCode })}
-          </span>
+        {finished?.by === 'ran' ? (
+          <span className="run-card-state">{t('chat.run.done')}</span>
+        ) : null}
+        {finished?.by === 'failed' ? (
+          <span className="run-card-state">{t('chat.run.exit', { code: finished.exitCode })}</span>
         ) : null}
         {card.outcome?.by === 'dismissed' ? (
           <span className="run-card-state">{t('chat.run.dismissed')}</span>
@@ -103,6 +113,10 @@ export function RunCard({ message, card }: { message: Message; card: RunCardData
         ) : null}
       </header>
       <pre className="run-card-command">{card.command}</pre>
+      {finished?.output !== undefined ? (
+        <pre className="run-card-output">{finished.output}</pre>
+      ) : null}
+      {finished && pending ? <p className="run-card-note">{t('chat.run.pending')}</p> : null}
       {running ? <p className="run-card-note">{t('chat.run.waitingHint')}</p> : null}
       {running && card.exec ? (
         <div className="run-card-terminal">

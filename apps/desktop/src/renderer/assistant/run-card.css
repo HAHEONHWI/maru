@@ -55,6 +55,18 @@
   white-space: pre;
 }
 
+.run-card-output {
+  max-height: 9rem;
+  margin: 0;
+  overflow: auto;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .run-card-actions {
   display: flex;
   flex-wrap: wrap;
