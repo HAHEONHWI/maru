@@ -137,8 +137,8 @@
   min-width: 0;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-lg);
-  background: var(--bg-active);
-  box-shadow: inset 0 0 0 var(--hairline) var(--border-primary-translucent);
+  background: var(--bg-elevated);
+  box-shadow: inset 0 0 0 var(--hairline) var(--border-secondary-translucent);
   font-size: var(--text-sm);
 }
 

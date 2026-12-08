@@ -68,7 +68,7 @@ export function documentEditorExtensions(): Extension[] {
       '.cm-content': { caretColor: 'var(--text-primary)', padding: '8px 0' },
       '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text-primary)' },
       '&.cm-focused': { outline: 'none' },
-      '.cm-activeLine': { backgroundColor: 'var(--bg-active)' },
+      '.cm-activeLine': { backgroundColor: 'var(--bg-hover)' },
     }),
     ...registered,
   ]

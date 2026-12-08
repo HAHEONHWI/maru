@@ -52,7 +52,7 @@
 
 .collection-tab[data-state='active'] {
   border-color: var(--border-primary-translucent);
-  background: var(--bg-secondary-active);
+  background: var(--bg-active);
   color: var(--text-primary);
 }
 
@@ -225,7 +225,7 @@
   padding: var(--space-2);
   border: 1px solid var(--border-secondary-translucent);
   border-radius: var(--radius-sm, 6px);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
 }
 
 .collection-card-meta {

@@ -45,7 +45,7 @@
   border-bottom: var(--hairline) solid var(--border-secondary-translucent);
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
 }
 
 .workspace-split {
@@ -215,7 +215,7 @@
 }
 
 .workspace-tab[data-active] {
-  background: var(--bg-secondary-active);
+  background: var(--bg-hover);
   color: var(--text-primary);
 }
 

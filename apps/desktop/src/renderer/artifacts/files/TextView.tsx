@@ -50,7 +50,7 @@ export function TextView({
             '.cm-scroller': { fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' },
             '.cm-gutters': {
               backgroundColor: 'transparent',
-              color: 'var(--text-weak)',
+              color: 'var(--text-quaternary)',
               border: 'none',
             },
             '&.cm-focused': { outline: 'none' },

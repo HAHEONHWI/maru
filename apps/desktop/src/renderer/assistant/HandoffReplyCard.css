@@ -8,7 +8,7 @@
   padding: var(--space-3) var(--space-4);
   border: var(--hairline) solid var(--border-secondary-translucent);
   border-radius: var(--radius-md);
-  background: var(--bg-active);
+  background: var(--bg-elevated);
 }
 
 .handoff-reply-label {
