@@ -2,7 +2,11 @@ import { useSyncExternalStore } from 'react'
 import { isPermissionMode, NO_OVERRIDES, type SessionSettings } from '../../shared/session-settings'
 import { isAppIcon, type AppIcon } from '../../shared/app-icon'
 import { THEME_SURFACES } from '../../shared/themeSurfaces'
-import { isWindowMaterial, type WindowMaterial } from '../../shared/window-material'
+import {
+  isWindowMaterial,
+  type ResolvedTheme,
+  type WindowMaterial,
+} from '../../shared/window-material'
 
 export type { WindowMaterial }
 
@@ -71,7 +75,24 @@ function apply(appearance: Appearance): void {
   root.style.setProperty('--bg-pane', bg)
   root.style.setProperty('--bg-chrome', chrome)
   root.style.setProperty('--bg-sidebar', bgSidebar)
-  void window.maru?.setWindowMaterial(appearance.material, theme)
+  void syncWindowMaterial(appearance.material, theme)
+}
+
+let builtMaterial: WindowMaterial | null = null
+
+async function syncWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void> {
+  const built = (await window.maru?.setWindowMaterial(material, theme)) ?? null
+  if (built === builtMaterial) return
+  builtMaterial = built
+  for (const listener of listeners) listener()
+}
+
+function materialNeedsRestart(): boolean {
+  return builtMaterial !== null && builtMaterial !== appearanceStore.get().material
+}
+
+export function useMaterialNeedsRestart(): boolean {
+  return useSyncExternalStore(appearanceStore.subscribe, materialNeedsRestart, () => false)
 }
 
 function applyAppIcon(icon: AppIcon): void {

@@ -1,6 +1,10 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from 'electron'
 import { THEME_SURFACES } from '../shared/themeSurfaces'
-import type { ResolvedTheme, WindowMaterial } from '../shared/window-material'
+import {
+  DEFAULT_WINDOW_LOOK,
+  type WindowLook,
+  type WindowMaterial,
+} from '../shared/window-material'
 import type { WindowBounds } from '../shared/workspace-layout'
 
 const TRAFFIC_LIGHT_POSITION = { x: 16, y: 19 }
@@ -102,6 +106,7 @@ export function mainWindowOptions(
   preload: string,
   platform: NodeJS.Platform = process.platform,
   bounds?: WindowBounds | null,
+  look: WindowLook = DEFAULT_WINDOW_LOOK,
 ): BrowserWindowConstructorOptions {
   const size = bounds ?? {
     x: 0,
@@ -128,9 +133,13 @@ export function mainWindowOptions(
   }
   if (platform === 'darwin') {
     options.titleBarStyle = 'hiddenInset'
-    options.transparent = true
-    options.visualEffectState = 'active'
     options.trafficLightPosition = TRAFFIC_LIGHT_POSITION
+    if (look.material === 'transparent') {
+      options.transparent = true
+      options.visualEffectState = 'active'
+    } else {
+      options.backgroundColor = THEME_SURFACES[look.theme].bg
+    }
   }
   return options
 }
@@ -180,12 +189,13 @@ const windowBackgrounds = new WeakMap<MaterialWindow, string>()
 
 export function applyWindowMaterial(
   window: MaterialWindow,
-  material: WindowMaterial,
-  theme: ResolvedTheme,
+  builtWith: WindowMaterial,
+  look: WindowLook,
   platform: NodeJS.Platform,
 ): void {
   if (platform !== 'darwin') return
-  const color = material === 'transparent' ? '#00000000' : THEME_SURFACES[theme].bg
+  const clear = builtWith === 'transparent' && look.material === 'transparent'
+  const color = clear ? '#00000000' : THEME_SURFACES[look.theme].bg
   if (windowBackgrounds.get(window) === color) return
   window.setBackgroundColor(color)
   windowBackgrounds.set(window, color)
