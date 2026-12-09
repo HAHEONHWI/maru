@@ -86,7 +86,9 @@ async function scopePeak() {
   const group = (await readFile("/proc/self/cgroup", "utf8")).trim().split("::").at(-1);
   const peak = await readFile(`/sys/fs/cgroup${group}/memory.peak`, "utf8").catch(() => null);
   const max = await readFile(`/sys/fs/cgroup${group}/memory.max`, "utf8").catch(() => null);
-  return { peak: peak === null ? null : Number(peak.trim()), max: max?.trim() ?? null };
+  const events = await readFile(`/sys/fs/cgroup${group}/memory.events`, "utf8").catch(() => "");
+  const oomKills = Number(/^oom_kill (\d+)$/m.exec(events)?.[1] ?? Number.NaN);
+  return { peak: peak === null ? null : Number(peak.trim()), max: max?.trim() ?? null, oomKills };
 }
 
 function lowpassTaps(count, cutoff) {
@@ -186,6 +188,7 @@ tts.stop();
 const scope = await scopePeak();
 result.scopePeakMb = scope.peak === null ? null : Math.round(scope.peak / 1e6);
 result.scopeMax = scope.max;
+result.scopeOomKills = scope.oomKills;
 result.serverPeakRssMb = Math.round(((await peakOf(process.pid)) ?? 0) / 1e6);
 const { heard, ...summary } = result;
 process.stdout.write(`${JSON.stringify(summary, null, 1)}\n`);
