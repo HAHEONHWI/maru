@@ -318,6 +318,22 @@ describe('Maru Server chat: a reply that lands while history loads', () => {
 })
 
 describe('Maru Server chat: streaming', () => {
+  it('sends a streamed reply to the app only as run updates, one per delta', async () => {
+    const h = await setup()
+    await h.chat.openSession(KEY)
+    await h.chat.send({ sessionKey: KEY, text: 'Plan my day', attachments: [] })
+    await until(() => h.lastRun('turn-id-1')?.state === 'running')
+    const before = h.pushes.length
+
+    for (let token = 0; token < 100; token += 1) {
+      h.server.delta('turn-id-1', 'answer-1', `word${String(token)} `)
+    }
+    await until(() => h.lastRun('turn-id-1')?.draft.endsWith('word99 ') ?? false)
+
+    const streamed = h.pushes.slice(before)
+    expect(streamed.map((push) => push.type)).toEqual(Array(100).fill('run'))
+  })
+
   it('streams deltas into the draft and completes it with the reply under the same id', async () => {
     const h = await setup()
     await h.chat.openSession(KEY)
