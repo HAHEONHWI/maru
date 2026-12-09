@@ -1833,6 +1833,61 @@ describe('file posts and quiet bot turns', () => {
     expect(build(reported).map(describeItem)).toContain('work')
   })
 
+  it('leaves no row for Worker-end turns whose only step is the stopped quiet send call', () => {
+    const quietSend = (id: string, turn: string, startedAt: number, endedAt: number): Message => ({
+      ...message(id, 'tool', endedAt - 150),
+      text: 'Stopped.',
+      error: true,
+      tool: {
+        tool: 'shell',
+        title: 'Stopped.',
+        input: '{"command":"maru send --quiet"}',
+        output: 'Stopped.',
+        status: 'error',
+      },
+      workTurn: { id: turn, state: 'done', startedAt, endedAt, background: true },
+    })
+    const quiet = [0, 1, 2, 3, 4].map((n) =>
+      quietSend(`q${n}`, `worker-${n}`, at(15, 9, 7, 46 + n * 4), at(15, 9, 7, 49 + n * 4)),
+    )
+    const entries = [
+      message('u1', 'user', at(15, 9, 3)),
+      { ...message('a1', 'assistant', at(15, 9, 7, 45)), serverTurnId: 'turn-u1' },
+      ...quiet,
+      message('u2', 'user', at(15, 9, 8, 7)),
+    ]
+    const runs = quiet.map((row) => {
+      const turn = row.workTurn
+      return run(turn?.id ?? '', turn?.startedAt ?? 0, {
+        state: 'done',
+        endedAt: turn?.endedAt ?? null,
+        background: true,
+        statusLine: true,
+        steps: [
+          {
+            id: row.id,
+            seq: 772,
+            tool: 'shell',
+            title: 'Stopped.',
+            status: 'error',
+            startedAt: row.timestamp,
+            endedAt: row.timestamp,
+            input: '{"command":"maru send --quiet"}',
+            output: 'Stopped.',
+          },
+        ],
+      })
+    })
+    for (const items of [build(entries, null, { runs }), build(entries)]) {
+      expect(items.map(describeItem)).toEqual([
+        'stamp Today 9:03 AM',
+        'bubble u1',
+        'bubble a1',
+        'bubble u2',
+      ])
+    }
+  })
+
   it('shows the final reply of a person-started turn after a progress note and a file post', () => {
     const replyText = 'Made the worksheet.\nIt has 12 questions on 3 pages.'
     const asked = message('u1', 'user', at(15, 9, 0))

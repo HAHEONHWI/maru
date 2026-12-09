@@ -229,6 +229,7 @@ test("every state has a unique id and a known scenario", () => {
         "file-posts",
         "image-groups",
         "quiet-turns",
+        "worker-quiet",
         "file-reply",
         "soul",
         "handoff-one",
@@ -857,11 +858,12 @@ test("image-group-viewer opens the four-image message at the asked image and wai
   }
 });
 
-test("file posts, quiet turns and a reply after a file post have their own chat states", () => {
+test("file posts, quiet turns, quiet Worker-end turns and a reply after a file post have their own chat states", () => {
   for (const [id, scenario, query, reveal] of [
     ["chat-file-posts", "file-posts", { fakeFiles: "1" }, ".message[data-file-only]"],
     ["chat-quiet-turns", "quiet-turns", { fakeQuiet: "1" }, ".work"],
     ["chat-file-reply", "file-reply", { fakeFileReply: "1" }, ".work"],
+    ["chat-worker-quiet", "worker-quiet", { fakeWorkerQuiet: "1" }, '.message[data-role="assistant"]'],
   ]) {
     const state = STATES.find((candidate) => candidate.id === id);
     assert.equal(state?.scenario, scenario, id);

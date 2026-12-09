@@ -158,6 +158,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       filePosts: query.get('fakeFiles') === '1',
       imageGroups: query.get('fakeImageGroups') === '1',
       quietTurns: query.get('fakeQuiet') === '1',
+      workerQuiet: query.get('fakeWorkerQuiet') === '1',
       fileReply: query.get('fakeFileReply') === '1',
       soulChange: query.get('fakeSoul') === '1',
       handoff: (['one', 'two', 'auto', 'counting', 'keep'] as const).find(

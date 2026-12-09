@@ -96,6 +96,7 @@ export const STATES = [
   { id: "chat-newer-kind", scenario: "newer-kind", enter: null, reveal: ".system-line" },
   { id: "chat-file-posts", scenario: "file-posts", enter: null, reveal: ".message[data-file-only]" },
   { id: "chat-quiet-turns", scenario: "quiet-turns", enter: null, reveal: ".work" },
+  { id: "chat-worker-quiet", scenario: "worker-quiet", enter: null, reveal: ".message[data-role=\"assistant\"]" },
   { id: "chat-file-reply", scenario: "file-reply", enter: null, reveal: ".work" },
   { id: "title-pill", scenario: "default", enter: null },
   {
@@ -1506,6 +1507,7 @@ export const SCENARIOS = {
   "file-posts": { messages: 0, query: { fakeFiles: "1" } },
   "image-groups": { messages: 0, query: { fakeImageGroups: "1" } },
   "quiet-turns": { messages: 0, query: { fakeQuiet: "1" } },
+  "worker-quiet": { messages: 0, query: { fakeWorkerQuiet: "1" } },
   "file-reply": { messages: 0, query: { fakeFileReply: "1" } },
   soul: { messages: 0, query: { fakeSoul: "1" } },
   "web-search-empty": { messages: 0, query: { fakeWebSearch: "empty" } },

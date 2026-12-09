@@ -356,7 +356,7 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     turnId: runId,
     ...(run.background ? { background: true } : {}),
     ...(run.statusLine &&
-    !run.routine &&
+    !run.background &&
     entries[from]?.message.role === 'user' &&
     !readSystemEvent(entries[from].message)
       ? { showOpening: true }
