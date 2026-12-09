@@ -51,7 +51,7 @@ export function parseSendArgs(argv: readonly string[]): SendArgs {
   if (file !== undefined && progress) throw new UsageError("--file cannot be combined with --progress");
   const text = words.join(" ");
   if (quiet) return { text, post: "quiet" };
-  if (file !== undefined) return { text: text.length > 0 ? text : file, post: "file", file };
+  if (file !== undefined) return { text, post: "file", file };
   if (text.length === 0) throw new UsageError("usage: maru send [--file <path>] [--progress | --quiet] <text>");
   return { text, post: progress ? "progress" : "message" };
 }

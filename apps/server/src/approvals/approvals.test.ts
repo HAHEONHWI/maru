@@ -189,9 +189,12 @@ describe("approvals", () => {
     const report = await run(["send", "--file", "report.html"], { env, cwd: folder, home: daemon.home });
     expect(report.exitCode).toBe(0);
     const reportPost = readPage(daemon.dataDir, conversationA).messages.find(
-      (message) => message.kind === "assistant" && message.text === "report.html",
+      (message) => message.kind === "assistant" && message.attachments.some((file) => file.name === "report.html"),
     );
     if (reportPost?.kind !== "assistant") throw new Error("missing report post");
+    expect(reportPost.text).toBe("");
+    const afterReport = await callMethod(daemon.socketPath, "bot.list", {});
+    expect(afterReport.conversations.find((item) => item.id === conversationA)?.preview).toBe("report.html");
     expect(reportPost.attachments).toMatchObject([{ name: "report.html", type: "text/html", size: 45 }]);
     const media = reportPost.attachments[0]?.media ?? "";
     expect(readFileSync(join(daemon.dataDir, "media", media.slice(0, 2), media), "utf8")).toContain("<title>Report</title>");

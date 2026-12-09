@@ -48,7 +48,6 @@ export async function postConversation(
           botId: caller.botId,
           attachment: storedFile,
         });
-  const body = params.text.length > 0 ? params.text : file?.name ?? "";
   const stored = withTransaction(services.db, () => {
     const existing = services.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
@@ -68,7 +67,7 @@ export async function postConversation(
       kind: params.post === "file" ? "file" : "progress",
       authorBotId: caller.botId,
       turnId: caller.turnId,
-      text: body,
+      text: params.text,
       data: file !== null ? { name: file.name, size: file.size, attachments: [file] } : params.post === "message" ? { send: true } : {},
       createdAt: now,
       unread: params.post !== "progress",
