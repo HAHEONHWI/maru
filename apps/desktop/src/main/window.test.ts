@@ -27,9 +27,33 @@ describe('mainWindowOptions', () => {
   it('uses a hiddenInset title bar with inset traffic lights on macOS', () => {
     const options = mainWindowOptions(PRELOAD, 'darwin')
     expect(options.titleBarStyle).toBe('hiddenInset')
+    expect(options.trafficLightPosition).toEqual({ x: 16, y: 19 })
+  })
+
+  it('builds an opaque macOS window in the theme colour for Solid', () => {
+    for (const [theme, bg] of [
+      ['dark', '#161616'],
+      ['light', '#ffffff'],
+    ] as const) {
+      const options = mainWindowOptions(PRELOAD, 'darwin', null, { material: 'solid', theme })
+      expect(options.transparent).toBeUndefined()
+      expect(options.visualEffectState).toBeUndefined()
+      expect(options.backgroundColor).toBe(bg)
+    }
+  })
+
+  it('builds Solid when no material was saved', () => {
+    expect(mainWindowOptions(PRELOAD, 'darwin').transparent).toBeUndefined()
+  })
+
+  it('builds a transparent macOS window with an active backdrop for Transparent', () => {
+    const options = mainWindowOptions(PRELOAD, 'darwin', null, {
+      material: 'transparent',
+      theme: 'dark',
+    })
     expect(options.transparent).toBe(true)
     expect(options.visualEffectState).toBe('active')
-    expect(options.trafficLightPosition).toEqual({ x: 16, y: 19 })
+    expect(options.backgroundColor).toBeUndefined()
   })
 
   it('keeps the normal window frame on Linux and Windows', () => {
@@ -120,27 +144,43 @@ describe('applyWindowMaterial', () => {
     }
   }
 
-  it('clears the macOS window background once across transparent theme changes', () => {
+  it('clears a transparent macOS window once across theme changes', () => {
     const window = fakeWindow()
-    applyWindowMaterial(window, 'transparent', 'dark', 'darwin')
-    applyWindowMaterial(window, 'transparent', 'light', 'darwin')
+    applyWindowMaterial(window, 'transparent', { material: 'transparent', theme: 'dark' }, 'darwin')
+    applyWindowMaterial(
+      window,
+      'transparent',
+      { material: 'transparent', theme: 'light' },
+      'darwin',
+    )
     expect(window.calls).toEqual(['bg:#00000000'])
   })
 
-  it('restores an opaque background that matches the theme', () => {
+  it('paints the theme colour for Solid', () => {
     const dark = fakeWindow()
-    applyWindowMaterial(dark, 'solid', 'dark', 'darwin')
+    applyWindowMaterial(dark, 'transparent', { material: 'solid', theme: 'dark' }, 'darwin')
     expect(dark.calls).toEqual(['bg:#161616'])
 
     const light = fakeWindow()
-    applyWindowMaterial(light, 'solid', 'light', 'darwin')
+    applyWindowMaterial(light, 'solid', { material: 'solid', theme: 'light' }, 'darwin')
     expect(light.calls).toEqual(['bg:#ffffff'])
+  })
+
+  it('keeps an opaque window opaque until restart when Transparent is chosen', () => {
+    const window = fakeWindow()
+    applyWindowMaterial(window, 'solid', { material: 'transparent', theme: 'dark' }, 'darwin')
+    expect(window.calls).toEqual(['bg:#161616'])
   })
 
   it('leaves Linux and Windows windows alone', () => {
     for (const platform of ['linux', 'win32'] as const) {
       const window = fakeWindow()
-      applyWindowMaterial(window, 'transparent', 'dark', platform)
+      applyWindowMaterial(
+        window,
+        'transparent',
+        { material: 'transparent', theme: 'dark' },
+        platform,
+      )
       expect(window.calls).toEqual([])
     }
   })

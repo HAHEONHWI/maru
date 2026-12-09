@@ -17,6 +17,7 @@ import { SetupCheckSettings } from './SetupCheckSettings'
 import {
   appearanceStore,
   resolveTheme,
+  useMaterialNeedsRestart,
   type ThemePreference,
   type WindowMaterial,
 } from './settings'
@@ -264,6 +265,7 @@ export function LanguagePicker() {
 function General() {
   const t = useT()
   const appearance = useSyncExternalStore(appearanceStore.subscribe, appearanceStore.get)
+  const needsRestart = useMaterialNeedsRestart()
   const themeChange = useRef(0)
 
   function changeTheme(theme: string) {
@@ -313,6 +315,21 @@ function General() {
             }}
           />
         </Row>
+        {needsRestart && (
+          <Row
+            label={t('settings.materialRestart')}
+            description={t('settings.materialRestartDescription')}
+          >
+            <button
+              type="button"
+              className="text-button"
+              data-variant="primary"
+              onClick={() => void window.maru?.relaunchApp()}
+            >
+              {t('settings.materialRestart.action')}
+            </button>
+          </Row>
+        )}
         {window.maru?.platform === 'darwin' && (
           <Row label={t('settings.appIcon')} description={t('settings.appIconDescription')}>
             <RadioGroup.Root

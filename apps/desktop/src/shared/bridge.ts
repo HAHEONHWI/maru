@@ -99,5 +99,6 @@ export interface MaruBridge {
   readonly language?: LanguageApi
   readonly windowFullscreen?: WindowFullscreenApi
   setAppIcon(icon: AppIcon): Promise<void>
-  setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<void>
+  setWindowMaterial(material: WindowMaterial, theme: ResolvedTheme): Promise<WindowMaterial | null>
+  relaunchApp(): Promise<void>
 }

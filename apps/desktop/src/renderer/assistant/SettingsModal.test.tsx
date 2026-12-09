@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantApi } from '../../shared/assistant'
@@ -216,6 +216,21 @@ describe('SettingsModal', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Solid' }))
     expect(root.dataset['material']).toBe('solid')
     expect(setWindowMaterial).toHaveBeenCalledWith('solid', root.dataset['theme'])
+  })
+
+  it('offers a restart when the Mac window was built with the other material', async () => {
+    const relaunchApp = vi.fn()
+    const setWindowMaterial = vi.fn(async () => 'solid' as const)
+    Object.assign(window, { maru: { platform: 'darwin', setWindowMaterial, relaunchApp } })
+    await renderSettings()
+    expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Transparent' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Restart' }))
+    expect(relaunchApp).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Solid' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull())
   })
 
   it('changes the Mac Dock icon and remembers the selected artwork', async () => {

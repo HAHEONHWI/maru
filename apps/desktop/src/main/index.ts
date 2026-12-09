@@ -29,11 +29,7 @@ import { APP_ICON_CHANNEL, isAppIcon, type AppIcon } from '../shared/app-icon'
 import { LOCAL_ACCOUNT_NAME_CHANNEL } from '../shared/bridge'
 import { maruServerReachLabel, type MaruServerView } from '../shared/connection'
 import { WINDOW_FULLSCREEN_CHANNELS } from '../shared/window-fullscreen'
-import {
-  WINDOW_MATERIAL_CHANNEL,
-  isResolvedTheme,
-  isWindowMaterial,
-} from '../shared/window-material'
+import type { WindowMaterial } from '../shared/window-material'
 import { describeLayoutNotice } from '../shared/workspace-layout'
 import { registerCleanupIpc, startCleanupScheduler, createCleanupSettingsStore } from './cleanup'
 import { createLocalExec, createSshExec, createWorkspacesStore } from '@chaeyn/maru-runner'
@@ -142,7 +138,8 @@ import {
 import { installAppMenu } from './app-menu'
 import { createLanguageService } from './language'
 import { LANGUAGE_CHANNEL, parseLanguagePreference } from '../shared/i18n/ipc'
-import { applyWindowMaterial, clampWindowBounds, mainWindowOptions } from './window'
+import { clampWindowBounds, mainWindowOptions } from './window'
+import { createWindowLookStore, registerWindowMaterialIpc } from './window-material'
 import { registerWorkspaceLayoutIpc } from './workspace-layout/ipc'
 import { createWorkspaceLayoutStore, type WorkspaceLayoutStore } from './workspace-layout/store'
 import {
@@ -203,6 +200,8 @@ log.info(
 )
 
 let mainWindow: BrowserWindow | null = null
+let mainWindowMaterial: WindowMaterial = 'solid'
+const windowLooks = createWindowLookStore(join(userData, 'window-look.json'))
 
 const signInReturn = createSignInReturn({
   getWindow: () => mainWindow,
@@ -283,11 +282,18 @@ async function createMainWindow(): Promise<void> {
     displays,
     loaded.document.mainWindow?.displayId ?? primaryId,
   )
+  const look = windowLooks.load()
   const window = new BrowserWindow(
-    mainWindowOptions(join(__dirname, '../preload/index.js'), process.platform, clamped.bounds),
+    mainWindowOptions(
+      join(__dirname, '../preload/index.js'),
+      process.platform,
+      clamped.bounds,
+      look,
+    ),
   )
   mainWindow = window
-  if (process.platform === 'darwin') {
+  mainWindowMaterial = look.material
+  if (process.platform === 'darwin' && look.material === 'transparent') {
     let usesGlass = false
     try {
       const load = createRequire(__filename)
@@ -303,6 +309,8 @@ async function createMainWindow(): Promise<void> {
     } else {
       window.setVibrancy('popover')
     }
+  }
+  if (process.platform === 'darwin') {
     window.on('enter-full-screen', () =>
       window.webContents.send(WINDOW_FULLSCREEN_CHANNELS.changed, true),
     )
@@ -1045,12 +1053,18 @@ async function runApp(): Promise<void> {
       window.isFullScreen()
     )
   })
-  ipcMain.handle(WINDOW_MATERIAL_CHANNEL, (event, material: unknown, theme: unknown) => {
-    if (!isWindowMaterial(material) || !isResolvedTheme(theme)) return
-    const window = BrowserWindow.fromWebContents(event.sender)
-    if (window && !window.isDestroyed())
-      applyWindowMaterial(window, material, theme, process.platform)
+  const stopWindowMaterialIpc = registerWindowMaterialIpc({
+    ipcMain,
+    platform: process.platform,
+    store: windowLooks,
+    mainWindow: () => (mainWindow ? { window: mainWindow, builtWith: mainWindowMaterial } : null),
+    fromSender: (sender) => BrowserWindow.fromWebContents(sender),
+    relaunch: () => {
+      app.relaunch()
+      app.quit()
+    },
   })
+  app.on('will-quit', stopWindowMaterialIpc)
   const appIconPaths: Record<AppIcon, string> = {
     color: colorIconPath,
     outline: outlineIconPath,
