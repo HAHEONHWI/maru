@@ -2618,3 +2618,56 @@ describe('Thread show position', () => {
     expect(box.scrollTop).toBeLessThan(box.scrollHeight - box.clientHeight)
   })
 })
+
+describe('Thread: files a bot sends', () => {
+  const file = (id: string, at: number): Message => ({
+    ...message(id, 'assistant', ''),
+    timestamp: at,
+    attachments: [{ name: `${id}.pdf`, mimeType: 'application/pdf', size: 2_048 }],
+  })
+
+  it('shows only the file chips, grouped, and no empty trace rows after them', () => {
+    const quiet = (id: string, at: number): Message => ({
+      ...message(id, 'tool', ''),
+      timestamp: at,
+      tool: { tool: 'exec', title: 'maru send --quiet', input: null, output: null },
+      workTurn: {
+        id: `turn-${id}`,
+        state: 'done',
+        startedAt: at,
+        endedAt: at + 8_000,
+        background: true,
+      },
+    })
+    const { container } = renderThread(
+      buildTimeline({
+        entries: [
+          message('u1', 'user', 'Send me the worksheets.'),
+          file('sheet-1', NOW + 1_000),
+          file('sheet-2', NOW + 2_000),
+          file('sheet-3', NOW + 3_000),
+          quiet('q1', NOW + 10_000),
+          quiet('q2', NOW + 30_000),
+        ].map((entry) => ({ message: entry, delivery: { state: 'delivered' } })),
+        firstUnreadId: null,
+        runs: [],
+        draft: null,
+        subagents: [],
+        now: NOW,
+      }),
+    )
+
+    const files = [...container.querySelectorAll<HTMLElement>('.message[data-file-only]')]
+    expect(files.map((node) => node.dataset['messageId'])).toEqual([
+      'sheet-1',
+      'sheet-2',
+      'sheet-3',
+    ])
+    expect(files.map((node) => node.hasAttribute('data-continued'))).toEqual([false, true, true])
+    for (const node of files) {
+      expect(node.querySelector('.bubble .plain-text, .bubble .markdown')).toBeNull()
+      expect(node.querySelectorAll('.attachment-name')).toHaveLength(1)
+    }
+    expect(container.querySelector('.work')).toBeNull()
+  })
+})

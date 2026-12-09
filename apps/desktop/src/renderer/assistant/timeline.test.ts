@@ -1749,3 +1749,87 @@ describe('team seat cards', () => {
     })
   })
 })
+
+describe('file posts and quiet bot turns', () => {
+  const file = (id: string, timestamp: number, name = `${id}.pdf`): Message => ({
+    ...message(id, 'assistant', timestamp),
+    text: '',
+    attachments: [{ name, mimeType: 'application/pdf', size: 1_024 }],
+    serverTurnId: 'run-1',
+  })
+
+  const quietStep = (id: string, turn: string, startedAt: number, endedAt: number): Message => ({
+    ...toolMessage(id, startedAt),
+    workTurn: { id: turn, state: 'done', startedAt, endedAt, background: true },
+  })
+
+  const continued = (items: TimelineItem[]) =>
+    items.flatMap((item) =>
+      item.kind === 'bubble' ? [[item.message.id, item.continued === true]] : [],
+    )
+
+  it('sits consecutive file-only messages from one bot close together', () => {
+    const items = build([
+      message('u1', 'user', at(15, 9, 0)),
+      file('f1', at(15, 9, 1)),
+      file('f2', at(15, 9, 1, 2)),
+      file('f3', at(15, 9, 1, 4)),
+      message('a1', 'assistant', at(15, 9, 1, 6)),
+      file('f4', at(15, 9, 1, 8)),
+      file('f5', at(15, 9, 20)),
+    ])
+    expect(continued(items)).toEqual([
+      ['u1', false],
+      ['f1', false],
+      ['f2', true],
+      ['f3', true],
+      ['a1', false],
+      ['f4', false],
+      ['f5', false],
+    ])
+  })
+
+  it('leaves no trace row for a bot-started turn that ended with no reply or progress note', () => {
+    const quiet = [
+      quietStep('q1', 'bg-1', at(15, 9, 2), at(15, 9, 2, 8)),
+      quietStep('q2', 'bg-2', at(15, 9, 3), at(15, 9, 3, 24)),
+      quietStep('q3', 'bg-3', at(15, 9, 4), at(15, 9, 4, 5)),
+    ]
+    const entries = [message('u1', 'user', at(15, 9, 0)), file('f1', at(15, 9, 1)), ...quiet]
+    const runs = quiet.map((row) =>
+      run(row.workTurn?.id ?? '', row.timestamp, {
+        state: 'done',
+        endedAt: row.workTurn?.endedAt ?? null,
+        background: true,
+        steps: [{ ...step(row.id), status: 'done' }],
+      }),
+    )
+    for (const items of [build(entries), build(entries, null, { runs })]) {
+      expect(items.map(describeItem)).toEqual(['stamp Today 9:00 AM', 'bubble u1', 'bubble f1'])
+    }
+  })
+
+  it('keeps the trace of a bot-started turn that left a reply or a progress note', () => {
+    const answered = [
+      message('u1', 'user', at(15, 9, 0)),
+      quietStep('q1', 'bg-1', at(15, 9, 2), at(15, 9, 2, 8)),
+      { ...message('a1', 'assistant', at(15, 9, 2, 8)), serverTurnId: 'bg-1' },
+    ]
+    expect(build(answered).map(describeItem)).toEqual([
+      'stamp Today 9:00 AM',
+      'bubble u1',
+      'work',
+      'bubble a1',
+    ])
+    const reported = [
+      message('u1', 'user', at(15, 9, 0)),
+      quietStep('q1', 'bg-1', at(15, 9, 2), at(15, 9, 2, 8)),
+      {
+        ...message('p1', 'assistant', at(15, 9, 2, 8)),
+        progressNote: true as const,
+        serverTurnId: 'bg-1',
+      },
+    ]
+    expect(build(reported).map(describeItem)).toContain('work')
+  })
+})

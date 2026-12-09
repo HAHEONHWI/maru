@@ -208,6 +208,39 @@ describe('Maru Server chat: history', () => {
     expect(page.messages[2]?.workTurn).toEqual(page.messages[1]?.workTurn)
   })
 
+  it('marks a turn the person did not start and ties a sent file to its turn', async () => {
+    const h = await setup()
+    await h.chat.openSession(KEY)
+    const asked = h.server.userMessage(CONVERSATION, 'q-1', 'Send the worksheets')
+    if (!asked) throw new Error('missing test turn')
+    h.server.addRow({
+      kind: 'assistant',
+      id: 'sheet',
+      conversation: CONVERSATION,
+      turn: asked.id,
+      text: '',
+      post: 'file',
+      attachments: [],
+      model: null,
+    })
+    h.server.endTurn(asked.id, 'done')
+    const quiet = h.server.startTurn(CONVERSATION, 'worker')
+    await until(() => h.lastRun(quiet.id)?.state === 'running')
+    expect(h.lastRun(quiet.id)?.background).toBe(true)
+    expect(h.lastRun(asked.id)?.background).toBeUndefined()
+    h.server.step(quiet.id, 'quiet-step', 'shell', 'maru send --quiet', 'done')
+    h.server.endTurn(quiet.id, 'done')
+
+    const page = await h.chat.openSession(KEY)
+    expect(page.messages.find((row) => row.id === 'sheet')).toMatchObject({
+      serverTurnId: asked.id,
+    })
+    expect(page.messages.find((row) => row.id === 'quiet-step')?.workTurn).toMatchObject({
+      id: quiet.id,
+      background: true,
+    })
+  })
+
   it('carries the measured turn time on a reloaded reply with no tool steps', async () => {
     const h = await setup()
     const turn = h.server.userMessage(CONVERSATION, 'q-1', 'Hello')
@@ -586,6 +619,28 @@ describe('Maru Server chat: send, queue, interrupt, stop', () => {
       turn: 'turn-7',
     })
     expect(toMessage(row)?.team).toBeUndefined()
+  })
+
+  it('drops a file post caption that only repeats the file name', () => {
+    const name = '국어-2-문제.pdf'
+    const filePost = (text: string) =>
+      toMessage({
+        id: 'f-1',
+        conversation: CONVERSATION,
+        seq: 5,
+        turn: 'turn-9',
+        createdAt: '2026-12-06T10:00:00Z',
+        replaced: false,
+        kind: 'assistant',
+        text,
+        post: 'file',
+        attachments: [{ media: 'media-1', name, type: 'application/pdf', size: 2_048 }],
+        model: null,
+      })?.text
+    for (const repeated of [name, '국어-2-문제', `/home/test-box/out/${name.normalize('NFD')}`]) {
+      expect(filePost(repeated)).toBe('')
+    }
+    expect(filePost('Worksheet for week two')).toBe('Worksheet for week two')
   })
 
   it('keeps a run result out of the person’s own messages', () => {

@@ -22,7 +22,7 @@ import { Icon } from './icons'
 import { MentionText } from './MentionText'
 import { excerpt, markdownToPlain, reactionName, REACTIONS } from './messages'
 import type { ReactionView } from './reactions'
-import { formatTime, type Delivery } from './timeline'
+import { formatTime, isFileOnly, type Delivery } from './timeline'
 import { writeClipboardText } from '../clipboard'
 import { showToast } from './toasts'
 import { Hint, IconButton } from './ui'
@@ -465,6 +465,7 @@ export const Bubble = memo(function Bubble({
       data-role={role}
       data-owner-turn={ownerTurn || undefined}
       data-continued={continued || undefined}
+      data-file-only={isFileOnly(message) || undefined}
       data-message-id={message.id}
       data-delivery={delivery.state}
       data-error={message.error || undefined}
