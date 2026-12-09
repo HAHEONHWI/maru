@@ -1,4 +1,3 @@
-export const FIT_VIEWPORT_RATIO = 0.9
 export const MAX_LIGHTBOX_ZOOM = 8
 export const FIT_EPSILON = 0.001
 export const KEYBOARD_ZOOM_FACTOR = 1.25
@@ -37,13 +36,11 @@ export type WheelClassification =
   | { readonly kind: 'pan'; readonly dx: number; readonly dy: number; readonly isTrackpad: true }
   | { readonly kind: 'ignore'; readonly isTrackpad: boolean }
 
-export function computeFitScale(natural: Size, viewport: Size): number {
-  if (natural.width <= 0 || natural.height <= 0 || viewport.width <= 0 || viewport.height <= 0) {
+export function computeFitScale(natural: Size, fitBox: Size): number {
+  if (natural.width <= 0 || natural.height <= 0 || fitBox.width <= 0 || fitBox.height <= 0) {
     return 1
   }
-  const maxWidth = viewport.width * FIT_VIEWPORT_RATIO
-  const maxHeight = viewport.height * FIT_VIEWPORT_RATIO
-  return Math.min(maxWidth / natural.width, maxHeight / natural.height, 1)
+  return Math.min(fitBox.width / natural.width, fitBox.height / natural.height, 1)
 }
 
 export function clampLightboxZoom(scale: number, fitScale: number): number {

@@ -116,6 +116,7 @@ function LightboxBody({
   const t = useT()
   const image = useLargeRendition(given)
   const stageRef = useRef<HTMLDivElement>(null)
+  const fitRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const [broken, setBroken] = useState(false)
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
@@ -124,6 +125,7 @@ function LightboxBody({
     width: typeof window === 'undefined' ? 0 : window.innerWidth,
     height: typeof window === 'undefined' ? 0 : window.innerHeight,
   }))
+  const [fitBox, setFitBox] = useState<Size>({ width: 0, height: 0 })
   const [view, setView] = useState<ViewState>({
     scale: null,
     pan: { x: 0, y: 0 },
@@ -137,7 +139,7 @@ function LightboxBody({
   const backdropDownRef = useRef(false)
   const lastTrackpadRef = useRef<number | null>(null)
 
-  const fitScale = useMemo(() => computeFitScale(naturalSize, viewport), [naturalSize, viewport])
+  const fitScale = useMemo(() => computeFitScale(naturalSize, fitBox), [fitBox, naturalSize])
   const effectiveScale = view.scale === null ? fitScale : clampLightboxZoom(view.scale, fitScale)
   const zoomed = !isAtFitZoom(effectiveScale, fitScale)
   const relativeScale = fitScale > 0 ? effectiveScale / fitScale : 1
@@ -192,21 +194,27 @@ function LightboxBody({
 
   useEffect(() => {
     const stage = stageRef.current
-    if (!stage) return
+    const fit = fitRef.current
+    if (!stage || !fit) return
+    const keep = (next: Size) => (current: Size) =>
+      current.width === next.width && current.height === next.height ? current : next
     const update = () => {
-      const rect = stage.getBoundingClientRect()
-      const next: Size = {
-        width: rect.width || window.innerWidth,
-        height: rect.height || window.innerHeight,
+      const stageRect = stage.getBoundingClientRect()
+      const stageSize: Size = {
+        width: stageRect.width || window.innerWidth,
+        height: stageRect.height || window.innerHeight,
       }
-      setViewport((current) =>
-        current.width === next.width && current.height === next.height ? current : next,
+      const fitRect = fit.getBoundingClientRect()
+      setViewport(keep(stageSize))
+      setFitBox(
+        keep(fitRect.width > 0 ? { width: fitRect.width, height: fitRect.height } : stageSize),
       )
     }
     update()
     if (typeof ResizeObserver === 'function') {
       const observer = new ResizeObserver(update)
       observer.observe(stage)
+      observer.observe(fit)
       return () => observer.disconnect()
     }
     window.addEventListener('resize', update)
@@ -453,13 +461,13 @@ function LightboxBody({
         onPointerDown={handleStagePointerDown}
         onClick={handleStageClick}
       >
-        {broken ? (
-          <div className="lightbox-fallback" role="status">
-            <p>{t('composer.image.loadFailed')}</p>
-            <p className="lightbox-fallback-name">{image.name}</p>
-          </div>
-        ) : (
-          <div className="lightbox-frame" data-zoomed={zoomed || undefined}>
+        <div ref={fitRef} className="lightbox-fit" data-group={total > 1 || undefined}>
+          {broken ? (
+            <div className="lightbox-fallback" role="status">
+              <p>{t('composer.image.loadFailed')}</p>
+              <p className="lightbox-fallback-name">{image.name}</p>
+            </div>
+          ) : (
             <img
               ref={imgRef}
               className="lightbox-image"
@@ -491,32 +499,32 @@ function LightboxBody({
                 setMenuAnchor(clampMenuAnchor({ x: event.clientX, y: event.clientY }, viewport))
               }}
             />
-            {total > 1 && (
-              <>
-                <span className="lightbox-count" aria-live="polite">
-                  {index + 1} / {total}
-                </span>
-                {index > 0 && (
-                  <IconButton
-                    className="icon-button lightbox-nav lightbox-nav-prev"
-                    label={t('composer.image.previous')}
-                    icon="chevronLeft"
-                    iconSize={16}
-                    onClick={() => onIndexChange(index - 1)}
-                  />
-                )}
-                {index < total - 1 && (
-                  <IconButton
-                    className="icon-button lightbox-nav lightbox-nav-next"
-                    label={t('composer.image.next')}
-                    icon="chevronRight"
-                    iconSize={16}
-                    onClick={() => onIndexChange(index + 1)}
-                  />
-                )}
-              </>
+          )}
+        </div>
+        {total > 1 && (
+          <>
+            <span className="lightbox-count" aria-live="polite">
+              {index + 1} / {total}
+            </span>
+            {index > 0 && (
+              <IconButton
+                className="icon-button lightbox-nav lightbox-nav-prev"
+                label={t('composer.image.previous')}
+                icon="chevronLeft"
+                iconSize={16}
+                onClick={() => onIndexChange(index - 1)}
+              />
             )}
-          </div>
+            {index < total - 1 && (
+              <IconButton
+                className="icon-button lightbox-nav lightbox-nav-next"
+                label={t('composer.image.next')}
+                icon="chevronRight"
+                iconSize={16}
+                onClick={() => onIndexChange(index + 1)}
+              />
+            )}
+          </>
         )}
         <Dialog.Close asChild>
           <IconButton
