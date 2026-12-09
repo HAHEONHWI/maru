@@ -63,6 +63,7 @@ import {
   type SecretCard,
   type Settings,
   type VoiceEngineState,
+  type VoiceTtsVoice,
   type Turn,
   type WebSearchProvider,
   type WebSearchProviderName,
@@ -388,8 +389,9 @@ export class FakeMaruServer {
   readonly #voiceSessions = new Map<string, Buffer[]>()
   #voiceOpened = 0
   ttsEngines: VoiceEngineState[] = [
-    { engine: 'supertonic', backend: 'builtin', remote: false, ready: true, reason: null },
+    { engine: 'canora-korean', backend: 'builtin', remote: false, ready: true, reason: null },
   ]
+  ttsVoice: VoiceTtsVoice = 'seoyeon'
   ttsPieces: { audio: Buffer; rate: number }[] = [
     { audio: Buffer.from([1, 0, 255, 127]), rate: 44_100 },
     { audio: Buffer.from([0, 128]), rate: 44_100 },
@@ -2026,6 +2028,7 @@ export class FakeMaruServer {
         this.voiceExternal === null
           ? null
           : { url: this.voiceExternal.url, keySaved: this.voiceExternal.apiKey !== null },
+      ttsVoice: this.ttsVoice,
     }
   }
 
@@ -2360,6 +2363,9 @@ export class FakeMaruServer {
       }
       case 'voice.install':
         this.voiceInstalls += 1
+        return { ok: true, result: this.#voiceStatus() }
+      case 'voice.tts.voice.set':
+        this.ttsVoice = request.params.voice
         return { ok: true, result: this.#voiceStatus() }
       case 'account.add': {
         const params = request.params

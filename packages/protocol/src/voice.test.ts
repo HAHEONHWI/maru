@@ -17,6 +17,7 @@ const VOICE_METHODS = [
   "voice.gpu.set",
   "voice.external.set",
   "voice.install",
+  "voice.tts.voice.set",
 ] as const;
 
 function base64Of(bytes: number): string {
@@ -53,6 +54,13 @@ describe("voice methods", () => {
     const later = { engine: "soniox", backend: "satellite", remote: true, ready: false, reason: "quota" };
     expect(parse(status, { stt: [later] }).ok).toBe(true);
     expect(parse(status, { stt: [{ ...later, reason: "" }] }).ok).toBe(false);
+  });
+
+  it("sets only a built-in voice it knows and reads a voice name it does not know", () => {
+    const set = METHODS["voice.tts.voice.set"].params;
+    for (const voice of ["seoyeon", "minjun"]) expect(parse(set, { voice }).ok, voice).toBe(true);
+    for (const voice of ["", "alloy", "Seoyeon", null]) expect(parse(set, { voice }).ok, String(voice)).toBe(false);
+    expect(parse(METHODS["voice.status"].result, { stt: [], ttsVoice: "a-later-voice" }).ok).toBe(true);
   });
 
   it("answers an empty transcript when nothing was heard", () => {

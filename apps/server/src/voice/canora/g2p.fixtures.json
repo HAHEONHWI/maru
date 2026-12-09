@@ -1,0 +1,1462 @@
+[
+ {
+  "text": "안녕하세요.",
+  "normalized": "안녕하세요.",
+  "phonemes": "annjʌŋhasejo."
+ },
+ {
+  "text": "오늘 날씨가 정말 좋네요!",
+  "normalized": "오늘 날씨가 정말 좋네요!",
+  "phonemes": "onɯl nalʔɕiɡa ʨʌŋmal ʨonnejo!"
+ },
+ {
+  "text": "점심은 뭐 먹을까요?",
+  "normalized": "점심은 뭐 먹을까요?",
+  "phonemes": "ʨʌmɕimɯn mwʌ mʌɡɯlʔkajo?"
+ },
+ {
+  "text": "저는 학교에 가요.",
+  "normalized": "저는 학교에 가요.",
+  "phonemes": "ʨʌnɯn hakʔkjoe kajo."
+ },
+ {
+  "text": "내일 아침에 다시 연락드릴게요.",
+  "normalized": "내일 아침에 다시 연락드릴게요.",
+  "phonemes": "neil aʨʰime taɕi jʌllakʔtɯɾilɡejo."
+ },
+ {
+  "text": "고마워요, 정말 큰 도움이 됐어요.",
+  "normalized": "고마워요, 정말 큰 도움이 됐어요.",
+  "phonemes": "komawʌjo, ʨʌŋmal kʰɯn toumi tweʔsʌjo."
+ },
+ {
+  "text": "지금 어디에 계세요?",
+  "normalized": "지금 어디에 계세요?",
+  "phonemes": "ʨiɡɯm ʌdie kesejo?"
+ },
+ {
+  "text": "이 책은 정말 재미있어요.",
+  "normalized": "이 책은 정말 재미있어요.",
+  "phonemes": "i ʨʰeɡɯn ʨʌŋmal ʨemiiʔsʌjo."
+ },
+ {
+  "text": "주말에 친구들과 영화를 봤습니다.",
+  "normalized": "주말에 친구들과 영화를 봤습니다.",
+  "phonemes": "ʨumaɾe ʨʰinɡudɯlɡwa jʌŋhwaɾɯl pwatʔsɯmnida."
+ },
+ {
+  "text": "커피 한 잔 하실래요?",
+  "normalized": "커피 한 잔 하실래요?",
+  "phonemes": "kʰʌpʰi han ʨan haɕillejo?"
+ },
+ {
+  "text": "버스가 곧 도착합니다.",
+  "normalized": "버스가 곧 도착합니다.",
+  "phonemes": "pʌsɯɡa kot toʨʰakʰamnida."
+ },
+ {
+  "text": "한국어를 배우고 있어요.",
+  "normalized": "한국어를 배우고 있어요.",
+  "phonemes": "hanɡuɡʌɾɯl peuɡo iʔsʌjo."
+ },
+ {
+  "text": "집에 가는 길에 꽃을 샀어요.",
+  "normalized": "집에 가는 길에 꽃을 샀어요.",
+  "phonemes": "ʨibe kanɯn kiɾe ʔkoʨʰɯl saʔsʌjo."
+ },
+ {
+  "text": "넓은 들판이 보였다.",
+  "normalized": "넓은 들판이 보였다.",
+  "phonemes": "nʌlbɯn tɯlpʰani pojʌtʔta."
+ },
+ {
+  "text": "짧은 머리가 잘 어울려요.",
+  "normalized": "짧은 머리가 잘 어울려요.",
+  "phonemes": "ʔʨalbɯn mʌɾiɡa ʨal ʌulljʌjo."
+ },
+ {
+  "text": "흙이 묻었어요.",
+  "normalized": "흙이 묻었어요.",
+  "phonemes": "hɯlɡi mudʌʔsʌjo."
+ },
+ {
+  "text": "없어요",
+  "normalized": "없어요",
+  "phonemes": "ʌpʔsʌjo"
+ },
+ {
+  "text": "네, 알겠습니다. 바로 처리해 드릴게요.",
+  "normalized": "네, 알겠습니다. 바로 처리해 드릴게요.",
+  "phonemes": "ne, alɡetʔsɯmnida. paɾo ʨʰʌɾihe tɯɾilɡejo."
+ },
+ {
+  "text": "요청하신 파일을 정리했습니다: 보고서, 일정표, 회의록.",
+  "normalized": "요청하신 파일을 정리했습니다: 보고서, 일정표, 회의록.",
+  "phonemes": "joʨʰʌŋhaɕin pʰaiɾɯl ʨʌŋnihetʔsɯmnida: poɡosʌ, ilʥʌŋpʰjo, hweiɾok."
+ },
+ {
+  "text": "다음 단계는 세 가지입니다. 첫째, 설치하기. 둘째, 설정하기. 셋째, 실행하기.",
+  "normalized": "다음 단계는 세 가지입니다. 첫째, 설치하기. 둘째, 설정하기. 셋째, 실행하기.",
+  "phonemes": "taɯm tanɡenɯn se kaʥiimnida. ʨʰʌtʔʨe, sʌlʨʰihaɡi. tulʔʨe, sʌlʥʌŋhaɡi. setʔʨe, ɕilheŋhaɡi."
+ },
+ {
+  "text": "확인해 보니 오류가 없었습니다!",
+  "normalized": "확인해 보니 오류가 없었습니다!",
+  "phonemes": "hwaɡinhe poni oɾjuɡa ʌpʔsʌtʔsɯmnida!"
+ },
+ {
+  "text": "죄송하지만 그 요청은 처리할 수 없습니다.",
+  "normalized": "죄송하지만 그 요청은 처리할 수 없습니다.",
+  "phonemes": "ʨwesoŋhaʥiman kɯ joʨʰʌŋɯn ʨʰʌɾihal ʔsu ʌpʔsɯmnida."
+ },
+ {
+  "text": "메일을 보낼까요, 아니면 초안으로 저장할까요?",
+  "normalized": "메일을 보낼까요, 아니면 초안으로 저장할까요?",
+  "phonemes": "meiɾɯl ponelʔkajo, animjʌn ʨʰoanɯɾo ʨʌʥaŋhalʔkajo?"
+ },
+ {
+  "text": "테스트가 모두 통과했습니다 (총 42개).",
+  "normalized": "테스트가 모두 통과했습니다 (총 마흔두개).",
+  "phonemes": "tʰesɯtʰɯɡa modu tʰoŋɡwahetʔsɯmnida ʨʰoŋ mahɯnduɡe."
+ },
+ {
+  "text": "변경 사항은 3개 파일, 120줄입니다.",
+  "normalized": "변경 사항은 세개 파일, 백이십줄입니다.",
+  "phonemes": "pjʌnɡjʌŋ sahaŋɯn seɡe pʰail, peɡiɕipʔʨuɾimnida."
+ },
+ {
+  "text": "잠시만 기다려 주세요… 거의 다 됐어요.",
+  "normalized": "잠시만 기다려 주세요… 거의 다 됐어요.",
+  "phonemes": "ʨamɕiman kidaɾjʌ ʨusejo… kʌi ta tweʔsʌjo."
+ },
+ {
+  "text": "좋은 질문이에요! 설명해 드릴게요.",
+  "normalized": "좋은 질문이에요! 설명해 드릴게요.",
+  "phonemes": "ʨoɯn ʨilmuniejo! sʌlmjʌŋhe tɯɾilɡejo."
+ },
+ {
+  "text": "설정 → 음성 → 목소리에서 바꿀 수 있어요.",
+  "normalized": "설정 → 음성 → 목소리에서 바꿀 수 있어요.",
+  "phonemes": "sʌlʥʌŋ ɯmsʌŋ mokʔsoɾiesʌ paʔkul ʔsu iʔsʌjo."
+ },
+ {
+  "text": "일정을 캘린더에 추가했어요; 알림은 10분 전입니다.",
+  "normalized": "일정을 캘린더에 추가했어요; 알림은 십분 전입니다.",
+  "phonemes": "ilʥʌŋɯl kʰellindʌe ʨʰuɡaheʔsʌjo; allimɯn ɕipʔpun ʨʌnimnida."
+ },
+ {
+  "text": "결과를 요약하면 다음과 같습니다:\n1. 빌드 성공\n2. 테스트 통과",
+  "normalized": "결과를 요약하면 다음과 같습니다: 일. 빌드 성공 이. 테스트 통과",
+  "phonemes": "kjʌlɡwaɾɯl jojakʰamjʌn taɯmɡwa katʔsɯmnida: il. pildɯ sʌŋɡoŋ i. tʰesɯtʰɯ tʰoŋɡwa"
+ },
+ {
+  "text": "사과 3개 주세요.",
+  "normalized": "사과 세개 주세요.",
+  "phonemes": "saɡwa seɡe ʨusejo."
+ },
+ {
+  "text": "학생 25명이 왔어요.",
+  "normalized": "학생 스물다섯명이 왔어요.",
+  "phonemes": "hakʔseŋ sɯmuldasʌnmjʌŋi waʔsʌjo."
+ },
+ {
+  "text": "1번째 문제를 풀어 보세요.",
+  "normalized": "첫번째 문제를 풀어 보세요.",
+  "phonemes": "ʨʰʌtʔpʌnʔʨe munʥeɾɯl pʰuɾʌ posejo."
+ },
+ {
+  "text": "2번째 시도에서 성공했어요.",
+  "normalized": "두번째 시도에서 성공했어요.",
+  "phonemes": "tubʌnʔʨe ɕidoesʌ sʌŋɡoŋheʔsʌjo."
+ },
+ {
+  "text": "20번째 생일이에요.",
+  "normalized": "스무번째 생일이에요.",
+  "phonemes": "sɯmubʌnʔʨe seŋiɾiejo."
+ },
+ {
+  "text": "21번째 손님입니다.",
+  "normalized": "스물한번째 손님입니다.",
+  "phonemes": "sɯmulhanbʌnʔʨe sonnimimnida."
+ },
+ {
+  "text": "1 번째 줄을 보세요.",
+  "normalized": "첫번째 줄을 보세요.",
+  "phonemes": "ʨʰʌtʔpʌnʔʨe ʨuɾɯl posejo."
+ },
+ {
+  "text": "3 번 말했어요.",
+  "normalized": "세번 말했어요.",
+  "phonemes": "sebʌn malheʔsʌjo."
+ },
+ {
+  "text": "1번만 더 해 볼게요.",
+  "normalized": "한번만 더 해 볼게요.",
+  "phonemes": "hanbʌnman tʌ he polɡejo."
+ },
+ {
+  "text": "20살이 되었어요.",
+  "normalized": "스무살이 되었어요.",
+  "phonemes": "sɯmusaɾi tweʌʔsʌjo."
+ },
+ {
+  "text": "연필 20개, 지우개 21개.",
+  "normalized": "연필 스무개, 지우개 스물한개.",
+  "phonemes": "jʌnpʰil sɯmuɡe, ʨiuɡe sɯmulhanɡe."
+ },
+ {
+  "text": "고양이 99마리",
+  "normalized": "고양이 아흔아홉마리",
+  "phonemes": "kojaŋi ahɯnahommaɾi"
+ },
+ {
+  "text": "강아지 100마리",
+  "normalized": "강아지 백마리",
+  "phonemes": "kaŋaʥi peŋmaɾi"
+ },
+ {
+  "text": "0개 남았어요.",
+  "normalized": "영개 남았어요.",
+  "phonemes": "jʌŋɡe namaʔsʌjo."
+ },
+ {
+  "text": "3시간 동안 일했어요.",
+  "normalized": "세시간 동안 일했어요.",
+  "phonemes": "seɕiɡan toŋan ilheʔsʌjo."
+ },
+ {
+  "text": "책 10권을 샀어요.",
+  "normalized": "책 열권을 샀어요.",
+  "phonemes": "ʨʰek jʌlɡwʌnɯl saʔsʌjo."
+ },
+ {
+  "text": "맥주 2병 주세요.",
+  "normalized": "맥주 두병 주세요.",
+  "phonemes": "mekʔʨu tubjʌŋ ʨusejo."
+ },
+ {
+  "text": "6월에 만나요.",
+  "normalized": "유월에 만나요.",
+  "phonemes": "juwʌɾe mannajo."
+ },
+ {
+  "text": "10월은 가을이에요.",
+  "normalized": "시월은 가을이에요.",
+  "phonemes": "ɕiwʌɾɯn kaɯɾiejo."
+ },
+ {
+  "text": "1월, 2월, 3월, 4월, 5월, 6월, 7월, 8월, 9월, 10월, 11월, 12월",
+  "normalized": "일월, 이월, 삼월, 사월, 오월, 유월, 칠월, 팔월, 구월, 시월, 십일월, 십이월",
+  "phonemes": "iɾwʌl, iwʌl, samwʌl, sawʌl, owʌl, juwʌl, ʨʰiɾwʌl, pʰaɾwʌl, kuwʌl, ɕiwʌl, ɕibiɾwʌl, ɕibiwʌl"
+ },
+ {
+  "text": "13월은 없어요.",
+  "normalized": "십삼월은 없어요.",
+  "phonemes": "ɕipʔsamwʌɾɯn ʌpʔsʌjo."
+ },
+ {
+  "text": "3개월 동안 배웠어요.",
+  "normalized": "삼개월 동안 배웠어요.",
+  "phonemes": "samɡewʌl toŋan pewʌʔsʌjo."
+ },
+ {
+  "text": "2학년 3반입니다.",
+  "normalized": "이학년 삼반입니다.",
+  "phonemes": "ihaŋnjʌn sambanimnida."
+ },
+ {
+  "text": "피자 3인분 주세요.",
+  "normalized": "피자 삼인분 주세요.",
+  "phonemes": "pʰiʥa saminbun ʨusejo."
+ },
+ {
+  "text": "15층에 살아요.",
+  "normalized": "십오층에 살아요.",
+  "phonemes": "ɕiboʨʰɯŋe saɾajo."
+ },
+ {
+  "text": "302호로 오세요.",
+  "normalized": "삼백이호로 오세요.",
+  "phonemes": "sambeɡihoɾo osejo."
+ },
+ {
+  "text": "1,000원입니다.",
+  "normalized": "천원입니다.",
+  "phonemes": "ʨʰʌnwʌnimnida."
+ },
+ {
+  "text": "4,500원이에요.",
+  "normalized": "사천오백원이에요.",
+  "phonemes": "saʨʰʌnobeɡwʌniejo."
+ },
+ {
+  "text": "12,345,678원을 송금했습니다.",
+  "normalized": "천이백삼십사만오천육백칠십팔원을 송금했습니다.",
+  "phonemes": "ʨʰʌnibekʔsamɕipʔsamanoʨʰʌnjukʔpekʨʰilɕippʰaɾwʌnɯl soŋɡɯmhetʔsɯmnida."
+ },
+ {
+  "text": "1234567",
+  "normalized": "일이삼사오육칠",
+  "phonemes": "iɾisamsaojukʨʰil"
+ },
+ {
+  "text": "전화번호는 01012345678입니다.",
+  "normalized": "전화번호는 공일공일이삼사오육칠팔입니다.",
+  "phonemes": "ʨʌnhwabʌnhonɯn koŋilɡoŋiɾisamsaojukʨʰilpʰaɾimnida."
+ },
+ {
+  "text": "10000",
+  "normalized": "만",
+  "phonemes": "man"
+ },
+ {
+  "text": "100000000",
+  "normalized": "일공공공공공공공공",
+  "phonemes": "ilɡoŋɡoŋɡoŋɡoŋɡoŋɡoŋɡoŋɡoŋ"
+ },
+ {
+  "text": "1,000,000,000",
+  "normalized": "십억",
+  "phonemes": "ɕibʌk"
+ },
+ {
+  "text": "1,234,567,890,123",
+  "normalized": "일조이천삼백사십오억육천칠백팔십구만백이십삼",
+  "phonemes": "ilʥoiʨʰʌnsambekʔsaɕiboʌɡjukʨʰʌnʨʰilbekpʰalɕipʔkumanbeɡiɕipʔsam"
+ },
+ {
+  "text": "9,999,999,999,999,999",
+  "normalized": "구천구백구십구조구천구백구십구억구천구백구십구만구천구백구십구",
+  "phonemes": "kuʨʰʌnɡubekʔkuɕipʔkuʥoɡuʨʰʌnɡubekʔkuɕipʔkuʌkʔkuʨʰʌnɡubekʔkuɕipʔkumanɡuʨʰʌnɡubekʔkuɕipʔku"
+ },
+ {
+  "text": "원주율은 3.14입니다.",
+  "normalized": "원주율은 삼점일사입니다.",
+  "phonemes": "wʌnʥujuɾɯn samʥʌmilsaimnida."
+ },
+ {
+  "text": "0.5",
+  "normalized": "영점오",
+  "phonemes": "jʌŋʥʌmo"
+ },
+ {
+  "text": "2.5배 빨라졌어요.",
+  "normalized": "이점오배 빨라졌어요.",
+  "phonemes": "iʥʌmobe ʔpallaʥʌʔsʌjo."
+ },
+ {
+  "text": "20251231",
+  "normalized": "이공이오일이삼일",
+  "phonemes": "iɡoŋioiɾisamil"
+ },
+ {
+  "text": "5만 원",
+  "normalized": "오만 원",
+  "phonemes": "oman wʌn"
+ },
+ {
+  "text": "1위, 2등, 3점",
+  "normalized": "일위, 이등, 삼점",
+  "phonemes": "iɾwi, idɯŋ, samʥʌm"
+ },
+ {
+  "text": "100페이지를 읽었어요.",
+  "normalized": "백페이지를 읽었어요.",
+  "phonemes": "pekpʰeiʥiɾɯl ilɡʌʔsʌjo."
+ },
+ {
+  "text": "7시에 일어나요.",
+  "normalized": "일곱시에 일어나요.",
+  "phonemes": "ilɡopʔɕie iɾʌnajo."
+ },
+ {
+  "text": "12시 정각",
+  "normalized": "열두시 정각",
+  "phonemes": "jʌlduɕi ʨʌŋɡak"
+ },
+ {
+  "text": "24시 편의점",
+  "normalized": "스물네시 편의점",
+  "phonemes": "sɯmulleɕi pʰjʌniʥʌm"
+ },
+ {
+  "text": "25시",
+  "normalized": "스물다섯시",
+  "phonemes": "sɯmuldasʌtʔɕi"
+ },
+ {
+  "text": "30초, 45분",
+  "normalized": "삼십초, 사십오분",
+  "phonemes": "samɕipʨʰo, saɕibobun"
+ },
+ {
+  "text": "2025년",
+  "normalized": "이천이십오년",
+  "phonemes": "iʨʰʌniɕibonjʌn"
+ },
+ {
+  "text": "3세 아이",
+  "normalized": "삼세 아이",
+  "phonemes": "samse ai"
+ },
+ {
+  "text": "1회, 2차",
+  "normalized": "일회, 이차",
+  "phonemes": "ilhwe, iʨʰa"
+ },
+ {
+  "text": "10살",
+  "normalized": "열살",
+  "phonemes": "jʌlsal"
+ },
+ {
+  "text": "1등",
+  "normalized": "일등",
+  "phonemes": "ildɯŋ"
+ },
+ {
+  "text": "2025-03-12",
+  "normalized": "이천이십오년 삼월 십이일",
+  "phonemes": "iʨʰʌniɕibonjʌn samwʌl ɕibiil"
+ },
+ {
+  "text": "2025.3.12.",
+  "normalized": "이천이십오년 삼월 십이일.",
+  "phonemes": "iʨʰʌniɕibonjʌn samwʌl ɕibiil."
+ },
+ {
+  "text": "2025. 3. 12.",
+  "normalized": "이천이십오년 삼월 십이일.",
+  "phonemes": "iʨʰʌniɕibonjʌn samwʌl ɕibiil."
+ },
+ {
+  "text": "2025/12/25",
+  "normalized": "이천이십오년 십이월 이십오일",
+  "phonemes": "iʨʰʌniɕibonjʌn ɕibiwʌl iɕiboil"
+ },
+ {
+  "text": "2025-06-01",
+  "normalized": "이천이십오년 유월 일일",
+  "phonemes": "iʨʰʌniɕibonjʌn juwʌl iɾil"
+ },
+ {
+  "text": "2025-10-09",
+  "normalized": "이천이십오년 시월 구일",
+  "phonemes": "iʨʰʌniɕibonjʌn ɕiwʌl kuil"
+ },
+ {
+  "text": "2025-13-01",
+  "normalized": "이천이십오-십삼-일",
+  "phonemes": "iʨʰʌniɕiboɕipʔsamil"
+ },
+ {
+  "text": "약2025-03-12",
+  "normalized": "약이천이십오-삼-십이",
+  "phonemes": "jaɡiʨʰʌniɕibosamɕibi"
+ },
+ {
+  "text": "2025년 3월 12일 오후 2시 30분에 회의가 있습니다.",
+  "normalized": "이천이십오년 삼월 십이일 오후 두시 삼십분에 회의가 있습니다.",
+  "phonemes": "iʨʰʌniɕibonjʌn samwʌl ɕibiil ohu tuɕi samɕipʔpune hweiɡa itʔsɯmnida."
+ },
+ {
+  "text": "오늘은 2024-02-29입니다.",
+  "normalized": "오늘은 이천이십사년 이월 이십구일입니다.",
+  "phonemes": "onɯɾɯn iʨʰʌniɕipʔsanjʌn iwʌl iɕipʔkuiɾimnida."
+ },
+ {
+  "text": "마감: 2025.03.31",
+  "normalized": "마감: 이천이십오년 삼월 삼십일일",
+  "phonemes": "maɡam: iʨʰʌniɕibonjʌn samwʌl samɕibiɾil"
+ },
+ {
+  "text": "14:30",
+  "normalized": "열네시 삼십분",
+  "phonemes": "jʌlleɕi samɕipʔpun"
+ },
+ {
+  "text": "9:05",
+  "normalized": "아홉시 오분",
+  "phonemes": "ahopʔɕi obun"
+ },
+ {
+  "text": "0:00",
+  "normalized": "영시",
+  "phonemes": "jʌŋɕi"
+ },
+ {
+  "text": "25:99",
+  "normalized": "이십오:구십구",
+  "phonemes": "iɕibo: kuɕipʔku"
+ },
+ {
+  "text": "23:59",
+  "normalized": "스물세시 오십구분",
+  "phonemes": "sɯmulseɕi oɕipʔkubun"
+ },
+ {
+  "text": "12:00에 만나요.",
+  "normalized": "십이:영에 만나요.",
+  "phonemes": "ɕibi: jʌŋe mannajo."
+ },
+ {
+  "text": "오전 9:30부터 시작합니다.",
+  "normalized": "오전 구:삼십부터 시작합니다.",
+  "phonemes": "oʥʌn ku: samɕipʔputʰʌ ɕiʥakʰamnida."
+ },
+ {
+  "text": "회의는 14:30 시작이에요.",
+  "normalized": "회의는 열네시 삼십분 시작이에요.",
+  "phonemes": "hweinɯn jʌlleɕi samɕipʔpun ɕiʥaɡiejo."
+ },
+ {
+  "text": "7:5",
+  "normalized": "칠:오",
+  "phonemes": "ʨʰil: o"
+ },
+ {
+  "text": "123:45",
+  "normalized": "백이십삼:사십오",
+  "phonemes": "peɡiɕipʔsam: saɕibo"
+ },
+ {
+  "text": "24:00",
+  "normalized": "스물네시",
+  "phonemes": "sɯmulleɕi"
+ },
+ {
+  "text": "$5",
+  "normalized": "오 달러",
+  "phonemes": "o tallʌ"
+ },
+ {
+  "text": "$1,234.56",
+  "normalized": "천이백삼십사점오육 달러",
+  "phonemes": "ʨʰʌnibekʔsamɕipʔsaʥʌmojuk tallʌ"
+ },
+ {
+  "text": "€ 20",
+  "normalized": "이십 유로",
+  "phonemes": "iɕip juɾo"
+ },
+ {
+  "text": "¥1000",
+  "normalized": "천 엔",
+  "phonemes": "ʨʰʌn en"
+ },
+ {
+  "text": "₩50,000",
+  "normalized": "오만 원",
+  "phonemes": "oman wʌn"
+ },
+ {
+  "text": "가격은 $3.99입니다.",
+  "normalized": "가격은 삼점구구 달러입니다.",
+  "phonemes": "kaɡjʌɡɯn samʥʌmɡuɡu tallʌimnida."
+ },
+ {
+  "text": "1.5%",
+  "normalized": "일점오 퍼센트",
+  "phonemes": "ilʥʌmo pʰʌsentʰɯ"
+ },
+ {
+  "text": "50%",
+  "normalized": "오십 퍼센트",
+  "phonemes": "oɕip pʰʌsentʰɯ"
+ },
+ {
+  "text": "99.9%",
+  "normalized": "구십구점구 퍼센트",
+  "phonemes": "kuɕipʔkuʥʌmɡu pʰʌsentʰɯ"
+ },
+ {
+  "text": "5km",
+  "normalized": "오 킬로미터",
+  "phonemes": "o kʰillomitʰʌ"
+ },
+ {
+  "text": "3.5km",
+  "normalized": "삼점오 킬로미터",
+  "phonemes": "samʥʌmo kʰillomitʰʌ"
+ },
+ {
+  "text": "70kg",
+  "normalized": "칠십 킬로그램",
+  "phonemes": "ʨʰilɕip kʰilloɡɯɾem"
+ },
+ {
+  "text": "영하 5°C",
+  "normalized": "영하 오 도",
+  "phonemes": "jʌŋha o to"
+ },
+ {
+  "text": "36.5°C",
+  "normalized": "삼십육점오 도",
+  "phonemes": "samɕibjukʔʨʌmo to"
+ },
+ {
+  "text": "500MB",
+  "normalized": "오백 메가바이트",
+  "phonemes": "obek meɡabaitʰɯ"
+ },
+ {
+  "text": "16GB",
+  "normalized": "십육 기가바이트",
+  "phonemes": "ɕibjuk kiɡabaitʰɯ"
+ },
+ {
+  "text": "16 GB",
+  "normalized": "십육 기가바이트",
+  "phonemes": "ɕibjuk kiɡabaitʰɯ"
+ },
+ {
+  "text": "2 m",
+  "normalized": "이 미터",
+  "phonemes": "i mitʰʌ"
+ },
+ {
+  "text": "250ml",
+  "normalized": "이백오십 밀리리터",
+  "phonemes": "ibeɡoɕip milliɾitʰʌ"
+ },
+ {
+  "text": "100g",
+  "normalized": "백 그램",
+  "phonemes": "pek kɯɾem"
+ },
+ {
+  "text": "10cm",
+  "normalized": "십 센티미터",
+  "phonemes": "ɕip sentʰimitʰʌ"
+ },
+ {
+  "text": "5mm",
+  "normalized": "오 밀리미터",
+  "phonemes": "o millimitʰʌ"
+ },
+ {
+  "text": "1.5L",
+  "normalized": "일점오 리터",
+  "phonemes": "ilʥʌmo ɾitʰʌ"
+ },
+ {
+  "text": "3ms",
+  "normalized": "삼엠에스",
+  "phonemes": "samemesɯ"
+ },
+ {
+  "text": "30도",
+  "normalized": "삼십도",
+  "phonemes": "samɕipʔto"
+ },
+ {
+  "text": "90°",
+  "normalized": "구십 도",
+  "phonemes": "kuɕip to"
+ },
+ {
+  "text": "2l",
+  "normalized": "이 리터",
+  "phonemes": "i ɾitʰʌ"
+ },
+ {
+  "text": "AI가 답했어요.",
+  "normalized": "에이아이가 답했어요.",
+  "phonemes": "eiaiɡa tapʰeʔsʌjo."
+ },
+ {
+  "text": "USB를 꽂아 주세요.",
+  "normalized": "유에스비를 꽂아 주세요.",
+  "phonemes": "juesɯbiɾɯl ʔkoʥa ʨusejo."
+ },
+ {
+  "text": "Maru에게 물어보세요.",
+  "normalized": "엠에이알유에게 물어보세요.",
+  "phonemes": "emeiaɾjueɡe muɾʌbosejo."
+ },
+ {
+  "text": "OK, 좋아요.",
+  "normalized": "오케이, 좋아요.",
+  "phonemes": "okʰei, ʨoajo."
+ },
+ {
+  "text": "iPhone 15 Pro",
+  "normalized": "아이피에이치오엔이 십오 피알오",
+  "phonemes": "aipʰieiʨʰioeni ɕibo pʰiaɾo"
+ },
+ {
+  "text": "Hello, world!",
+  "normalized": "에이치이엘엘오, 더블유오알엘디!",
+  "phonemes": "eiʨʰiieɾeɾo, tʌbɯɾjuoaɾeldi!"
+ },
+ {
+  "text": "A/B 테스트",
+  "normalized": "에이/비 테스트",
+  "phonemes": "eibi tʰesɯtʰɯ"
+ },
+ {
+  "text": "CPU 사용률이 80%예요.",
+  "normalized": "씨피유 사용률이 팔십 퍼센트예요.",
+  "phonemes": "ʔɕipʰiju sajoŋnjuɾi pʰalɕip pʰʌsentʰɯjejo."
+ },
+ {
+  "text": "3D 프린터",
+  "normalized": "삼디 프린터",
+  "phonemes": "samdi pʰɯɾintʰʌ"
+ },
+ {
+  "text": "GPT-4",
+  "normalized": "지피티-사",
+  "phonemes": "ʨipʰitʰisa"
+ },
+ {
+  "text": "A & B",
+  "normalized": "에이 앤 비",
+  "phonemes": "ei en pi"
+ },
+ {
+  "text": "1 + 1 = 2",
+  "normalized": "일 플러스 일 는 이",
+  "phonemes": "il pʰɯllʌsɯ il nɯn i"
+ },
+ {
+  "text": "이메일은 test@example.com입니다.",
+  "normalized": "이메일은 티이에스티 골뱅이 이엑스에이엠피엘이.씨오엠입니다.",
+  "phonemes": "imeiɾɯn tʰiiesɯtʰi kolbeŋi iekʔsɯeiempʰieɾi. ʔɕioemimnida."
+ },
+ {
+  "text": "R&D 부서",
+  "normalized": "알 앤 디 부서",
+  "phonemes": "al en ti pusʌ"
+ },
+ {
+  "text": "C++",
+  "normalized": "씨 플러스 플러스",
+  "phonemes": "ʔɕi pʰɯllʌsɯ pʰɯllʌsɯ"
+ },
+ {
+  "text": "정말요…",
+  "normalized": "정말요…",
+  "phonemes": "ʨʌŋmaɾjo…"
+ },
+ {
+  "text": "정말요...",
+  "normalized": "정말요…",
+  "phonemes": "ʨʌŋmaɾjo…"
+ },
+ {
+  "text": "대박!!",
+  "normalized": "대박!",
+  "phonemes": "tebak!"
+ },
+ {
+  "text": "진짜?!",
+  "normalized": "진짜?",
+  "phonemes": "ʨinʔʨa?"
+ },
+ {
+  "text": "그런데 — 잠깐만요.",
+  "normalized": "그런데 — 잠깐만요.",
+  "phonemes": "kɯɾʌnde — ʨamʔkanmanjo."
+ },
+ {
+  "text": "그런데 – 잠깐만요.",
+  "normalized": "그런데 — 잠깐만요.",
+  "phonemes": "kɯɾʌnde — ʨamʔkanmanjo."
+ },
+ {
+  "text": "2020–2025",
+  "normalized": "이천이십 — 이천이십오",
+  "phonemes": "iʨʰʌniɕip — iʨʰʌniɕibo"
+ },
+ {
+  "text": "“안녕하세요”라고 말했어요.",
+  "normalized": "\"안녕하세요\"라고 말했어요.",
+  "phonemes": "annjʌŋhasejo ɾaɡo malheʔsʌjo."
+ },
+ {
+  "text": "‘좋아요’라고 했어요.",
+  "normalized": "'좋아요'라고 했어요.",
+  "phonemes": "ʨoajoɾaɡo heʔsʌjo."
+ },
+ {
+  "text": "\"따옴표\" 테스트",
+  "normalized": "\"따옴표\" 테스트",
+  "phonemes": "ʔtaompʰjo tʰesɯtʰɯ"
+ },
+ {
+  "text": "(괄호 안의 내용)",
+  "normalized": "(괄호 안의 내용)",
+  "phonemes": "kwalho ani nejoŋ"
+ },
+ {
+  "text": "[대괄호] {중괄호}",
+  "normalized": "[대괄호] {중괄호}",
+  "phonemes": "teɡwalho ʨuŋɡwalho"
+ },
+ {
+  "text": "음... 글쎄요.",
+  "normalized": "음… 글쎄요.",
+  "phonemes": "ɯm… kɯlʔsejo."
+ },
+ {
+  "text": "왜요?!?!",
+  "normalized": "왜요?",
+  "phonemes": "wejo?"
+ },
+ {
+  "text": "끝.",
+  "normalized": "끝.",
+  "phonemes": "ʔkɯt."
+ },
+ {
+  "text": "¿뭐라고요? ¡좋아요!",
+  "normalized": "¿뭐라고요? ¡좋아요!",
+  "phonemes": "mwʌɾaɡojo? ʨoajo!"
+ },
+ {
+  "text": "쉼표, 마침표. 물음표? 느낌표!",
+  "normalized": "쉼표, 마침표. 물음표? 느낌표!",
+  "phonemes": "ɕwimpʰjo, maʨʰimpʰjo. muɾɯmpʰjo? nɯʔkimpʰjo!"
+ },
+ {
+  "text": "세미콜론; 콜론: 끝",
+  "normalized": "세미콜론; 콜론: 끝",
+  "phonemes": "semikʰollon; kʰollon: ʔkɯt"
+ },
+ {
+  "text": "A - B",
+  "normalized": "에이 — 비",
+  "phonemes": "ei — pi"
+ },
+ {
+  "text": "하이픈-연결",
+  "normalized": "하이픈-연결",
+  "phonemes": "haipʰɯnjʌnɡjʌl"
+ },
+ {
+  "text": "말줄임표……",
+  "normalized": "말줄임표…",
+  "phonemes": "malʥuɾimpʰjo…"
+ },
+ {
+  "text": "「낫표」",
+  "normalized": "「낫표」",
+  "phonemes": "natpʰjo"
+ },
+ {
+  "text": "끝인가요...?",
+  "normalized": "끝인가요…?",
+  "phonemes": "ʔkɯʨʰinɡajo?"
+ },
+ {
+  "text": "좋다 좋고 좋지 좋소 놓는 좋아요 좋니",
+  "normalized": "좋다 좋고 좋지 좋소 놓는 좋아요 좋니",
+  "phonemes": "ʨotʰa ʨokʰo ʨoʨʰi ʨoʔso nonnɯn ʨoajo ʨonni"
+ },
+ {
+  "text": "않다 않아 싫어 싫다 많네 많소",
+  "normalized": "않다 않아 싫어 싫다 많네 많소",
+  "phonemes": "antʰa ana ɕiɾʌ ɕiltʰa manne manʔso"
+ },
+ {
+  "text": "축하해요. 입학 맏형 국화",
+  "normalized": "축하해요. 입학 맏형 국화",
+  "phonemes": "ʨʰukʰahejo. ipʰak matʰjʌŋ kukʰwa"
+ },
+ {
+  "text": "닫히다 묻히다 굳히다",
+  "normalized": "닫히다 묻히다 굳히다",
+  "phonemes": "taʨʰida muʨʰida kuʨʰida"
+ },
+ {
+  "text": "앉히다 밝히다 넓히다 젖히다",
+  "normalized": "앉히다 밝히다 넓히다 젖히다",
+  "phonemes": "anʨʰida palkʰida nʌlpʰida ʨʌʨʰida"
+ },
+ {
+  "text": "같이 굳이 밭이 해돋이",
+  "normalized": "같이 굳이 밭이 해돋이",
+  "phonemes": "kaʨʰi kuʥi paʨʰi hedoʥi"
+ },
+ {
+  "text": "핥이다",
+  "normalized": "핥이다",
+  "phonemes": "halʨʰida"
+ },
+ {
+  "text": "닭이 앉아 값이 읊어",
+  "normalized": "닭이 앉아 값이 읊어",
+  "phonemes": "talɡi anʥa kapʔɕi ɯlpʰʌ"
+ },
+ {
+  "text": "삶이 몫이 여덟이 외곬으로 핥아",
+  "normalized": "삶이 몫이 여덟이 외곬으로 핥아",
+  "phonemes": "salmi mokʔɕi jʌdʌlbi weɡolʔsɯɾo haltʰa"
+ },
+ {
+  "text": "음악 옷을 꽃이 부엌이 낮에",
+  "normalized": "음악 옷을 꽃이 부엌이 낮에",
+  "phonemes": "ɯmak osɯl ʔkoʨʰi puʌkʰi naʥe"
+ },
+ {
+  "text": "부엌 옷 낮 꽃 밖 앞 닭 값 넋",
+  "normalized": "부엌 옷 낮 꽃 밖 앞 닭 값 넋",
+  "phonemes": "puʌk ot nat ʔkot pak ap tak kap nʌk"
+ },
+ {
+  "text": "국물 밥물 닫는 먹는 합니다 있는",
+  "normalized": "국물 밥물 닫는 먹는 합니다 있는",
+  "phonemes": "kuŋmul pammul tannɯn mʌŋnɯn hamnida innɯn"
+ },
+ {
+  "text": "종로 독립 심리 대통령 협력 음료",
+  "normalized": "종로 독립 심리 대통령 협력 음료",
+  "phonemes": "ʨoŋno toŋnip ɕimni tetʰoŋnjʌŋ hjʌmnjʌk ɯmnjo"
+ },
+ {
+  "text": "신라 칼날 난로 설날 물난리",
+  "normalized": "신라 칼날 난로 설날 물난리",
+  "phonemes": "ɕilla kʰallal nallo sʌllal mullalli"
+ },
+ {
+  "text": "학교 국밥 식당 입구 젓가락 책상 옷장",
+  "normalized": "학교 국밥 식당 입구 젓가락 책상 옷장",
+  "phonemes": "hakʔkjo kukʔpap ɕikʔtaŋ ipʔku ʨʌtʔkaɾak ʨʰekʔsaŋ otʔʨaŋ"
+ },
+ {
+  "text": "회의",
+  "normalized": "회의",
+  "phonemes": "hwei"
+ },
+ {
+  "text": "의사",
+  "normalized": "의사",
+  "phonemes": "ɰisa"
+ },
+ {
+  "text": "희망",
+  "normalized": "희망",
+  "phonemes": "himaŋ"
+ },
+ {
+  "text": "우리의",
+  "normalized": "우리의",
+  "phonemes": "uɾie"
+ },
+ {
+  "text": "주의 사항",
+  "normalized": "주의 사항",
+  "phonemes": "ʨui sahaŋ"
+ },
+ {
+  "text": "민주주의",
+  "normalized": "민주주의",
+  "phonemes": "minʥuʥui"
+ },
+ {
+  "text": "나의 꿈",
+  "normalized": "나의 꿈",
+  "phonemes": "nae ʔkum"
+ },
+ {
+  "text": "의의",
+  "normalized": "의의",
+  "phonemes": "ɰii"
+ },
+ {
+  "text": "띄어쓰기",
+  "normalized": "띄어쓰기",
+  "phonemes": "ʔtiʌʔsɯɡi"
+ },
+ {
+  "text": "무늬",
+  "normalized": "무늬",
+  "phonemes": "muni"
+ },
+ {
+  "text": "계시다 예약 혜택 지혜 시계 차례 폐지",
+  "normalized": "계시다 예약 혜택 지혜 시계 차례 폐지",
+  "phonemes": "keɕida jejak hetʰek ʨihe ɕiɡe ʨʰaɾje pʰeʥi"
+ },
+ {
+  "text": "밟다 밟고 밟는 밟아 밟",
+  "normalized": "밟다 밟고 밟는 밟아 밟",
+  "phonemes": "papʔta papʔko pamnɯn palba pap"
+ },
+ {
+  "text": "맑게 맑다 맑아 읽고 닭",
+  "normalized": "맑게 맑다 맑아 읽고 닭",
+  "phonemes": "malɡe makʔta malɡa ilɡo tak"
+ },
+ {
+  "text": "할 수 있어요.",
+  "normalized": "할 수 있어요.",
+  "phonemes": "hal ʔsu iʔsʌjo."
+ },
+ {
+  "text": "갈 것이다.",
+  "normalized": "갈 것이다.",
+  "phonemes": "kal ʔkʌɕida."
+ },
+ {
+  "text": "먹을 거예요.",
+  "normalized": "먹을 거예요.",
+  "phonemes": "mʌɡɯl ʔkʌjejo."
+ },
+ {
+  "text": "볼 데가 없다.",
+  "normalized": "볼 데가 없다.",
+  "phonemes": "pol ʔteɡa ʌpʔta."
+ },
+ {
+  "text": "할 줄 알아요.",
+  "normalized": "할 줄 알아요.",
+  "phonemes": "hal ʔʨul aɾajo."
+ },
+ {
+  "text": "할 게 많아요.",
+  "normalized": "할 게 많아요.",
+  "phonemes": "hal ʔke manajo."
+ },
+ {
+  "text": "먹을 걸 그랬다.",
+  "normalized": "먹을 걸 그랬다.",
+  "phonemes": "mʌɡɯl ʔkʌl kɯɾetʔta."
+ },
+ {
+  "text": "살 건 없어요.",
+  "normalized": "살 건 없어요.",
+  "phonemes": "sal ʔkʌn ʌpʔsʌjo."
+ },
+ {
+  "text": "갈지 말지 모르겠다. 갈 지 말 지",
+  "normalized": "갈지 말지 모르겠다. 갈 지 말 지",
+  "phonemes": "kalʥi malʥi moɾɯɡetʔta. kal ʔʨi mal ʔʨi"
+ },
+ {
+  "text": "할 수가 없어.",
+  "normalized": "할 수가 없어.",
+  "phonemes": "hal ʔsuɡa ʌpʔsʌ."
+ },
+ {
+  "text": "",
+  "normalized": "",
+  "phonemes": ""
+ },
+ {
+  "text": "   ",
+  "normalized": "",
+  "phonemes": ""
+ },
+ {
+  "text": "!!!",
+  "normalized": "!",
+  "phonemes": ""
+ },
+ {
+  "text": "...",
+  "normalized": "…",
+  "phonemes": ""
+ },
+ {
+  "text": "→ ★",
+  "normalized": "→ ★",
+  "phonemes": ""
+ },
+ {
+  "text": "12345",
+  "normalized": "만이천삼백사십오",
+  "phonemes": "maniʨʰʌnsambekʔsaɕibo"
+ },
+ {
+  "text": "😀",
+  "normalized": "😀",
+  "phonemes": ""
+ },
+ {
+  "text": "日本語",
+  "normalized": "日本語",
+  "phonemes": ""
+ },
+ {
+  "text": "Привет",
+  "normalized": "Привет",
+  "phonemes": ""
+ },
+ {
+  "text": "ㅋㅋㅋ",
+  "normalized": "ㅋㅋㅋ",
+  "phonemes": ""
+ },
+ {
+  "text": "﻿안녕",
+  "normalized": "﻿안녕",
+  "phonemes": "annjʌŋ"
+ },
+ {
+  "text": "안녕 하세요",
+  "normalized": "안녕 하세요",
+  "phonemes": "annjʌŋ hasejo"
+ },
+ {
+  "text": "10 000원",
+  "normalized": "십 영원",
+  "phonemes": "ɕip jʌŋwʌn"
+ },
+ {
+  "text": "탭\t문자",
+  "normalized": "탭 문자",
+  "phonemes": "tʰep munʥa"
+ },
+ {
+  "text": "줄\n바꿈",
+  "normalized": "줄 바꿈",
+  "phonemes": "ʨul paʔkum"
+ },
+ {
+  "text": "여러   공백",
+  "normalized": "여러 공백",
+  "phonemes": "jʌɾʌ koŋbek"
+ },
+ {
+  "text": "  앞뒤 공백  ",
+  "normalized": "앞뒤 공백",
+  "phonemes": "apʔtwi koŋbek"
+ },
+ {
+  "text": "\r\n윈도우 줄바꿈\r\n",
+  "normalized": "윈도우 줄바꿈",
+  "phonemes": "windou ʨulbaʔkum"
+ },
+ {
+  "text": "　전각 공백",
+  "normalized": "전각 공백",
+  "phonemes": "ʨʌnɡak koŋbek"
+ },
+ {
+  "text": "파일\u001c구분",
+  "normalized": "파일 구분",
+  "phonemes": "pʰail kubun"
+ },
+ {
+  "text": "다음줄",
+  "normalized": "다음 줄",
+  "phonemes": "taɯm ʨul"
+ },
+ {
+  "text": "２０２５년 ３월 １２일",
+  "normalized": "이천이십오년 삼월 십이일",
+  "phonemes": "iʨʰʌniɕibonjʌn samwʌl ɕibiil"
+ },
+ {
+  "text": "１００００００",
+  "normalized": "일영영영영영영",
+  "phonemes": "iɾjʌŋjʌŋjʌŋjʌŋjʌŋjʌŋ"
+ },
+ {
+  "text": "٣개",
+  "normalized": "세개",
+  "phonemes": "seɡe"
+ },
+ {
+  "text": "１４:３０",
+  "normalized": "열네시 삼십분",
+  "phonemes": "jʌlleɕi samɕipʔpun"
+ },
+ {
+  "text": "한글",
+  "normalized": "한글",
+  "phonemes": "hanɡɯl"
+ },
+ {
+  "text": "오늘은 2025년 12월 9일 화요일이고, 기온은 영하 3°C예요. 오후 6시까지 USB 3개와 A4 용지 500장을 4,500원에 사 오세요!",
+  "normalized": "오늘은 이천이십오년 십이월 구일 화요일이고, 기온은 영하 삼 도예요. 오후 여섯시까지 유에스비 세개와 에이사 용지 오백장을 사천오백원에 사 오세요!",
+  "phonemes": "onɯɾɯn iʨʰʌniɕibonjʌn ɕibiwʌl kuil hwajoiɾiɡo, kionɯn jʌŋha sam tojejo. ohu jʌsʌtʔɕiʔkaʥi juesɯbi seɡewa eisa joŋʥi obekʔʨaŋɯl saʨʰʌnobeɡwʌne sa osejo!"
+ },
+ {
+  "text": "가 가가 가기 가까 가끼 가나 가니 가다 가디 가따 가띠 가라 가리 가마 가미 가바 가비 가빠 가삐 가사 가시 가싸 가씨 가아 가이 가자 가지 가짜 가찌 가차 가치 가카 가키 가타 가티 가파 가피 가하 가히",
+  "normalized": "가 가가 가기 가까 가끼 가나 가니 가다 가디 가따 가띠 가라 가리 가마 가미 가바 가비 가빠 가삐 가사 가시 가싸 가씨 가아 가이 가자 가지 가짜 가찌 가차 가치 가카 가키 가타 가티 가파 가피 가하 가히",
+  "phonemes": "ka kaɡa kaɡi kaʔka kaʔki kana kani kada kadi kaʔta kaʔti kaɾa kaɾi kama kami kaba kabi kaʔpa kaʔpi kasa kaɕi kaʔsa kaʔɕi kaa kai kaʥa kaʥi kaʔʨa kaʔʨi kaʨʰa kaʨʰi kakʰa kakʰi katʰa katʰi kapʰa kapʰi kaha kahi"
+ },
+ {
+  "text": "각 각가 각기 각까 각끼 각나 각니 각다 각디 각따 각띠 각라 각리 각마 각미 각바 각비 각빠 각삐 각사 각시 각싸 각씨 각아 각이 각자 각지 각짜 각찌 각차 각치 각카 각키 각타 각티 각파 각피 각하 각히",
+  "normalized": "각 각가 각기 각까 각끼 각나 각니 각다 각디 각따 각띠 각라 각리 각마 각미 각바 각비 각빠 각삐 각사 각시 각싸 각씨 각아 각이 각자 각지 각짜 각찌 각차 각치 각카 각키 각타 각티 각파 각피 각하 각히",
+  "phonemes": "kak kakʔka kakʔki kakʔka kakʔki kaŋna kaŋni kakʔta kakʔti kakʔta kakʔti kaŋna kaŋni kaŋma kaŋmi kakʔpa kakʔpi kakʔpa kakʔpi kakʔsa kakʔɕi kakʔsa kakʔɕi kaɡa kaɡi kakʔʨa kakʔʨi kakʔʨa kakʔʨi kakʨʰa kakʨʰi kakkʰa kakkʰi kaktʰa kaktʰi kakpʰa kakpʰi kakʰa kakʰi"
+ },
+ {
+  "text": "갂 갂가 갂기 갂까 갂끼 갂나 갂니 갂다 갂디 갂따 갂띠 갂라 갂리 갂마 갂미 갂바 갂비 갂빠 갂삐 갂사 갂시 갂싸 갂씨 갂아 갂이 갂자 갂지 갂짜 갂찌 갂차 갂치 갂카 갂키 갂타 갂티 갂파 갂피 갂하 갂히",
+  "normalized": "갂 갂가 갂기 갂까 갂끼 갂나 갂니 갂다 갂디 갂따 갂띠 갂라 갂리 갂마 갂미 갂바 갂비 갂빠 갂삐 갂사 갂시 갂싸 갂씨 갂아 갂이 갂자 갂지 갂짜 갂찌 갂차 갂치 갂카 갂키 갂타 갂티 갂파 갂피 갂하 갂히",
+  "phonemes": "kak kakʔka kakʔki kakʔka kakʔki kaŋna kaŋni kakʔta kakʔti kakʔta kakʔti kaŋna kaŋni kaŋma kaŋmi kakʔpa kakʔpi kakʔpa kakʔpi kakʔsa kakʔɕi kakʔsa kakʔɕi kaʔka kaʔki kakʔʨa kakʔʨi kakʔʨa kakʔʨi kakʨʰa kakʨʰi kakkʰa kakkʰi kaktʰa kaktʰi kakpʰa kakpʰi kakʰa kakʰi"
+ },
+ {
+  "text": "갃 갃가 갃기 갃까 갃끼 갃나 갃니 갃다 갃디 갃따 갃띠 갃라 갃리 갃마 갃미 갃바 갃비 갃빠 갃삐 갃사 갃시 갃싸 갃씨 갃아 갃이 갃자 갃지 갃짜 갃찌 갃차 갃치 갃카 갃키 갃타 갃티 갃파 갃피 갃하 갃히",
+  "normalized": "갃 갃가 갃기 갃까 갃끼 갃나 갃니 갃다 갃디 갃따 갃띠 갃라 갃리 갃마 갃미 갃바 갃비 갃빠 갃삐 갃사 갃시 갃싸 갃씨 갃아 갃이 갃자 갃지 갃짜 갃찌 갃차 갃치 갃카 갃키 갃타 갃티 갃파 갃피 갃하 갃히",
+  "phonemes": "kak kakʔka kakʔki kakʔka kakʔki kaŋna kaŋni kakʔta kakʔti kakʔta kakʔti kaŋna kaŋni kaŋma kaŋmi kakʔpa kakʔpi kakʔpa kakʔpi kakʔsa kakʔɕi kakʔsa kakʔɕi kakʔsa kakʔɕi kakʔʨa kakʔʨi kakʔʨa kakʔʨi kakʨʰa kakʨʰi kakkʰa kakkʰi kaktʰa kaktʰi kakpʰa kakpʰi kakkʰa kakkʰi"
+ },
+ {
+  "text": "간 간가 간기 간까 간끼 간나 간니 간다 간디 간따 간띠 간라 간리 간마 간미 간바 간비 간빠 간삐 간사 간시 간싸 간씨 간아 간이 간자 간지 간짜 간찌 간차 간치 간카 간키 간타 간티 간파 간피 간하 간히",
+  "normalized": "간 간가 간기 간까 간끼 간나 간니 간다 간디 간따 간띠 간라 간리 간마 간미 간바 간비 간빠 간삐 간사 간시 간싸 간씨 간아 간이 간자 간지 간짜 간찌 간차 간치 간카 간키 간타 간티 간파 간피 간하 간히",
+  "phonemes": "kan kanɡa kanɡi kanʔka kanʔki kanna kanni kanda kandi kanʔta kanʔti kalla kalli kanma kanmi kanba kanbi kanʔpa kanʔpi kansa kanɕi kanʔsa kanʔɕi kana kani kanʥa kanʥi kanʔʨa kanʔʨi kanʨʰa kanʨʰi kankʰa kankʰi kantʰa kantʰi kanpʰa kanpʰi kanha kanhi"
+ },
+ {
+  "text": "갅 갅가 갅기 갅까 갅끼 갅나 갅니 갅다 갅디 갅따 갅띠 갅라 갅리 갅마 갅미 갅바 갅비 갅빠 갅삐 갅사 갅시 갅싸 갅씨 갅아 갅이 갅자 갅지 갅짜 갅찌 갅차 갅치 갅카 갅키 갅타 갅티 갅파 갅피 갅하 갅히",
+  "normalized": "갅 갅가 갅기 갅까 갅끼 갅나 갅니 갅다 갅디 갅따 갅띠 갅라 갅리 갅마 갅미 갅바 갅비 갅빠 갅삐 갅사 갅시 갅싸 갅씨 갅아 갅이 갅자 갅지 갅짜 갅찌 갅차 갅치 갅카 갅키 갅타 갅티 갅파 갅피 갅하 갅히",
+  "phonemes": "kan kanɡa kanɡi kanʔka kanʔki kanna kanni kanda kandi kanʔta kanʔti kalla kalli kanma kanmi kanba kanbi kanʔpa kanʔpi kansa kanɕi kanʔsa kanʔɕi kanʥa kanʥi kanʥa kanʥi kanʔʨa kanʔʨi kanʨʰa kanʨʰi kankʰa kankʰi kantʰa kantʰi kanpʰa kanpʰi kanʨʰa kanʨʰi"
+ },
+ {
+  "text": "갆 갆가 갆기 갆까 갆끼 갆나 갆니 갆다 갆디 갆따 갆띠 갆라 갆리 갆마 갆미 갆바 갆비 갆빠 갆삐 갆사 갆시 갆싸 갆씨 갆아 갆이 갆자 갆지 갆짜 갆찌 갆차 갆치 갆카 갆키 갆타 갆티 갆파 갆피 갆하 갆히",
+  "normalized": "갆 갆가 갆기 갆까 갆끼 갆나 갆니 갆다 갆디 갆따 갆띠 갆라 갆리 갆마 갆미 갆바 갆비 갆빠 갆삐 갆사 갆시 갆싸 갆씨 갆아 갆이 갆자 갆지 갆짜 갆찌 갆차 갆치 갆카 갆키 갆타 갆티 갆파 갆피 갆하 갆히",
+  "phonemes": "kan kankʰa kankʰi kanʔka kanʔki kanna kanni kantʰa kantʰi kanʔta kanʔti kalla kalli kanma kanmi kanba kanbi kanʔpa kanʔpi kanʔsa kanʔɕi kanʔsa kanʔɕi kana kani kanʨʰa kanʨʰi kanʔʨa kanʔʨi kanʨʰa kanʨʰi kankʰa kankʰi kantʰa kantʰi kanpʰa kanpʰi kanha kanhi"
+ },
+ {
+  "text": "갇 갇가 갇기 갇까 갇끼 갇나 갇니 갇다 갇디 갇따 갇띠 갇라 갇리 갇마 갇미 갇바 갇비 갇빠 갇삐 갇사 갇시 갇싸 갇씨 갇아 갇이 갇자 갇지 갇짜 갇찌 갇차 갇치 갇카 갇키 갇타 갇티 갇파 갇피 갇하 갇히",
+  "normalized": "갇 갇가 갇기 갇까 갇끼 갇나 갇니 갇다 갇디 갇따 갇띠 갇라 갇리 갇마 갇미 갇바 갇비 갇빠 갇삐 갇사 갇시 갇싸 갇씨 갇아 갇이 갇자 갇지 갇짜 갇찌 갇차 갇치 갇카 갇키 갇타 갇티 갇파 갇피 갇하 갇히",
+  "phonemes": "kat katʔka katʔki katʔka katʔki kanna kanni katʔta katʔti katʔta katʔti kanna kanni kanma kanmi katʔpa katʔpi katʔpa katʔpi katʔsa katʔɕi katʔsa katʔɕi kada kaʥi katʔʨa katʔʨi katʔʨa katʔʨi katʨʰa katʨʰi katkʰa katkʰi kattʰa kattʰi katpʰa katpʰi katʰa kaʨʰi"
+ },
+ {
+  "text": "갈 갈가 갈기 갈까 갈끼 갈나 갈니 갈다 갈디 갈따 갈띠 갈라 갈리 갈마 갈미 갈바 갈비 갈빠 갈삐 갈사 갈시 갈싸 갈씨 갈아 갈이 갈자 갈지 갈짜 갈찌 갈차 갈치 갈카 갈키 갈타 갈티 갈파 갈피 갈하 갈히",
+  "normalized": "갈 갈가 갈기 갈까 갈끼 갈나 갈니 갈다 갈디 갈따 갈띠 갈라 갈리 갈마 갈미 갈바 갈비 갈빠 갈삐 갈사 갈시 갈싸 갈씨 갈아 갈이 갈자 갈지 갈짜 갈찌 갈차 갈치 갈카 갈키 갈타 갈티 갈파 갈피 갈하 갈히",
+  "phonemes": "kal kalɡa kalɡi kalʔka kalʔki kalla kalli kalda kaldi kalʔta kalʔti kalla kalli kalma kalmi kalba kalbi kalʔpa kalʔpi kalsa kalɕi kalʔsa kalʔɕi kaɾa kaɾi kalʥa kalʥi kalʔʨa kalʔʨi kalʨʰa kalʨʰi kalkʰa kalkʰi kaltʰa kaltʰi kalpʰa kalpʰi kalha kalhi"
+ },
+ {
+  "text": "갉 갉가 갉기 갉까 갉끼 갉나 갉니 갉다 갉디 갉따 갉띠 갉라 갉리 갉마 갉미 갉바 갉비 갉빠 갉삐 갉사 갉시 갉싸 갉씨 갉아 갉이 갉자 갉지 갉짜 갉찌 갉차 갉치 갉카 갉키 갉타 갉티 갉파 갉피 갉하 갉히",
+  "normalized": "갉 갉가 갉기 갉까 갉끼 갉나 갉니 갉다 갉디 갉따 갉띠 갉라 갉리 갉마 갉미 갉바 갉비 갉빠 갉삐 갉사 갉시 갉싸 갉씨 갉아 갉이 갉자 갉지 갉짜 갉찌 갉차 갉치 갉카 갉키 갉타 갉티 갉파 갉피 갉하 갉히",
+  "phonemes": "kak kalɡa kalɡi kakʔka kakʔki kaŋna kaŋni kakʔta kakʔti kakʔta kakʔti kaŋna kaŋni kaŋma kaŋmi kakʔpa kakʔpi kakʔpa kakʔpi kakʔsa kakʔɕi kakʔsa kakʔɕi kalɡa kalɡi kakʔʨa kakʔʨi kakʔʨa kakʔʨi kakʨʰa kakʨʰi kakkʰa kakkʰi kaktʰa kaktʰi kakpʰa kakpʰi kalkʰa kalkʰi"
+ },
+ {
+  "text": "갊 갊가 갊기 갊까 갊끼 갊나 갊니 갊다 갊디 갊따 갊띠 갊라 갊리 갊마 갊미 갊바 갊비 갊빠 갊삐 갊사 갊시 갊싸 갊씨 갊아 갊이 갊자 갊지 갊짜 갊찌 갊차 갊치 갊카 갊키 갊타 갊티 갊파 갊피 갊하 갊히",
+  "normalized": "갊 갊가 갊기 갊까 갊끼 갊나 갊니 갊다 갊디 갊따 갊띠 갊라 갊리 갊마 갊미 갊바 갊비 갊빠 갊삐 갊사 갊시 갊싸 갊씨 갊아 갊이 갊자 갊지 갊짜 갊찌 갊차 갊치 갊카 갊키 갊타 갊티 갊파 갊피 갊하 갊히",
+  "phonemes": "kam kamɡa kamɡi kamʔka kamʔki kamna kamni kamda kamdi kamʔta kamʔti kamna kamni kamma kammi kamba kambi kamʔpa kamʔpi kamsa kamɕi kamʔsa kamʔɕi kalma kalmi kamʥa kamʥi kamʔʨa kamʔʨi kamʨʰa kamʨʰi kamkʰa kamkʰi kamtʰa kamtʰi kampʰa kampʰi kamha kamhi"
+ },
+ {
+  "text": "갋 갋가 갋기 갋까 갋끼 갋나 갋니 갋다 갋디 갋따 갋띠 갋라 갋리 갋마 갋미 갋바 갋비 갋빠 갋삐 갋사 갋시 갋싸 갋씨 갋아 갋이 갋자 갋지 갋짜 갋찌 갋차 갋치 갋카 갋키 갋타 갋티 갋파 갋피 갋하 갋히",
+  "normalized": "갋 갋가 갋기 갋까 갋끼 갋나 갋니 갋다 갋디 갋따 갋띠 갋라 갋리 갋마 갋미 갋바 갋비 갋빠 갋삐 갋사 갋시 갋싸 갋씨 갋아 갋이 갋자 갋지 갋짜 갋찌 갋차 갋치 갋카 갋키 갋타 갋티 갋파 갋피 갋하 갋히",
+  "phonemes": "kal kalɡa kalɡi kalʔka kalʔki kalla kalli kalda kaldi kalʔta kalʔti kalla kalli kalma kalmi kalba kalbi kalʔpa kalʔpi kalsa kalɕi kalʔsa kalʔɕi kalba kalbi kalʥa kalʥi kalʔʨa kalʔʨi kalʨʰa kalʨʰi kalkʰa kalkʰi kaltʰa kaltʰi kalpʰa kalpʰi kalpʰa kalpʰi"
+ },
+ {
+  "text": "갌 갌가 갌기 갌까 갌끼 갌나 갌니 갌다 갌디 갌따 갌띠 갌라 갌리 갌마 갌미 갌바 갌비 갌빠 갌삐 갌사 갌시 갌싸 갌씨 갌아 갌이 갌자 갌지 갌짜 갌찌 갌차 갌치 갌카 갌키 갌타 갌티 갌파 갌피 갌하 갌히",
+  "normalized": "갌 갌가 갌기 갌까 갌끼 갌나 갌니 갌다 갌디 갌따 갌띠 갌라 갌리 갌마 갌미 갌바 갌비 갌빠 갌삐 갌사 갌시 갌싸 갌씨 갌아 갌이 갌자 갌지 갌짜 갌찌 갌차 갌치 갌카 갌키 갌타 갌티 갌파 갌피 갌하 갌히",
+  "phonemes": "kal kalɡa kalɡi kalʔka kalʔki kalla kalli kalda kaldi kalʔta kalʔti kalla kalli kalma kalmi kalba kalbi kalʔpa kalʔpi kalsa kalɕi kalʔsa kalʔɕi kalʔsa kalʔɕi kalʥa kalʥi kalʔʨa kalʔʨi kalʨʰa kalʨʰi kalkʰa kalkʰi kaltʰa kaltʰi kalpʰa kalpʰi kalha kalhi"
+ },
+ {
+  "text": "갍 갍가 갍기 갍까 갍끼 갍나 갍니 갍다 갍디 갍따 갍띠 갍라 갍리 갍마 갍미 갍바 갍비 갍빠 갍삐 갍사 갍시 갍싸 갍씨 갍아 갍이 갍자 갍지 갍짜 갍찌 갍차 갍치 갍카 갍키 갍타 갍티 갍파 갍피 갍하 갍히",
+  "normalized": "갍 갍가 갍기 갍까 갍끼 갍나 갍니 갍다 갍디 갍따 갍띠 갍라 갍리 갍마 갍미 갍바 갍비 갍빠 갍삐 갍사 갍시 갍싸 갍씨 갍아 갍이 갍자 갍지 갍짜 갍찌 갍차 갍치 갍카 갍키 갍타 갍티 갍파 갍피 갍하 갍히",
+  "phonemes": "kal kalɡa kalɡi kalʔka kalʔki kalla kalli kalda kaldi kalʔta kalʔti kalla kalli kalma kalmi kalba kalbi kalʔpa kalʔpi kalsa kalɕi kalʔsa kalʔɕi kaltʰa kalʨʰi kalʥa kalʥi kalʔʨa kalʔʨi kalʨʰa kalʨʰi kalkʰa kalkʰi kaltʰa kaltʰi kalpʰa kalpʰi kalha kalhi"
+ },
+ {
+  "text": "갎 갎가 갎기 갎까 갎끼 갎나 갎니 갎다 갎디 갎따 갎띠 갎라 갎리 갎마 갎미 갎바 갎비 갎빠 갎삐 갎사 갎시 갎싸 갎씨 갎아 갎이 갎자 갎지 갎짜 갎찌 갎차 갎치 갎카 갎키 갎타 갎티 갎파 갎피 갎하 갎히",
+  "normalized": "갎 갎가 갎기 갎까 갎끼 갎나 갎니 갎다 갎디 갎따 갎띠 갎라 갎리 갎마 갎미 갎바 갎비 갎빠 갎삐 갎사 갎시 갎싸 갎씨 갎아 갎이 갎자 갎지 갎짜 갎찌 갎차 갎치 갎카 갎키 갎타 갎티 갎파 갎피 갎하 갎히",
+  "phonemes": "kap kapʔka kapʔki kapʔka kapʔki kamna kamni kapʔta kapʔti kapʔta kapʔti kamna kamni kamma kammi kapʔpa kapʔpi kapʔpa kapʔpi kapʔsa kapʔɕi kapʔsa kapʔɕi kalpʰa kalpʰi kapʔʨa kapʔʨi kapʔʨa kapʔʨi kapʨʰa kapʨʰi kapkʰa kapkʰi kaptʰa kaptʰi kappʰa kappʰi kapha kaphi"
+ },
+ {
+  "text": "갏 갏가 갏기 갏까 갏끼 갏나 갏니 갏다 갏디 갏따 갏띠 갏라 갏리 갏마 갏미 갏바 갏비 갏빠 갏삐 갏사 갏시 갏싸 갏씨 갏아 갏이 갏자 갏지 갏짜 갏찌 갏차 갏치 갏카 갏키 갏타 갏티 갏파 갏피 갏하 갏히",
+  "normalized": "갏 갏가 갏기 갏까 갏끼 갏나 갏니 갏다 갏디 갏따 갏띠 갏라 갏리 갏마 갏미 갏바 갏비 갏빠 갏삐 갏사 갏시 갏싸 갏씨 갏아 갏이 갏자 갏지 갏짜 갏찌 갏차 갏치 갏카 갏키 갏타 갏티 갏파 갏피 갏하 갏히",
+  "phonemes": "kal kalkʰa kalkʰi kalʔka kalʔki kalla kalli kaltʰa kaltʰi kalʔta kalʔti kalla kalli kalma kalmi kalba kalbi kalʔpa kalʔpi kalʔsa kalʔɕi kalʔsa kalʔɕi kaɾa kaɾi kalʨʰa kalʨʰi kalʔʨa kalʔʨi kalʨʰa kalʨʰi kalkʰa kalkʰi kaltʰa kaltʰi kalpʰa kalpʰi kalha kalhi"
+ },
+ {
+  "text": "감 감가 감기 감까 감끼 감나 감니 감다 감디 감따 감띠 감라 감리 감마 감미 감바 감비 감빠 감삐 감사 감시 감싸 감씨 감아 감이 감자 감지 감짜 감찌 감차 감치 감카 감키 감타 감티 감파 감피 감하 감히",
+  "normalized": "감 감가 감기 감까 감끼 감나 감니 감다 감디 감따 감띠 감라 감리 감마 감미 감바 감비 감빠 감삐 감사 감시 감싸 감씨 감아 감이 감자 감지 감짜 감찌 감차 감치 감카 감키 감타 감티 감파 감피 감하 감히",
+  "phonemes": "kam kamɡa kamɡi kamʔka kamʔki kamna kamni kamda kamdi kamʔta kamʔti kamna kamni kamma kammi kamba kambi kamʔpa kamʔpi kamsa kamɕi kamʔsa kamʔɕi kama kami kamʥa kamʥi kamʔʨa kamʔʨi kamʨʰa kamʨʰi kamkʰa kamkʰi kamtʰa kamtʰi kampʰa kampʰi kamha kamhi"
+ },
+ {
+  "text": "갑 갑가 갑기 갑까 갑끼 갑나 갑니 갑다 갑디 갑따 갑띠 갑라 갑리 갑마 갑미 갑바 갑비 갑빠 갑삐 갑사 갑시 갑싸 갑씨 갑아 갑이 갑자 갑지 갑짜 갑찌 갑차 갑치 갑카 갑키 갑타 갑티 갑파 갑피 갑하 갑히",
+  "normalized": "갑 갑가 갑기 갑까 갑끼 갑나 갑니 갑다 갑디 갑따 갑띠 갑라 갑리 갑마 갑미 갑바 갑비 갑빠 갑삐 갑사 갑시 갑싸 갑씨 갑아 갑이 갑자 갑지 갑짜 갑찌 갑차 갑치 갑카 갑키 갑타 갑티 갑파 갑피 갑하 갑히",
+  "phonemes": "kap kapʔka kapʔki kapʔka kapʔki kamna kamni kapʔta kapʔti kapʔta kapʔti kamna kamni kamma kammi kapʔpa kapʔpi kapʔpa kapʔpi kapʔsa kapʔɕi kapʔsa kapʔɕi kaba kabi kapʔʨa kapʔʨi kapʔʨa kapʔʨi kapʨʰa kapʨʰi kapkʰa kapkʰi kaptʰa kaptʰi kappʰa kappʰi kapʰa kapʰi"
+ },
+ {
+  "text": "값 값가 값기 값까 값끼 값나 값니 값다 값디 값따 값띠 값라 값리 값마 값미 값바 값비 값빠 값삐 값사 값시 값싸 값씨 값아 값이 값자 값지 값짜 값찌 값차 값치 값카 값키 값타 값티 값파 값피 값하 값히",
+  "normalized": "값 값가 값기 값까 값끼 값나 값니 값다 값디 값따 값띠 값라 값리 값마 값미 값바 값비 값빠 값삐 값사 값시 값싸 값씨 값아 값이 값자 값지 값짜 값찌 값차 값치 값카 값키 값타 값티 값파 값피 값하 값히",
+  "phonemes": "kap kapʔka kapʔki kapʔka kapʔki kamna kamni kapʔta kapʔti kapʔta kapʔti kamna kamni kamma kammi kapʔpa kapʔpi kapʔpa kapʔpi kapʔsa kapʔɕi kapʔsa kapʔɕi kapʔsa kapʔɕi kapʔʨa kapʔʨi kapʔʨa kapʔʨi kapʨʰa kapʨʰi kapkʰa kapkʰi kaptʰa kaptʰi kappʰa kappʰi kappʰa kappʰi"
+ },
+ {
+  "text": "갓 갓가 갓기 갓까 갓끼 갓나 갓니 갓다 갓디 갓따 갓띠 갓라 갓리 갓마 갓미 갓바 갓비 갓빠 갓삐 갓사 갓시 갓싸 갓씨 갓아 갓이 갓자 갓지 갓짜 갓찌 갓차 갓치 갓카 갓키 갓타 갓티 갓파 갓피 갓하 갓히",
+  "normalized": "갓 갓가 갓기 갓까 갓끼 갓나 갓니 갓다 갓디 갓따 갓띠 갓라 갓리 갓마 갓미 갓바 갓비 갓빠 갓삐 갓사 갓시 갓싸 갓씨 갓아 갓이 갓자 갓지 갓짜 갓찌 갓차 갓치 갓카 갓키 갓타 갓티 갓파 갓피 갓하 갓히",
+  "phonemes": "kat katʔka katʔki katʔka katʔki kanna kanni katʔta katʔti katʔta katʔti kanna kanni kanma kanmi katʔpa katʔpi katʔpa katʔpi katʔsa katʔɕi katʔsa katʔɕi kasa kaɕi katʔʨa katʔʨi katʔʨa katʔʨi katʨʰa katʨʰi katkʰa katkʰi kattʰa kattʰi katpʰa katpʰi katʰa kaʨʰi"
+ },
+ {
+  "text": "갔 갔가 갔기 갔까 갔끼 갔나 갔니 갔다 갔디 갔따 갔띠 갔라 갔리 갔마 갔미 갔바 갔비 갔빠 갔삐 갔사 갔시 갔싸 갔씨 갔아 갔이 갔자 갔지 갔짜 갔찌 갔차 갔치 갔카 갔키 갔타 갔티 갔파 갔피 갔하 갔히",
+  "normalized": "갔 갔가 갔기 갔까 갔끼 갔나 갔니 갔다 갔디 갔따 갔띠 갔라 갔리 갔마 갔미 갔바 갔비 갔빠 갔삐 갔사 갔시 갔싸 갔씨 갔아 갔이 갔자 갔지 갔짜 갔찌 갔차 갔치 갔카 갔키 갔타 갔티 갔파 갔피 갔하 갔히",
+  "phonemes": "kat katʔka katʔki katʔka katʔki kanna kanni katʔta katʔti katʔta katʔti kanna kanni kanma kanmi katʔpa katʔpi katʔpa katʔpi katʔsa katʔɕi katʔsa katʔɕi kaʔsa kaʔɕi katʔʨa katʔʨi katʔʨa katʔʨi katʨʰa katʨʰi katkʰa katkʰi kattʰa kattʰi katpʰa katpʰi katʰa kaʨʰi"
+ },
+ {
+  "text": "강 강가 강기 강까 강끼 강나 강니 강다 강디 강따 강띠 강라 강리 강마 강미 강바 강비 강빠 강삐 강사 강시 강싸 강씨 강아 강이 강자 강지 강짜 강찌 강차 강치 강카 강키 강타 강티 강파 강피 강하 강히",
+  "normalized": "강 강가 강기 강까 강끼 강나 강니 강다 강디 강따 강띠 강라 강리 강마 강미 강바 강비 강빠 강삐 강사 강시 강싸 강씨 강아 강이 강자 강지 강짜 강찌 강차 강치 강카 강키 강타 강티 강파 강피 강하 강히",
+  "phonemes": "kaŋ kaŋɡa kaŋɡi kaŋʔka kaŋʔki kaŋna kaŋni kaŋda kaŋdi kaŋʔta kaŋʔti kaŋna kaŋni kaŋma kaŋmi kaŋba kaŋbi kaŋʔpa kaŋʔpi kaŋsa kaŋɕi kaŋʔsa kaŋʔɕi kaŋa kaŋi kaŋʥa kaŋʥi kaŋʔʨa kaŋʔʨi kaŋʨʰa kaŋʨʰi kaŋkʰa kaŋkʰi kaŋtʰa kaŋtʰi kaŋpʰa kaŋpʰi kaŋha kaŋhi"
+ },
+ {
+  "text": "갖 갖가 갖기 갖까 갖끼 갖나 갖니 갖다 갖디 갖따 갖띠 갖라 갖리 갖마 갖미 갖바 갖비 갖빠 갖삐 갖사 갖시 갖싸 갖씨 갖아 갖이 갖자 갖지 갖짜 갖찌 갖차 갖치 갖카 갖키 갖타 갖티 갖파 갖피 갖하 갖히",
+  "normalized": "갖 갖가 갖기 갖까 갖끼 갖나 갖니 갖다 갖디 갖따 갖띠 갖라 갖리 갖마 갖미 갖바 갖비 갖빠 갖삐 갖사 갖시 갖싸 갖씨 갖아 갖이 갖자 갖지 갖짜 갖찌 갖차 갖치 갖카 갖키 갖타 갖티 갖파 갖피 갖하 갖히",
+  "phonemes": "kat katʔka katʔki katʔka katʔki kanna kanni katʔta katʔti katʔta katʔti kanna kanni kanma kanmi katʔpa katʔpi katʔpa katʔpi katʔsa katʔɕi katʔsa katʔɕi kaʥa kaʥi katʔʨa katʔʨi katʔʨa katʔʨi katʨʰa katʨʰi katkʰa katkʰi kattʰa kattʰi katpʰa katpʰi kaʨʰa kaʨʰi"
+ },
+ {
+  "text": "갗 갗가 갗기 갗까 갗끼 갗나 갗니 갗다 갗디 갗따 갗띠 갗라 갗리 갗마 갗미 갗바 갗비 갗빠 갗삐 갗사 갗시 갗싸 갗씨 갗아 갗이 갗자 갗지 갗짜 갗찌 갗차 갗치 갗카 갗키 갗타 갗티 갗파 갗피 갗하 갗히",
+  "normalized": "갗 갗가 갗기 갗까 갗끼 갗나 갗니 갗다 갗디 갗따 갗띠 갗라 갗리 갗마 갗미 갗바 갗비 갗빠 갗삐 갗사 갗시 갗싸 갗씨 갗아 갗이 갗자 갗지 갗짜 갗찌 갗차 갗치 갗카 갗키 갗타 갗티 갗파 갗피 갗하 갗히",
+  "phonemes": "kat katʔka katʔki katʔka katʔki kanna kanni katʔta katʔti katʔta katʔti kanna kanni kanma kanmi katʔpa katʔpi katʔpa katʔpi katʔsa katʔɕi katʔsa katʔɕi kaʨʰa kaʨʰi katʔʨa katʔʨi katʔʨa katʔʨi katʨʰa katʨʰi katkʰa katkʰi kattʰa kattʰi katpʰa katpʰi kaʨʰa kaʨʰi"
+ },
+ {
+  "text": "갘 갘가 갘기 갘까 갘끼 갘나 갘니 갘다 갘디 갘따 갘띠 갘라 갘리 갘마 갘미 갘바 갘비 갘빠 갘삐 갘사 갘시 갘싸 갘씨 갘아 갘이 갘자 갘지 갘짜 갘찌 갘차 갘치 갘카 갘키 갘타 갘티 갘파 갘피 갘하 갘히",
+  "normalized": "갘 갘가 갘기 갘까 갘끼 갘나 갘니 갘다 갘디 갘따 갘띠 갘라 갘리 갘마 갘미 갘바 갘비 갘빠 갘삐 갘사 갘시 갘싸 갘씨 갘아 갘이 갘자 갘지 갘짜 갘찌 갘차 갘치 갘카 갘키 갘타 갘티 갘파 갘피 갘하 갘히",
+  "phonemes": "kak kakʔka kakʔki kakʔka kakʔki kaŋna kaŋni kakʔta kakʔti kakʔta kakʔti kaŋna kaŋni kaŋma kaŋmi kakʔpa kakʔpi kakʔpa kakʔpi kakʔsa kakʔɕi kakʔsa kakʔɕi kakʰa kakʰi kakʔʨa kakʔʨi kakʔʨa kakʔʨi kakʨʰa kakʨʰi kakkʰa kakkʰi kaktʰa kaktʰi kakpʰa kakpʰi kakʰa kakʰi"
+ },
+ {
+  "text": "같 같가 같기 같까 같끼 같나 같니 같다 같디 같따 같띠 같라 같리 같마 같미 같바 같비 같빠 같삐 같사 같시 같싸 같씨 같아 같이 같자 같지 같짜 같찌 같차 같치 같카 같키 같타 같티 같파 같피 같하 같히",
+  "normalized": "같 같가 같기 같까 같끼 같나 같니 같다 같디 같따 같띠 같라 같리 같마 같미 같바 같비 같빠 같삐 같사 같시 같싸 같씨 같아 같이 같자 같지 같짜 같찌 같차 같치 같카 같키 같타 같티 같파 같피 같하 같히",
+  "phonemes": "kat katʔka katʔki katʔka katʔki kanna kanni katʔta katʔti katʔta katʔti kanna kanni kanma kanmi katʔpa katʔpi katʔpa katʔpi katʔsa katʔɕi katʔsa katʔɕi katʰa kaʨʰi katʔʨa katʔʨi katʔʨa katʔʨi katʨʰa katʨʰi katkʰa katkʰi kattʰa kattʰi katpʰa katpʰi katʰa kaʨʰi"
+ },
+ {
+  "text": "갚 갚가 갚기 갚까 갚끼 갚나 갚니 갚다 갚디 갚따 갚띠 갚라 갚리 갚마 갚미 갚바 갚비 갚빠 갚삐 갚사 갚시 갚싸 갚씨 갚아 갚이 갚자 갚지 갚짜 갚찌 갚차 갚치 갚카 갚키 갚타 갚티 갚파 갚피 갚하 갚히",
+  "normalized": "갚 갚가 갚기 갚까 갚끼 갚나 갚니 갚다 갚디 갚따 갚띠 갚라 갚리 갚마 갚미 갚바 갚비 갚빠 갚삐 갚사 갚시 갚싸 갚씨 갚아 갚이 갚자 갚지 갚짜 갚찌 갚차 갚치 갚카 갚키 갚타 갚티 갚파 갚피 갚하 갚히",
+  "phonemes": "kap kapʔka kapʔki kapʔka kapʔki kamna kamni kapʔta kapʔti kapʔta kapʔti kamna kamni kamma kammi kapʔpa kapʔpi kapʔpa kapʔpi kapʔsa kapʔɕi kapʔsa kapʔɕi kapʰa kapʰi kapʔʨa kapʔʨi kapʔʨa kapʔʨi kapʨʰa kapʨʰi kapkʰa kapkʰi kaptʰa kaptʰi kappʰa kappʰi kapʰa kapʰi"
+ },
+ {
+  "text": "갛 갛가 갛기 갛까 갛끼 갛나 갛니 갛다 갛디 갛따 갛띠 갛라 갛리 갛마 갛미 갛바 갛비 갛빠 갛삐 갛사 갛시 갛싸 갛씨 갛아 갛이 갛자 갛지 갛짜 갛찌 갛차 갛치 갛카 갛키 갛타 갛티 갛파 갛피 갛하 갛히",
+  "normalized": "갛 갛가 갛기 갛까 갛끼 갛나 갛니 갛다 갛디 갛따 갛띠 갛라 갛리 갛마 갛미 갛바 갛비 갛빠 갛삐 갛사 갛시 갛싸 갛씨 갛아 갛이 갛자 갛지 갛짜 갛찌 갛차 갛치 갛카 갛키 갛타 갛티 갛파 갛피 갛하 갛히",
+  "phonemes": "kat kakʰa kakʰi katʔka katʔki kanna kanni katʰa katʰi katʔta katʔti kanna kanni kanma kanmi katʔpa katʔpi katʔpa katʔpi kaʔsa kaʔɕi katʔsa katʔɕi kaa kai kaʨʰa kaʨʰi katʔʨa katʔʨi katʨʰa katʨʰi katkʰa katkʰi kattʰa kattʰi katpʰa katpʰi katha kathi"
+ },
+ {
+  "text": "밟 밟가 밟까 밟나 밟다 밟따 밟라 밟마 밟바 밟빠 밟사 밟싸 밟아 밟자 밟짜 밟차 밟카 밟타 밟파 밟하",
+  "normalized": "밟 밟가 밟까 밟나 밟다 밟따 밟라 밟마 밟바 밟빠 밟사 밟싸 밟아 밟자 밟짜 밟차 밟카 밟타 밟파 밟하",
+  "phonemes": "pap papʔka papʔka pamna papʔta papʔta pamna pamma papʔpa papʔpa papʔsa papʔsa palba papʔʨa papʔʨa papʨʰa papkʰa paptʰa pappʰa palpʰa"
+ },
+ {
+  "text": "가 개 갸 걔 거 게 겨 계 고 과 괘 괴 교 구 궈 궤 귀 규 그 긔 기 아가 아개 아갸 아걔 아거 아게 아겨 아계 아고 아과 아괘 아괴 아교 아구 아궈 아궤 아귀 아규 아그 아긔 아기 안가 안개 안갸 안걔 안거 안게 안겨 안계 안고 안과 안괘 안괴 안교 안구 안궈 안궤 안귀 안규 안그 안긔 안기 알가 알개 알갸 알걔 알거 알게 알겨 알계 알고 알과 알괘 알괴 알교 알구 알궈 알궤 알귀 알규 알그 알긔 알기 악가 악개 악갸 악걔 악거 악게 악겨 악계 악고 악과 악괘 악괴 악교 악구 악궈 악궤 악귀 악규 악그 악긔 악기",
+  "normalized": "가 개 갸 걔 거 게 겨 계 고 과 괘 괴 교 구 궈 궤 귀 규 그 긔 기 아가 아개 아갸 아걔 아거 아게 아겨 아계 아고 아과 아괘 아괴 아교 아구 아궈 아궤 아귀 아규 아그 아긔 아기 안가 안개 안갸 안걔 안거 안게 안겨 안계 안고 안과 안괘 안괴 안교 안구 안궈 안궤 안귀 안규 안그 안긔 안기 알가 알개 알갸 알걔 알거 알게 알겨 알계 알고 알과 알괘 알괴 알교 알구 알궈 알궤 알귀 알규 알그 알긔 알기 악가 악개 악갸 악걔 악거 악게 악겨 악계 악고 악과 악괘 악괴 악교 악구 악궈 악궤 악귀 악규 악그 악긔 악기",
+  "phonemes": "ka ke kja kje kʌ ke kjʌ ke ko kwa kwe kwe kjo ku kwʌ kwe kwi kju kɯ ki ki aɡa aɡe aɡja aɡje aɡʌ aɡe aɡjʌ aɡe aɡo aɡwa aɡwe aɡwe aɡjo aɡu aɡwʌ aɡwe aɡwi aɡju aɡɯ aɡi aɡi anɡa anɡe anɡja anɡje anɡʌ anɡe anɡjʌ anɡe anɡo anɡwa anɡwe anɡwe anɡjo anɡu anɡwʌ anɡwe anɡwi anɡju anɡɯ anɡi anɡi alɡa alɡe alɡja alɡje alɡʌ alɡe alɡjʌ alɡe alɡo alɡwa alɡwe alɡwe alɡjo alɡu alɡwʌ alɡwe alɡwi alɡju alɡɯ alɡi alɡi akʔka akʔke akʔkja akʔkje akʔkʌ akʔke akʔkjʌ akʔke akʔko akʔkwa akʔkwe akʔkwe akʔkjo akʔku akʔkwʌ akʔkwe akʔkwi akʔkju akʔkɯ akʔki akʔki"
+ },
+ {
+  "text": "까 깨 꺄 꺠 꺼 께 껴 꼐 꼬 꽈 꽤 꾀 꾜 꾸 꿔 꿰 뀌 뀨 끄 끠 끼 아까 아깨 아꺄 아꺠 아꺼 아께 아껴 아꼐 아꼬 아꽈 아꽤 아꾀 아꾜 아꾸 아꿔 아꿰 아뀌 아뀨 아끄 아끠 아끼 안까 안깨 안꺄 안꺠 안꺼 안께 안껴 안꼐 안꼬 안꽈 안꽤 안꾀 안꾜 안꾸 안꿔 안꿰 안뀌 안뀨 안끄 안끠 안끼 알까 알깨 알꺄 알꺠 알꺼 알께 알껴 알꼐 알꼬 알꽈 알꽤 알꾀 알꾜 알꾸 알꿔 알꿰 알뀌 알뀨 알끄 알끠 알끼 악까 악깨 악꺄 악꺠 악꺼 악께 악껴 악꼐 악꼬 악꽈 악꽤 악꾀 악꾜 악꾸 악꿔 악꿰 악뀌 악뀨 악끄 악끠 악끼",
+  "normalized": "까 깨 꺄 꺠 꺼 께 껴 꼐 꼬 꽈 꽤 꾀 꾜 꾸 꿔 꿰 뀌 뀨 끄 끠 끼 아까 아깨 아꺄 아꺠 아꺼 아께 아껴 아꼐 아꼬 아꽈 아꽤 아꾀 아꾜 아꾸 아꿔 아꿰 아뀌 아뀨 아끄 아끠 아끼 안까 안깨 안꺄 안꺠 안꺼 안께 안껴 안꼐 안꼬 안꽈 안꽤 안꾀 안꾜 안꾸 안꿔 안꿰 안뀌 안뀨 안끄 안끠 안끼 알까 알깨 알꺄 알꺠 알꺼 알께 알껴 알꼐 알꼬 알꽈 알꽤 알꾀 알꾜 알꾸 알꿔 알꿰 알뀌 알뀨 알끄 알끠 알끼 악까 악깨 악꺄 악꺠 악꺼 악께 악껴 악꼐 악꼬 악꽈 악꽤 악꾀 악꾜 악꾸 악꿔 악꿰 악뀌 악뀨 악끄 악끠 악끼",
+  "phonemes": "ʔka ʔke ʔkja ʔkje ʔkʌ ʔke ʔkjʌ ʔke ʔko ʔkwa ʔkwe ʔkwe ʔkjo ʔku ʔkwʌ ʔkwe ʔkwi ʔkju ʔkɯ ʔki ʔki aʔka aʔke aʔkja aʔkje aʔkʌ aʔke aʔkjʌ aʔke aʔko aʔkwa aʔkwe aʔkwe aʔkjo aʔku aʔkwʌ aʔkwe aʔkwi aʔkju aʔkɯ aʔki aʔki anʔka anʔke anʔkja anʔkje anʔkʌ anʔke anʔkjʌ anʔke anʔko anʔkwa anʔkwe anʔkwe anʔkjo anʔku anʔkwʌ anʔkwe anʔkwi anʔkju anʔkɯ anʔki anʔki alʔka alʔke alʔkja alʔkje alʔkʌ alʔke alʔkjʌ alʔke alʔko alʔkwa alʔkwe alʔkwe alʔkjo alʔku alʔkwʌ alʔkwe alʔkwi alʔkju alʔkɯ alʔki alʔki akʔka akʔke akʔkja akʔkje akʔkʌ akʔke akʔkjʌ akʔke akʔko akʔkwa akʔkwe akʔkwe akʔkjo akʔku akʔkwʌ akʔkwe akʔkwi akʔkju akʔkɯ akʔki akʔki"
+ },
+ {
+  "text": "나 내 냐 냬 너 네 녀 녜 노 놔 놰 뇌 뇨 누 눠 눼 뉘 뉴 느 늬 니 아나 아내 아냐 아냬 아너 아네 아녀 아녜 아노 아놔 아놰 아뇌 아뇨 아누 아눠 아눼 아뉘 아뉴 아느 아늬 아니 안나 안내 안냐 안냬 안너 안네 안녀 안녜 안노 안놔 안놰 안뇌 안뇨 안누 안눠 안눼 안뉘 안뉴 안느 안늬 안니 알나 알내 알냐 알냬 알너 알네 알녀 알녜 알노 알놔 알놰 알뇌 알뇨 알누 알눠 알눼 알뉘 알뉴 알느 알늬 알니 악나 악내 악냐 악냬 악너 악네 악녀 악녜 악노 악놔 악놰 악뇌 악뇨 악누 악눠 악눼 악뉘 악뉴 악느 악늬 악니",
+  "normalized": "나 내 냐 냬 너 네 녀 녜 노 놔 놰 뇌 뇨 누 눠 눼 뉘 뉴 느 늬 니 아나 아내 아냐 아냬 아너 아네 아녀 아녜 아노 아놔 아놰 아뇌 아뇨 아누 아눠 아눼 아뉘 아뉴 아느 아늬 아니 안나 안내 안냐 안냬 안너 안네 안녀 안녜 안노 안놔 안놰 안뇌 안뇨 안누 안눠 안눼 안뉘 안뉴 안느 안늬 안니 알나 알내 알냐 알냬 알너 알네 알녀 알녜 알노 알놔 알놰 알뇌 알뇨 알누 알눠 알눼 알뉘 알뉴 알느 알늬 알니 악나 악내 악냐 악냬 악너 악네 악녀 악녜 악노 악놔 악놰 악뇌 악뇨 악누 악눠 악눼 악뉘 악뉴 악느 악늬 악니",
+  "phonemes": "na ne nja nje nʌ ne njʌ ne no nwa nwe nwe njo nu nwʌ nwe nwi nju nɯ ni ni ana ane anja anje anʌ ane anjʌ ane ano anwa anwe anwe anjo anu anwʌ anwe anwi anju anɯ ani ani anna anne annja annje annʌ anne annjʌ anne anno annwa annwe annwe annjo annu annwʌ annwe annwi annju annɯ anni anni alla alle allja allje allʌ alle alljʌ allje allo allwa allwe allwe alljo allu allwʌ allwe allwi allju allɯ alli alli aŋna aŋne aŋnja aŋnje aŋnʌ aŋne aŋnjʌ aŋne aŋno aŋnwa aŋnwe aŋnwe aŋnjo aŋnu aŋnwʌ aŋnwe aŋnwi aŋnju aŋnɯ aŋni aŋni"
+ },
+ {
+  "text": "다 대 댜 댸 더 데 뎌 뎨 도 돠 돼 되 됴 두 둬 뒈 뒤 듀 드 듸 디 아다 아대 아댜 아댸 아더 아데 아뎌 아뎨 아도 아돠 아돼 아되 아됴 아두 아둬 아뒈 아뒤 아듀 아드 아듸 아디 안다 안대 안댜 안댸 안더 안데 안뎌 안뎨 안도 안돠 안돼 안되 안됴 안두 안둬 안뒈 안뒤 안듀 안드 안듸 안디 알다 알대 알댜 알댸 알더 알데 알뎌 알뎨 알도 알돠 알돼 알되 알됴 알두 알둬 알뒈 알뒤 알듀 알드 알듸 알디 악다 악대 악댜 악댸 악더 악데 악뎌 악뎨 악도 악돠 악돼 악되 악됴 악두 악둬 악뒈 악뒤 악듀 악드 악듸 악디",
+  "normalized": "다 대 댜 댸 더 데 뎌 뎨 도 돠 돼 되 됴 두 둬 뒈 뒤 듀 드 듸 디 아다 아대 아댜 아댸 아더 아데 아뎌 아뎨 아도 아돠 아돼 아되 아됴 아두 아둬 아뒈 아뒤 아듀 아드 아듸 아디 안다 안대 안댜 안댸 안더 안데 안뎌 안뎨 안도 안돠 안돼 안되 안됴 안두 안둬 안뒈 안뒤 안듀 안드 안듸 안디 알다 알대 알댜 알댸 알더 알데 알뎌 알뎨 알도 알돠 알돼 알되 알됴 알두 알둬 알뒈 알뒤 알듀 알드 알듸 알디 악다 악대 악댜 악댸 악더 악데 악뎌 악뎨 악도 악돠 악돼 악되 악됴 악두 악둬 악뒈 악뒤 악듀 악드 악듸 악디",
+  "phonemes": "ta te tja tje tʌ te tjʌ te to twa twe twe tjo tu twʌ twe twi tju tɯ ti ti ada ade adja adje adʌ ade adjʌ ade ado adwa adwe adwe adjo adu adwʌ adwe adwi adju adɯ adi adi anda ande andja andje andʌ ande andjʌ ande ando andwa andwe andwe andjo andu andwʌ andwe andwi andju andɯ andi andi alda alde aldja aldje aldʌ alde aldjʌ alde aldo aldwa aldwe aldwe aldjo aldu aldwʌ aldwe aldwi aldju aldɯ aldi aldi akʔta akʔte akʔtja akʔtje akʔtʌ akʔte akʔtjʌ akʔte akʔto akʔtwa akʔtwe akʔtwe akʔtjo akʔtu akʔtwʌ akʔtwe akʔtwi akʔtju akʔtɯ akʔti akʔti"
+ },
+ {
+  "text": "따 때 땨 떄 떠 떼 뗘 뗴 또 똬 뙈 뙤 뚀 뚜 뚸 뛔 뛰 뜌 뜨 띄 띠 아따 아때 아땨 아떄 아떠 아떼 아뗘 아뗴 아또 아똬 아뙈 아뙤 아뚀 아뚜 아뚸 아뛔 아뛰 아뜌 아뜨 아띄 아띠 안따 안때 안땨 안떄 안떠 안떼 안뗘 안뗴 안또 안똬 안뙈 안뙤 안뚀 안뚜 안뚸 안뛔 안뛰 안뜌 안뜨 안띄 안띠 알따 알때 알땨 알떄 알떠 알떼 알뗘 알뗴 알또 알똬 알뙈 알뙤 알뚀 알뚜 알뚸 알뛔 알뛰 알뜌 알뜨 알띄 알띠 악따 악때 악땨 악떄 악떠 악떼 악뗘 악뗴 악또 악똬 악뙈 악뙤 악뚀 악뚜 악뚸 악뛔 악뛰 악뜌 악뜨 악띄 악띠",
+  "normalized": "따 때 땨 떄 떠 떼 뗘 뗴 또 똬 뙈 뙤 뚀 뚜 뚸 뛔 뛰 뜌 뜨 띄 띠 아따 아때 아땨 아떄 아떠 아떼 아뗘 아뗴 아또 아똬 아뙈 아뙤 아뚀 아뚜 아뚸 아뛔 아뛰 아뜌 아뜨 아띄 아띠 안따 안때 안땨 안떄 안떠 안떼 안뗘 안뗴 안또 안똬 안뙈 안뙤 안뚀 안뚜 안뚸 안뛔 안뛰 안뜌 안뜨 안띄 안띠 알따 알때 알땨 알떄 알떠 알떼 알뗘 알뗴 알또 알똬 알뙈 알뙤 알뚀 알뚜 알뚸 알뛔 알뛰 알뜌 알뜨 알띄 알띠 악따 악때 악땨 악떄 악떠 악떼 악뗘 악뗴 악또 악똬 악뙈 악뙤 악뚀 악뚜 악뚸 악뛔 악뛰 악뜌 악뜨 악띄 악띠",
+  "phonemes": "ʔta ʔte ʔtja ʔtje ʔtʌ ʔte ʔtjʌ ʔte ʔto ʔtwa ʔtwe ʔtwe ʔtjo ʔtu ʔtwʌ ʔtwe ʔtwi ʔtju ʔtɯ ʔti ʔti aʔta aʔte aʔtja aʔtje aʔtʌ aʔte aʔtjʌ aʔte aʔto aʔtwa aʔtwe aʔtwe aʔtjo aʔtu aʔtwʌ aʔtwe aʔtwi aʔtju aʔtɯ aʔti aʔti anʔta anʔte anʔtja anʔtje anʔtʌ anʔte anʔtjʌ anʔte anʔto anʔtwa anʔtwe anʔtwe anʔtjo anʔtu anʔtwʌ anʔtwe anʔtwi anʔtju anʔtɯ anʔti anʔti alʔta alʔte alʔtja alʔtje alʔtʌ alʔte alʔtjʌ alʔte alʔto alʔtwa alʔtwe alʔtwe alʔtjo alʔtu alʔtwʌ alʔtwe alʔtwi alʔtju alʔtɯ alʔti alʔti akʔta akʔte akʔtja akʔtje akʔtʌ akʔte akʔtjʌ akʔte akʔto akʔtwa akʔtwe akʔtwe akʔtjo akʔtu akʔtwʌ akʔtwe akʔtwi akʔtju akʔtɯ akʔti akʔti"
+ },
+ {
+  "text": "라 래 랴 럐 러 레 려 례 로 롸 뢔 뢰 료 루 뤄 뤠 뤼 류 르 릐 리 아라 아래 아랴 아럐 아러 아레 아려 아례 아로 아롸 아뢔 아뢰 아료 아루 아뤄 아뤠 아뤼 아류 아르 아릐 아리 안라 안래 안랴 안럐 안러 안레 안려 안례 안로 안롸 안뢔 안뢰 안료 안루 안뤄 안뤠 안뤼 안류 안르 안릐 안리 알라 알래 알랴 알럐 알러 알레 알려 알례 알로 알롸 알뢔 알뢰 알료 알루 알뤄 알뤠 알뤼 알류 알르 알릐 알리 악라 악래 악랴 악럐 악러 악레 악려 악례 악로 악롸 악뢔 악뢰 악료 악루 악뤄 악뤠 악뤼 악류 악르 악릐 악리",
+  "normalized": "라 래 랴 럐 러 레 려 례 로 롸 뢔 뢰 료 루 뤄 뤠 뤼 류 르 릐 리 아라 아래 아랴 아럐 아러 아레 아려 아례 아로 아롸 아뢔 아뢰 아료 아루 아뤄 아뤠 아뤼 아류 아르 아릐 아리 안라 안래 안랴 안럐 안러 안레 안려 안례 안로 안롸 안뢔 안뢰 안료 안루 안뤄 안뤠 안뤼 안류 안르 안릐 안리 알라 알래 알랴 알럐 알러 알레 알려 알례 알로 알롸 알뢔 알뢰 알료 알루 알뤄 알뤠 알뤼 알류 알르 알릐 알리 악라 악래 악랴 악럐 악러 악레 악려 악례 악로 악롸 악뢔 악뢰 악료 악루 악뤄 악뤠 악뤼 악류 악르 악릐 악리",
+  "phonemes": "ɾa ɾe ɾja ɾje ɾʌ ɾe ɾjʌ ɾje ɾo ɾwa ɾwe ɾwe ɾjo ɾu ɾwʌ ɾwe ɾwi ɾju ɾɯ ɾi ɾi aɾa aɾe aɾja aɾje aɾʌ aɾe aɾjʌ aɾje aɾo aɾwa aɾwe aɾwe aɾjo aɾu aɾwʌ aɾwe aɾwi aɾju aɾɯ aɾi aɾi alla alle allja allje allʌ alle alljʌ allje allo allwa allwe allwe alljo allu allwʌ allwe allwi allju allɯ alli alli alla alle allja allje allʌ alle alljʌ allje allo allwa allwe allwe alljo allu allwʌ allwe allwi allju allɯ alli alli aŋna aŋne aŋnja aŋnje aŋnʌ aŋne aŋnjʌ aŋne aŋno aŋnwa aŋnwe aŋnwe aŋnjo aŋnu aŋnwʌ aŋnwe aŋnwi aŋnju aŋnɯ aŋni aŋni"
+ },
+ {
+  "text": "마 매 먀 먜 머 메 며 몌 모 뫄 뫠 뫼 묘 무 뭐 뭬 뮈 뮤 므 믜 미 아마 아매 아먀 아먜 아머 아메 아며 아몌 아모 아뫄 아뫠 아뫼 아묘 아무 아뭐 아뭬 아뮈 아뮤 아므 아믜 아미 안마 안매 안먀 안먜 안머 안메 안며 안몌 안모 안뫄 안뫠 안뫼 안묘 안무 안뭐 안뭬 안뮈 안뮤 안므 안믜 안미 알마 알매 알먀 알먜 알머 알메 알며 알몌 알모 알뫄 알뫠 알뫼 알묘 알무 알뭐 알뭬 알뮈 알뮤 알므 알믜 알미 악마 악매 악먀 악먜 악머 악메 악며 악몌 악모 악뫄 악뫠 악뫼 악묘 악무 악뭐 악뭬 악뮈 악뮤 악므 악믜 악미",
+  "normalized": "마 매 먀 먜 머 메 며 몌 모 뫄 뫠 뫼 묘 무 뭐 뭬 뮈 뮤 므 믜 미 아마 아매 아먀 아먜 아머 아메 아며 아몌 아모 아뫄 아뫠 아뫼 아묘 아무 아뭐 아뭬 아뮈 아뮤 아므 아믜 아미 안마 안매 안먀 안먜 안머 안메 안며 안몌 안모 안뫄 안뫠 안뫼 안묘 안무 안뭐 안뭬 안뮈 안뮤 안므 안믜 안미 알마 알매 알먀 알먜 알머 알메 알며 알몌 알모 알뫄 알뫠 알뫼 알묘 알무 알뭐 알뭬 알뮈 알뮤 알므 알믜 알미 악마 악매 악먀 악먜 악머 악메 악며 악몌 악모 악뫄 악뫠 악뫼 악묘 악무 악뭐 악뭬 악뮈 악뮤 악므 악믜 악미",
+  "phonemes": "ma me mja mje mʌ me mjʌ me mo mwa mwe mwe mjo mu mwʌ mwe mwi mju mɯ mi mi ama ame amja amje amʌ ame amjʌ ame amo amwa amwe amwe amjo amu amwʌ amwe amwi amju amɯ ami ami anma anme anmja anmje anmʌ anme anmjʌ anme anmo anmwa anmwe anmwe anmjo anmu anmwʌ anmwe anmwi anmju anmɯ anmi anmi alma alme almja almje almʌ alme almjʌ alme almo almwa almwe almwe almjo almu almwʌ almwe almwi almju almɯ almi almi aŋma aŋme aŋmja aŋmje aŋmʌ aŋme aŋmjʌ aŋme aŋmo aŋmwa aŋmwe aŋmwe aŋmjo aŋmu aŋmwʌ aŋmwe aŋmwi aŋmju aŋmɯ aŋmi aŋmi"
+ },
+ {
+  "text": "바 배 뱌 뱨 버 베 벼 볘 보 봐 봬 뵈 뵤 부 붜 붸 뷔 뷰 브 븨 비 아바 아배 아뱌 아뱨 아버 아베 아벼 아볘 아보 아봐 아봬 아뵈 아뵤 아부 아붜 아붸 아뷔 아뷰 아브 아븨 아비 안바 안배 안뱌 안뱨 안버 안베 안벼 안볘 안보 안봐 안봬 안뵈 안뵤 안부 안붜 안붸 안뷔 안뷰 안브 안븨 안비 알바 알배 알뱌 알뱨 알버 알베 알벼 알볘 알보 알봐 알봬 알뵈 알뵤 알부 알붜 알붸 알뷔 알뷰 알브 알븨 알비 악바 악배 악뱌 악뱨 악버 악베 악벼 악볘 악보 악봐 악봬 악뵈 악뵤 악부 악붜 악붸 악뷔 악뷰 악브 악븨 악비",
+  "normalized": "바 배 뱌 뱨 버 베 벼 볘 보 봐 봬 뵈 뵤 부 붜 붸 뷔 뷰 브 븨 비 아바 아배 아뱌 아뱨 아버 아베 아벼 아볘 아보 아봐 아봬 아뵈 아뵤 아부 아붜 아붸 아뷔 아뷰 아브 아븨 아비 안바 안배 안뱌 안뱨 안버 안베 안벼 안볘 안보 안봐 안봬 안뵈 안뵤 안부 안붜 안붸 안뷔 안뷰 안브 안븨 안비 알바 알배 알뱌 알뱨 알버 알베 알벼 알볘 알보 알봐 알봬 알뵈 알뵤 알부 알붜 알붸 알뷔 알뷰 알브 알븨 알비 악바 악배 악뱌 악뱨 악버 악베 악벼 악볘 악보 악봐 악봬 악뵈 악뵤 악부 악붜 악붸 악뷔 악뷰 악브 악븨 악비",
+  "phonemes": "pa pe pja pje pʌ pe pjʌ pe po pwa pwe pwe pjo pu pwʌ pwe pwi pju pɯ pi pi aba abe abja abje abʌ abe abjʌ abe abo abwa abwe abwe abjo abu abwʌ abwe abwi abju abɯ abi abi anba anbe anbja anbje anbʌ anbe anbjʌ anbe anbo anbwa anbwe anbwe anbjo anbu anbwʌ anbwe anbwi anbju anbɯ anbi anbi alba albe albja albje albʌ albe albjʌ albe albo albwa albwe albwe albjo albu albwʌ albwe albwi albju albɯ albi albi akʔpa akʔpe akʔpja akʔpje akʔpʌ akʔpe akʔpjʌ akʔpe akʔpo akʔpwa akʔpwe akʔpwe akʔpjo akʔpu akʔpwʌ akʔpwe akʔpwi akʔpju akʔpɯ akʔpi akʔpi"
+ },
+ {
+  "text": "빠 빼 뺘 뺴 뻐 뻬 뼈 뼤 뽀 뽜 뽸 뾔 뾰 뿌 뿨 쀄 쀠 쀼 쁘 쁴 삐 아빠 아빼 아뺘 아뺴 아뻐 아뻬 아뼈 아뼤 아뽀 아뽜 아뽸 아뾔 아뾰 아뿌 아뿨 아쀄 아쀠 아쀼 아쁘 아쁴 아삐 안빠 안빼 안뺘 안뺴 안뻐 안뻬 안뼈 안뼤 안뽀 안뽜 안뽸 안뾔 안뾰 안뿌 안뿨 안쀄 안쀠 안쀼 안쁘 안쁴 안삐 알빠 알빼 알뺘 알뺴 알뻐 알뻬 알뼈 알뼤 알뽀 알뽜 알뽸 알뾔 알뾰 알뿌 알뿨 알쀄 알쀠 알쀼 알쁘 알쁴 알삐 악빠 악빼 악뺘 악뺴 악뻐 악뻬 악뼈 악뼤 악뽀 악뽜 악뽸 악뾔 악뾰 악뿌 악뿨 악쀄 악쀠 악쀼 악쁘 악쁴 악삐",
+  "normalized": "빠 빼 뺘 뺴 뻐 뻬 뼈 뼤 뽀 뽜 뽸 뾔 뾰 뿌 뿨 쀄 쀠 쀼 쁘 쁴 삐 아빠 아빼 아뺘 아뺴 아뻐 아뻬 아뼈 아뼤 아뽀 아뽜 아뽸 아뾔 아뾰 아뿌 아뿨 아쀄 아쀠 아쀼 아쁘 아쁴 아삐 안빠 안빼 안뺘 안뺴 안뻐 안뻬 안뼈 안뼤 안뽀 안뽜 안뽸 안뾔 안뾰 안뿌 안뿨 안쀄 안쀠 안쀼 안쁘 안쁴 안삐 알빠 알빼 알뺘 알뺴 알뻐 알뻬 알뼈 알뼤 알뽀 알뽜 알뽸 알뾔 알뾰 알뿌 알뿨 알쀄 알쀠 알쀼 알쁘 알쁴 알삐 악빠 악빼 악뺘 악뺴 악뻐 악뻬 악뼈 악뼤 악뽀 악뽜 악뽸 악뾔 악뾰 악뿌 악뿨 악쀄 악쀠 악쀼 악쁘 악쁴 악삐",
+  "phonemes": "ʔpa ʔpe ʔpja ʔpje ʔpʌ ʔpe ʔpjʌ ʔpe ʔpo ʔpwa ʔpwe ʔpwe ʔpjo ʔpu ʔpwʌ ʔpwe ʔpwi ʔpju ʔpɯ ʔpi ʔpi aʔpa aʔpe aʔpja aʔpje aʔpʌ aʔpe aʔpjʌ aʔpe aʔpo aʔpwa aʔpwe aʔpwe aʔpjo aʔpu aʔpwʌ aʔpwe aʔpwi aʔpju aʔpɯ aʔpi aʔpi anʔpa anʔpe anʔpja anʔpje anʔpʌ anʔpe anʔpjʌ anʔpe anʔpo anʔpwa anʔpwe anʔpwe anʔpjo anʔpu anʔpwʌ anʔpwe anʔpwi anʔpju anʔpɯ anʔpi anʔpi alʔpa alʔpe alʔpja alʔpje alʔpʌ alʔpe alʔpjʌ alʔpe alʔpo alʔpwa alʔpwe alʔpwe alʔpjo alʔpu alʔpwʌ alʔpwe alʔpwi alʔpju alʔpɯ alʔpi alʔpi akʔpa akʔpe akʔpja akʔpje akʔpʌ akʔpe akʔpjʌ akʔpe akʔpo akʔpwa akʔpwe akʔpwe akʔpjo akʔpu akʔpwʌ akʔpwe akʔpwi akʔpju akʔpɯ akʔpi akʔpi"
+ },
+ {
+  "text": "사 새 샤 섀 서 세 셔 셰 소 솨 쇄 쇠 쇼 수 숴 쉐 쉬 슈 스 싀 시 아사 아새 아샤 아섀 아서 아세 아셔 아셰 아소 아솨 아쇄 아쇠 아쇼 아수 아숴 아쉐 아쉬 아슈 아스 아싀 아시 안사 안새 안샤 안섀 안서 안세 안셔 안셰 안소 안솨 안쇄 안쇠 안쇼 안수 안숴 안쉐 안쉬 안슈 안스 안싀 안시 알사 알새 알샤 알섀 알서 알세 알셔 알셰 알소 알솨 알쇄 알쇠 알쇼 알수 알숴 알쉐 알쉬 알슈 알스 알싀 알시 악사 악새 악샤 악섀 악서 악세 악셔 악셰 악소 악솨 악쇄 악쇠 악쇼 악수 악숴 악쉐 악쉬 악슈 악스 악싀 악시",
+  "normalized": "사 새 샤 섀 서 세 셔 셰 소 솨 쇄 쇠 쇼 수 숴 쉐 쉬 슈 스 싀 시 아사 아새 아샤 아섀 아서 아세 아셔 아셰 아소 아솨 아쇄 아쇠 아쇼 아수 아숴 아쉐 아쉬 아슈 아스 아싀 아시 안사 안새 안샤 안섀 안서 안세 안셔 안셰 안소 안솨 안쇄 안쇠 안쇼 안수 안숴 안쉐 안쉬 안슈 안스 안싀 안시 알사 알새 알샤 알섀 알서 알세 알셔 알셰 알소 알솨 알쇄 알쇠 알쇼 알수 알숴 알쉐 알쉬 알슈 알스 알싀 알시 악사 악새 악샤 악섀 악서 악세 악셔 악셰 악소 악솨 악쇄 악쇠 악쇼 악수 악숴 악쉐 악쉬 악슈 악스 악싀 악시",
+  "phonemes": "sa se ɕa ɕe sʌ se ɕʌ ɕe so swa swe swe ɕo su swʌ swe ɕwi ɕu sɯ si ɕi asa ase aɕa aɕe asʌ ase aɕʌ aɕe aso aswa aswe aswe aɕo asu aswʌ aswe aɕwi aɕu asɯ asi aɕi ansa anse anɕa anɕe ansʌ anse anɕʌ anɕe anso answa answe answe anɕo ansu answʌ answe anɕwi anɕu ansɯ ansi anɕi alsa alse alɕa alɕe alsʌ alse alɕʌ alɕe also alswa alswe alswe alɕo alsu alswʌ alswe alɕwi alɕu alsɯ alsi alɕi akʔsa akʔse akʔɕa akʔɕe akʔsʌ akʔse akʔɕʌ akʔɕe akʔso akʔswa akʔswe akʔswe akʔɕo akʔsu akʔswʌ akʔswe akʔɕwi akʔɕu akʔsɯ akʔsi akʔɕi"
+ },
+ {
+  "text": "싸 쌔 쌰 썌 써 쎄 쎠 쎼 쏘 쏴 쐐 쐬 쑈 쑤 쒀 쒜 쒸 쓔 쓰 씌 씨 아싸 아쌔 아쌰 아썌 아써 아쎄 아쎠 아쎼 아쏘 아쏴 아쐐 아쐬 아쑈 아쑤 아쒀 아쒜 아쒸 아쓔 아쓰 아씌 아씨 안싸 안쌔 안쌰 안썌 안써 안쎄 안쎠 안쎼 안쏘 안쏴 안쐐 안쐬 안쑈 안쑤 안쒀 안쒜 안쒸 안쓔 안쓰 안씌 안씨 알싸 알쌔 알쌰 알썌 알써 알쎄 알쎠 알쎼 알쏘 알쏴 알쐐 알쐬 알쑈 알쑤 알쒀 알쒜 알쒸 알쓔 알쓰 알씌 알씨 악싸 악쌔 악쌰 악썌 악써 악쎄 악쎠 악쎼 악쏘 악쏴 악쐐 악쐬 악쑈 악쑤 악쒀 악쒜 악쒸 악쓔 악쓰 악씌 악씨",
+  "normalized": "싸 쌔 쌰 썌 써 쎄 쎠 쎼 쏘 쏴 쐐 쐬 쑈 쑤 쒀 쒜 쒸 쓔 쓰 씌 씨 아싸 아쌔 아쌰 아썌 아써 아쎄 아쎠 아쎼 아쏘 아쏴 아쐐 아쐬 아쑈 아쑤 아쒀 아쒜 아쒸 아쓔 아쓰 아씌 아씨 안싸 안쌔 안쌰 안썌 안써 안쎄 안쎠 안쎼 안쏘 안쏴 안쐐 안쐬 안쑈 안쑤 안쒀 안쒜 안쒸 안쓔 안쓰 안씌 안씨 알싸 알쌔 알쌰 알썌 알써 알쎄 알쎠 알쎼 알쏘 알쏴 알쐐 알쐬 알쑈 알쑤 알쒀 알쒜 알쒸 알쓔 알쓰 알씌 알씨 악싸 악쌔 악쌰 악썌 악써 악쎄 악쎠 악쎼 악쏘 악쏴 악쐐 악쐬 악쑈 악쑤 악쒀 악쒜 악쒸 악쓔 악쓰 악씌 악씨",
+  "phonemes": "ʔsa ʔse ʔɕa ʔɕe ʔsʌ ʔse ʔɕʌ ʔɕe ʔso ʔswa ʔswe ʔswe ʔɕo ʔsu ʔswʌ ʔswe ʔɕwi ʔɕu ʔsɯ ʔsi ʔɕi aʔsa aʔse aʔɕa aʔɕe aʔsʌ aʔse aʔɕʌ aʔɕe aʔso aʔswa aʔswe aʔswe aʔɕo aʔsu aʔswʌ aʔswe aʔɕwi aʔɕu aʔsɯ aʔsi aʔɕi anʔsa anʔse anʔɕa anʔɕe anʔsʌ anʔse anʔɕʌ anʔɕe anʔso anʔswa anʔswe anʔswe anʔɕo anʔsu anʔswʌ anʔswe anʔɕwi anʔɕu anʔsɯ anʔsi anʔɕi alʔsa alʔse alʔɕa alʔɕe alʔsʌ alʔse alʔɕʌ alʔɕe alʔso alʔswa alʔswe alʔswe alʔɕo alʔsu alʔswʌ alʔswe alʔɕwi alʔɕu alʔsɯ alʔsi alʔɕi akʔsa akʔse akʔɕa akʔɕe akʔsʌ akʔse akʔɕʌ akʔɕe akʔso akʔswa akʔswe akʔswe akʔɕo akʔsu akʔswʌ akʔswe akʔɕwi akʔɕu akʔsɯ akʔsi akʔɕi"
+ },
+ {
+  "text": "아 애 야 얘 어 에 여 예 오 와 왜 외 요 우 워 웨 위 유 으 의 이 아아 아애 아야 아얘 아어 아에 아여 아예 아오 아와 아왜 아외 아요 아우 아워 아웨 아위 아유 아으 아의 아이 안아 안애 안야 안얘 안어 안에 안여 안예 안오 안와 안왜 안외 안요 안우 안워 안웨 안위 안유 안으 안의 안이 알아 알애 알야 알얘 알어 알에 알여 알예 알오 알와 알왜 알외 알요 알우 알워 알웨 알위 알유 알으 알의 알이 악아 악애 악야 악얘 악어 악에 악여 악예 악오 악와 악왜 악외 악요 악우 악워 악웨 악위 악유 악으 악의 악이",
+  "normalized": "아 애 야 얘 어 에 여 예 오 와 왜 외 요 우 워 웨 위 유 으 의 이 아아 아애 아야 아얘 아어 아에 아여 아예 아오 아와 아왜 아외 아요 아우 아워 아웨 아위 아유 아으 아의 아이 안아 안애 안야 안얘 안어 안에 안여 안예 안오 안와 안왜 안외 안요 안우 안워 안웨 안위 안유 안으 안의 안이 알아 알애 알야 알얘 알어 알에 알여 알예 알오 알와 알왜 알외 알요 알우 알워 알웨 알위 알유 알으 알의 알이 악아 악애 악야 악얘 악어 악에 악여 악예 악오 악와 악왜 악외 악요 악우 악워 악웨 악위 악유 악으 악의 악이",
+  "phonemes": "a e ja je ʌ e jʌ je o wa we we jo u wʌ we wi ju ɯ ɰi i aa ae aja aje aʌ ae ajʌ aje ao awa awe awe ajo au awʌ awe awi aju aɯ ae ai ana ane anja anje anʌ ane anjʌ ane ano anwa anwe anwe anjo anu anwʌ anwe anwi anju anɯ ani ani aɾa aɾe aɾja aɾje aɾʌ aɾe aɾjʌ aɾje aɾo aɾwa aɾwe aɾwe aɾjo aɾu aɾwʌ aɾwe aɾwi aɾju aɾɯ aɾi aɾi aɡa aɡe aɡja aɡje aɡʌ aɡe aɡjʌ aɡe aɡo aɡwa aɡwe aɡwe aɡjo aɡu aɡwʌ aɡwe aɡwi aɡju aɡɯ aɡi aɡi"
+ },
+ {
+  "text": "자 재 쟈 쟤 저 제 져 졔 조 좌 좨 죄 죠 주 줘 줴 쥐 쥬 즈 즤 지 아자 아재 아쟈 아쟤 아저 아제 아져 아졔 아조 아좌 아좨 아죄 아죠 아주 아줘 아줴 아쥐 아쥬 아즈 아즤 아지 안자 안재 안쟈 안쟤 안저 안제 안져 안졔 안조 안좌 안좨 안죄 안죠 안주 안줘 안줴 안쥐 안쥬 안즈 안즤 안지 알자 알재 알쟈 알쟤 알저 알제 알져 알졔 알조 알좌 알좨 알죄 알죠 알주 알줘 알줴 알쥐 알쥬 알즈 알즤 알지 악자 악재 악쟈 악쟤 악저 악제 악져 악졔 악조 악좌 악좨 악죄 악죠 악주 악줘 악줴 악쥐 악쥬 악즈 악즤 악지",
+  "normalized": "자 재 쟈 쟤 저 제 져 졔 조 좌 좨 죄 죠 주 줘 줴 쥐 쥬 즈 즤 지 아자 아재 아쟈 아쟤 아저 아제 아져 아졔 아조 아좌 아좨 아죄 아죠 아주 아줘 아줴 아쥐 아쥬 아즈 아즤 아지 안자 안재 안쟈 안쟤 안저 안제 안져 안졔 안조 안좌 안좨 안죄 안죠 안주 안줘 안줴 안쥐 안쥬 안즈 안즤 안지 알자 알재 알쟈 알쟤 알저 알제 알져 알졔 알조 알좌 알좨 알죄 알죠 알주 알줘 알줴 알쥐 알쥬 알즈 알즤 알지 악자 악재 악쟈 악쟤 악저 악제 악져 악졔 악조 악좌 악좨 악죄 악죠 악주 악줘 악줴 악쥐 악쥬 악즈 악즤 악지",
+  "phonemes": "ʨa ʨe ʨa ʨe ʨʌ ʨe ʨʌ ʨe ʨo ʨwa ʨwe ʨwe ʨo ʨu ʨwʌ ʨwe ʨwi ʨu ʨɯ ʨi ʨi aʥa aʥe aʥa aʥe aʥʌ aʥe aʥʌ aʥe aʥo aʥwa aʥwe aʥwe aʥo aʥu aʥwʌ aʥwe aʥwi aʥu aʥɯ aʥi aʥi anʥa anʥe anʥa anʥe anʥʌ anʥe anʥʌ anʥe anʥo anʥwa anʥwe anʥwe anʥo anʥu anʥwʌ anʥwe anʥwi anʥu anʥɯ anʥi anʥi alʥa alʥe alʥa alʥe alʥʌ alʥe alʥʌ alʥe alʥo alʥwa alʥwe alʥwe alʥo alʥu alʥwʌ alʥwe alʥwi alʥu alʥɯ alʥi alʥi akʔʨa akʔʨe akʔʨa akʔʨe akʔʨʌ akʔʨe akʔʨʌ akʔʨe akʔʨo akʔʨwa akʔʨwe akʔʨwe akʔʨo akʔʨu akʔʨwʌ akʔʨwe akʔʨwi akʔʨu akʔʨɯ akʔʨi akʔʨi"
+ },
+ {
+  "text": "짜 째 쨔 쨰 쩌 쩨 쪄 쪠 쪼 쫘 쫴 쬐 쬬 쭈 쭤 쮀 쮜 쮸 쯔 쯰 찌 아짜 아째 아쨔 아쨰 아쩌 아쩨 아쪄 아쪠 아쪼 아쫘 아쫴 아쬐 아쬬 아쭈 아쭤 아쮀 아쮜 아쮸 아쯔 아쯰 아찌 안짜 안째 안쨔 안쨰 안쩌 안쩨 안쪄 안쪠 안쪼 안쫘 안쫴 안쬐 안쬬 안쭈 안쭤 안쮀 안쮜 안쮸 안쯔 안쯰 안찌 알짜 알째 알쨔 알쨰 알쩌 알쩨 알쪄 알쪠 알쪼 알쫘 알쫴 알쬐 알쬬 알쭈 알쭤 알쮀 알쮜 알쮸 알쯔 알쯰 알찌 악짜 악째 악쨔 악쨰 악쩌 악쩨 악쪄 악쪠 악쪼 악쫘 악쫴 악쬐 악쬬 악쭈 악쭤 악쮀 악쮜 악쮸 악쯔 악쯰 악찌",
+  "normalized": "짜 째 쨔 쨰 쩌 쩨 쪄 쪠 쪼 쫘 쫴 쬐 쬬 쭈 쭤 쮀 쮜 쮸 쯔 쯰 찌 아짜 아째 아쨔 아쨰 아쩌 아쩨 아쪄 아쪠 아쪼 아쫘 아쫴 아쬐 아쬬 아쭈 아쭤 아쮀 아쮜 아쮸 아쯔 아쯰 아찌 안짜 안째 안쨔 안쨰 안쩌 안쩨 안쪄 안쪠 안쪼 안쫘 안쫴 안쬐 안쬬 안쭈 안쭤 안쮀 안쮜 안쮸 안쯔 안쯰 안찌 알짜 알째 알쨔 알쨰 알쩌 알쩨 알쪄 알쪠 알쪼 알쫘 알쫴 알쬐 알쬬 알쭈 알쭤 알쮀 알쮜 알쮸 알쯔 알쯰 알찌 악짜 악째 악쨔 악쨰 악쩌 악쩨 악쪄 악쪠 악쪼 악쫘 악쫴 악쬐 악쬬 악쭈 악쭤 악쮀 악쮜 악쮸 악쯔 악쯰 악찌",
+  "phonemes": "ʔʨa ʔʨe ʔʨa ʔʨe ʔʨʌ ʔʨe ʔʨʌ ʔʨe ʔʨo ʔʨwa ʔʨwe ʔʨwe ʔʨo ʔʨu ʔʨwʌ ʔʨwe ʔʨwi ʔʨu ʔʨɯ ʔʨi ʔʨi aʔʨa aʔʨe aʔʨa aʔʨe aʔʨʌ aʔʨe aʔʨʌ aʔʨe aʔʨo aʔʨwa aʔʨwe aʔʨwe aʔʨo aʔʨu aʔʨwʌ aʔʨwe aʔʨwi aʔʨu aʔʨɯ aʔʨi aʔʨi anʔʨa anʔʨe anʔʨa anʔʨe anʔʨʌ anʔʨe anʔʨʌ anʔʨe anʔʨo anʔʨwa anʔʨwe anʔʨwe anʔʨo anʔʨu anʔʨwʌ anʔʨwe anʔʨwi anʔʨu anʔʨɯ anʔʨi anʔʨi alʔʨa alʔʨe alʔʨa alʔʨe alʔʨʌ alʔʨe alʔʨʌ alʔʨe alʔʨo alʔʨwa alʔʨwe alʔʨwe alʔʨo alʔʨu alʔʨwʌ alʔʨwe alʔʨwi alʔʨu alʔʨɯ alʔʨi alʔʨi akʔʨa akʔʨe akʔʨa akʔʨe akʔʨʌ akʔʨe akʔʨʌ akʔʨe akʔʨo akʔʨwa akʔʨwe akʔʨwe akʔʨo akʔʨu akʔʨwʌ akʔʨwe akʔʨwi akʔʨu akʔʨɯ akʔʨi akʔʨi"
+ },
+ {
+  "text": "차 채 챠 챼 처 체 쳐 쳬 초 촤 쵀 최 쵸 추 춰 췌 취 츄 츠 츼 치 아차 아채 아챠 아챼 아처 아체 아쳐 아쳬 아초 아촤 아쵀 아최 아쵸 아추 아춰 아췌 아취 아츄 아츠 아츼 아치 안차 안채 안챠 안챼 안처 안체 안쳐 안쳬 안초 안촤 안쵀 안최 안쵸 안추 안춰 안췌 안취 안츄 안츠 안츼 안치 알차 알채 알챠 알챼 알처 알체 알쳐 알쳬 알초 알촤 알쵀 알최 알쵸 알추 알춰 알췌 알취 알츄 알츠 알츼 알치 악차 악채 악챠 악챼 악처 악체 악쳐 악쳬 악초 악촤 악쵀 악최 악쵸 악추 악춰 악췌 악취 악츄 악츠 악츼 악치",
+  "normalized": "차 채 챠 챼 처 체 쳐 쳬 초 촤 쵀 최 쵸 추 춰 췌 취 츄 츠 츼 치 아차 아채 아챠 아챼 아처 아체 아쳐 아쳬 아초 아촤 아쵀 아최 아쵸 아추 아춰 아췌 아취 아츄 아츠 아츼 아치 안차 안채 안챠 안챼 안처 안체 안쳐 안쳬 안초 안촤 안쵀 안최 안쵸 안추 안춰 안췌 안취 안츄 안츠 안츼 안치 알차 알채 알챠 알챼 알처 알체 알쳐 알쳬 알초 알촤 알쵀 알최 알쵸 알추 알춰 알췌 알취 알츄 알츠 알츼 알치 악차 악채 악챠 악챼 악처 악체 악쳐 악쳬 악초 악촤 악쵀 악최 악쵸 악추 악춰 악췌 악취 악츄 악츠 악츼 악치",
+  "phonemes": "ʨʰa ʨʰe ʨʰa ʨʰe ʨʰʌ ʨʰe ʨʰʌ ʨʰe ʨʰo ʨʰwa ʨʰwe ʨʰwe ʨʰo ʨʰu ʨʰwʌ ʨʰwe ʨʰwi ʨʰu ʨʰɯ ʨʰi ʨʰi aʨʰa aʨʰe aʨʰa aʨʰe aʨʰʌ aʨʰe aʨʰʌ aʨʰe aʨʰo aʨʰwa aʨʰwe aʨʰwe aʨʰo aʨʰu aʨʰwʌ aʨʰwe aʨʰwi aʨʰu aʨʰɯ aʨʰi aʨʰi anʨʰa anʨʰe anʨʰa anʨʰe anʨʰʌ anʨʰe anʨʰʌ anʨʰe anʨʰo anʨʰwa anʨʰwe anʨʰwe anʨʰo anʨʰu anʨʰwʌ anʨʰwe anʨʰwi anʨʰu anʨʰɯ anʨʰi anʨʰi alʨʰa alʨʰe alʨʰa alʨʰe alʨʰʌ alʨʰe alʨʰʌ alʨʰe alʨʰo alʨʰwa alʨʰwe alʨʰwe alʨʰo alʨʰu alʨʰwʌ alʨʰwe alʨʰwi alʨʰu alʨʰɯ alʨʰi alʨʰi akʨʰa akʨʰe akʨʰa akʨʰe akʨʰʌ akʨʰe akʨʰʌ akʨʰe akʨʰo akʨʰwa akʨʰwe akʨʰwe akʨʰo akʨʰu akʨʰwʌ akʨʰwe akʨʰwi akʨʰu akʨʰɯ akʨʰi akʨʰi"
+ },
+ {
+  "text": "카 캐 캬 컈 커 케 켜 켸 코 콰 쾌 쾨 쿄 쿠 쿼 퀘 퀴 큐 크 킈 키 아카 아캐 아캬 아컈 아커 아케 아켜 아켸 아코 아콰 아쾌 아쾨 아쿄 아쿠 아쿼 아퀘 아퀴 아큐 아크 아킈 아키 안카 안캐 안캬 안컈 안커 안케 안켜 안켸 안코 안콰 안쾌 안쾨 안쿄 안쿠 안쿼 안퀘 안퀴 안큐 안크 안킈 안키 알카 알캐 알캬 알컈 알커 알케 알켜 알켸 알코 알콰 알쾌 알쾨 알쿄 알쿠 알쿼 알퀘 알퀴 알큐 알크 알킈 알키 악카 악캐 악캬 악컈 악커 악케 악켜 악켸 악코 악콰 악쾌 악쾨 악쿄 악쿠 악쿼 악퀘 악퀴 악큐 악크 악킈 악키",
+  "normalized": "카 캐 캬 컈 커 케 켜 켸 코 콰 쾌 쾨 쿄 쿠 쿼 퀘 퀴 큐 크 킈 키 아카 아캐 아캬 아컈 아커 아케 아켜 아켸 아코 아콰 아쾌 아쾨 아쿄 아쿠 아쿼 아퀘 아퀴 아큐 아크 아킈 아키 안카 안캐 안캬 안컈 안커 안케 안켜 안켸 안코 안콰 안쾌 안쾨 안쿄 안쿠 안쿼 안퀘 안퀴 안큐 안크 안킈 안키 알카 알캐 알캬 알컈 알커 알케 알켜 알켸 알코 알콰 알쾌 알쾨 알쿄 알쿠 알쿼 알퀘 알퀴 알큐 알크 알킈 알키 악카 악캐 악캬 악컈 악커 악케 악켜 악켸 악코 악콰 악쾌 악쾨 악쿄 악쿠 악쿼 악퀘 악퀴 악큐 악크 악킈 악키",
+  "phonemes": "kʰa kʰe kʰja kʰje kʰʌ kʰe kʰjʌ kʰe kʰo kʰwa kʰwe kʰwe kʰjo kʰu kʰwʌ kʰwe kʰwi kʰju kʰɯ kʰi kʰi akʰa akʰe akʰja akʰje akʰʌ akʰe akʰjʌ akʰe akʰo akʰwa akʰwe akʰwe akʰjo akʰu akʰwʌ akʰwe akʰwi akʰju akʰɯ akʰi akʰi ankʰa ankʰe ankʰja ankʰje ankʰʌ ankʰe ankʰjʌ ankʰe ankʰo ankʰwa ankʰwe ankʰwe ankʰjo ankʰu ankʰwʌ ankʰwe ankʰwi ankʰju ankʰɯ ankʰi ankʰi alkʰa alkʰe alkʰja alkʰje alkʰʌ alkʰe alkʰjʌ alkʰe alkʰo alkʰwa alkʰwe alkʰwe alkʰjo alkʰu alkʰwʌ alkʰwe alkʰwi alkʰju alkʰɯ alkʰi alkʰi akkʰa akkʰe akkʰja akkʰje akkʰʌ akkʰe akkʰjʌ akkʰe akkʰo akkʰwa akkʰwe akkʰwe akkʰjo akkʰu akkʰwʌ akkʰwe akkʰwi akkʰju akkʰɯ akkʰi akkʰi"
+ },
+ {
+  "text": "타 태 탸 턔 터 테 텨 톄 토 톼 퇘 퇴 툐 투 퉈 퉤 튀 튜 트 틔 티 아타 아태 아탸 아턔 아터 아테 아텨 아톄 아토 아톼 아퇘 아퇴 아툐 아투 아퉈 아퉤 아튀 아튜 아트 아틔 아티 안타 안태 안탸 안턔 안터 안테 안텨 안톄 안토 안톼 안퇘 안퇴 안툐 안투 안퉈 안퉤 안튀 안튜 안트 안틔 안티 알타 알태 알탸 알턔 알터 알테 알텨 알톄 알토 알톼 알퇘 알퇴 알툐 알투 알퉈 알퉤 알튀 알튜 알트 알틔 알티 악타 악태 악탸 악턔 악터 악테 악텨 악톄 악토 악톼 악퇘 악퇴 악툐 악투 악퉈 악퉤 악튀 악튜 악트 악틔 악티",
+  "normalized": "타 태 탸 턔 터 테 텨 톄 토 톼 퇘 퇴 툐 투 퉈 퉤 튀 튜 트 틔 티 아타 아태 아탸 아턔 아터 아테 아텨 아톄 아토 아톼 아퇘 아퇴 아툐 아투 아퉈 아퉤 아튀 아튜 아트 아틔 아티 안타 안태 안탸 안턔 안터 안테 안텨 안톄 안토 안톼 안퇘 안퇴 안툐 안투 안퉈 안퉤 안튀 안튜 안트 안틔 안티 알타 알태 알탸 알턔 알터 알테 알텨 알톄 알토 알톼 알퇘 알퇴 알툐 알투 알퉈 알퉤 알튀 알튜 알트 알틔 알티 악타 악태 악탸 악턔 악터 악테 악텨 악톄 악토 악톼 악퇘 악퇴 악툐 악투 악퉈 악퉤 악튀 악튜 악트 악틔 악티",
+  "phonemes": "tʰa tʰe tʰja tʰje tʰʌ tʰe tʰjʌ tʰe tʰo tʰwa tʰwe tʰwe tʰjo tʰu tʰwʌ tʰwe tʰwi tʰju tʰɯ tʰi tʰi atʰa atʰe atʰja atʰje atʰʌ atʰe atʰjʌ atʰe atʰo atʰwa atʰwe atʰwe atʰjo atʰu atʰwʌ atʰwe atʰwi atʰju atʰɯ atʰi atʰi antʰa antʰe antʰja antʰje antʰʌ antʰe antʰjʌ antʰe antʰo antʰwa antʰwe antʰwe antʰjo antʰu antʰwʌ antʰwe antʰwi antʰju antʰɯ antʰi antʰi altʰa altʰe altʰja altʰje altʰʌ altʰe altʰjʌ altʰe altʰo altʰwa altʰwe altʰwe altʰjo altʰu altʰwʌ altʰwe altʰwi altʰju altʰɯ altʰi altʰi aktʰa aktʰe aktʰja aktʰje aktʰʌ aktʰe aktʰjʌ aktʰe aktʰo aktʰwa aktʰwe aktʰwe aktʰjo aktʰu aktʰwʌ aktʰwe aktʰwi aktʰju aktʰɯ aktʰi aktʰi"
+ },
+ {
+  "text": "파 패 퍄 퍠 퍼 페 펴 폐 포 퐈 퐤 푀 표 푸 풔 풰 퓌 퓨 프 픠 피 아파 아패 아퍄 아퍠 아퍼 아페 아펴 아폐 아포 아퐈 아퐤 아푀 아표 아푸 아풔 아풰 아퓌 아퓨 아프 아픠 아피 안파 안패 안퍄 안퍠 안퍼 안페 안펴 안폐 안포 안퐈 안퐤 안푀 안표 안푸 안풔 안풰 안퓌 안퓨 안프 안픠 안피 알파 알패 알퍄 알퍠 알퍼 알페 알펴 알폐 알포 알퐈 알퐤 알푀 알표 알푸 알풔 알풰 알퓌 알퓨 알프 알픠 알피 악파 악패 악퍄 악퍠 악퍼 악페 악펴 악폐 악포 악퐈 악퐤 악푀 악표 악푸 악풔 악풰 악퓌 악퓨 악프 악픠 악피",
+  "normalized": "파 패 퍄 퍠 퍼 페 펴 폐 포 퐈 퐤 푀 표 푸 풔 풰 퓌 퓨 프 픠 피 아파 아패 아퍄 아퍠 아퍼 아페 아펴 아폐 아포 아퐈 아퐤 아푀 아표 아푸 아풔 아풰 아퓌 아퓨 아프 아픠 아피 안파 안패 안퍄 안퍠 안퍼 안페 안펴 안폐 안포 안퐈 안퐤 안푀 안표 안푸 안풔 안풰 안퓌 안퓨 안프 안픠 안피 알파 알패 알퍄 알퍠 알퍼 알페 알펴 알폐 알포 알퐈 알퐤 알푀 알표 알푸 알풔 알풰 알퓌 알퓨 알프 알픠 알피 악파 악패 악퍄 악퍠 악퍼 악페 악펴 악폐 악포 악퐈 악퐤 악푀 악표 악푸 악풔 악풰 악퓌 악퓨 악프 악픠 악피",
+  "phonemes": "pʰa pʰe pʰja pʰje pʰʌ pʰe pʰjʌ pʰe pʰo pʰwa pʰwe pʰwe pʰjo pʰu pʰwʌ pʰwe pʰwi pʰju pʰɯ pʰi pʰi apʰa apʰe apʰja apʰje apʰʌ apʰe apʰjʌ apʰe apʰo apʰwa apʰwe apʰwe apʰjo apʰu apʰwʌ apʰwe apʰwi apʰju apʰɯ apʰi apʰi anpʰa anpʰe anpʰja anpʰje anpʰʌ anpʰe anpʰjʌ anpʰe anpʰo anpʰwa anpʰwe anpʰwe anpʰjo anpʰu anpʰwʌ anpʰwe anpʰwi anpʰju anpʰɯ anpʰi anpʰi alpʰa alpʰe alpʰja alpʰje alpʰʌ alpʰe alpʰjʌ alpʰe alpʰo alpʰwa alpʰwe alpʰwe alpʰjo alpʰu alpʰwʌ alpʰwe alpʰwi alpʰju alpʰɯ alpʰi alpʰi akpʰa akpʰe akpʰja akpʰje akpʰʌ akpʰe akpʰjʌ akpʰe akpʰo akpʰwa akpʰwe akpʰwe akpʰjo akpʰu akpʰwʌ akpʰwe akpʰwi akpʰju akpʰɯ akpʰi akpʰi"
+ },
+ {
+  "text": "하 해 햐 햬 허 헤 혀 혜 호 화 홰 회 효 후 훠 훼 휘 휴 흐 희 히 아하 아해 아햐 아햬 아허 아헤 아혀 아혜 아호 아화 아홰 아회 아효 아후 아훠 아훼 아휘 아휴 아흐 아희 아히 안하 안해 안햐 안햬 안허 안헤 안혀 안혜 안호 안화 안홰 안회 안효 안후 안훠 안훼 안휘 안휴 안흐 안희 안히 알하 알해 알햐 알햬 알허 알헤 알혀 알혜 알호 알화 알홰 알회 알효 알후 알훠 알훼 알휘 알휴 알흐 알희 알히 악하 악해 악햐 악햬 악허 악헤 악혀 악혜 악호 악화 악홰 악회 악효 악후 악훠 악훼 악휘 악휴 악흐 악희 악히",
+  "normalized": "하 해 햐 햬 허 헤 혀 혜 호 화 홰 회 효 후 훠 훼 휘 휴 흐 희 히 아하 아해 아햐 아햬 아허 아헤 아혀 아혜 아호 아화 아홰 아회 아효 아후 아훠 아훼 아휘 아휴 아흐 아희 아히 안하 안해 안햐 안햬 안허 안헤 안혀 안혜 안호 안화 안홰 안회 안효 안후 안훠 안훼 안휘 안휴 안흐 안희 안히 알하 알해 알햐 알햬 알허 알헤 알혀 알혜 알호 알화 알홰 알회 알효 알후 알훠 알훼 알휘 알휴 알흐 알희 알히 악하 악해 악햐 악햬 악허 악헤 악혀 악혜 악호 악화 악홰 악회 악효 악후 악훠 악훼 악휘 악휴 악흐 악희 악히",
+  "phonemes": "ha he hja hje hʌ he hjʌ he ho hwa hwe hwe hjo hu hwʌ hwe hwi hju hɯ hi hi aha ahe ahja ahje ahʌ ahe ahjʌ ahe aho ahwa ahwe ahwe ahjo ahu ahwʌ ahwe ahwi ahju ahɯ ahi ahi anha anhe anhja anhje anhʌ anhe anhjʌ anhe anho anhwa anhwe anhwe anhjo anhu anhwʌ anhwe anhwi anhju anhɯ anhi anhi alha alhe alhja alhje alhʌ alhe alhjʌ alhe alho alhwa alhwe alhwe alhjo alhu alhwʌ alhwe alhwi alhju alhɯ alhi alhi akʰa akʰe akʰja akʰje akʰʌ akʰe akʰjʌ akʰe akʰo akʰwa akʰwe akʰwe akʰjo akʰu akʰwʌ akʰwe akʰwi akʰju akʰɯ akʰi akʰi"
+ },
+ {
+  "text": "할 수 먹을 수다 갈수",
+  "normalized": "할 수 먹을 수다 갈수",
+  "phonemes": "hal ʔsu mʌɡɯl ʔsuda kalsu"
+ },
+ {
+  "text": "할 것 먹을 것다 갈것",
+  "normalized": "할 것 먹을 것다 갈것",
+  "phonemes": "hal ʔkʌt mʌɡɯl ʔkʌtʔta kalɡʌt"
+ },
+ {
+  "text": "할 거 먹을 거다 갈거",
+  "normalized": "할 거 먹을 거다 갈거",
+  "phonemes": "hal ʔkʌ mʌɡɯl ʔkʌda kalɡʌ"
+ },
+ {
+  "text": "할 건 먹을 건다 갈건",
+  "normalized": "할 건 먹을 건다 갈건",
+  "phonemes": "hal ʔkʌn mʌɡɯl ʔkʌnda kalɡʌn"
+ },
+ {
+  "text": "할 걸 먹을 걸다 갈걸",
+  "normalized": "할 걸 먹을 걸다 갈걸",
+  "phonemes": "hal ʔkʌl mʌɡɯl ʔkʌlda kalɡʌl"
+ },
+ {
+  "text": "할 게 먹을 게다 갈게",
+  "normalized": "할 게 먹을 게다 갈게",
+  "phonemes": "hal ʔke mʌɡɯl ʔkeda kalɡe"
+ },
+ {
+  "text": "할 데 먹을 데다 갈데",
+  "normalized": "할 데 먹을 데다 갈데",
+  "phonemes": "hal ʔte mʌɡɯl ʔteda kalde"
+ },
+ {
+  "text": "할 줄 먹을 줄다 갈줄",
+  "normalized": "할 줄 먹을 줄다 갈줄",
+  "phonemes": "hal ʔʨul mʌɡɯl ʔʨulda kalʥul"
+ },
+ {
+  "text": "할 지 먹을 지다 갈지",
+  "normalized": "할 지 먹을 지다 갈지",
+  "phonemes": "hal ʔʨi mʌɡɯl ʔʨida kalʥi"
+ }
+]

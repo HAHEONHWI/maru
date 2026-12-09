@@ -1,24 +1,7 @@
 import { execFile } from "node:child_process";
-import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 const OUTPUT_LIMIT = 1_048_576;
-
-export function setting(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  const value = env[name]?.trim();
-  return value === undefined || value.length === 0 ? undefined : value;
-}
-
-export async function firstFile(paths: readonly string[]): Promise<string | undefined> {
-  for (const path of paths) {
-    try {
-      if ((await stat(path)).isFile()) return path;
-    } catch {
-      continue;
-    }
-  }
-  return undefined;
-}
 
 export interface RunOptions {
   readonly input?: readonly Uint8Array[];

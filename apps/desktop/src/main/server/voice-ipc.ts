@@ -1,6 +1,7 @@
 import type { IpcMain } from 'electron'
 import {
   parseSpeechText,
+  parseTtsVoice,
   parseVoiceAudio,
   parseVoiceExternal,
   parseVoiceSession,
@@ -28,6 +29,7 @@ const HANDLE_CHANNELS = [
   VOICE_CHANNELS.ttsCancel,
   VOICE_CHANNELS.setExternal,
   VOICE_CHANNELS.install,
+  VOICE_CHANNELS.setVoice,
 ] as const
 
 function invalid(what: string): VoiceResult<never> {
@@ -91,6 +93,11 @@ export function registerVoiceIpc({
   ipc.handle(VOICE_CHANNELS.install, (event) =>
     fromWindow(event.sender) ? service.install() : invalid('sender'),
   )
+  ipc.handle(VOICE_CHANNELS.setVoice, (event, raw: unknown) => {
+    if (!fromWindow(event.sender)) return invalid('sender')
+    const voice = parseTtsVoice(raw)
+    return voice ? service.setVoice(voice) : invalid('voice')
+  })
   const stopPartial = service.onPartial?.((partial) => {
     const window = getWindow?.()
     if (window && !window.isDestroyed()) window.webContents.send?.(VOICE_CHANNELS.partial, partial)

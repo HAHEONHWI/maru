@@ -1341,10 +1341,11 @@ export const METHOD_SAMPLES: MethodSamples = {
           { engine: "external", backend: "external", remote: true, ready: false, reason: "not_chosen" },
           { engine: "cohere-nano", backend: "builtin", remote: false, ready: true, reason: null },
         ],
-        tts: [{ engine: "supertonic", backend: "builtin", remote: false, ready: true, reason: null }],
+        tts: [{ engine: "canora-korean", backend: "builtin", remote: false, ready: true, reason: null }],
         gpuServer: null,
         builtin: { phase: "installed" },
         external: null,
+        ttsVoice: "seoyeon",
       },
       {
         stt: [{ engine: "cohere-nano", backend: "builtin", remote: false, ready: false, reason: "not_installed" }],
@@ -1390,6 +1391,10 @@ export const METHOD_SAMPLES: MethodSamples = {
   "voice.install": {
     params: [{}],
     result: [{ stt: [], builtin: { phase: "installing", done: 0, total: 1_000 } }],
+  },
+  "voice.tts.voice.set": {
+    params: [{ voice: "seoyeon" }, { voice: "minjun" }],
+    result: [{ stt: [], tts: [], builtin: { phase: "installed" }, ttsVoice: "minjun" }],
   },
 
   "skill.list": {

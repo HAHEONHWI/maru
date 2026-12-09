@@ -145,6 +145,28 @@ describe("built-in voice install", () => {
     expect(readFileSync(join(dataDir, "voice", "cohere-nano", "vocab.txt"), "utf8")).toBe("v2");
   });
 
+  it("keeps speech-to-text ready when an upgrade adds a text-to-speech model, fetches only that, and removes the old engine", async () => {
+    const vocab = Buffer.from("▁ 0\n");
+    const speech = Buffer.from("speech model");
+    const server = await serveFiles(new Map([["/vocab.txt", vocab], ["/model_quantized.onnx", speech]]));
+    const dataDir = folder();
+    const nano = pinned(server.url, "vocab.txt", vocab);
+    await installed(createInstaller({ dataDir, files: [nano] }));
+    mkdirSync(join(dataDir, "voice", "supertonic"), { recursive: true });
+    mkdirSync(join(dataDir, "voice", "sherpa-onnx", "bin"), { recursive: true });
+
+    const upgraded = createInstaller({ dataDir, files: [nano, pinned(server.url, "model_quantized.onnx", speech, { to: "canora-korean/model_quantized.onnx" })] });
+    await expect(upgraded.installed(["cohere-nano", "runtime"])).resolves.toBe(true);
+    await expect(upgraded.installed(["canora-korean", "runtime"])).resolves.toBe(false);
+    await expect(upgraded.state()).resolves.toEqual({ phase: "missing" });
+
+    server.hits.length = 0;
+    await installed(upgraded);
+    expect(server.hits).toEqual(["/model_quantized.onnx"]);
+    await expect(upgraded.installed(["canora-korean", "runtime"])).resolves.toBe(true);
+    expect(readdirSync(join(dataDir, "voice")).sort()).toEqual(["builtin.json", "canora-korean", "cohere-nano"]);
+  });
+
   it("says when this system has no built-in engine", async () => {
     const installer = createInstaller({ dataDir: folder(), files: null });
     await expect(installer.state()).resolves.toEqual({ phase: "unsupported" });

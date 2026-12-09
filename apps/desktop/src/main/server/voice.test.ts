@@ -102,11 +102,12 @@ describe('voice service', () => {
           },
         ],
         tts: [
-          { engine: 'supertonic', backend: 'builtin', remote: false, ready: true, reason: null },
+          { engine: 'canora-korean', backend: 'builtin', remote: false, ready: true, reason: null },
         ],
         gpuServer: null,
         builtin: { phase: 'installed' },
         external: null,
+        ttsVoice: 'seoyeon',
       },
     })
     expect(await service.open()).toMatchObject({ ok: false, code: 'failed' })
@@ -138,6 +139,7 @@ describe('voice service', () => {
       ['voice.tts.cancel', () => service.ttsCancel('tts-1')],
       ['voice.external.set', () => service.setExternal({ url: 'http://gpu-box:8000' })],
       ['voice.install', () => service.install()],
+      ['voice.tts.voice.set', () => service.setVoice('minjun')],
     ] as const
     for (const [method, call] of calls) {
       expect(await call()).toEqual({
@@ -176,7 +178,13 @@ describe('voice service', () => {
     const { server, service } = await connected()
     expect(await service.ttsOpen('```')).toMatchObject({ ok: false, code: 'unspeakable' })
     server.ttsEngines = [
-      { engine: 'supertonic', backend: 'builtin', remote: false, ready: false, reason: 'no_model' },
+      {
+        engine: 'canora-korean',
+        backend: 'builtin',
+        remote: false,
+        ready: false,
+        reason: 'no_model',
+      },
     ]
     expect(await service.ttsOpen('Hello')).toMatchObject({ ok: false, code: 'failed' })
   })
@@ -217,6 +225,27 @@ describe('voice service', () => {
       value: { builtin: { phase: 'installing' } },
     })
     expect(server.voiceInstalls).toBe(1)
+  })
+
+  it('sets the built-in voice and answers with it', async () => {
+    const { server, service } = await connected()
+    expect(await service.setVoice('minjun')).toMatchObject({
+      ok: true,
+      value: { ttsVoice: 'minjun' },
+    })
+    expect(server.ttsVoice).toBe('minjun')
+  })
+
+  it('shows the update notice for the voice choice on a server from before it, without calling it', async () => {
+    const { server, service } = await connected((server) => {
+      server.features = ['hello', 'app.version', 'voice.status', 'voice.tts.open', 'voice.install']
+    })
+    expect(await service.setVoice('minjun')).toMatchObject({
+      ok: false,
+      code: 'outdated',
+      missing: { side: 'server', feature: 'voice.tts.voice.set' },
+    })
+    expect(server.requests.some((request) => request.method === 'voice.tts.voice.set')).toBe(false)
   })
 
   it('shows the update notice for the new voice settings on a server that has only the GPU address', async () => {
@@ -276,6 +305,7 @@ describe('voice IPC', () => {
         ok: true as const,
         value: { stt: [], builtin: { phase: 'installing' } },
       })),
+      setVoice: vi.fn(async () => ({ ok: true as const, value: { stt: [], ttsVoice: 'minjun' } })),
       onPartial: vi.fn(() => () => undefined),
     } satisfies VoiceApi
     registerVoiceIpc({
@@ -307,6 +337,22 @@ describe('voice IPC', () => {
       })
     }
     expect(service.push).toHaveBeenCalledTimes(1)
+  })
+
+  it('passes a built-in voice it knows and refuses any other without sending it', async () => {
+    const { service, invoke } = registered()
+    expect(await invoke(VOICE_CHANNELS.setVoice, 'minjun')).toEqual({
+      ok: true,
+      value: { stt: [], ttsVoice: 'minjun' },
+    })
+    for (const voice of ['alloy', '', null, '../seoyeon']) {
+      expect(await invoke(VOICE_CHANNELS.setVoice, voice)).toEqual({
+        ok: false,
+        code: 'failed',
+        error: 'Invalid voice.',
+      })
+    }
+    expect(service.setVoice).toHaveBeenCalledExactlyOnceWith('minjun')
   })
 
   it('passes text up to 20,000 characters and refuses empty or longer text without sending it', async () => {

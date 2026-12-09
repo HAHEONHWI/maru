@@ -320,6 +320,11 @@ export const STATES = [
     enter: ["settings", "Voice"],
   },
   {
+    id: "settings-voice-minjun",
+    scenario: "voice-minjun",
+    enter: ["settings", "Voice"],
+  },
+  {
     id: "settings-team-routing-set",
     scenario: "typesafe-set",
     enter: ["settings", "Team routing"],
@@ -1491,6 +1496,7 @@ export const SCENARIOS = {
   "voice-failed": { messages: 0, query: { fakeVoice: "failed" } },
   "voice-external": { messages: 0, query: { fakeVoice: "external" } },
   "voice-unsupported": { messages: 0, query: { fakeVoice: "unsupported" } },
+  "voice-minjun": { messages: 0, query: { fakeVoice: "minjun" } },
   "search-suggestions": { messages: 0, query: { fakeSuggestions: "1" } },
   "handoff-one": { messages: 0, query: { fakeHandoff: "one" } },
   "handoff-two": { messages: 0, query: { fakeHandoff: "two" } },

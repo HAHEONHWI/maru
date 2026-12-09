@@ -1,8 +1,8 @@
 # 0068. Voice: talk to a bot and hear its reply
 
-- Status: accepted (slices 1–7 implemented)
+- Status: accepted (slices 1–8 implemented)
 - Milestone: after M2
-- Issue: #1512
+- Issue: #1512, #1603, #1626
 - Related: [ADR 0034](../adr/0034-voice-engines-on-maru-server.md), [ADR 0036](../adr/0036-built-in-voice-engine-download.md), spec [0009](0009-composer-controls.md) (composer controls), spec [0048](0048-joint-update.md) (feature lists), [Set up voice](../voice.md)
 
 ## Goal
@@ -11,7 +11,7 @@ A person cannot talk to a bot or hear its reply. The composer's microphone butto
 
 Maru gets speech-to-text and text-to-speech behind one interface, `VoiceProvider`. Settings > Voice has two choices: a built-in engine that Maru Server downloads on request and runs on its own machine, and one external OpenAI-compatible server the person names.
 
-This spec covers the whole feature. Slices 1 through 7 in [Delivery](#delivery) are implemented. Slice 7 replaced the engines of slices 1, 3, 5, and 6 ([ADR 0036](../adr/0036-built-in-voice-engine-download.md)).
+This spec covers the whole feature. Slices 1 through 8 in [Delivery](#delivery) are implemented. Slice 7 replaced the engines of slices 1, 3, 5, and 6 ([ADR 0036](../adr/0036-built-in-voice-engine-download.md)). Slice 8 replaced Supertonic 3 with Canora Korean.
 
 ## User stories
 
@@ -73,7 +73,7 @@ Speech-to-text and text-to-speech engines sit in two ordered lists, the registri
 | Backend | Speech-to-text | Text-to-speech | Notes |
 | --- | --- | --- | --- |
 | `external` | `external` over `/v1/audio/transcriptions` | `external` over `/v1/audio/speech` | One OpenAI-compatible server the person names, with an optional key |
-| `builtin` | `cohere-nano`: Cohere Transcribe 2 Nano ONNX int8 in a child process | `supertonic`: Supertonic 3 through sherpa-onnx | Runs on the Maru Server machine, offline after the install |
+| `builtin` | `cohere-nano`: Cohere Transcribe 2 Nano ONNX int8 in a child process | `canora-korean`: Canora Korean ONNX int8 in a child process | Runs on the Maru Server machine, offline after the install |
 
 ### Picking and falling back
 
@@ -97,7 +97,7 @@ A session is the audio of one utterance. Its states are `open`, `transcribing`, 
 A text-to-speech session is the speech of one text, such as one bot reply.
 
 - A session belongs to the connection that opened it. Each connection has at most one text-to-speech session, apart from its speech-to-text session. Opening a second one cancels the first, so pressing play on another reply stops the one that is playing.
-- The server turns the text into speakable sentences when the session opens: it drops fenced code blocks, keeps the words of links and drops their addresses, drops bare addresses and Markdown marks, and splits on sentence ends and line breaks. A sentence longer than 200 characters is split again at the last comma or space before the limit. Supertonic 3 has cut Korean input near 57 characters in some builds, and sentence-sized input lets audio start before the whole reply is made.
+- The server turns the text into speakable sentences when the session opens: it drops fenced code blocks, keeps the words of links and drops their addresses, drops bare addresses and Markdown marks, and splits on sentence ends and line breaks. A sentence longer than 200 characters is split again at the last comma or space before the limit. Sentence-sized input lets audio start before the whole reply is made.
 - The app pulls audio. Each `voice.tts.read` returns the next piece of audio, making the next sentence only when nothing is waiting. The server holds at most one sentence of audio ahead of the app, so a slow or stopped app never piles audio in memory.
 - The server drops a session when its last audio was read, when it is cancelled, when its connection ends, and after 30 seconds with no read.
 
@@ -107,7 +107,7 @@ Every method is a new feature under spec 0048. Only a paired device can call the
 
 | Method | Params | Result |
 | --- | --- | --- |
-| `voice.status` | none | `{ stt: VoiceEngineState[], tts?: VoiceEngineState[], gpuServer?: string \| null, builtin?: VoiceBuiltinState, external?: VoiceExternalState \| null, notice?: string }`, engines in pick order |
+| `voice.status` | none | `{ stt: VoiceEngineState[], tts?: VoiceEngineState[], gpuServer?: string \| null, builtin?: VoiceBuiltinState, external?: VoiceExternalState \| null, notice?: string, ttsVoice?: string }`, engines in pick order |
 | `voice.stt.open` | `{ language: string \| null }` | `{ session }` |
 | `voice.stt.push` | `{ session, audio }` | `{}` |
 | `voice.stt.close` | `{ session }` | `{ text, engine }` |
@@ -118,10 +118,11 @@ Every method is a new feature under spec 0048. Only a paired device can call the
 | `voice.gpu.set` | `{ url: string \| null }` | the `voice.status` result. Kept for older apps |
 | `voice.external.set` | `{ url: string \| null, apiKey?: string \| null }` | the `voice.status` result |
 | `voice.install` | none | the `voice.status` result |
+| `voice.tts.voice.set` | `{ voice: "seoyeon" \| "minjun" }` | the `voice.status` result |
 
 `VoiceEngineState` is `{ engine, backend, remote, ready, reason }`. Slice 1 named it `SttEngineState`. `engine`, `backend`, and `reason` are plain strings on the wire, so an app built before a new engine still reads the answer. `reason` is `null` when `ready` is true.
 
-`VoiceBuiltinState` is `{ phase, done?, total?, error? }`. `phase` is one of `missing`, `installing`, `installed`, `failed`, and `unsupported`, and is a plain string on the wire. `done` and `total` count bytes while installing. `error` says why the last install failed. `VoiceExternalState` is `{ url, keySaved }`, or `null` when Built-in is chosen. `notice` is `soniox_removed` once after the migration below.
+`VoiceBuiltinState` is `{ phase, done?, total?, error? }`. `phase` is one of `missing`, `installing`, `installed`, `failed`, and `unsupported`, and is a plain string on the wire. `done` and `total` count bytes while installing. `error` says why the last install failed. `VoiceExternalState` is `{ url, keySaved }`, or `null` when Built-in is chosen. `notice` is `soniox_removed` once after the migration below. `ttsVoice` is the built-in text-to-speech voice, `seoyeon` until the person picks another. It is a plain string on the wire, so an app built before a new voice still reads the answer.
 
 `audio` is base64 of PCM in the format above, at most 131,072 bytes after decoding (about 4 seconds). `language` is a two-letter code or `null` to let the engine detect it.
 
@@ -137,6 +138,8 @@ Every method is a new feature under spec 0048. Only a paired device can call the
 
 `voice.install` starts the built-in install and answers at once with `phase: "installing"`. A second call while one runs joins it. The app reads the progress with `voice.status` about once a second while the phase is `installing`.
 
+`voice.tts.voice.set` saves the built-in voice in the server's settings (`voice.tts.voice`) and refuses a name it does not know with `invalid_params`. The next sentence uses it, including a sentence of a reply that is reading. An External server keeps its own voice.
+
 The `voice.stt.partial` event (`{ session, text, engine }`), delivered only to the connection that owns the session and only when that client reported `voice.stt.partial` in `features.report` (spec 0048). Partial events are never written to the SQLite event log. Text-to-speech uses a pull instead of events: the app plays one piece while it reads the next, which needs no new event kind and keeps memory bounded on both sides.
 
 ### Built-in install (slice 7)
@@ -147,11 +150,12 @@ The `voice.stt.partial` event (`{ session, text, engine }`), delivered only to t
 | --- | --- |
 | `cohere-nano/` | `preprocessor.onnx`, `encoder.int8.onnx`, `decoder.int8.onnx`, and `vocab.txt` from AugmentedHearing/cohere-transcribe-2.0-nano-onnx at revision `c0ae7fc1` |
 | `runtime/node_modules/` | `onnxruntime-node` 1.31.1 with only this platform's binary, and `onnxruntime-common` 1.31.1 |
-| `sherpa-onnx/` | The sherpa-onnx 2.0.3 shared build for this platform |
-| `supertonic/` | `sherpa-onnx-supertonic-3-tts-int8-2026-05-11` |
+| `canora-korean/` | `model_quantized.onnx` (from `onnx/`) and `voices/seoyeon.bin` and `voices/minjun.bin` from empiriolabsai/canora-korean at revision `ad11531a` |
 
 - Each file streams into `voice/.partial`, hashed as it arrives. A wrong size or digest deletes it and fails the install with the file's name. Archives unpack with the system `tar` into a scratch folder, then move into place with one rename.
 - `voice/builtin.json` records the digest of each finished item. A later install skips those and fetches the rest. A changed pin fetches that item again.
+- Each built-in engine is ready when the items in its own folders and `runtime/` are recorded, so an upgrade that adds a text-to-speech model leaves speech-to-text working. `phase` is `installed` only when every item is.
+- An install deletes `voice/sherpa-onnx/` and `voice/supertonic/`, which the slice 7 install made.
 - The install runs in the background of Maru Server. A failure leaves `phase: "failed"` with the reason. The phase is `installed` when every item's digest is recorded.
 
 ### Cohere Transcribe Nano engine (slice 7)
@@ -182,16 +186,16 @@ Database migration 66 moves the old settings once.
 - A saved Soniox choice sets the one-time notice `soniox_removed`. At startup the server deletes the `voice:soniox` secret. The next `voice.status` returns the notice once, and Settings > Voice shows it.
 - mlx-audio, whisper.cpp, vLLM, Qwen3-TTS, and Soniox engines are gone. Their programs and models stay where the person put them.
 
-### Supertonic text-to-speech engine (slice 2)
+### Canora Korean text-to-speech engine (slice 8)
 
-The engine `supertonic` is in the `builtin` backend. It runs `sherpa-onnx-offline-tts`, the command-line program of [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), with the Supertonic 3 model that the built-in install downloaded.
+The engine `canora-korean` is in the `builtin` backend. It runs [Canora Korean](https://huggingface.co/empiriolabsai/canora-korean), an Apache-2.0 Korean fine-tune of Kokoro-82M, on the onnxruntime-node that speech-to-text installs. Its `check()` gives `not_installed` until the items of `canora-korean/` and `runtime/` are installed.
 
-- The server finds the program at `MARU_VOICE_SHERPA_TTS`, then at `<data folder>/voice/sherpa-onnx/bin/`, then in the folders it searches for engine CLIs. A missing program gives `not_installed`.
-- The model is the folder at `MARU_VOICE_SUPERTONIC_DIR`, or `<data folder>/voice/supertonic/`. It holds `duration_predictor`, `text_encoder`, `vector_estimator`, and `vocoder` (each `.int8.onnx` or `.onnx`), `tts.json`, `unicode_indexer.bin`, and `voice.bin`. A missing file gives `no_model`.
-- The engine runs the program once for each sentence, with a fixed argument list and the sentence as the last argument. No shell is involved.
-- The language is picked for each sentence: `ko` when it has Hangul, `ja` when it has kana, and `en` otherwise.
-- The program can only write its audio to a named file. It also prints progress to standard output, which corrupts a WAV written to `/dev/stdout`. The engine gives it a file in a new private temporary folder, reads the file, and deletes the folder before it yields the audio. The text comes from a reply that the server already keeps, so this file is no copy of the person's voice.
-- A run is stopped after 60 seconds and then counts as a failure.
+- Maru Server turns each sentence into phonemes itself, in TypeScript (`apps/server/src/voice/canora/g2p.ts`, ported from the model repository's `g2p_ko.py`). It reads numbers by the counter after them (Sino-Korean or native Korean), dates, times, prices, units, percentages, decimals, and Latin letters, then applies the standard pronunciation rules. Tests compare it with the Python module on a fixed sentence set (`g2p.fixtures.json`, made by `scripts/canora-g2p-fixtures.py`).
+- The phonemes become ids from the model's 114-symbol vocabulary. A sentence of more than 500 phonemes is split at the last space before the limit, and the audio of the pieces is joined.
+- One worker process, `voice/canora-worker.js`, loads `model_quantized.onnx` on first use with the CPU provider, 4 intra-op threads, 1 inter-op thread, and the memory arena and memory pattern off. Each request carries the ids and the voice name. The worker picks row `ids - 1` of `voices/<voice>.bin` (float32, 510 by 256) as the style, runs the model at speed 1, and answers 16-bit PCM at 24 kHz.
+- Requests go to the worker one at a time. The worker shares its life rules with the speech-to-text worker (`resident.ts`): Maru Server ends it above 1 GB of resident memory, after 60 seconds on one piece, or after 5 minutes without a request, and a crash fails only the sentence in flight.
+- A sentence with no Korean to say, such as one emoji, yields an empty piece.
+- Speech stays in memory. Nothing writes it to disk.
 
 ### Desktop composer
 
@@ -249,11 +253,11 @@ A server without `voice.tts.open` shows no speaker button. The button appears af
 
 Slice 4 adds the **Read replies aloud** switch in Settings > Voice (`maru.voice.read-replies-aloud` in local storage). When enabled, every new finished bot reply in the visible conversation is read aloud automatically without replaying existing history or older loaded messages. A new reply stops the previous one cleanly, and turning the switch off or clicking **Stop reading** stops playback at once.
 
-### Settings > Voice (slices 2, 4, 7)
+### Settings > Voice (slices 2, 4, 7, 8)
 
 Settings has a Voice section with two parts.
 
-- **Playback** (when the server supports `voice.tts.open`): the **Read replies aloud** switch.
+- **Playback** (when the server supports `voice.tts.open`): the **Read replies aloud** switch, then **Voice**, a segmented control with **Seoyeon** and **Minjun** that calls `voice.tts.voice.set`. A server without `voice.tts.voice.set` shows the update notice of spec 0048 in that row and is never called.
 - **Voice engine** (when the server supports `voice.install`): a segmented control with exactly two choices, **Built-in** and **External**.
   - The **Built-in engine** row is always shown. It says **Installed**, shows **Install**, shows a progress bar with megabytes while installing, shows the failure with **Retry**, or says **Not available on this system**. Under External its description says it takes over when the external server is unreachable.
   - Choosing **External** shows the address field and an optional masked key field with **Save**. Nothing is sent before **Save**. The field refuses an address that is not `http` or `https` inline. A saved address shows **Reachable** or **Unreachable, using the built-in engine**, **Remove key** when a key is saved, and **Check again**.
@@ -265,9 +269,10 @@ A server without `voice.status` shows the update notice of spec 0048 in place of
 
 ### Engines that must not ship
 
-- Kokoro has no Korean voice.
+- Stock Kokoro-82M has no Korean voice. Canora Korean is a Korean fine-tune of it under the same Apache-2.0 license.
 - Piper's Korean voice is CC BY-NC-SA, which forbids commercial use.
-- Supertonic 3 weights are OpenRAIL-M. The setup guide states its use restrictions and links the license. Maru does not ship the weights in the app. The built-in install downloads them when the person chooses **Install**.
+- Supertonic 3 weights are OpenRAIL-M, which restricts use. The slice 7 install downloaded them. Slice 8 removed them from the built-in install.
+- A text-to-speech model trained on a non-commercial corpus such as KSS. The Canora Korean model card does not name its training data. It says the voices are designed voices, not recordings or imitations of a real person, and that the weights may be used commercially.
 
 ### Delivery
 
@@ -280,6 +285,7 @@ A server without `voice.status` shows the update notice of spec 0048 in place of
 | 5 (replaced by 7) | `api` backend (Soniox STT + TTS) with a sealed key and an explicit choice in Settings |
 | 6 (engines replaced by 7) | Qwen3-TTS on the GPU server, partial-text events (`voice.stt.partial`) from streaming engines |
 | 7 (implemented) | Two choices ([ADR 0036](../adr/0036-built-in-voice-engine-download.md)): the downloaded built-in engine (`cohere-nano`, `supertonic`) and one External server with an optional key. Removes mlx-audio, whisper.cpp, vLLM, Qwen3-TTS, Soniox, and `voice.api.set`. Migration 66 |
+| 8 (implemented, #1626) | Canora Korean replaces Supertonic 3 and sherpa-onnx as `canora-korean`, with a TypeScript text-to-phoneme port, a resident worker, and the voice choice (`voice.tts.voice.set`, `ttsVoice`) |
 
 ## Security & approvals
 
@@ -287,9 +293,9 @@ A server without `voice.status` shows the update notice of spec 0048 in place of
 - The server holds audio in memory for one utterance and drops it when the session ends. Nothing writes audio to disk. Logs carry the engine name, the duration, and the outcome, never audio or transcript text.
 - The transcript goes into the draft. The person sends it, so voice input needs no approval of its own.
 - `voice.*` methods refuse bot callers. A bot cannot open the microphone, and the microphone is only read while the button shows the recording state.
-- `sherpa-onnx-offline-tts` and `tar` run with fixed argument lists. Reply text reaches `sherpa-onnx-offline-tts` as one argument, never through a shell.
-- The install downloads only the pinned URLs and keeps only files whose size and digest match. The speech-to-text worker runs with a 2 GB memory cap, so a bad input cannot exhaust the server's memory.
-- Synthesized speech lives in a private temporary folder for the length of one run and is deleted before the app receives it. Logs carry the engine, the number of sentences, and the outcome, never the text.
+- `tar` runs with a fixed argument list. Reply text never reaches a program: Maru Server turns it into phoneme ids, and the text-to-speech worker receives only the ids and a voice name from a fixed list.
+- The install downloads only the pinned URLs and keeps only files whose size and digest match. The speech-to-text worker runs with a 2 GB memory cap and the text-to-speech worker with a 1 GB cap, so a bad input cannot exhaust the server's memory.
+- Synthesized speech stays in memory. Logs carry the engine, the number of sentences, and the outcome, never the text.
 
 ## Test plan
 
@@ -300,20 +306,21 @@ A server without `voice.status` shows the update notice of spec 0048 in place of
 - Install, with a fake HTTP server: progress, a checksum mismatch and a resumed install, archive members, a 404 and a short download, a changed pin, and `unsupported`.
 - Speakable text: code blocks, links, addresses, and Markdown marks; sentence splits; the 200-character split; text with nothing to speak.
 - Text-to-speech sessions, with fake engines: pull order and `done`, pieces at most 262,144 bytes, at most one sentence made ahead, one session per connection, the idle drop, the drop when the connection ends, cancel during a sentence, and falling back to the next engine for one sentence.
-- `supertonic` engine, with a stub program: the argument list, the language for each sentence, the WAV rate read from the header, the temporary folder deleted after success and after failure, a non-zero exit, `not_installed`, and `no_model`.
+- `canora-korean` engine, with a stub worker: 24 kHz audio for each sentence in the chosen voice from one process, the phoneme ids, a long sentence split under 500 phonemes, an empty piece for a sentence with no Korean, an engine error, and `not_installed`. The text-to-phoneme port equals the Python module on every sentence of `g2p.fixtures.json`, and every symbol it makes is in the model's vocabulary.
+- `voice.tts.voice.set`: the next sentence uses the new voice, `voice.status` returns it, an unknown name is refused, and a bot is refused.
 - `external` engines, with a fake HTTP server: the Bearer key, the multipart request, partial events, a failure falling back to `builtin`, and that nothing is sent before an address is saved.
 - `voice.external.set` and `voice.gpu.set`: saving, clearing, the key bound to its address, and refusing a bot caller.
 - Migration 66: the GPU address moves, the Soniox key is deleted, and the notice shows once.
 - Desktop: the speaker button's states, one reply at a time, stop, the notices, and the Settings > Voice section.
 - Composer: click to start and stop, hold to talk, Esc cancels, the transcript lands at the caret without sending, and each notice in the table.
-- `npm run ui:audit`: `composer-voice-recording` and `composer-voice-unavailable` replace `composer-voice-notice`. Slice 2 adds `reply-read-aloud` and `settings-voice`. Slice 7 adds `settings-voice-missing`, `-installing`, `-failed`, `-external`, and `-unsupported`.
-- By hand: a real install into an empty data folder, real Korean speech through the real worker with its peak memory, and real Korean and English replies through the installed `sherpa-onnx-offline-tts` with Supertonic 3.
+- `npm run ui:audit`: `composer-voice-recording` and `composer-voice-unavailable` replace `composer-voice-notice`. Slice 2 adds `reply-read-aloud` and `settings-voice`. Slice 7 adds `settings-voice-missing`, `-installing`, `-failed`, `-external`, and `-unsupported`. Slice 8 adds `settings-voice-minjun`.
+- By hand: a real install into an empty data folder, real Korean speech through the real worker with its peak memory, and 50 Korean sentences through the installed Canora Korean worker under a 2 GB memory scope, transcribed again by the built-in speech-to-text (`scripts/voice-tts-measure.mjs`).
 
 ## Open questions
 
 - The issue says push-to-talk sends the transcript as a message. This spec puts it in the draft instead. A setting can add send-on-release after people have used it.
 - `language` is `null` (detect) in slice 1. Detection is weak on short clips. A per-person language setting may be needed.
-- `sherpa-onnx-offline-tts` loads Supertonic 3 for each sentence (about 0.4 seconds on a 12-thread desktop CPU, measured). A resident worker like the speech-to-text one would remove that.
 - The model conversion is a third-party upload. If it disappears, the pin must move to another source or model.
-- Supertonic 3 has several voices (`--sid`). Slice 2 uses voice 0. A voice choice can go in Settings > Voice.
+- Canora Korean speaks only Korean and spells English letter by letter. A reply in English needs External until a second built-in model is chosen.
+- The Canora Korean model card does not name its training data. If it turns out to be non-commercial, the pin must move.
 - The worker has not been measured on macOS arm64.

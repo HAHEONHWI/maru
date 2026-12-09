@@ -115,6 +115,7 @@ test("every state has a unique id and a known scenario", () => {
     "settings-voice-failed",
     "settings-voice-external",
     "settings-voice-unsupported",
+    "settings-voice-minjun",
     "launch-saved-tabs",
     "launch-saved-tabs-open",
     "settings-web-search",
@@ -254,6 +255,7 @@ test("every state has a unique id and a known scenario", () => {
         "voice-failed",
         "voice-external",
         "voice-unsupported",
+        "voice-minjun",
         "search-suggestions",
       ].includes(state.scenario),
       state.id,
@@ -308,6 +310,7 @@ test("every state has a unique id and a known scenario", () => {
     ["failed", "failed"],
     ["external", "external"],
     ["unsupported", "unsupported"],
+    ["minjun", "minjun"],
   ]) {
     const state = STATES.find((entry) => entry.id === `settings-voice-${variant}`);
     assert.deepEqual(state?.enter, ["settings", "Voice"], variant);
