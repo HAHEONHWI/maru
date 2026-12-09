@@ -1191,10 +1191,12 @@ function appendText(host: LoopHost, active: ActiveTurn, collected: Collected, de
   if (piece.length === 0) return null;
   collected.text = next;
   if (collected.messageId === null) collected.messageId = randomUUID();
+  const held = heldBySend(host.db, active.id, active.trigger) !== null;
   const updated = host.db
     .prepare("UPDATE turns SET partial_message_id = ?, partial_text = ? WHERE id = ? AND status = 'running'")
-    .run(collected.messageId, collected.text, active.id);
+    .run(held ? null : collected.messageId, held ? null : collected.text, active.id);
   if (Number(updated.changes) === 0) throw new TurnEnded();
+  if (held) return null;
   partialNotice?.text(host, active.id, collected.text, piece);
   return piece;
 }
@@ -1485,7 +1487,7 @@ function writeEndRow(
   if (options.state === "done") writeSwitch(db, conversationId, turnId, botId, options.switchText, now);
   if (options.state === "done" && trigger === "routine") {
     const answer = options.answer?.text ?? "";
-    const delivered = lastSentRow(db, turnId);
+    const delivered = heldBySend(db, turnId, trigger);
     if (delivered !== null) {
       writeTurnNotice(db, conversationId, delivered, now);
       flushRoutineConnectCards(db, { conversationId, turnId, botId, now });
@@ -1523,9 +1525,10 @@ function writeEndRow(
   }
   if (options.state === "done") {
     const answer = options.answer?.text ?? "";
-    const delivered = lastSentRow(db, turnId);
-    if (delivered !== null || silentBotAnswer(db, turnId, trigger, answer)) {
+    const held = heldBySend(db, turnId, trigger);
+    if (held !== null || silentBotAnswer(db, turnId, trigger, answer)) {
       db.prepare("UPDATE turns SET answer = ? WHERE id = ?").run(answer, turnId);
+      const delivered = held ?? lastSentRow(db, turnId);
       if (delivered !== null) writeTurnNotice(db, conversationId, delivered, now);
       return;
     }
@@ -1849,6 +1852,18 @@ function requireConversation(db: DatabaseSync, id: string): { readonly botId: st
 function botOf(db: DatabaseSync, conversationId: string): string | null {
   const row = db.prepare("SELECT bot_id FROM conversations WHERE id = ?").get(conversationId);
   return row === undefined ? null : text(row, "bot_id");
+}
+
+function heldBySend(db: DatabaseSync, turnId: string, trigger: TurnTrigger): string | null {
+  if (trigger === "routine") return lastSentRow(db, turnId);
+  const row = db
+    .prepare(
+      `SELECT id FROM messages
+       WHERE turn_id = ? AND replaced_by IS NULL AND kind = 'progress' AND json_extract(data, '$.send') = 1
+       ORDER BY seq DESC LIMIT 1`,
+    )
+    .get(turnId);
+  return row === undefined ? null : text(row, "id");
 }
 
 function lastSentRow(db: DatabaseSync, turnId: string): string | null {

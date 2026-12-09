@@ -1757,6 +1757,7 @@ export type FakeAssistantOptions = {
   newerKind?: boolean
   filePosts?: boolean
   quietTurns?: boolean
+  fileReply?: boolean
   soulChange?: boolean
   handoff?: FakeHandoffKind
   choiceAfterMessage?: boolean
@@ -1870,6 +1871,50 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
           progressNote: true,
           serverTurnId: 'turn-reported',
         },
+      ),
+    ]
+  }
+  if (!empty && options.fileReply === true) {
+    const turn = 'turn-file-reply'
+    const startedAt = at(0, 18, 2)
+    const endedAt = startedAt + 48 * SECOND
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Make me a worksheet PDF on the history of Korean, with answers.', startedAt),
+      msg('tool', '', startedAt + 6 * SECOND, {
+        tool: {
+          tool: 'shell',
+          title: 'Build worksheet PDF',
+          input: JSON.stringify({ command: 'python build_worksheet.py --answers' }),
+          output: 'wrote 국어-2-국어의변화와발전-문제.pdf (3 pages)',
+          status: 'done',
+        },
+        workTurn: { id: turn, state: 'done', startedAt, endedAt },
+      }),
+      msg('assistant', 'Building the worksheet and its answer key now.', startedAt + 12 * SECOND, {
+        progressNote: true,
+        serverTurnId: turn,
+      }),
+      msg('assistant', '', startedAt + 40 * SECOND, {
+        attachments: [
+          {
+            name: FAKE_WORKSHEETS[0] ?? 'worksheet.pdf',
+            mimeType: 'application/pdf',
+            size: 184_000,
+          },
+        ],
+        serverTurnId: turn,
+      }),
+      msg(
+        'assistant',
+        [
+          'The worksheet is ready.',
+          '',
+          '- 12 questions on 3 pages, from old Korean to the 1933 spelling rules',
+          '- Questions 1 to 4 are multiple choice, 5 to 12 ask for a short answer',
+          '- The answer key is on the last page, with one line of reasoning per answer',
+        ].join('\n'),
+        endedAt,
+        { serverTurnId: turn },
       ),
     ]
   }

@@ -15,7 +15,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { providerAccountFor, readAccount } from "../../accounts/accounts.js";
 import { createBot, listBots } from "../../bots/bots.js";
-import { listStoredMessages } from "../../conversations/messages.js";
+import { insertMessage, listStoredMessages } from "../../conversations/messages.js";
 import { migrate, openDatabase } from "../../db/database.js";
 import { text } from "../../db/rows.js";
 import {
@@ -584,6 +584,69 @@ describe("agent wire", () => {
     expect(rows.filter((row) => row.message.kind === "assistant")).toHaveLength(1);
     expect(assistantText(fixture.db, fixture.conversationId)).toBe("done");
   });
+
+  for (const post of ["file", "message"] as const) {
+    it(`${post === "file" ? "shows" : "keeps out, without streaming,"} the final reply after maru send ${post === "file" ? "--file" : "<text>"} (issue #1623)`, async () => {
+      const fixture = await harness({});
+      const folder = botFolder(fixture.dataDir, "bot-1");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "note.txt"), "hello-note");
+      const partials: unknown[] = [];
+      let poll: ReturnType<typeof setInterval> | undefined;
+      setToolRunner(async (call) => {
+        if (post === "file") {
+          insertMessage(fixture.db, {
+            id: "file-1",
+            conversationId: call.conversationId,
+            kind: "file",
+            authorBotId: "bot-1",
+            turnId: call.turnId,
+            text: "",
+            data: { name: "worksheet.pdf", size: 10, attachments: [{ media: "media-1", name: "worksheet.pdf", type: "application/pdf", size: 10 }] },
+            createdAt: NOW,
+            unread: true,
+          });
+        } else {
+          await postConversation(
+            {
+              ...fixture.host,
+              dataDir: fixture.dataDir,
+              pairing: new PairingCodes(),
+              mcp: unavailableMcpClient,
+              runEnv: {},
+              tickets: createTicketStore(fixture.host.now),
+              move: idleMoveLock(),
+            },
+            { kind: "bot", botId: "bot-1", conversationId: call.conversationId, turnId: call.turnId, orchestrator: false },
+            { id: "send-1", text: "The worksheet is ready.", key: "send-key", post: "message", conversation: call.conversationId },
+          );
+        }
+        poll = setInterval(() => {
+          const row = fixture.db.prepare("SELECT partial_text FROM turns WHERE id = ?").get(call.turnId);
+          if (row?.["partial_text"] !== null && row?.["partial_text"] !== undefined) partials.push(row["partial_text"]);
+        }, 1);
+        return { status: "done", summary: "read", text: "hello-note" };
+      });
+      const sent = sendConversation(fixture.host, {
+        conversation: fixture.conversationId,
+        id: "msg-1",
+        text: "MARU_FAKE_NARRATE",
+      });
+      expect(await settle(fixture.db, sent.turn, 15_000)).toBe("done");
+      clearInterval(poll);
+      const replies = listStoredMessages(fixture.db, fixture.conversationId).flatMap((row) =>
+        row.message.kind === "assistant" && row.message.post === "reply" ? [row.message.text] : [],
+      );
+      const answer = fixture.db.prepare("SELECT answer FROM turns WHERE id = ?").get(sent.turn);
+      if (post === "file") {
+        expect(replies).toEqual(["done"]);
+      } else {
+        expect(replies).toEqual([]);
+        expect(answer?.["answer"]).toBe("done");
+        expect(partials).not.toContain("done");
+      }
+    });
+  }
 
   it("keeps a turn while the model thinks", async () => {
     const fixture = await harness({
