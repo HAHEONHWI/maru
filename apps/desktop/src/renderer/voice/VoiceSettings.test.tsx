@@ -23,6 +23,7 @@ const NANO: VoiceEngineState = {
   reason: null,
 }
 const SUPERTONIC: VoiceEngineState = { ...NANO, engine: 'supertonic' }
+const CANORA: VoiceEngineState = { ...NANO, engine: 'canora-korean' }
 
 function statusOf(
   builtin: VoiceBuiltinState,
@@ -31,10 +32,11 @@ function statusOf(
   const remote = external ? { ...EXTERNAL, ready: true, reason: null } : EXTERNAL
   return {
     stt: [remote, NANO],
-    tts: [remote, SUPERTONIC],
+    tts: [remote, CANORA],
     gpuServer: external?.url ?? null,
     builtin,
     external,
+    ttsVoice: 'seoyeon',
   }
 }
 
@@ -55,6 +57,10 @@ function fakeApi(initial: VoiceStatus = statusOf({ phase: 'installed' })) {
         status.builtin ?? { phase: 'installed' },
         url === null ? null : { url, keySaved },
       )
+      return { ok: true, value: status }
+    }),
+    setVoice: vi.fn<VoiceApi['setVoice']>(async (voice) => {
+      status = { ...status, ttsVoice: voice }
       return { ok: true, value: status }
     }),
   }
@@ -123,8 +129,43 @@ describe('Voice settings', () => {
     const { api } = fakeApi({ stt: [], tts: [SUPERTONIC], gpuServer: null })
     serve(api, ['hello', 'app.version', 'voice.status', 'voice.tts.open', 'voice.gpu.set'])
     expect(await screen.findByRole('switch', { name: 'Read replies aloud' })).toBeTruthy()
-    expect(screen.getByText('This needs a newer Maru Server. Update Maru Server.')).toBeTruthy()
+    expect(screen.getAllByText('This needs a newer Maru Server. Update Maru Server.')).toHaveLength(
+      2,
+    )
     expect(screen.queryByRole('radio', { name: 'Built-in' })).toBeNull()
+    expect(screen.queryByRole('radio', { name: 'Seoyeon' })).toBeNull()
+  })
+
+  it('reads replies in Seoyeon by default and switches the built-in voice to Minjun', async () => {
+    const { api } = fakeApi()
+    serve(api)
+    const group = await screen.findByRole('radiogroup', { name: 'Voice' })
+    expect(
+      within(group)
+        .getAllByRole('radio')
+        .map((radio) => [radio.textContent, radio.getAttribute('aria-checked')]),
+    ).toEqual([
+      ['Seoyeon', 'true'],
+      ['Minjun', 'false'],
+    ])
+    fireEvent.click(within(group).getByRole('radio', { name: 'Minjun' }))
+    await waitFor(() =>
+      expect(
+        within(group).getByRole('radio', { name: 'Minjun' }).getAttribute('aria-checked'),
+      ).toBe('true'),
+    )
+    expect(api.setVoice).toHaveBeenCalledExactlyOnceWith('minjun')
+  })
+
+  it('shows the update notice in place of the voice choice on a server from before it, and never calls it', async () => {
+    const { api } = fakeApi()
+    serve(api, ['hello', 'app.version', 'voice.status', 'voice.tts.open', 'voice.install'])
+    expect(
+      await screen.findByText('This needs a newer Maru Server. Update Maru Server.'),
+    ).toBeTruthy()
+    expect(screen.queryByRole('radiogroup', { name: 'Voice' })).toBeNull()
+    expect(screen.getByRole('radio', { name: 'Built-in' })).toBeTruthy()
+    expect(api.setVoice).not.toHaveBeenCalled()
   })
 
   it('offers exactly two engines with Built-in chosen by default and installed', async () => {

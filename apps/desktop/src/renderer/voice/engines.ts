@@ -1,5 +1,6 @@
 const NAMES: Readonly<Record<string, string>> = {
   'cohere-nano': 'Cohere Transcribe Nano',
+  'canora-korean': 'Canora Korean',
   supertonic: 'Supertonic 3',
 }
 

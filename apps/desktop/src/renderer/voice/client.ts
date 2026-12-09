@@ -1,4 +1,4 @@
-import type { VoiceBuiltinState, VoiceEngineState } from '@chaeyn/maru-protocol'
+import type { VoiceBuiltinState, VoiceEngineState, VoiceTtsVoice } from '@chaeyn/maru-protocol'
 import type { VoiceApi, VoiceStatus } from '../../shared/voice'
 import { isFake } from '../assistant/demoMode'
 import { microphoneCapture, type VoiceCapture } from './capture'
@@ -13,6 +13,7 @@ const FAKE_VARIANTS = [
   'failed',
   'external',
   'unsupported',
+  'minjun',
 ] as const
 type FakeVariant = (typeof FAKE_VARIANTS)[number]
 
@@ -24,7 +25,7 @@ const NANO: VoiceEngineState = {
   reason: null,
 }
 
-const SUPERTONIC: VoiceEngineState = { ...NANO, engine: 'supertonic' }
+const CANORA: VoiceEngineState = { ...NANO, engine: 'canora-korean' }
 
 const FAKE_SPEECH_RATE = 24_000
 const FAKE_SPEECH_PIECES = 30
@@ -51,6 +52,7 @@ export function createFakeVoice(variant: FakeVariant): VoiceApi {
   let builtin = fakeBuiltin(variant)
   let external =
     variant === 'external' ? { url: 'https://speech.example.com', keySaved: true } : null
+  let ttsVoice: VoiceTtsVoice = variant === 'minjun' ? 'minjun' : 'seoyeon'
   let read = 0
   const status = (): VoiceStatus => {
     const installed = builtin.phase === 'installed'
@@ -64,10 +66,11 @@ export function createFakeVoice(variant: FakeVariant): VoiceApi {
     }
     return {
       stt: [remote, { ...NANO, ...local }],
-      tts: [remote, { ...SUPERTONIC, ...local }],
+      tts: [remote, { ...CANORA, ...local }],
       gpuServer: external?.url ?? null,
       builtin,
       external,
+      ttsVoice,
     }
   }
   const ready = () => external !== null || builtin.phase === 'installed'
@@ -108,6 +111,10 @@ export function createFakeVoice(variant: FakeVariant): VoiceApi {
     },
     install: async () => {
       if (builtin.phase !== 'unsupported') builtin = { phase: 'installed' }
+      return { ok: true, value: status() }
+    },
+    setVoice: async (voice) => {
+      ttsVoice = voice
       return { ok: true, value: status() }
     },
     onPartial: () => () => undefined,

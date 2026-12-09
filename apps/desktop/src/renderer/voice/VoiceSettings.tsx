@@ -6,6 +6,7 @@ import type {
   VoiceBuiltinState,
   VoiceEngineState,
   VoiceExternalState,
+  VoiceTtsVoice,
 } from '@chaeyn/maru-protocol'
 import type { VoiceApi, VoiceExternalInput, VoiceResult, VoiceStatus } from '../../shared/voice'
 import { Row } from '../assistant/ui'
@@ -28,6 +29,8 @@ type Loaded =
   | { state: 'failed'; error: string }
 
 type Choice = 'builtin' | 'external'
+
+const SPEAKERS = ['seoyeon', 'minjun'] as const satisfies readonly VoiceTtsVoice[]
 
 const URL_PATTERN = /^https?:\/\/\S+$/
 const INSTALL_POLL_MS = 1_000
@@ -82,6 +85,7 @@ function VoicePanel({ api }: { api: VoiceApi }) {
   const t = useT()
   const ttsFeature = useServerFeature('voice.tts.open')
   const installFeature = useServerFeature('voice.install')
+  const speakerFeature = useServerFeature('voice.tts.voice.set')
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -139,7 +143,20 @@ function VoicePanel({ api }: { api: VoiceApi }) {
   const showPlayback = ttsFeature.kind === 'ready' && status.tts !== undefined
   return (
     <>
-      {showPlayback && <PlaybackSettings />}
+      {showPlayback && (
+        <PlaybackSettings
+          speaker={
+            speakerFeature.kind === 'missing'
+              ? speakerFeature.missing
+              : (status.ttsVoice ?? 'seoyeon')
+          }
+          onSpeaker={async (voice) => {
+            const result = await api.setVoice(voice)
+            if (result.ok) apply(result)
+            return result.ok ? null : result.error
+          }}
+        />
+      )}
       {installFeature.kind === 'missing' ? (
         <Outdated missing={installFeature.missing} title="voice.engine.title" />
       ) : (
@@ -164,9 +181,24 @@ function VoicePanel({ api }: { api: VoiceApi }) {
   )
 }
 
-function PlaybackSettings() {
+function PlaybackSettings({
+  speaker,
+  onSpeaker,
+}: {
+  speaker: string | FeatureMissing
+  onSpeaker(voice: VoiceTtsVoice): Promise<string | null>
+}) {
   const t = useT()
   const enabled = useReadRepliesAloud()
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const choose = async (voice: VoiceTtsVoice) => {
+    setBusy(true)
+    setFailure(null)
+    const error = await onSpeaker(voice)
+    setBusy(false)
+    if (error) setFailure(t('voice.speaker.failed', { error }))
+  }
   return (
     <section className="settings-group">
       <h4 className="settings-group-title">{t('voice.playback.title')}</h4>
@@ -185,7 +217,35 @@ function PlaybackSettings() {
             <Switch.Thumb className="switch-thumb" />
           </Switch.Root>
         </Row>
+        {typeof speaker === 'string' ? (
+          <Row label={t('voice.speaker.label')} description={t('voice.speaker.description')}>
+            <RadioGroup.Root
+              className="segmented"
+              aria-label={t('voice.speaker.label')}
+              orientation="horizontal"
+              value={speaker}
+              onValueChange={(value) => {
+                const voice = SPEAKERS.find((known) => known === value)
+                if (voice) void choose(voice)
+              }}
+            >
+              {SPEAKERS.map((voice) => (
+                <RadioGroup.Item key={voice} value={voice} className="segment" disabled={busy}>
+                  {t(`voice.speaker.${voice}`)}
+                </RadioGroup.Item>
+              ))}
+            </RadioGroup.Root>
+          </Row>
+        ) : (
+          <div className="settings-row voice-speaker-outdated">
+            <div className="settings-row-text">
+              <span className="settings-row-label">{t('voice.speaker.label')}</span>
+              <UpdateNeeded missing={speaker} />
+            </div>
+          </div>
+        )}
       </div>
+      {failure && <StatusLine tone="error" text={failure} />}
     </section>
   )
 }

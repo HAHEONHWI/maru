@@ -74,6 +74,7 @@ export function createVoiceService(
       }),
     setExternal: (input) => run(() => source.call('voice.external.set', input)),
     install: () => run(() => source.call('voice.install', {})),
+    setVoice: (voice) => run(() => source.call('voice.tts.voice.set', { voice })),
     onPartial(listener) {
       if (!source.onEvent) return () => undefined
       return source.onEvent((frame) => {

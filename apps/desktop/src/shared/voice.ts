@@ -7,6 +7,7 @@ import {
   type Result,
   type SttPartial,
   type SttTranscript,
+  type VoiceTtsVoice,
 } from '@chaeyn/maru-protocol'
 
 export const VOICE_CHANNELS = {
@@ -21,6 +22,7 @@ export const VOICE_CHANNELS = {
   ttsCancel: 'voice:tts-cancel',
   setExternal: 'voice:external-set',
   install: 'voice:install',
+  setVoice: 'voice:tts-voice-set',
   partial: 'voice:partial',
 } as const
 
@@ -49,6 +51,7 @@ export type VoiceApi = {
   ttsCancel(session: string): Promise<VoiceResult<null>>
   setExternal(input: VoiceExternalInput): Promise<VoiceResult<VoiceStatus>>
   install(): Promise<VoiceResult<VoiceStatus>>
+  setVoice(voice: VoiceTtsVoice): Promise<VoiceResult<VoiceStatus>>
   onPartial?(listener: (partial: VoicePartial) => void): () => void
 }
 
@@ -71,4 +74,9 @@ export function parseSpeechText(raw: unknown): string | null {
 export function parseVoiceExternal(raw: unknown): VoiceExternalInput | null {
   const parsed = parse(METHODS['voice.external.set'].params, raw)
   return parsed.ok ? parsed.value : null
+}
+
+export function parseTtsVoice(raw: unknown): VoiceTtsVoice | null {
+  const parsed = parse(METHODS['voice.tts.voice.set'].params, { voice: raw })
+  return parsed.ok ? parsed.value.voice : null
 }
