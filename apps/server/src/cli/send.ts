@@ -1,24 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
+import { MESSAGE_ATTACHMENTS_MAX } from "@chaeyn/maru-protocol";
 import { TURN_TOKEN_ENV } from "../approvals/constants.js";
-import { UsageError } from "../daemon/errors.js";
+import { DaemonError, UsageError } from "../daemon/errors.js";
 import { callMethod } from "./client.js";
 import type { CliResult } from "./run.js";
 
-export type SendPost = "message" | "progress" | "file" | "quiet";
+export type SendArgs =
+  | { readonly text: string; readonly post: "message" | "progress" | "quiet" }
+  | { readonly text: string; readonly post: "file"; readonly files: readonly [string, ...string[]] };
 
-export interface SendArgs {
-  readonly text: string;
-  readonly post: SendPost;
-  readonly file?: string;
-}
-
-export const SEND_USAGE = `  send [--file <path>] [--progress | --quiet] [text]
+export const SEND_USAGE = `  send [--file <path>]... [--progress | --quiet] [text]
                                        post into the bot's own conversation
 `;
 
+const SEVERAL_FILES_NEED_NEWER_SERVER =
+  "This needs a newer Maru server to send several files in one message. Update Maru, or send each file with its own maru send.";
+
 export function parseSendArgs(argv: readonly string[]): SendArgs {
-  let file: string | undefined;
+  const files: string[] = [];
   let progress = false;
   let quiet = false;
   const words: string[] = [];
@@ -39,20 +39,23 @@ export function parseSendArgs(argv: readonly string[]): SendArgs {
       if (value === undefined || value.length === 0 || value.startsWith("-")) {
         throw new UsageError("usage: maru send --file <path>");
       }
-      if (file !== undefined) throw new UsageError("--file was given twice");
-      file = value;
+      files.push(value);
       continue;
     }
     if (token.startsWith("-")) throw new UsageError(`unknown option ${token}`);
     words.push(token);
   }
   if (progress && quiet) throw new UsageError("--progress and --quiet cannot be combined");
-  if (file !== undefined && quiet) throw new UsageError("--file cannot be combined with --quiet");
-  if (file !== undefined && progress) throw new UsageError("--file cannot be combined with --progress");
+  const [first, ...rest] = files;
+  if (first !== undefined && quiet) throw new UsageError("--file cannot be combined with --quiet");
+  if (first !== undefined && progress) throw new UsageError("--file cannot be combined with --progress");
+  if (files.length > MESSAGE_ATTACHMENTS_MAX) {
+    throw new UsageError(`at most ${String(MESSAGE_ATTACHMENTS_MAX)} files in one message`);
+  }
   const text = words.join(" ");
   if (quiet) return { text, post: "quiet" };
-  if (file !== undefined) return { text, post: "file", file };
-  if (text.length === 0) throw new UsageError("usage: maru send [--file <path>] [--progress | --quiet] <text>");
+  if (first !== undefined) return { text, post: "file", files: [first, ...rest] };
+  if (text.length === 0) throw new UsageError("usage: maru send [--file <path>]... [--progress | --quiet] <text>");
   return { text, post: progress ? "progress" : "message" };
 }
 
@@ -66,6 +69,8 @@ export async function runSend(
   if (typeof token !== "string" || token.length === 0) {
     return { exitCode: 1, stdout: "", stderr: "maru: maru send runs inside a bot turn\n" };
   }
+  const paths = args.post === "file" ? args.files.map((file) => resolve(cwd, file)) : [];
+  const [only, ...more] = paths;
   const result = await callMethod(
     socketPath,
     "conversation.post",
@@ -74,11 +79,16 @@ export async function runSend(
       text: args.text,
       key: randomUUID(),
       post: args.post,
-      ...(args.file === undefined ? {} : { file: resolve(cwd, args.file) }),
+      ...(only === undefined ? {} : more.length === 0 ? { file: only } : { files: paths }),
     },
     undefined,
     env,
-  );
+  ).catch((error: unknown) => {
+    if (more.length > 0 && error instanceof DaemonError && error.code === "invalid_params" && error.message.includes("unknown field")) {
+      throw new DaemonError(error.code, SEVERAL_FILES_NEED_NEWER_SERVER);
+    }
+    throw error;
+  });
   if (result.message === null) return { exitCode: 0, stdout: "", stderr: "" };
   return { exitCode: 0, stdout: `${result.message}\n`, stderr: "" };
 }

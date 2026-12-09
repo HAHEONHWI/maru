@@ -185,13 +185,6 @@ export function toPreviewImage(attachment: AttachmentInfo): PreviewImage | null 
   }
 }
 
-export function previewImagesOf(attachments: readonly AttachmentInfo[]): PreviewImage[] {
-  return attachments.flatMap((attachment) => {
-    const image = toPreviewImage(attachment)
-    return image ? [image] : []
-  })
-}
-
 export function fileToAttachment(
   file: File,
   previewUrl: string | null,

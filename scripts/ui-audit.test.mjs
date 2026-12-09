@@ -95,6 +95,12 @@ test("every state has a unique id and a known scenario", () => {
     "image-viewer-fit",
     "image-viewer-zoomed",
     "image-viewer-menu",
+    "chat-images-two",
+    "chat-images-three",
+    "chat-images-four",
+    "image-group-viewer-first",
+    "image-group-viewer-middle",
+    "image-group-viewer-last",
     "connect-apps-open",
     "connect-apps-custom-icon",
     "connect-apps-add-account",
@@ -221,6 +227,7 @@ test("every state has a unique id and a known scenario", () => {
         "line-breaks",
         "newer-kind",
         "file-posts",
+        "image-groups",
         "quiet-turns",
         "file-reply",
         "soul",
@@ -793,6 +800,57 @@ test("routine-card open waits for the card's step", async () => {
   try {
     assert.equal(await enterState("routine-card", "open"), true);
     assert.equal(steps, 1);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test("a message with two, three, or four images and the viewer at first, middle, and last have their own states", () => {
+  assert.deepEqual(SCENARIOS["image-groups"], { messages: 0, query: { fakeImageGroups: "1" } });
+  for (const [id, first] of [
+    ["chat-images-two", "pair-1.png"],
+    ["chat-images-three", "trio-1.png"],
+    ["chat-images-four", "group-1.png"],
+  ]) {
+    const state = STATES.find((candidate) => candidate.id === id);
+    assert.equal(state?.scenario, "image-groups", id);
+    assert.equal(state?.enter, null, id);
+    assert.equal(state?.reveal, `.message:has(button[aria-label='Open ${first}'])`, id);
+  }
+  for (const position of ["first", "middle", "last"]) {
+    const state = STATES.find((candidate) => candidate.id === `image-group-viewer-${position}`);
+    assert.equal(state?.scenario, "image-groups", position);
+    assert.deepEqual(state?.enter, ["image-group-viewer", position], position);
+  }
+});
+
+test("image-group-viewer opens the four-image message at the asked image and waits for its position", async () => {
+  const previousDocument = globalThis.document;
+  try {
+    for (const [position, name, count] of [
+      ["first", "group-1.png", "1 / 4"],
+      ["middle", "group-2.png", "2 / 4"],
+      ["last", "group-4.png", "4 / 4"],
+    ]) {
+      let opened = null;
+      const loaded = { complete: true, naturalWidth: 800 };
+      globalThis.document = {
+        querySelector: (selector) => {
+          if (selector.startsWith(".message-images button[aria-label='Open ")) {
+            const asked = selector.slice(".message-images button[aria-label='Open ".length, -"']".length);
+            return { querySelector: () => loaded, click: () => setTimeout(() => (opened = asked), 10) };
+          }
+          if (selector === ".lightbox img.lightbox-image") return opened ? loaded : null;
+          if (selector === ".lightbox-count") return opened ? { textContent: `${String(Number(opened.slice(6, 7)))} / 4` } : null;
+          return null;
+        },
+      };
+      assert.equal(await enterState("image-group-viewer", position), true, position);
+      assert.equal(opened, name, position);
+      assert.equal(`${opened.slice(6, 7)} / 4`, count, position);
+    }
+    await assert.rejects(enterState("image-group-viewer", "nope"), /unknown image-group-viewer position nope/);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;

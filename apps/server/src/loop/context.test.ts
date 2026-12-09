@@ -35,6 +35,13 @@ describe("the commands text", () => {
     expect(MARU_COMMANDS_TEXT).toContain(family);
     expect(skill).toContain(`\`${family}`);
   });
+
+  it("tells bots to send related files as one message with --file given once per file", () => {
+    for (const text of [MARU_COMMANDS_TEXT, skill]) {
+      expect(text).toContain("[--file <path>]...");
+      expect(text).toContain("up to 20 files");
+    }
+  });
 });
 
 describe("composeSystem", () => {

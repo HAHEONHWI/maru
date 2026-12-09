@@ -3,6 +3,7 @@ import type {
   AssistantApi,
   AssistantIndex,
   AssistantPush,
+  AttachmentInfo,
   ChoiceCard,
   ConnectCard,
   DraftCard,
@@ -444,6 +445,28 @@ const FAKE_GRID_SHOT_3 = syntheticPreviewSvg(
   '#f3f4f6',
   'shot-compact.png',
 )
+
+const FAKE_GROUP_PALETTES = [
+  ['#1c1f26', '#2a303c', '#60a5fa', '#e5e7eb'],
+  ['#f3f4f6', '#ffffff', '#2563eb', '#111827'],
+  ['#231f2e', '#342e45', '#a78bfa', '#f3f4f6'],
+  ['#18202c', '#253042', '#34d399', '#e2e8f0'],
+] as const
+
+function fakeImageGroup(prefix: string, count: number): AttachmentInfo[] {
+  return Array.from({ length: count }, (_, index) => {
+    const name = `${prefix}-${String(index + 1)}.png`
+    const [bg, card, accent, ink] =
+      FAKE_GROUP_PALETTES[index % FAKE_GROUP_PALETTES.length] ?? FAKE_GROUP_PALETTES[0]
+    return {
+      name,
+      mimeType: 'image/svg+xml',
+      size: 30_000 + index * 2_400,
+      url: syntheticPreviewSvg(800, 520, bg, card, accent, ink, name),
+      alt: `Synthetic capture ${String(index + 1)} of ${String(count)}`,
+    }
+  })
+}
 
 const PLAN = `Here's a plan for **tomorrow**:
 
@@ -1756,6 +1779,7 @@ export type FakeAssistantOptions = {
   lineBreaks?: boolean
   newerKind?: boolean
   filePosts?: boolean
+  imageGroups?: boolean
   quietTurns?: boolean
   fileReply?: boolean
   soulChange?: boolean
@@ -1854,6 +1878,20 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         }),
       ),
       ...quietTurns(at(0, 18, 4)),
+    ]
+  }
+  if (!empty && options.imageGroups === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Send me the screenshots of the new layout.', at(0, 18, 2)),
+      msg('assistant', 'Before and after.', at(0, 18, 3), {
+        attachments: fakeImageGroup('pair', 2),
+      }),
+      msg('assistant', 'Dark, light, and compact.', at(0, 18, 4), {
+        attachments: fakeImageGroup('trio', 3),
+      }),
+      msg('assistant', 'All four screens of the flow.', at(0, 18, 5), {
+        attachments: fakeImageGroup('group', 4),
+      }),
     ]
   }
   if (!empty && options.quietTurns === true) {

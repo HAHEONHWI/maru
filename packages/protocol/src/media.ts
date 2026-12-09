@@ -3,6 +3,7 @@ import { nfc } from "./unicode.js";
 export const MEDIA_URL_TTL_SECONDS = 600;
 
 export const ATTACHMENT_MAX_BYTES = 1024 * 1024 * 1024;
+export const MESSAGE_ATTACHMENTS_MAX = 20;
 export const MEDIA_PART_BYTES = 50 * 1024 * 1024;
 export const MEDIA_DISK_RESERVE_BYTES = 2 * 1024 * 1024 * 1024;
 export const MEDIA_UPLOADS_PATH = "/media/uploads";

@@ -322,14 +322,12 @@ function LightboxBody({
         applyZoom(next, { x: 0, y: 0 }, true)
         return
       }
-      if (stateRef.current.menuOpen || total < 2) return
-      if (event.key === 'ArrowLeft') {
-        event.preventDefault()
-        onIndexChange((index - 1 + total) % total)
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault()
-        onIndexChange((index + 1) % total)
-      }
+      if (stateRef.current.menuOpen || stateRef.current.zoomed) return
+      const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+      if (step === 0) return
+      event.preventDefault()
+      const next = index + step
+      if (next >= 0 && next < total) onIndexChange(next)
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
@@ -498,20 +496,24 @@ function LightboxBody({
                 <span className="lightbox-count" aria-live="polite">
                   {index + 1} / {total}
                 </span>
-                <IconButton
-                  className="icon-button lightbox-nav lightbox-nav-prev"
-                  label={t('composer.image.previous')}
-                  icon="chevronLeft"
-                  iconSize={16}
-                  onClick={() => onIndexChange((index - 1 + total) % total)}
-                />
-                <IconButton
-                  className="icon-button lightbox-nav lightbox-nav-next"
-                  label={t('composer.image.next')}
-                  icon="chevronRight"
-                  iconSize={16}
-                  onClick={() => onIndexChange((index + 1) % total)}
-                />
+                {index > 0 && (
+                  <IconButton
+                    className="icon-button lightbox-nav lightbox-nav-prev"
+                    label={t('composer.image.previous')}
+                    icon="chevronLeft"
+                    iconSize={16}
+                    onClick={() => onIndexChange(index - 1)}
+                  />
+                )}
+                {index < total - 1 && (
+                  <IconButton
+                    className="icon-button lightbox-nav lightbox-nav-next"
+                    label={t('composer.image.next')}
+                    icon="chevronRight"
+                    iconSize={16}
+                    onClick={() => onIndexChange(index + 1)}
+                  />
+                )}
               </>
             )}
           </div>

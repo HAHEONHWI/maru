@@ -1,3 +1,4 @@
+import { MESSAGE_ATTACHMENTS_MAX } from "./media.js";
 import { RELEASE_VERSION_PATTERN } from "./release-line.js";
 import {
   array,
@@ -598,13 +599,13 @@ export const soulEvent = object({ bot: id, change: id, section: soulSection, sta
 export type SoulEvent = Infer<typeof soulEvent>;
 
 export const message = tagged("kind", {
-  user: object({ ...messageCommon, text, attachments: array(attachment, { max: 20 }) }, { replyTo: id, exchange, team: teamTag, teamRoute, runResult: id }),
+  user: object({ ...messageCommon, text, attachments: array(attachment, { max: MESSAGE_ATTACHMENTS_MAX }) }, { replyTo: id, exchange, team: teamTag, teamRoute, runResult: id }),
   assistant: object(
     {
       ...messageCommon,
       text,
       post: oneOf(["reply", "progress", "file"]),
-      attachments: array(attachment, { max: 20 }),
+      attachments: array(attachment, { max: MESSAGE_ATTACHMENTS_MAX }),
       model: nullable(chainEntry),
     },
     { choice, exchange, team: teamTag, run: runCard, secret: secretCard, routine: id, routineName: label },
@@ -688,7 +689,7 @@ export const queuedItem = object(
     turn: id,
     message: id,
     text,
-    attachments: array(attachment, { max: 20 }),
+    attachments: array(attachment, { max: MESSAGE_ATTACHMENTS_MAX }),
     createdAt: timestamp,
     editedAt: nullable(timestamp),
     position: count,
