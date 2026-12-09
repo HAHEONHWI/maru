@@ -1,11 +1,12 @@
-import type { VoiceEngineState } from "@chaeyn/maru-protocol";
+import type { VoiceEngineState, VoiceTtsVoice } from "@chaeyn/maru-protocol";
 import type { AccountLog } from "../accounts/accounts.js";
 import { MethodError } from "../protocol/errors.js";
 import type { FetchLike } from "../providers/types.js";
+import { canora, type CanoraEngine } from "./canora.js";
 import { externalEngines, type ExternalEndpoint } from "./external.js";
 import type { Installer } from "./install.js";
 import { cohereNano, type NanoEngine } from "./nano.js";
-import { supertonic } from "./supertonic.js";
+import { CANORA_DIR, NANO_DIR, RUNTIME_DIR } from "./pinned.js";
 
 const VOICE_BACKENDS = ["external", "builtin"] as const;
 export type VoiceBackend = (typeof VOICE_BACKENDS)[number];
@@ -74,24 +75,32 @@ const REASON_TEXT: Readonly<Record<VoiceUnreadyReason, string>> = {
 
 export interface VoiceEngineConfig {
   readonly dataDir: string;
-  readonly env: NodeJS.ProcessEnv;
   readonly installer: Installer;
   readonly external: () => Promise<ExternalEndpoint | null>;
+  readonly ttsVoice: () => VoiceTtsVoice;
   readonly fetch?: FetchLike;
   readonly worker?: string;
+  readonly ttsWorker?: string;
 }
 
-export function voiceEngines(config: VoiceEngineConfig): VoiceEngines & { readonly nano: NanoEngine } {
+export function voiceEngines(config: VoiceEngineConfig): VoiceEngines & { readonly nano: NanoEngine; readonly canora: CanoraEngine } {
   const external = externalEngines({ endpoint: config.external, ...(config.fetch === undefined ? {} : { fetch: config.fetch }) });
   const nano = cohereNano({
     dataDir: config.dataDir,
-    installed: () => config.installer.installed(),
+    installed: () => config.installer.installed([NANO_DIR, RUNTIME_DIR]),
     ...(config.worker === undefined ? {} : { worker: config.worker }),
+  });
+  const speech = canora({
+    dataDir: config.dataDir,
+    installed: () => config.installer.installed([CANORA_DIR, RUNTIME_DIR]),
+    voice: config.ttsVoice,
+    ...(config.ttsWorker === undefined ? {} : { worker: config.ttsWorker }),
   });
   return {
     stt: [external.stt, nano],
-    tts: [external.tts, supertonic({ dataDir: config.dataDir, env: config.env })],
+    tts: [external.tts, speech],
     nano,
+    canora: speech,
   };
 }
 

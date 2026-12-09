@@ -121,7 +121,7 @@ import { createInstaller } from "../voice/install.js";
 import { pinnedFor, type Pinned } from "../voice/pinned.js";
 import { voiceEngines } from "../voice/registry.js";
 import { createVoice } from "../voice/sessions.js";
-import { chosenEngines, readExternal, readExternalState, readExternalUrl, removeSonioxKey, takeNotice } from "../voice/settings.js";
+import { chosenEngines, readExternal, readExternalState, readExternalUrl, readTtsVoice, removeSonioxKey, takeNotice } from "../voice/settings.js";
 
 export { STOP_DEADLINE_MS } from "./listen.js";
 
@@ -149,6 +149,7 @@ export interface ServeOptions {
   readonly fetch?: FetchLike;
   readonly voiceFiles?: readonly Pinned[] | null;
   readonly voiceWorker?: string;
+  readonly voiceTtsWorker?: string;
   readonly mediaLimitBytes?: number;
   readonly mediaPartBytes?: number;
   readonly mediaFreeBytes?: FreeBytes;
@@ -371,11 +372,12 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
   });
   const engines = voiceEngines({
     dataDir: paths.root,
-    env: runEnv,
     installer: voiceInstaller,
     external: () => readExternal(db, secrets),
+    ttsVoice: () => readTtsVoice(db),
     fetch: fetchFn,
     ...(options.voiceWorker === undefined ? {} : { worker: options.voiceWorker }),
+    ...(options.voiceTtsWorker === undefined ? {} : { ttsWorker: options.voiceTtsWorker }),
   });
   void removeSonioxKey(secrets);
   const services: Services = {
@@ -435,7 +437,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       settings: async () => {
         const [builtin, external] = await Promise.all([voiceInstaller.state(), readExternalState(db, secrets)]);
         const notice = takeNotice(db);
-        return { gpuServer: external?.url ?? null, builtin, external, ...(notice === null ? {} : { notice }) };
+        return { gpuServer: external?.url ?? null, builtin, external, ttsVoice: readTtsVoice(db), ...(notice === null ? {} : { notice }) };
       },
       install: () => void voiceInstaller.start(),
       chosen: () => chosenEngines(engines, readExternalUrl(db)),
@@ -595,6 +597,7 @@ async function openListeners(options: ServeOptions, paths: DataPaths, host: stri
       state: snapshot(state),
       stopModels: () => {
         engines.nano.stop();
+        engines.canora.stop();
         manifestRefresh.stop();
         releaseCheck.stop();
         maintenance.stop();

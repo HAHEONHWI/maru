@@ -18,8 +18,7 @@ import type { Pinned } from "./pinned.js";
 import type { SttEngine } from "./registry.js";
 import { createVoice } from "./sessions.js";
 import { EXTERNAL_SECRET, NOTICE_SETTING, SONIOX_SECRET } from "./settings.js";
-import { SHERPA_TTS_ENV, SUPERTONIC_DIR_ENV } from "./supertonic.js";
-import { writeNanoStub, writeSherpaStub, writeSupertonicModel } from "./voice-stubs.test-util.js";
+import { writeCanoraStub, writeNanoStub } from "./voice-stubs.test-util.js";
 
 const VOICE_METHODS = [
   "voice.status",
@@ -33,6 +32,7 @@ const VOICE_METHODS = [
   "voice.gpu.set",
   "voice.external.set",
   "voice.install",
+  "voice.tts.voice.set",
 ] as const;
 
 const running: RunningDaemon[] = [];
@@ -74,10 +74,8 @@ interface ServeOptions {
 async function serve(options: ServeOptions = {}): Promise<World> {
   const { home, dataDir } = options.home ?? tempHome();
   const bin = join(home, "bin");
-  const supertonicDir = join(home, "supertonic");
-  writeSupertonicModel(supertonicDir);
   writeNanoStub(bin);
-  const sherpa = writeSherpaStub(bin);
+  writeCanoraStub(bin);
   const daemon = await startDaemon({
     dataDir,
     home,
@@ -85,9 +83,10 @@ async function serve(options: ServeOptions = {}): Promise<World> {
     platform: "darwin",
     keychain: options.keychain ?? fakeKeychain(),
     env: {},
-    runEnv: { HOME: home, PATH: systemPath(), [SHERPA_TTS_ENV]: sherpa, [SUPERTONIC_DIR_ENV]: supertonicDir },
+    runEnv: { HOME: home, PATH: systemPath() },
     voiceFiles: options.voiceFiles ?? [],
     voiceWorker: join(bin, "nano-stub.mjs"),
+    voiceTtsWorker: join(bin, "canora-stub.mjs"),
     stderr: () => undefined,
   });
   running.push(daemon);
@@ -177,11 +176,12 @@ describe("built-in voice on Maru Server", () => {
         ],
         tts: [
           { engine: "external", backend: "external", remote: true, ready: false, reason: "not_chosen" },
-          { engine: "supertonic", backend: "builtin", remote: false, ready: true, reason: null },
+          { engine: "canora-korean", backend: "builtin", remote: false, ready: true, reason: null },
         ],
         gpuServer: null,
         builtin: { phase: "installed" },
         external: null,
+        ttsVoice: "seoyeon",
       },
     });
     expect(await transcribe(app, 64_000)).toMatchObject({ ok: true, result: { text: "Heard 64000 bytes.", engine: "cohere-nano" } });
@@ -191,19 +191,40 @@ describe("built-in voice on Maru Server", () => {
     expect(JSON.parse(started[0] ?? "{}")).toMatchObject({ model: expect.stringMatching(/voice\/cohere-nano$/) as string });
   });
 
-  it("reads a reply aloud sentence by sentence through sherpa-onnx", async () => {
+  it("reads a reply aloud sentence by sentence in the chosen built-in voice", async () => {
     const { daemon, home } = await serve();
     const app = await connectApp(daemon);
-    const opened = await app.call("voice.tts.open", { text: "Hello there.\n\n```sh\nrm -rf /\n```\n안녕하세요." });
-    if (!opened.ok) throw new Error(opened.error.message);
-    const { session } = opened.result as { session: string };
-    expect(await app.call("voice.tts.read", { session })).toMatchObject({ ok: true, result: { rate: 44_100, done: false } });
-    expect(await app.call("voice.tts.read", { session })).toMatchObject({ ok: true, result: { rate: 44_100, done: true } });
-    const sentences = readFileSync(join(home, "bin", "calls"), "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => (JSON.parse(line) as string[]).at(-1));
-    expect(sentences).toEqual(["Hello there.", "안녕하세요."]);
+    const read = async (text: string): Promise<unknown[]> => {
+      const opened = await app.call("voice.tts.open", { text });
+      if (!opened.ok) throw new Error(opened.error.message);
+      const { session } = opened.result as { session: string };
+      const pieces: unknown[] = [];
+      for (;;) {
+        const piece = await app.call("voice.tts.read", { session });
+        pieces.push(piece);
+        if (!piece.ok || (piece.result as { done: boolean }).done) return pieces;
+      }
+    };
+    const asked = (): { ids: number[]; voice: string }[] =>
+      readFileSync(join(home, "bin", "canora-asked"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { ids: number[]; voice: string });
+
+    expect(await read("안녕하세요.\n\n```sh\nrm -rf /\n```\n좋은 아침입니다.")).toEqual([
+      expect.objectContaining({ ok: true, result: expect.objectContaining({ rate: 24_000, done: false }) as unknown }),
+      expect.objectContaining({ ok: true, result: expect.objectContaining({ rate: 24_000, done: true }) as unknown }),
+    ]);
+    expect(asked().map((request) => request.voice)).toEqual(["seoyeon", "seoyeon"]);
+
+    expect(await app.call("voice.tts.voice.set", { voice: "minjun" })).toMatchObject({ ok: true, result: { ttsVoice: "minjun" } });
+    await read("안녕하세요.");
+    expect(asked().at(-1)?.voice).toBe("minjun");
+    expect(await app.call("voice.tts.voice.set", { voice: "alloy" })).toMatchObject({ ok: false, error: { code: "invalid_params" } });
+    expect(await app.call("voice.status", {})).toMatchObject({ ok: true, result: { ttsVoice: "minjun" } });
+    const started = readFileSync(join(home, "bin", "canora-started"), "utf8").trim().split("\n");
+    expect(started).toHaveLength(1);
+    expect(JSON.parse(started[0] ?? "{}")).toMatchObject({ model: expect.stringMatching(/voice\/canora-korean$/) as string });
   });
 
   it("installs the pinned files from Settings, with progress, and then transcribes", async () => {
@@ -252,7 +273,7 @@ describe("an external server for voice", () => {
           { engine: "external", backend: "external", remote: true, ready: true, reason: null },
           { engine: "cohere-nano", ready: true },
         ],
-        tts: [{ engine: "external", ready: true }, { engine: "supertonic", ready: true }],
+        tts: [{ engine: "external", ready: true }, { engine: "canora-korean", ready: true }],
         gpuServer: external.url,
         external: { url: external.url, keySaved: true },
       },
@@ -361,6 +382,7 @@ describe("voice callers", () => {
       "voice.gpu.set": { url: "http://gpu-box:8000" },
       "voice.external.set": { url: "http://gpu-box:8000", apiKey: "test-key-0001" },
       "voice.install": {},
+      "voice.tts.voice.set": { voice: "minjun" },
     } as const;
     for (const caller of [bot, { kind: "local" } as const]) {
       for (const method of VOICE_METHODS) {

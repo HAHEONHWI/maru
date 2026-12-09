@@ -9,12 +9,11 @@ export interface Pinned {
 
 export const NANO_DIR = "cohere-nano";
 export const RUNTIME_DIR = "runtime";
-export const SHERPA_DIR = "sherpa-onnx";
-export const SUPERTONIC_DIR = "supertonic";
+export const CANORA_DIR = "canora-korean";
 export const NANO_FILES = ["preprocessor.onnx", "encoder.int8.onnx", "decoder.int8.onnx", "vocab.txt"] as const;
 
 const NANO = "https://huggingface.co/AugmentedHearing/cohere-transcribe-2.0-nano-onnx/resolve/c0ae7fc1dd08f12e7bc4a381a08b271e0e9a7632";
-const SHERPA = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
+const CANORA = "https://huggingface.co/empiriolabsai/canora-korean/resolve/ad11531a683672b83385582ac4321a30ebb4d182";
 
 const sha256 = (hex: string) => ({ algorithm: "sha256", hex }) as const;
 const sha512 = (hex: string) => ({ algorithm: "sha512", hex }) as const;
@@ -25,6 +24,14 @@ const nano = (name: (typeof NANO_FILES)[number], bytes: number, hex: string): Pi
   bytes,
   digest: sha256(hex),
   to: `${NANO_DIR}/${name}`,
+});
+
+const canora = (name: string, bytes: number, hex: string, to = name): Pinned => ({
+  name,
+  url: `${CANORA}/${name}`,
+  bytes,
+  digest: sha256(hex),
+  to: `${CANORA_DIR}/${to}`,
 });
 
 const COMMON: readonly Pinned[] = [
@@ -40,14 +47,9 @@ const COMMON: readonly Pinned[] = [
     to: `${RUNTIME_DIR}/node_modules/onnxruntime-common`,
     unpack: { strip: 1 },
   },
-  {
-    name: "Supertonic 3",
-    url: `${SHERPA}/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2`,
-    bytes: 128_774_318,
-    digest: sha256("82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427"),
-    to: SUPERTONIC_DIR,
-    unpack: { strip: 1 },
-  },
+  canora("onnx/model_quantized.onnx", 114_660_748, "720d1f79f733193e75262e3e97d716876a9ce1afe9714db4d7116cfe6606430e", "model_quantized.onnx"),
+  canora("voices/seoyeon.bin", 522_240, "205bf19f91671760f651799c30e182fe35bff505465a31de884f823833c0cce1"),
+  canora("voices/minjun.bin", 522_240, "7f446e38c4df967ed283dfad7aa6cfac8334f49304027a0f55e6ad091e22b334"),
 ];
 
 const ORT_NODE = {
@@ -64,30 +66,8 @@ const ortNode = (platform: string): Pinned => ({
 });
 
 const PLATFORMS: Readonly<Record<string, readonly Pinned[]>> = {
-  "linux-x64": [
-    ...COMMON,
-    ortNode("linux/x64"),
-    {
-      name: "sherpa-onnx",
-      url: `${SHERPA}/v2.0.3/sherpa-onnx-v2.0.3-linux-x64-shared.tar.bz2`,
-      bytes: 29_936_514,
-      digest: sha256("615b1bf0140bf09051c15fde6579e48543696352ebd477217d2e69b49d9aec13"),
-      to: SHERPA_DIR,
-      unpack: { strip: 1 },
-    },
-  ],
-  "darwin-arm64": [
-    ...COMMON,
-    ortNode("darwin/arm64"),
-    {
-      name: "sherpa-onnx",
-      url: `${SHERPA}/v2.0.3/sherpa-onnx-v2.0.3-osx-arm64-shared.tar.bz2`,
-      bytes: 21_914_267,
-      digest: sha256("14afb4ed15dc4f376c69be5a795039824e47f5ffcfc2488556f796ecaf420d07"),
-      to: SHERPA_DIR,
-      unpack: { strip: 1 },
-    },
-  ],
+  "linux-x64": [...COMMON, ortNode("linux/x64")],
+  "darwin-arm64": [...COMMON, ortNode("darwin/arm64")],
 };
 
 export function pinnedFor(platform: NodeJS.Platform, arch: string): readonly Pinned[] | null {

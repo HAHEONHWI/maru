@@ -125,7 +125,7 @@ import {
 import type { CommandRunner } from "../desktop/runner.js";
 import { findOnAnyDevice, pullFromAnyDevice, pushToAnyDevice, readOnAnyDevice } from "../devices/work-methods.js";
 import type { Voice } from "../voice/sessions.js";
-import { writeExternal } from "../voice/settings.js";
+import { writeExternal, writeTtsVoice } from "../voice/settings.js";
 import { MethodError } from "./errors.js";
 import type { Hub, Subscriber } from "./hub.js";
 
@@ -459,6 +459,11 @@ const HANDLERS: { readonly [M in MethodName]?: Handler<M> } = {
     return voice.status();
   },
   "voice.install": (services, caller) => voiceOf(services, caller).voice.install(),
+  "voice.tts.voice.set": (services, caller, params) => {
+    const { voice } = voiceOf(services, caller);
+    writeTtsVoice(services.db, params.voice);
+    return voice.status();
+  },
   "voice.stt.cancel": (services, caller, params) => {
     const { voice, connection } = voiceOf(services, caller);
     voice.cancel(connection, params.session);

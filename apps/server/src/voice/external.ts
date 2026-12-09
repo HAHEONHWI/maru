@@ -1,8 +1,13 @@
 import { VOICE_SAMPLE_RATE } from "@chaeyn/maru-protocol";
 import type { FetchLike } from "../providers/types.js";
 import type { EngineCheck, SttChunk, SttEngine, TtsEngine } from "./registry.js";
-import { sentenceLanguage } from "./supertonic.js";
 import { readWav, wavHeader } from "./wav.js";
+
+export function sentenceLanguage(sentence: string): "ko" | "ja" | "en" {
+  if (/[\p{Script=Hangul}]/u.test(sentence)) return "ko";
+  if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(sentence)) return "ja";
+  return "en";
+}
 
 const CHECK_TIMEOUT_MS = 3_000;
 const STT_BASE_TIMEOUT_MS = 60_000;

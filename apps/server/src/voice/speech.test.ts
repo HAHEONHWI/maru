@@ -25,7 +25,7 @@ function fakeTts(options: FakeOptions = {}): FakeTts {
     release = resolve;
   });
   return {
-    id: options.id ?? "supertonic",
+    id: options.id ?? "canora-korean",
     backend: "builtin",
     remote: false,
     spoken,
@@ -124,7 +124,7 @@ describe("speech sessions", () => {
     const missing = setup(fakeTts({ check: { ready: false, reason: "no_model" } })).voice;
     await expect(missing.speakOpen({}, "Hello.")).rejects.toMatchObject({
       code: "unavailable",
-      message: "No text-to-speech engine is ready on Maru Server (supertonic: no model).",
+      message: "No text-to-speech engine is ready on Maru Server (canora-korean: no model).",
     });
   });
 
@@ -147,7 +147,7 @@ describe("speech sessions", () => {
     const { session } = await voice.speakOpen(app, "Hello.");
     await expect(voice.speakRead(app, session)).rejects.toMatchObject({
       code: "unavailable",
-      message: "Text-to-speech failed (supertonic: engine broke).",
+      message: "Text-to-speech failed (canora-korean: engine broke).",
     });
     await expect(voice.speakRead(app, session)).rejects.toMatchObject({ code: "not_found" });
   });
@@ -210,7 +210,7 @@ describe("speech sessions", () => {
     const voice = createVoice({ stt: [], tts: [fakeTts()], settings: () => Promise.resolve(settings), after: time.after });
     await expect(voice.status()).resolves.toEqual({
       stt: [],
-      tts: [{ engine: "supertonic", backend: "builtin", remote: false, ready: true, reason: null }],
+      tts: [{ engine: "canora-korean", backend: "builtin", remote: false, ready: true, reason: null }],
       ...settings,
     });
   });

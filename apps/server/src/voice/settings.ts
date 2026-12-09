@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { parse, url, type Params, type VoiceExternalState } from "@chaeyn/maru-protocol";
+import { parse, url, voiceTtsVoice, type Params, type VoiceExternalState, type VoiceTtsVoice } from "@chaeyn/maru-protocol";
 import { lockedError, rethrowSeal } from "../accounts/accounts.js";
 import { text } from "../db/rows.js";
 import type { SecretStore } from "../secrets/store.js";
@@ -10,6 +10,7 @@ export const EXTERNAL_SECRET = "voice:external";
 export const SONIOX_SECRET = "voice:soniox";
 export const EXTERNAL_SETTING = "voice.external";
 export const NOTICE_SETTING = "voice.notice";
+const TTS_VOICE_SETTING = "voice.tts.voice";
 
 function readSetting(db: DatabaseSync, key: string): unknown {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
@@ -32,6 +33,15 @@ function writeSetting(db: DatabaseSync, key: string, value: unknown): void {
 export function readExternalUrl(db: DatabaseSync): string | null {
   const parsed = parse(url, readSetting(db, EXTERNAL_SETTING));
   return parsed.ok ? parsed.value : null;
+}
+
+export function readTtsVoice(db: DatabaseSync): VoiceTtsVoice {
+  const parsed = parse(voiceTtsVoice, readSetting(db, TTS_VOICE_SETTING));
+  return parsed.ok ? parsed.value : "seoyeon";
+}
+
+export function writeTtsVoice(db: DatabaseSync, voice: VoiceTtsVoice): void {
+  writeSetting(db, TTS_VOICE_SETTING, voice);
 }
 
 async function keyFor(secrets: SecretStore, address: string): Promise<string | null> {

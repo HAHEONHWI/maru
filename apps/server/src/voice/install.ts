@@ -8,6 +8,7 @@ import type { Pinned } from "./pinned.js";
 import { run } from "./program.js";
 
 const UNPACK_TIMEOUT_MS = 600_000;
+const RETIRED = ["sherpa-onnx", "supertonic"] as const;
 
 export interface InstallerOptions {
   readonly dataDir: string;
@@ -19,7 +20,7 @@ export interface InstallerOptions {
 
 export interface Installer {
   state(): Promise<VoiceBuiltinState>;
-  installed(): Promise<boolean>;
+  installed(folders?: readonly string[]): Promise<boolean>;
   start(): Promise<void>;
 }
 
@@ -51,10 +52,11 @@ export function createInstaller(options: InstallerOptions): Installer {
     await rename(next, record);
   };
 
-  const installed = async (): Promise<boolean> => {
+  const installed = async (folders?: readonly string[]): Promise<boolean> => {
     if (options.files === null) return false;
     const done = await doneDigests();
-    return options.files.every((file) => done.has(file.digest.hex));
+    const needed = folders === undefined ? options.files : options.files.filter((file) => folders.includes(file.to.split("/")[0] ?? ""));
+    return needed.every((file) => done.has(file.digest.hex));
   };
 
   const fetchOne = async (file: Pinned, partial: string, progress: Extract<Running, { phase: "installing" }>): Promise<void> => {
@@ -104,6 +106,7 @@ export function createInstaller(options: InstallerOptions): Installer {
     const scratch = join(root, ".partial");
     await rm(scratch, { recursive: true, force: true });
     await mkdir(scratch, { recursive: true });
+    await Promise.all(RETIRED.map((folder) => rm(join(root, folder), { recursive: true, force: true })));
     try {
       for (const [index, file] of todo.entries()) {
         const partial = join(scratch, String(index));
