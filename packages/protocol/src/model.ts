@@ -476,6 +476,10 @@ export type VoiceExternalState = Infer<typeof voiceExternalState>;
 
 export const voiceApiKey = string({ min: 1, max: 512 });
 
+export const VOICE_TTS_VOICES = ["seoyeon", "minjun"] as const;
+export type VoiceTtsVoice = (typeof VOICE_TTS_VOICES)[number];
+export const voiceTtsVoice = oneOf(VOICE_TTS_VOICES);
+
 export const voiceStatus = object(
   { stt: array(voiceEngineState, { max: 32 }) },
   {
@@ -484,6 +488,7 @@ export const voiceStatus = object(
     builtin: voiceBuiltinState,
     external: nullable(voiceExternalState),
     notice: voiceName,
+    ttsVoice: voiceName,
   },
 );
 export type VoiceStatus = Infer<typeof voiceStatus>;

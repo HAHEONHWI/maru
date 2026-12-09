@@ -27,6 +27,7 @@ import {
   WEB_SEARCH_PROVIDERS,
   voiceApiKey,
   voiceStatus,
+  voiceTtsVoice,
   ttsText,
   ttsPiece,
   sttTranscript,
@@ -785,6 +786,10 @@ export const METHODS = {
   },
   "voice.install": {
     params: empty,
+    result: voiceStatus,
+  },
+  "voice.tts.voice.set": {
+    params: object({ voice: voiceTtsVoice }),
     result: voiceStatus,
   },
 
