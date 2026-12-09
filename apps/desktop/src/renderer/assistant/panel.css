@@ -3795,7 +3795,6 @@ button.mention-chip:focus-visible {
   top: var(--space-4);
 }
 
-
 .lightbox-zoom-badge {
   position: fixed;
   bottom: var(--space-4);

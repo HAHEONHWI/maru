@@ -456,7 +456,8 @@ const FAKE_GROUP_PALETTES = [
 function fakeImageGroup(prefix: string, count: number): AttachmentInfo[] {
   return Array.from({ length: count }, (_, index) => {
     const name = `${prefix}-${String(index + 1)}.png`
-    const [bg, card, accent, ink] = FAKE_GROUP_PALETTES[index % FAKE_GROUP_PALETTES.length] ?? FAKE_GROUP_PALETTES[0]
+    const [bg, card, accent, ink] =
+      FAKE_GROUP_PALETTES[index % FAKE_GROUP_PALETTES.length] ?? FAKE_GROUP_PALETTES[0]
     return {
       name,
       mimeType: 'image/svg+xml',
@@ -1882,9 +1883,15 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
   if (!empty && options.imageGroups === true) {
     transcripts[LONG_THREAD_KEY] = [
       msg('user', 'Send me the screenshots of the new layout.', at(0, 18, 2)),
-      msg('assistant', 'Before and after.', at(0, 18, 3), { attachments: fakeImageGroup('pair', 2) }),
-      msg('assistant', 'Dark, light, and compact.', at(0, 18, 4), { attachments: fakeImageGroup('trio', 3) }),
-      msg('assistant', 'All four screens of the flow.', at(0, 18, 5), { attachments: fakeImageGroup('group', 4) }),
+      msg('assistant', 'Before and after.', at(0, 18, 3), {
+        attachments: fakeImageGroup('pair', 2),
+      }),
+      msg('assistant', 'Dark, light, and compact.', at(0, 18, 4), {
+        attachments: fakeImageGroup('trio', 3),
+      }),
+      msg('assistant', 'All four screens of the flow.', at(0, 18, 5), {
+        attachments: fakeImageGroup('group', 4),
+      }),
     ]
   }
   if (!empty && options.quietTurns === true) {

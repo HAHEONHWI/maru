@@ -272,7 +272,12 @@ describe('ImageLightbox', () => {
   })
 
   it('moves through the images with arrow keys and buttons and stops at both ends', () => {
-    const photoThree: PreviewImage = { ...photoTwo, src: 'data:image/png;base64,cccc', name: 'third.png', alt: 'Third' }
+    const photoThree: PreviewImage = {
+      ...photoTwo,
+      src: 'data:image/png;base64,cccc',
+      name: 'third.png',
+      alt: 'Third',
+    }
     render(<Harness images={[photoOne, photoTwo, photoThree]} />)
     const dialog = screen.getByRole('dialog')
     const nav = () =>

@@ -634,9 +634,11 @@ export function AttachmentList({
   }
 
   const message = size !== 'sm' && placement === 'above-bubble'
-  const listClass = size === 'sm' ? 'composer-files' : message ? 'message-images' : 'attachment-list'
+  const listClass =
+    size === 'sm' ? 'composer-files' : message ? 'message-images' : 'attachment-list'
   const imageCount = attachments.filter(isPreviewable).length
-  const columns = message && imageCount > 1 ? (imageCount === 2 || imageCount === 4 ? '2' : '3') : undefined
+  const columns =
+    message && imageCount > 1 ? (imageCount === 2 || imageCount === 4 ? '2' : '3') : undefined
 
   return (
     <>
