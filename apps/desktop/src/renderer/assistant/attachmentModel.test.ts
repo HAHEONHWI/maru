@@ -10,7 +10,6 @@ import {
   isPreviewable,
   localPathOf,
   mimeTypeOfFile,
-  previewImagesOf,
   revokePending,
   scaledSize,
   thumbSourceEdge,
@@ -126,17 +125,6 @@ describe('attachment preview helpers', () => {
       localPath: null,
       openUrl: 'https://example.com/remote.jpg',
     })
-    expect(previewImagesOf([pdf, mediaOnly, image, localImage])).toEqual([
-      {
-        src: image.url,
-        name: 'shot.png',
-        size: 12,
-        mimeType: 'image/png',
-        alt: 'A shot',
-        localPath: null,
-        openUrl: null,
-      },
-    ])
   })
 
   it('shows an NFD Korean file name as NFC', () => {

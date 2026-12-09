@@ -231,7 +231,7 @@ describe('ImageLightbox', () => {
     expect(img.dataset['zoomed']).toBeUndefined()
   })
 
-  it('handles Cmd+/Cmd-/Cmd0 without triggering app page zoom and resets zoom when switching images', () => {
+  it('handles Cmd+/Cmd-/Cmd0 without triggering app page zoom, keeps arrow keys on the zoomed image, and resets zoom when switching images', () => {
     const appZoomListener = vi.fn()
     Object.defineProperty(window, 'maru', {
       configurable: true,
@@ -257,12 +257,59 @@ describe('ImageLightbox', () => {
       expect(firstImg.dataset['zoomed']).toBe('true')
 
       fireEvent.keyDown(window, { key: 'ArrowRight' })
+      expect(within(dialog).getByRole('img', { name: 'Whiteboard sketch' }).dataset['zoomed']).toBe(
+        'true',
+      )
+      expect(within(dialog).getByText('1 / 2')).toBeTruthy()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Next image' }))
       const secondImg = within(dialog).getByRole('img', { name: 'detail.png' })
       expect(secondImg.dataset['zoomed']).toBeUndefined()
       expect(within(dialog).getByText('2 / 2')).toBeTruthy()
     } finally {
       window.removeEventListener('keydown', appZoomListener)
     }
+  })
+
+  it('moves through the images with arrow keys and buttons and stops at both ends', () => {
+    const photoThree: PreviewImage = { ...photoTwo, src: 'data:image/png;base64,cccc', name: 'third.png', alt: 'Third' }
+    render(<Harness images={[photoOne, photoTwo, photoThree]} />)
+    const dialog = screen.getByRole('dialog')
+    const nav = () =>
+      within(dialog)
+        .queryAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+        .filter((label) => label === 'Previous image' || label === 'Next image')
+
+    expect(within(dialog).getByText('1 / 3')).toBeTruthy()
+    expect(nav()).toEqual(['Next image'])
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    expect(within(dialog).getByText('1 / 3')).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(within(dialog).getByText('2 / 3')).toBeTruthy()
+    expect(within(dialog).getByRole('img', { name: 'detail.png' })).toBeTruthy()
+    expect(nav()).toEqual(['Previous image', 'Next image'])
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next image' }))
+    expect(within(dialog).getByText('3 / 3')).toBeTruthy()
+    expect(within(dialog).getByRole('img', { name: 'Third' })).toBeTruthy()
+    expect(nav()).toEqual(['Previous image'])
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    expect(within(dialog).getByText('3 / 3')).toBeTruthy()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Previous image' }))
+    fireEvent.keyDown(window, { key: 'ArrowLeft' })
+    expect(within(dialog).getByText('1 / 3')).toBeTruthy()
+    expect(within(dialog).getByRole('img', { name: 'Whiteboard sketch' })).toBeTruthy()
+  })
+
+  it('shows no position or previous and next buttons for one image', () => {
+    render(<Harness images={[photoOne]} />)
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByText('1 / 1')).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Next image' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Previous image' })).toBeNull()
   })
 
   it('skips zoom animation when prefers-reduced-motion is enabled', () => {

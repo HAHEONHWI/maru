@@ -302,6 +302,54 @@ describe('AttachmentList', () => {
     expect(screen.getByText('1 / 2')).toBeTruthy()
   })
 
+  it('draws several message images as one group, two or three across', () => {
+    const shots = (count: number): AttachmentInfo[] =>
+      Array.from({ length: count }, (_, index) => ({
+        ...png,
+        name: `shot-${String(index + 1)}.png`,
+        alt: `Shot ${String(index + 1)}`,
+      }))
+    for (const [count, columns] of [
+      [2, '2'],
+      [3, '3'],
+      [4, '2'],
+      [5, '3'],
+    ] as const) {
+      renderList(shots(count), 'above-bubble')
+      const list = screen.getByRole('list', { name: 'Attachments' })
+      expect(list.dataset['columns'], `${String(count)} images`).toBe(columns)
+      expect(within(list).getAllByRole('img')).toHaveLength(count)
+      cleanup()
+    }
+    renderList(shots(1), 'above-bubble')
+    expect(screen.getByRole('list', { name: 'Attachments' }).dataset['columns']).toBeUndefined()
+    cleanup()
+    renderList(shots(3))
+    expect(screen.getByRole('list', { name: 'Attachments' }).dataset['columns']).toBeUndefined()
+
+    const group = (selector: string) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const match = new RegExp(`^${escaped}\\s*\\{([^}]*)\\}`, 'm').exec(panelCss)
+      expect(match, `missing CSS rule for ${selector}`).toBeTruthy()
+      return match?.[1] ?? ''
+    }
+    expect(group('.message-images[data-columns]')).toMatch(/display:\s*grid/)
+    expect(group(".message-images[data-columns='2']")).toMatch(/repeat\(2,/)
+    expect(group(".message-images[data-columns='3']")).toMatch(/repeat\(3,/)
+  })
+
+  it('opens the image that was clicked when an earlier image in the message cannot be drawn', () => {
+    renderList(
+      [
+        { name: 'gone.png', mimeType: 'image/png', size: 10, localPath: '/tmp/gone.png' },
+        { ...png, name: 'second.png', alt: 'Second' },
+      ],
+      'above-bubble',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open second.png' }))
+    expect(within(screen.getByRole('dialog')).getByRole('img', { name: 'Second' })).toBeTruthy()
+  })
+
   it('places a single message image in the thumbnail row and opens the lightbox', () => {
     renderList([transcriptLocalImage], 'above-bubble')
     const list = screen.getByRole('list', { name: 'Attachments' })

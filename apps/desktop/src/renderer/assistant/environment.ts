@@ -156,6 +156,7 @@ export async function resolveEnvironment(): Promise<ResolvedEnvironment> {
       lineBreaks: query.get('fakeLines') === '1',
       newerKind: query.get('fakeNewer') === '1',
       filePosts: query.get('fakeFiles') === '1',
+      imageGroups: query.get('fakeImageGroups') === '1',
       quietTurns: query.get('fakeQuiet') === '1',
       fileReply: query.get('fakeFileReply') === '1',
       soulChange: query.get('fakeSoul') === '1',

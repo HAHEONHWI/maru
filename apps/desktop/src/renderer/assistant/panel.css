@@ -3151,6 +3151,23 @@ button.mention-chip:focus-visible {
   justify-content: flex-end;
 }
 
+.message-images[data-columns] {
+  display: grid;
+  gap: var(--space-0-75);
+}
+
+.message-images[data-columns='2'] {
+  grid-template-columns: repeat(2, minmax(0, var(--size-image-chat)));
+}
+
+.message-images[data-columns='3'] {
+  grid-template-columns: repeat(3, minmax(0, var(--size-image-chat)));
+}
+
+.message-images[data-columns] .attachment-thumb {
+  width: auto;
+}
+
 .attachment-chip {
   display: inline-flex;
   align-items: center;
@@ -3727,8 +3744,6 @@ button.mention-chip:focus-visible {
   width: var(--size-control);
   height: var(--size-control);
   transform: translateY(-50%);
-  opacity: 0;
-  pointer-events: none;
 }
 
 .icon-button.lightbox-nav-prev {
@@ -3773,7 +3788,6 @@ button.mention-chip:focus-visible {
   left: 50%;
   z-index: 2;
   transform: translateX(-50%);
-  opacity: 0;
 }
 
 .lightbox-frame[data-zoomed] .lightbox-count {
@@ -3781,23 +3795,6 @@ button.mention-chip:focus-visible {
   top: var(--space-4);
 }
 
-.lightbox-frame:hover .icon-button.lightbox-nav,
-.lightbox-frame:focus-within .icon-button.lightbox-nav {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.lightbox-frame:hover .lightbox-count,
-.lightbox-frame:focus-within .lightbox-count {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .icon-button.lightbox-nav,
-  .lightbox-count {
-    transition: opacity var(--duration-fast) var(--easing);
-  }
-}
 
 .lightbox-zoom-badge {
   position: fixed;

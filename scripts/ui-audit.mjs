@@ -669,6 +669,27 @@ export const STATES = [
     enter: ["image-viewer", "menu"],
   },
   {
+    id: "chat-images-two",
+    scenario: "image-groups",
+    enter: null,
+    reveal: ".message:has(button[aria-label='Open pair-1.png'])",
+  },
+  {
+    id: "chat-images-three",
+    scenario: "image-groups",
+    enter: null,
+    reveal: ".message:has(button[aria-label='Open trio-1.png'])",
+  },
+  {
+    id: "chat-images-four",
+    scenario: "image-groups",
+    enter: null,
+    reveal: ".message:has(button[aria-label='Open group-1.png'])",
+  },
+  { id: "image-group-viewer-first", scenario: "image-groups", enter: ["image-group-viewer", "first"] },
+  { id: "image-group-viewer-middle", scenario: "image-groups", enter: ["image-group-viewer", "middle"] },
+  { id: "image-group-viewer-last", scenario: "image-groups", enter: ["image-group-viewer", "last"] },
+  {
     id: "models-providers",
     scenario: "default",
     enter: ["models-page"],
@@ -1483,6 +1504,7 @@ export const SCENARIOS = {
   "line-breaks": { messages: 0, query: { fakeLines: "1" } },
   "newer-kind": { messages: 0, query: { fakeNewer: "1" } },
   "file-posts": { messages: 0, query: { fakeFiles: "1" } },
+  "image-groups": { messages: 0, query: { fakeImageGroups: "1" } },
   "quiet-turns": { messages: 0, query: { fakeQuiet: "1" } },
   "file-reply": { messages: 0, query: { fakeFileReply: "1" } },
   soul: { messages: 0, query: { fakeSoul: "1" } },
@@ -1953,6 +1975,29 @@ export async function enterState(action, arg, mac) {
           : null;
       },
       `bot ${arg} message images`,
+    );
+    return true;
+  }
+  if (action === "image-group-viewer") {
+    const asked = { first: ["group-1.png", "1 / 4"], middle: ["group-2.png", "2 / 4"], last: ["group-4.png", "4 / 4"] }[arg];
+    if (!asked) throw new Error(`unknown image-group-viewer position ${arg}`);
+    const [name, position] = asked;
+    const thumb = await wait(
+      () => {
+        const button = document.querySelector(`.message-images button[aria-label='Open ${name}']`);
+        const img = button?.querySelector("img");
+        return button && img && img.complete && img.naturalWidth > 0 ? button : null;
+      },
+      `thumbnail ${name}`,
+    );
+    thumb.click();
+    await wait(
+      () => {
+        const img = document.querySelector(".lightbox img.lightbox-image");
+        const count = document.querySelector(".lightbox-count");
+        return img && img.complete && img.naturalWidth > 0 && count?.textContent === position ? img : null;
+      },
+      `lightbox at ${position}`,
     );
     return true;
   }

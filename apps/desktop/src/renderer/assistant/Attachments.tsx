@@ -30,7 +30,6 @@ import {
   fileKindOf,
   isPreviewable,
   localPathOf,
-  previewImagesOf,
   toPreviewImage,
   uploadPercent,
   type PreviewImage,
@@ -613,45 +612,35 @@ export function AttachmentList({
 
   if (!attachments.length) return null
 
-  const images: PreviewImage[] = attachments.flatMap((attachment, index) => {
+  const gallery = attachments.flatMap((attachment, attachmentIndex) => {
     const base = toPreviewImage(attachment)
-    const src = base?.src ?? resolved[index]
+    const src = base?.src ?? resolved[attachmentIndex]
     if (!src || !isPreviewable(attachment)) return []
-    return [
-      {
-        src,
-        name: attachment.name,
-        size: attachment.size,
-        mimeType: attachment.mimeType,
-        alt: attachment.alt?.trim() || attachment.name,
-        localPath: localPathOf(attachment),
-        openUrl: base?.openUrl ?? null,
-      },
-    ]
+    const image: PreviewImage = {
+      src,
+      name: attachment.name,
+      size: attachment.size,
+      mimeType: attachment.mimeType,
+      alt: attachment.alt?.trim() || attachment.name,
+      localPath: localPathOf(attachment),
+      openUrl: base?.openUrl ?? null,
+    }
+    return [{ attachmentIndex, image }]
   })
 
-  const gallery = images.length > 0 ? images : previewImagesOf(attachments)
-
   const openAt = (attachmentIndex: number) => {
-    let imageIndex = -1
-    for (let i = 0; i <= attachmentIndex; i += 1) {
-      const candidate = attachments[i]
-      if (candidate && isPreviewable(candidate)) imageIndex += 1
-    }
-    if (imageIndex < 0) return
-    setLightbox({ open: true, index: imageIndex })
+    const index = gallery.findIndex((entry) => entry.attachmentIndex === attachmentIndex)
+    if (index >= 0) setLightbox({ open: true, index })
   }
 
-  const listClass =
-    size === 'sm'
-      ? 'composer-files'
-      : placement === 'above-bubble'
-        ? 'message-images'
-        : 'attachment-list'
+  const message = size !== 'sm' && placement === 'above-bubble'
+  const listClass = size === 'sm' ? 'composer-files' : message ? 'message-images' : 'attachment-list'
+  const imageCount = attachments.filter(isPreviewable).length
+  const columns = message && imageCount > 1 ? (imageCount === 2 || imageCount === 4 ? '2' : '3') : undefined
 
   return (
     <>
-      <ul className={listClass} aria-label={label}>
+      <ul className={listClass} aria-label={label} data-columns={columns}>
         {attachments.map((attachment, index) => {
           const mediaId = artifactMediaOf(attachment)
           const upload = uploads?.[index]
@@ -687,7 +676,7 @@ export function AttachmentList({
         })}
       </ul>
       <ImageLightbox
-        images={gallery}
+        images={gallery.map((entry) => entry.image)}
         index={lightbox.index}
         open={lightbox.open}
         onOpenChange={(open) => setLightbox((current) => ({ ...current, open }))}
