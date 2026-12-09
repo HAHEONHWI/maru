@@ -13,9 +13,9 @@ import {
 } from './lightboxZoom'
 
 describe('lightbox zoom limits and fit scale', () => {
-  it('fits large images within 90% of the viewport without upscaling small images', () => {
+  it('fits large images within the fit box without upscaling small images', () => {
     expect(
-      computeFitScale({ width: 2400, height: 1600 }, { width: 1200, height: 800 }),
+      computeFitScale({ width: 2400, height: 1600 }, { width: 1080, height: 720 }),
     ).toBeCloseTo(0.45, 5)
     expect(computeFitScale({ width: 400, height: 300 }, { width: 1200, height: 800 })).toBe(1)
     expect(computeFitScale({ width: 0, height: 0 }, { width: 1200, height: 800 })).toBe(1)

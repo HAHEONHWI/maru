@@ -3676,18 +3676,29 @@ button.mention-chip:focus-visible {
   touch-action: none;
 }
 
-.lightbox-frame {
-  position: relative;
-  display: inline-grid;
+.lightbox-fit {
+  --lightbox-chrome: calc(var(--space-4) * 2 + var(--size-button));
+  --lightbox-gutter: 5vw;
+  position: absolute;
+  inset: max(5vh, var(--lightbox-chrome)) max(5vw, var(--lightbox-gutter));
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  max-width: 90vw;
-  max-height: 90vh;
+  pointer-events: none;
+}
+
+.lightbox-fit[data-group] {
+  --lightbox-gutter: calc(var(--space-4) * 2 + var(--size-control));
+}
+
+.lightbox-fit > * {
+  pointer-events: auto;
 }
 
 .lightbox-image {
   display: block;
-  max-width: 90vw;
-  max-height: 90vh;
+  max-width: 100%;
+  max-height: 100%;
   width: auto;
   height: auto;
   object-fit: contain;
@@ -3747,22 +3758,10 @@ button.mention-chip:focus-visible {
 }
 
 .icon-button.lightbox-nav-prev {
-  left: var(--space-3);
-}
-
-.icon-button.lightbox-nav-next {
-  right: var(--space-3);
-}
-
-.lightbox-frame[data-zoomed] .icon-button.lightbox-nav {
-  position: fixed;
-}
-
-.lightbox-frame[data-zoomed] .icon-button.lightbox-nav-prev {
   left: var(--space-4);
 }
 
-.lightbox-frame[data-zoomed] .icon-button.lightbox-nav-next {
+.icon-button.lightbox-nav-next {
   right: var(--space-4);
 }
 
@@ -3784,15 +3783,10 @@ button.mention-chip:focus-visible {
 
 .lightbox-count {
   position: absolute;
-  top: var(--space-3);
+  top: calc(var(--space-4) + var(--size-button) / 2);
   left: 50%;
   z-index: 2;
-  transform: translateX(-50%);
-}
-
-.lightbox-frame[data-zoomed] .lightbox-count {
-  position: fixed;
-  top: var(--space-4);
+  transform: translate(-50%, -50%);
 }
 
 .lightbox-zoom-badge {
