@@ -1364,10 +1364,10 @@ describe('silent internal and user turns', () => {
     ])
   })
 
-  it('shows No reply when a user-started turn ends only with NO_REPLY', () => {
+  it.each(['NO_REPLY', ''])('shows No reply when a user-started turn ends only with %j', (body) => {
     const silent: Message = {
       ...message('a-silent', 'assistant', at(15, 10, 0, 8)),
-      text: 'NO_REPLY',
+      text: body,
     }
     const items = build([
       message('u1', 'user', at(15, 10, 0)),
@@ -1831,5 +1831,50 @@ describe('file posts and quiet bot turns', () => {
       },
     ]
     expect(build(reported).map(describeItem)).toContain('work')
+  })
+
+  it('shows the final reply of a person-started turn after a progress note and a file post', () => {
+    const replyText = 'Made the worksheet.\nIt has 12 questions on 3 pages.'
+    const asked = message('u1', 'user', at(15, 9, 0))
+    const note = {
+      ...message('p1', 'assistant', at(15, 9, 0, 10)),
+      progressNote: true as const,
+      serverTurnId: 'run-1',
+    }
+    const posted = file('f1', at(15, 9, 0, 20))
+    const reply = {
+      ...message('a1', 'assistant', at(15, 9, 0, 30)),
+      text: replyText,
+      serverTurnId: 'run-1',
+    }
+    const writing = run('run-1', at(15, 9, 0), { draft: replyText })
+    const ended = { ...writing, state: 'done' as const, endedAt: at(15, 9, 0, 31) }
+    const replyItems = (items: TimelineItem[]) =>
+      items.filter(
+        (item) =>
+          (item.kind === 'bubble' && item.message.text === replyText) ||
+          (item.kind === 'streaming-run' && item.run.draft === replyText),
+      )
+
+    const streaming = build([asked, note, posted], null, { runs: [writing], draft: writing })
+    expect(streaming.at(-1)?.kind).toBe('streaming-run')
+    expect(replyItems(streaming)).toHaveLength(1)
+    expect(streaming.map(describeItem)).not.toContain('no-reply')
+
+    for (const items of [
+      build([asked, note, posted, reply], null, { runs: [ended] }),
+      build([asked, note, posted, reply]),
+    ]) {
+      const shown = items.map(describeItem)
+      expect(shown.filter((item) => item.startsWith('bubble'))).toEqual([
+        'bubble u1',
+        'bubble p1',
+        'bubble f1',
+        'bubble a1',
+      ])
+      expect(shown).not.toContain('no-reply')
+      expect(shown.at(-1)).toBe('bubble a1')
+      expect(replyItems(items)).toEqual([expect.objectContaining({ kind: 'bubble', key: 'a1' })])
+    }
   })
 })

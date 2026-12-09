@@ -202,6 +202,47 @@ describe('applyPush', () => {
     expect(kinds(settled)).toEqual(['day-stamp', 'bubble', 'work', 'bubble'])
   })
 
+  it('replaces the streamed draft with the stored reply after a progress note and a file post', () => {
+    const key = 'agent:chief:main'
+    const replyText = 'Made the worksheet.\nIt has 12 questions on 3 pages.'
+    const note = {
+      ...message('p1', 'assistant', 'Building the PDF now.', 1100),
+      progressNote: true as const,
+      serverTurnId: 'run-1',
+    }
+    const posted = {
+      ...message('f1', 'assistant', '', 1200),
+      attachments: [{ name: 'worksheet.pdf', mimeType: 'application/pdf', size: 1_024 }],
+      serverTurnId: 'run-1',
+    }
+    const streaming = reduce(
+      { type: 'index', index },
+      transcript(key, [message('u1', 'user', 'make me a worksheet PDF', 500)]),
+      { type: 'run', run: run('running', '') },
+      { type: 'message', sessionKey: key, message: note },
+      { type: 'message', sessionKey: key, message: posted },
+      { type: 'run', run: run('running', replyText) },
+    )
+    expect(selectTimeline(streaming, 0).at(-1)).toMatchObject({
+      kind: 'streaming-run',
+      run: { draft: replyText },
+    })
+
+    const stored = applyPush(streaming, {
+      type: 'message',
+      sessionKey: key,
+      message: { ...message('a1', 'assistant', replyText, 1500), serverTurnId: 'run-1' },
+    })
+    const settled = applyPush(stored, { type: 'run', run: run('done', replyText) })
+    const items = selectTimeline(settled, 0)
+    expect(items.map((item) => item.kind)).not.toContain('streaming-run')
+    expect(items.map((item) => item.kind)).not.toContain('no-reply')
+    expect(items.at(-1)).toMatchObject({ kind: 'bubble', message: { id: 'a1', text: replyText } })
+    expect(
+      items.filter((item) => item.kind === 'bubble' && item.message.text === replyText),
+    ).toHaveLength(1)
+  })
+
   it('merges a live delivered reply with its reloaded transcript row', () => {
     const key = 'agent:chief:main'
     const delivery = { toolCallId: 'toolu_final', final: true }

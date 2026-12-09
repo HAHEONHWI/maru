@@ -221,6 +221,7 @@ test("every state has a unique id and a known scenario", () => {
         "newer-kind",
         "file-posts",
         "quiet-turns",
+        "file-reply",
         "soul",
         "handoff-one",
         "handoff-two",
@@ -795,10 +796,11 @@ test("routine-card open waits for the card's step", async () => {
   }
 });
 
-test("file posts and quiet turns have their own chat states", () => {
+test("file posts, quiet turns and a reply after a file post have their own chat states", () => {
   for (const [id, scenario, query, reveal] of [
     ["chat-file-posts", "file-posts", { fakeFiles: "1" }, ".message[data-file-only]"],
     ["chat-quiet-turns", "quiet-turns", { fakeQuiet: "1" }, ".work"],
+    ["chat-file-reply", "file-reply", { fakeFileReply: "1" }, ".work"],
   ]) {
     const state = STATES.find((candidate) => candidate.id === id);
     assert.equal(state?.scenario, scenario, id);

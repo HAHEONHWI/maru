@@ -1178,6 +1178,159 @@ describe("provider usage of a turn", () => {
   });
 });
 
+describe("the final reply after maru send (issue #1623)", () => {
+  const REPLY = "Made the worksheet: 12 pages, answers at the end.";
+
+  for (const wire of ["messages", "responses"] as const) {
+    for (const post of ["file", "progress"] as const) {
+      it(`stores and shows the final reply after maru send --${post} on the ${wire} wire`, async () => {
+        const world = sendThenReply(wire, post);
+        const sent = sendConversation(world.host, { conversation: world.conversationId, id: "msg-1", text: "make the worksheet" });
+        await settle(world.db, sent.turn);
+        const reply = replyRows(world.db, world.conversationId);
+        expect(reply.map((message) => message.text)).toEqual([REPLY]);
+        const deltas = world.sink.frames.filter((frame) => frame.event === "message.delta");
+        expect([...new Set(deltas.map((frame) => frame.data.message))]).toEqual([reply[0]?.id]);
+      });
+    }
+
+    it(`keeps the final reply out and never streams it after maru send <text> on the ${wire} wire`, async () => {
+      const world = sendThenReply(wire, "message");
+      const sent = sendConversation(world.host, { conversation: world.conversationId, id: "msg-1", text: "make the worksheet" });
+      await settle(world.db, sent.turn);
+      expect(replyRows(world.db, world.conversationId)).toEqual([]);
+      expect(world.sink.frames.filter((frame) => frame.event === "message.delta")).toEqual([]);
+      expect(answerOf(world.db, sent.turn)).toBe(REPLY);
+    });
+
+    it(`keeps an empty final reply as the empty row the app draws as No reply on the ${wire} wire`, async () => {
+      const db = open();
+      const { conversationId } = seed(db);
+      const host = makeHost(db, providerOf({ wire, stream: () => events([done("end")]) }));
+      const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "hi" });
+      await settle(db, sent.turn);
+      expect(turnState(db, sent.turn)).toBe("done");
+      expect(replyRows(db, conversationId).map((message) => message.text)).toEqual([""]);
+    });
+  }
+
+  for (const post of ["file", "progress", "message"] as const) {
+    it(`streams the agent's final reply only when maru send ${post === "message" ? "<text>" : `--${post}`} leaves it shown`, async () => {
+      const db = open();
+      const { conversationId } = seed(db);
+      const sink = recorder();
+      const partials: string[] = [];
+      let host: LoopHost | null = null;
+      const agent: Provider = {
+        wire: "agent",
+        models: () => Promise.resolve({ models: [], builtIn: false }),
+        classify: (error) => failure("network", error instanceof Error ? error.message : "failed"),
+        stream: async function* () {
+          yield { type: "text", text: "Sending it now." };
+          yield { type: "text_taken" };
+          if (host === null) throw new Error("no host");
+          await postFrom(host, conversationId, post);
+          yield { type: "text", text: "Made the worksheet: " };
+          partials.push(...partialOf(db, conversationId));
+          yield { type: "text", text: "12 pages, answers at the end." };
+          yield done("end");
+        },
+      };
+      host = makeHost(db, agent);
+      host.hub.add(sink);
+      const sent = sendConversation(host, { conversation: conversationId, id: "msg-1", text: "make the worksheet" });
+      await settle(db, sent.turn);
+      const reply = replyRows(db, conversationId);
+      const after = sink.frames
+        .filter((frame) => frame.event === "message.delta")
+        .map((frame) => frame.data.text)
+        .filter((piece) => piece !== "Sending it now.");
+      if (post === "message") {
+        expect(reply).toEqual([]);
+        expect(after).toEqual([]);
+        expect(partials).toEqual([]);
+        expect(answerOf(db, sent.turn)).toBe(REPLY);
+      } else {
+        expect(reply.map((message) => message.text)).toEqual([REPLY]);
+        expect(after.join("")).toBe(REPLY);
+        expect(partials).toEqual(["Made the worksheet: "]);
+      }
+    });
+  }
+
+  function sendThenReply(wire: "messages" | "responses", post: "file" | "progress" | "message") {
+    const db = open();
+    const { conversationId } = seed(db);
+    const sink = recorder();
+    let calls = 0;
+    const host = makeHost(db, providerOf({
+      wire,
+      stream: () => {
+        calls += 1;
+        if (calls === 1) {
+          return events([
+            { type: "tool_call", call: { id: "call-1", name: "shell", arguments: "{\"command\":\"maru send\"}" } },
+            done("tool_use"),
+          ]);
+        }
+        return events([
+          { type: "text", text: "Made the worksheet: " },
+          { type: "text", text: "12 pages, answers at the end." },
+          done("end"),
+        ]);
+      },
+    }));
+    host.hub.add(sink);
+    setToolRunner(async (call) => {
+      await postFrom(host, call.conversationId, post);
+      return { status: "done", summary: "sent", text: "sent" };
+    });
+    return { db, host, sink, conversationId };
+  }
+
+  async function postFrom(host: LoopHost, conversationId: string, post: "file" | "progress" | "message"): Promise<void> {
+    const turn = host.db.prepare("SELECT id FROM turns WHERE conversation_id = ? AND status = 'running'").get(conversationId);
+    if (turn === undefined) throw new Error("no running turn");
+    const turnId = text(turn, "id");
+    if (post === "file") {
+      insertMessage(host.db, {
+        id: "file-1",
+        conversationId,
+        kind: "file",
+        authorBotId: "bot-1",
+        turnId,
+        text: "",
+        data: { name: "worksheet.pdf", size: 10, attachments: [{ media: "media-1", name: "worksheet.pdf", type: "application/pdf", size: 10 }] },
+        createdAt: NOW,
+        unread: true,
+      });
+      return;
+    }
+    await postConversation(
+      { ...host, pairing: new PairingCodes(), mcp: unavailableMcpClient, dataDir: "", runEnv: {}, tickets: createTicketStore(host.now), move: idleMoveLock() },
+      { kind: "bot", botId: "bot-1", conversationId, turnId, orchestrator: false },
+      { id: `${post}-1`, text: "Making the worksheet now.", key: `${post}-key`, post, conversation: conversationId },
+    );
+  }
+
+  function replyRows(db: DatabaseSync, conversationId: string): Extract<Message, { kind: "assistant" }>[] {
+    return listStoredMessages(db, conversationId).flatMap((row) =>
+      row.message.kind === "assistant" && row.message.post === "reply" ? [row.message] : [],
+    );
+  }
+
+  function partialOf(db: DatabaseSync, conversationId: string): string[] {
+    const row = db.prepare("SELECT partial_text FROM turns WHERE conversation_id = ? AND status = 'running'").get(conversationId);
+    const partial = row === undefined ? null : textOrNull(row, "partial_text");
+    return partial === null ? [] : [partial];
+  }
+
+  function answerOf(db: DatabaseSync, turnId: string): string | null {
+    const row = db.prepare("SELECT answer FROM turns WHERE id = ?").get(turnId);
+    return row === undefined ? null : textOrNull(row, "answer");
+  }
+});
+
 const HELLO_SSE = [
   'event: message_start',
   'data: {"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":1}}}',
