@@ -328,6 +328,56 @@ function quietTurns(from: number): Message[] {
   })
 }
 
+function stoppedQuietSends(from: number): { steps: Message[]; runs: Run[] } {
+  const turns = (
+    [
+      [0, 5],
+      [5, 6],
+      [11, 3],
+      [14, 3],
+      [17, 3],
+    ] as const
+  ).map(([offset, seconds], index) => {
+    const id = `turn-worker-${String(index + 1)}`
+    const startedAt = from + offset * SECOND
+    const endedAt = startedAt + seconds * SECOND
+    const input = JSON.stringify({ command: 'maru send --quiet' })
+    const step = msg('tool', 'Stopped.', endedAt - 150, {
+      error: true,
+      tool: { tool: 'shell', title: 'Stopped.', input, output: 'Stopped.', status: 'error' },
+      workTurn: { id, state: 'done', startedAt, endedAt, background: true },
+    })
+    const run: Run = {
+      runId: id,
+      sessionKey: LONG_THREAD_KEY,
+      agentId: 'chief',
+      state: 'done',
+      startedAt,
+      endedAt,
+      progress: null,
+      draft: '',
+      error: null,
+      background: true,
+      statusLine: true,
+      steps: [
+        {
+          id: step.id,
+          seq: 1,
+          tool: 'shell',
+          title: 'Stopped.',
+          status: 'error',
+          startedAt: step.timestamp,
+          endedAt: step.timestamp,
+          input,
+          output: 'Stopped.',
+        },
+      ],
+    }
+    return { step, run }
+  })
+  return { steps: turns.map(({ step }) => step), runs: turns.map(({ run }) => run) }
+}
+
 function msg(
   role: Message['role'],
   text: string,
@@ -1781,6 +1831,7 @@ export type FakeAssistantOptions = {
   filePosts?: boolean
   imageGroups?: boolean
   quietTurns?: boolean
+  workerQuiet?: boolean
   fileReply?: boolean
   soulChange?: boolean
   handoff?: FakeHandoffKind
@@ -1910,6 +1961,21 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
           serverTurnId: 'turn-reported',
         },
       ),
+    ]
+  }
+  let workerQuietRuns: Run[] = []
+  if (!empty && options.workerQuiet === true) {
+    const quiet = stoppedQuietSends(at(0, 18, 7) + 46 * SECOND)
+    workerQuietRuns = quiet.runs
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Merge the viewer fix once the worker is done.', at(0, 18, 3)),
+      msg(
+        'assistant',
+        'Merged the viewer fix. The controls now sit outside the photo.',
+        at(0, 18, 7) + 45 * SECOND,
+      ),
+      ...quiet.steps,
+      msg('user', 'Thanks. What is left for the next beta?', at(0, 18, 8) + 7 * SECOND),
     ]
   }
   if (!empty && options.fileReply === true) {
@@ -2076,6 +2142,7 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         demo.run,
         ...demo.children.map((child) => child.run),
         ...(teamThread ? [] : [researchBattery]),
+        ...workerQuietRuns,
         ...(serverBot && options.terminalWait === true
           ? [
               {
