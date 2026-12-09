@@ -631,7 +631,7 @@ function scrollToBottom(
   programmatic: ProgrammaticScroll,
   behavior: ScrollBehavior = 'auto',
 ) {
-  if (programmatic.cancelBottomAnimation) return
+  if (programmatic.animatingToBottom) return
   const generation = ++programmatic.generation
   programmatic.ignore = true
 
@@ -658,11 +658,7 @@ function scrollToBottom(
     return
   }
 
-  const anchor = element.style.overflowAnchor
-  element.style.overflowAnchor = 'none'
-  programmatic.cancelBottomAnimation = () => {
-    element.style.overflowAnchor = anchor
-  }
+  programmatic.animatingToBottom = true
   let position = element.scrollTop
   let previousTime: number | null = null
   let startedAt: number | null = null

@@ -1026,7 +1026,6 @@ describe('Thread stick-to-bottom', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Scroll to bottom/ }))
     expect(box.scrollTop).toBe(50)
-    expect(box.style.overflowAnchor).toBe('none')
     expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
 
     advance(4)
@@ -1043,7 +1042,6 @@ describe('Thread stick-to-bottom', () => {
     advance(60)
     expect(atTrueBottom(box)).toBe(true)
     expect(box.scrollTop).toBe(3080)
-    expect(box.style.overflowAnchor).toBeFalsy()
     expect(box.contains(document.querySelector('[data-streaming="true"]'))).toBe(true)
   })
 
@@ -1064,7 +1062,6 @@ describe('Thread stick-to-bottom', () => {
     advance(60)
 
     expect(box.scrollTop).toBe(interruptedTop)
-    expect(box.style.overflowAnchor).toBeFalsy()
     expect(screen.getByRole('button', { name: /Scroll to bottom/ })).toBeTruthy()
   })
 
