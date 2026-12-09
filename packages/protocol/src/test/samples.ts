@@ -896,6 +896,7 @@ export const METHOD_SAMPLES: MethodSamples = {
     params: [
       { id: "msg-post", text: "working", key: "k-post", post: "progress" },
       { id: "msg-file", text: "notes.txt", key: "k-file", post: "file", conversation: "conv-main", file: "notes.txt" },
+      { id: "msg-files", text: "two shots", key: "k-files", post: "file", files: ["dark.png", "light.png"] },
       { id: "msg-quiet", text: "", key: "k-quiet", post: "quiet" },
       {
         id: "msg-ask",

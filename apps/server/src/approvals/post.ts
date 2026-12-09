@@ -34,20 +34,23 @@ export async function postConversation(
   if (params.post === "secret") return postSecret(services, caller, params, conversationId);
   if (params.post === "progress") return progressLine(services, caller, params.id, params.text);
 
-  const storedFile = params.post === "file" ? await storeFile(services, caller.botId, params.file) : null;
-  const file =
-    storedFile === null
-      ? null
-      : await linkBotMarkdown({
-          db: services.db,
-          dataDir: services.dataDir,
-          now: services.now,
-          hub: services.hub,
-          caller,
-          conversationId,
-          botId: caller.botId,
-          attachment: storedFile,
-        });
+  const files: Attachment[] = [];
+  for (const path of params.post === "file" ? postPaths(params) : []) {
+    files.push(await storeFile(services, caller.botId, path));
+  }
+  for (const [index, stored] of files.entries()) {
+    files[index] = await linkBotMarkdown({
+      db: services.db,
+      dataDir: services.dataDir,
+      now: services.now,
+      hub: services.hub,
+      caller,
+      conversationId,
+      botId: caller.botId,
+      attachment: stored,
+    });
+  }
+  const [first] = files;
   const stored = withTransaction(services.db, () => {
     const existing = services.db.prepare("SELECT conversation_id FROM messages WHERE id = ?").get(params.id);
     if (existing !== undefined) {
@@ -57,8 +60,8 @@ export async function postConversation(
       return params.id;
     }
     const now = services.now().toISOString();
-    if (file !== null) {
-      const bind = services.db.prepare("UPDATE media SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL");
+    const bind = services.db.prepare("UPDATE media SET conversation_id = ? WHERE id = ? AND conversation_id IS NULL");
+    for (const file of files) {
       for (const mediaId of attachmentMediaIds(file)) bind.run(conversationId, mediaId);
     }
     insertMessage(services.db, {
@@ -68,7 +71,7 @@ export async function postConversation(
       authorBotId: caller.botId,
       turnId: caller.turnId,
       text: params.text,
-      data: file !== null ? { name: file.name, size: file.size, attachments: [file] } : params.post === "message" ? { send: true } : {},
+      data: first !== undefined ? { name: first.name, size: first.size, attachments: files } : params.post === "message" ? { send: true } : {},
       createdAt: now,
       unread: params.post !== "progress",
     });
@@ -211,6 +214,12 @@ function quiet(
   }
   if (existing === undefined) return { message: null };
   return { message: id };
+}
+
+function postPaths(params: Params<"conversation.post">): readonly (string | undefined)[] {
+  if (params.files === undefined) return [params.file];
+  if (params.file !== undefined) throw new MethodError("invalid_params", "give file or files, not both");
+  return params.files;
 }
 
 async function storeFile(services: Services, botId: string, file: string | undefined): Promise<Attachment> {

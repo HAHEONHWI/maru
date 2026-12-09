@@ -1,3 +1,4 @@
+import { MESSAGE_ATTACHMENTS_MAX } from "./media.js";
 import { featureList } from "./features.js";
 import {
   teamRoute,
@@ -388,14 +389,21 @@ export const METHODS = {
   "conversation.send": {
     params: object(
       { conversation: id, id, text },
-      { attachments: array(attachment, { max: 20 }), replyTo: id, interrupt: onlyTrue },
+      { attachments: array(attachment, { max: MESSAGE_ATTACHMENTS_MAX }), replyTo: id, interrupt: onlyTrue },
     ),
     result: object({ message: id, turn: id }),
   },
   "conversation.post": {
     params: object(
       { id, text, key, post: oneOf(["message", "progress", "file", "quiet", "ask", "run", "secret"]) },
-      { conversation: id, file: filePath, choice: choiceRequest, run: runRequest, secret: secretRequest },
+      {
+        conversation: id,
+        file: filePath,
+        files: array(filePath, { min: 2, max: MESSAGE_ATTACHMENTS_MAX }),
+        choice: choiceRequest,
+        run: runRequest,
+        secret: secretRequest,
+      },
     ),
     result: object({ message: nullable(id) }),
   },
@@ -417,7 +425,7 @@ export const METHODS = {
   "conversation.edit": {
     params: object(
       { conversation: id, message: id, text, key },
-      { attachments: array(attachment, { max: 20 }) },
+      { attachments: array(attachment, { max: MESSAGE_ATTACHMENTS_MAX }) },
     ),
     result: object({ turn: id }),
   },
