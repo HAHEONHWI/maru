@@ -38,7 +38,7 @@ const CONVERSATION_COLUMNS = `id, bot_id, kind, title, model_override, effort, p
   read_through_seq, unread_count, team_id,
   (SELECT coalesce(max(seq), 0) FROM messages WHERE conversation_id = conversations.id) AS last_seq,
   (SELECT created_at ${NEWEST_SHOWN}) AS last_at,
-  (SELECT substr(coalesce(text, ''), 1, 1000) ${NEWEST_SHOWN}) AS preview`;
+  (SELECT substr(coalesce(nullif(text, ''), json_extract(data, '$.attachments[0].name'), ''), 1, 1000) ${NEWEST_SHOWN}) AS preview`;
 
 export const PREVIEW_LIMIT = 200;
 

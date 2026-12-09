@@ -300,6 +300,33 @@ function toSession(
 }
 
 let ids = 0
+const FAKE_WORKSHEETS = [
+  '국어-2-국어의변화와발전-문제.pdf',
+  '국어-2-국어의변화와발전-해설.pdf',
+  '국어-3-문학의갈래-문제.pdf',
+  '국어-3-문학의갈래-해설.pdf',
+]
+
+function quietStep(turn: string, startedAt: number, endedAt: number): Message {
+  return msg('tool', '', startedAt, {
+    tool: {
+      tool: 'shell',
+      title: 'maru send --quiet',
+      input: JSON.stringify({ command: 'maru send --quiet' }),
+      output: '',
+      status: 'done',
+    },
+    workTurn: { id: turn, state: 'done', startedAt, endedAt, background: true },
+  })
+}
+
+function quietTurns(from: number): Message[] {
+  return [8, 24, 5].map((seconds, index) => {
+    const startedAt = from + index * 60 * SECOND
+    return quietStep(`turn-quiet-${String(index + 1)}`, startedAt, startedAt + seconds * SECOND)
+  })
+}
+
 function msg(
   role: Message['role'],
   text: string,
@@ -1728,6 +1755,8 @@ export type FakeAssistantOptions = {
   wideReply?: boolean
   lineBreaks?: boolean
   newerKind?: boolean
+  filePosts?: boolean
+  quietTurns?: boolean
   soulChange?: boolean
   handoff?: FakeHandoffKind
   choiceAfterMessage?: boolean
@@ -1812,6 +1841,35 @@ export function createFakeAssistant(options: FakeAssistantOptions = {}): Assista
         'assistant',
         'What: launch checklist is ready\nDue: Friday 5 pm\nLink: https://example.com/launch/checklist',
         at(0, 18, 3),
+      ),
+    ]
+  }
+  if (!empty && options.filePosts === true) {
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Send me the four Korean worksheets as PDFs.', at(0, 18, 2)),
+      ...FAKE_WORKSHEETS.map((name, index) =>
+        msg('assistant', '', at(0, 18, 3) + index * SECOND, {
+          attachments: [{ name, mimeType: 'application/pdf', size: 180_000 + index * 12_000 }],
+        }),
+      ),
+      ...quietTurns(at(0, 18, 4)),
+    ]
+  }
+  if (!empty && options.quietTurns === true) {
+    const reported = at(0, 18, 8)
+    transcripts[LONG_THREAD_KEY] = [
+      msg('user', 'Check the deploy queue when the worker finishes.', at(0, 18, 2)),
+      msg('assistant', 'I started a worker on the deploy queue.', at(0, 18, 3)),
+      ...quietTurns(at(0, 18, 4)),
+      quietStep('turn-reported', reported, reported + 12 * SECOND),
+      msg(
+        'assistant',
+        'The worker finished; two deploys are still waiting.',
+        reported + 6 * SECOND,
+        {
+          progressNote: true,
+          serverTurnId: 'turn-reported',
+        },
       ),
     ]
   }

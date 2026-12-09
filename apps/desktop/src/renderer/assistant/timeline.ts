@@ -117,10 +117,19 @@ const STAMP_GAP_MS = 60 * 60 * 1000
 
 const RUN_GAP_MS = 5 * 60 * 1000
 
+export function isFileOnly(message: Message): boolean {
+  return (
+    message.role === 'assistant' &&
+    !message.progressNote &&
+    message.text.trim() === '' &&
+    message.attachments.length > 0
+  )
+}
+
 function continuesRun(
   previous: TimelineItem | undefined,
   message: Message,
-  speakerAgentId: string,
+  speakerAgentId: string | undefined,
 ) {
   return (
     previous?.kind === 'bubble' &&
@@ -197,6 +206,7 @@ type Unit = {
   work: Work
   fromRun: boolean
   turnId?: string
+  background?: true
   showElapsed?: true
   showOpening?: true
 }
@@ -344,6 +354,7 @@ function runUnit(run: Run, entries: TimelineEntry[], turns: Turns): Unit {
     work,
     fromRun: true,
     turnId: runId,
+    ...(run.background ? { background: true } : {}),
     ...(run.statusLine &&
     !run.routine &&
     entries[from]?.message.role === 'user' &&
@@ -409,6 +420,7 @@ function historyUnits(entries: TimelineEntry[], claimed: Set<string>, runIds: Se
           subagents: [],
         },
         fromRun: true,
+        ...(turn.background ? { background: true } : {}),
       }
       byTurn.set(turn.id, unit)
     }
@@ -580,6 +592,16 @@ function isEmpty({ work, showElapsed }: Unit): boolean {
   )
 }
 
+function leftNothing({ background, turnId, work }: Unit, spoke: ReadonlySet<string>): boolean {
+  return (
+    background === true &&
+    work.state === 'done' &&
+    !work.progressNotes?.length &&
+    !work.subagents.length &&
+    !(turnId !== undefined && spoke.has(turnId))
+  )
+}
+
 function isVisibleAssistant(entry: TimelineEntry | undefined): boolean {
   if (!entry || entry.message.role !== 'assistant') return false
   if (isHiddenBubble(entry)) return false
@@ -712,9 +734,14 @@ export function buildTimeline(input: {
   )
   const foldedProgress = foldProgressNotes(entries, workUnits)
   const stoppedWork = retainStoppedWork(entries, input.runs, workUnits)
+  const spoke = new Set(
+    entries.flatMap((entry) =>
+      isVisibleAssistant(entry) && entry.message.serverTurnId ? [entry.message.serverTurnId] : [],
+    ),
+  )
   const units = workUnits
     .map(settle)
-    .filter((unit) => !isEmpty(unit) || stoppedWork.has(unit.key))
+    .filter((unit) => (!isEmpty(unit) || stoppedWork.has(unit.key)) && !leftNothing(unit, spoke))
     .sort((a, b) => a.at - b.at || a.work.startedAt - b.work.startedAt)
 
   const newestOpener = entries.findLast((entry) => entry.message.role === 'user')
@@ -908,12 +935,19 @@ export function buildTimeline(input: {
       items.push({ kind: 'system-line', key: message.id, message })
     } else {
       const presented = withAgentSpeaker(message)
+      const last = items.at(-1)
+      const continued =
+        isFileOnly(presented.message) &&
+        last?.kind === 'bubble' &&
+        isFileOnly(last.message) &&
+        continuesRun(last, presented.message, presented.speakerAgentId)
       items.push({
         kind: 'bubble',
         key: message.id,
         message: presented.message,
         delivery,
         ...(presented.speakerAgentId ? { speakerAgentId: presented.speakerAgentId } : {}),
+        ...(continued ? { continued: true } : {}),
       })
     }
     previous = message

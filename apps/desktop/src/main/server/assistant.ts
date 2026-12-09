@@ -125,6 +125,20 @@ const RUN_STATES: Record<Turn['state'], RunState | null> = {
   interrupted: 'aborted',
 }
 
+function fileCaption(text: string, files: readonly { name: string }[]): string {
+  const caption = nfc(text.trim())
+  const tail = caption.split(/[\\/]/).at(-1)
+  const repeated = files.some(({ name }) => {
+    const file = nfc(name)
+    return tail === file || caption === file.replace(/\.[^.]+$/, '')
+  })
+  return repeated ? '' : text
+}
+
+function personStarted(turn: Turn): boolean {
+  return turn.trigger === 'user' || turn.trigger === 'retry' || turn.trigger === 'resume'
+}
+
 function time(iso: string): number {
   return Date.parse(iso)
 }
@@ -178,12 +192,10 @@ export function toMessage(
       return {
         ...base,
         role: row.kind,
-        text: row.text,
+        text: row.post === 'file' ? fileCaption(row.text, row.attachments) : row.text,
         attachments: row.attachments.map((file) => toAttachment(file, row.seq)),
         ...(row.post === 'progress' ? { progressNote: true } : {}),
-        ...(row.turn !== null && (row.post === 'reply' || row.post === 'progress')
-          ? { serverTurnId: row.turn }
-          : {}),
+        ...(row.turn !== null ? { serverTurnId: row.turn } : {}),
         ...(row.choice ? { choice: { ...row.choice, answer: row.choice.answer ?? null } } : {}),
         ...(row.run
           ? {
@@ -468,9 +480,10 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
       draft: turn.partial?.text ?? '',
       error: null,
       ...(turn.trigger === 'routine' ? { routine: true as const } : {}),
+      ...(personStarted(turn) ? {} : { background: true as const }),
       ...(turn.state === 'stopped' &&
       (previous?.turn.state === 'running' || previous?.run.stoppedWhileRunning) &&
-      (turn.trigger === 'user' || turn.trigger === 'retry' || turn.trigger === 'resume')
+      personStarted(turn)
         ? { stoppedWhileRunning: true as const }
         : {}),
       statusLine: true,
@@ -592,16 +605,14 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
           row.post === 'reply' &&
           state === 'done' &&
           turn?.endedAt &&
-          (turn.trigger === 'user' ||
-            turn.trigger === 'retry' ||
-            turn.trigger === 'resume' ||
-            (turn.trigger === 'wake' && row === firstMessage))
+          (personStarted(turn) || (turn.trigger === 'wake' && row === firstMessage))
         if (turn && state && (message.role === 'tool' || timedReply)) {
           message.workTurn = {
             id: turn.id,
             state,
             startedAt: time(turn.startedAt),
             endedAt: turn.endedAt ? time(turn.endedAt) : null,
+            ...(personStarted(turn) ? {} : { background: true as const }),
           }
         }
       }
@@ -611,7 +622,7 @@ export function createServerAssistant(deps: ServerAssistantDeps): ServerAssistan
         if (
           turn?.state === 'stopped' &&
           turn.endedAt &&
-          (turn.trigger === 'user' || turn.trigger === 'retry' || turn.trigger === 'resume') &&
+          personStarted(turn) &&
           (row.text.trim() !== '' || row.attachments.length > 0)
         ) {
           message.workTurn = {

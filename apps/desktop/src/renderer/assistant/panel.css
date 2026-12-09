@@ -2202,6 +2202,20 @@ html:lang(ko) .system-line-model-name {
   align-items: flex-start;
 }
 
+.message[data-role='assistant'][data-file-only] {
+  flex-flow: row wrap;
+  align-items: center;
+  column-gap: var(--space-1);
+}
+
+.message[data-file-only] > :not(.bubble, .message-actions) {
+  flex-basis: 100%;
+}
+
+.message[data-file-only] > .reactions {
+  order: 1;
+}
+
 .bubble {
   min-width: 0;
   max-width: 100%;

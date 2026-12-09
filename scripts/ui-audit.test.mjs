@@ -219,6 +219,8 @@ test("every state has a unique id and a known scenario", () => {
         "wide",
         "line-breaks",
         "newer-kind",
+        "file-posts",
+        "quiet-turns",
         "soul",
         "handoff-one",
         "handoff-two",
@@ -790,6 +792,19 @@ test("routine-card open waits for the card's step", async () => {
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
+  }
+});
+
+test("file posts and quiet turns have their own chat states", () => {
+  for (const [id, scenario, query, reveal] of [
+    ["chat-file-posts", "file-posts", { fakeFiles: "1" }, ".message[data-file-only]"],
+    ["chat-quiet-turns", "quiet-turns", { fakeQuiet: "1" }, ".work"],
+  ]) {
+    const state = STATES.find((candidate) => candidate.id === id);
+    assert.equal(state?.scenario, scenario, id);
+    assert.equal(state?.enter, null, id);
+    assert.equal(state?.reveal, reveal, id);
+    assert.deepEqual(SCENARIOS[scenario], { messages: 0, query }, id);
   }
 });
 

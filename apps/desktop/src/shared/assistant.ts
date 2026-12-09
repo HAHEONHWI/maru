@@ -221,6 +221,7 @@ export type Run = {
   error: string | null
   failedModel?: string | null
   routine?: true
+  background?: true
   statusLine?: true
   stoppedWhileRunning?: true
   steps: RunStep[]
@@ -297,7 +298,13 @@ export type Message = {
   attachments: AttachmentInfo[]
   error: boolean
   tool: ToolCall | null
-  workTurn?: { id: string; state: RunState; startedAt: number; endedAt: number | null }
+  workTurn?: {
+    id: string
+    state: RunState
+    startedAt: number
+    endedAt: number | null
+    background?: true
+  }
   progressNote?: true
   modelFallback?: true
   newer?: true
