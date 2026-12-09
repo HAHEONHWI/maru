@@ -1739,6 +1739,124 @@ describe('Thread stream scroll hold', () => {
   })
 })
 
+describe('Thread turn end', () => {
+  const step: RunStep = {
+    id: 'read',
+    tool: 'read',
+    title: 'Read the notes',
+    status: 'done',
+    startedAt: NOW,
+    endedAt: NOW + 1_000,
+    input: null,
+    output: 'Notes',
+  }
+  const question = bubble('u1', 'user', 'Summarize the notes')
+  const trace = (state: 'running' | 'done', progress: boolean): ThreadItem => ({
+    kind: 'work',
+    key: 'work-run-1',
+    work: {
+      state,
+      startedAt: NOW,
+      endedAt: state === 'done' ? NOW + 2_000 : null,
+      replyStarted: true,
+      steps: [step],
+      subagents: [],
+      ...(progress ? { progressNotes: [{ id: 'note', at: NOW, text: 'Halfway there.' }] } : {}),
+    },
+  })
+  const reply = bubble('a1', 'assistant', 'The notes cover the launch plan.')
+  const file: ThreadItem = {
+    kind: 'bubble',
+    key: 'f1',
+    message: {
+      ...message('f1', 'assistant', ''),
+      attachments: [{ name: 'plan.pdf', mimeType: 'application/pdf', size: 2_048 }],
+    },
+    delivery: { state: 'delivered' },
+  }
+
+  function withStyles() {
+    const readCss = (name: string) =>
+      readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8')
+    const style = document.createElement('style')
+    style.textContent = `${readCss('./tokens.css')}\n${readCss('./panel.css')}`
+    document.head.append(style)
+    return () => style.remove()
+  }
+
+  function observeResizes() {
+    const callbacks: ResizeObserverCallback[] = []
+    class FakeResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        callbacks.push(callback)
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    return () => act(() => callbacks.forEach((notify) => notify([], {} as ResizeObserver)))
+  }
+
+  function layOut(box: ScrollBox, change: { aboveAnchor: number; belowAnchor: number }) {
+    const anchoring = getComputedStyle(box).getPropertyValue('overflow-anchor') !== 'none'
+    box._scrollHeight = box.scrollHeight + change.aboveAnchor + change.belowAnchor
+    const top = anchoring ? box.scrollTop + change.aboveAnchor : box.scrollTop
+    box._scrollTop = Math.min(Math.max(0, top), box.scrollHeight - box.clientHeight)
+    fireEvent.scroll(box)
+  }
+
+  it.each([
+    ['a reply', false, [reply]],
+    ['a reply and a file', false, [reply, file]],
+    ['a progress note and a reply', true, [reply]],
+  ] as const)(
+    'stays at the bottom when the turn ends with %s and the trace collapses',
+    (_name, progress, ending) => {
+      const restoreStyles = withStyles()
+      const resized = observeResizes()
+      try {
+        const live = [question, trace('running', progress), streaming('The notes cover')]
+        const { box, rerenderItems } = renderThread(live, { compactWorkTrace: true })
+        expect(atTrueBottom(box)).toBe(true)
+
+        box._scrollHeight = box.scrollHeight + 600
+        act(() => rerenderItems([...live.slice(0, 2), streaming('The notes cover the launch')]))
+        expect(atTrueBottom(box)).toBe(true)
+
+        act(() => rerenderItems([question, trace('done', progress), ...ending]))
+        layOut(box, { aboveAnchor: -240, belowAnchor: ending.length * 60 })
+        resized()
+
+        expect(atTrueBottom(box)).toBe(true)
+        expect(screen.queryByRole('button', { name: SCROLL_BUTTON })).toBeNull()
+      } finally {
+        restoreStyles()
+      }
+    },
+  )
+
+  it('keeps a scrolled-up reading position when the turn ends', () => {
+    const restoreStyles = withStyles()
+    const resized = observeResizes()
+    try {
+      const live = [question, trace('running', true), streaming('The notes cover')]
+      const { box, rerenderItems } = renderThread(live, { compactWorkTrace: true })
+      fireEvent.wheel(box, { deltaY: -120 })
+      box._scrollTop = 900
+      fireEvent.scroll(box)
+
+      act(() => rerenderItems([question, trace('done', true), reply, file]))
+      layOut(box, { aboveAnchor: 0, belowAnchor: -120 })
+      resized()
+
+      expect(box.scrollTop).toBe(900)
+      expect(screen.getByRole('button', { name: SCROLL_BUTTON })).toBeTruthy()
+    } finally {
+      restoreStyles()
+    }
+  })
+})
+
 describe('Thread new-messages count', () => {
   const NEW_COUNT = /^(New message|\d+ new messages)$/
   const COUNTED = /Scroll to bottom, (New message|\d+ new messages)/
