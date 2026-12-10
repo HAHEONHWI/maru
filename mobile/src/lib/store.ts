@@ -1,6 +1,22 @@
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import type { Approval, Bot, Conversation, EventFrame, Message, Params, Turn } from '../protocol';
+import {
+  MEDIA_DEVICE_HEADER,
+  MEDIA_EXPIRES_HEADER,
+  MEDIA_NAME_HEADER,
+  MEDIA_SIGNATURE_HEADER,
+  MEDIA_URL_TTL_SECONDS,
+  encodeMediaName,
+  mediaSignedText,
+  type Approval,
+  type Attachment,
+  type Bot,
+  type Conversation,
+  type EventFrame,
+  type Message,
+  type Params,
+  type Turn,
+} from '../protocol';
 import { MaruClient, RequestError, type ConnectionState } from './client';
 import { clearPairing, loadIdentity, loadPairing, savePairing, type Pairing } from './identity';
 import { DEMO, demoApprovals, demoBots, demoConversations, demoMessages, demoPins } from './demo';
@@ -362,15 +378,70 @@ export async function loadOlder(conversation: string): Promise<void> {
   }
 }
 
-export async function sendMessage(conversation: string, text: string): Promise<void> {
+export async function sendMessage(conversation: string, text: string, attachments: Attachment[] = []): Promise<void> {
   if (DEMO) {
     const id = newId('m');
     const last = Object.values(state.chats[conversation]?.messages ?? {}).reduce((n, m) => Math.max(n, m.seq), 0);
-    const row = { kind: 'user', id, conversation, seq: last + 1, turn: null, createdAt: new Date().toISOString(), replaced: false, text, attachments: [] } as unknown as Message;
+    const row = { kind: 'user', id, conversation, seq: last + 1, turn: null, createdAt: new Date().toISOString(), replaced: false, text, attachments } as unknown as Message;
     updateChat(conversation, (c) => ({ ...c, messages: { ...c.messages, [id]: row } }));
     return;
   }
-  await getClient().request('conversation.send', { conversation, id: newId('m'), text });
+  await getClient().request('conversation.send', {
+    conversation,
+    id: newId('m'),
+    text,
+    ...(attachments.length > 0 ? { attachments } : {}),
+  });
+}
+
+export type LocalFile = { uri: string; name: string; type: string };
+
+const MEDIA_ID = /^[0-9a-f]{64}$/;
+
+function mediaUrl(serverUrl: string): string {
+  const match = /^(wss?|https?):\/\/([^/?#]+)/i.exec(serverUrl);
+  if (!match) throw new Error(`not a server address: ${serverUrl}`);
+  const secure = /^(wss|https)$/i.test(match[1]);
+  return `${secure ? 'https' : 'http'}://${match[2]}/media`;
+}
+
+function storedAttachment(body: unknown): Attachment | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const { id, name, type, size } = body as Record<string, unknown>;
+  if (typeof id !== 'string' || !MEDIA_ID.test(id)) return null;
+  if (typeof name !== 'string' || typeof type !== 'string') return null;
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) return null;
+  return { media: id, name, type, size };
+}
+
+export async function uploadFile(file: LocalFile): Promise<Attachment> {
+  const data = await (await fetch(file.uri)).blob();
+  if (DEMO) return { media: '0'.repeat(64), name: file.name, type: file.type, size: data.size };
+  const pairing = state.pairing;
+  if (!pairing || state.connection?.kind !== 'connected') throw new Error(t('client.disconnected'));
+  const identity = await loadIdentity();
+  const expires = Math.floor(Date.now() / 1000) + Math.floor(MEDIA_URL_TTL_SECONDS / 2);
+  const signature = identity.sign(mediaSignedText({ method: 'PUT', pathname: '/media', expires, device: pairing.device }));
+  const response = await fetch(mediaUrl(pairing.url), {
+    method: 'PUT',
+    headers: {
+      ...pairing.headers,
+      'content-type': file.type,
+      [MEDIA_NAME_HEADER]: encodeMediaName(file.name),
+      [MEDIA_DEVICE_HEADER]: pairing.device,
+      [MEDIA_EXPIRES_HEADER]: String(expires),
+      [MEDIA_SIGNATURE_HEADER]: signature,
+    },
+    body: data,
+  });
+  const reply: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = (reply as { error?: { message?: unknown } } | null)?.error?.message;
+    throw new Error(typeof message === 'string' && message ? message : `the server answered ${response.status}`);
+  }
+  const attachment = storedAttachment(reply);
+  if (!attachment) throw new Error('the server sent an unexpected reply');
+  return attachment;
 }
 
 export async function stopTurn(conversation: string): Promise<void> {

@@ -1,21 +1,35 @@
 import { useT } from "../../i18n";
+import * as DocumentPicker from "expo-document-picker";
 import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { goBack } from "../../components/FloatingHeader";
-import { ArrowUp, ChevronLeft, Square } from "lucide-react-native";
-import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowUp,
+  ChevronLeft,
+  File as FileIcon,
+  Image as ImageIcon,
+  Paperclip,
+  Plus,
+  Square,
+  X,
+} from "lucide-react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Dimensions,
   FlatList,
-  KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BotAvatar } from "../../avatar/BotAvatar";
+import { ActionSheet, type Sheet } from "../../components/ActionSheet";
 import { ApprovalCard } from "../../components/ApprovalCard";
 import { ConnectionBanner } from "../../components/ConnectionBanner";
 import { Glass } from "../../components/Glass";
@@ -25,17 +39,27 @@ import {
   MessageRow,
   StepGroup,
   TimeSeparator,
+  WorkingRow,
 } from "../../components/MessageRow";
 import { Text } from "../../components/Text";
 import { radius, useTheme } from "../../components/theme";
-import type { Approval, Bot, Message } from "../../protocol";
+import {
+  MESSAGE_ATTACHMENTS_MAX,
+  type Approval,
+  type Attachment,
+  type Bot,
+  type Message,
+} from "../../protocol";
 import {
   loadOlder,
   markRead,
+  newId,
   openChat,
   sendMessage,
   stopTurn,
+  uploadFile,
   useMaru,
+  type LocalFile,
 } from "../../lib/store";
 
 type Row =
@@ -43,9 +67,34 @@ type Row =
   | { key: string; kind: "steps"; steps: Message[] }
   | { key: string; kind: "time"; at: string }
   | { key: string; kind: "draft"; text: string; speaker?: Bot }
+  | { key: string; kind: "working"; label: string; speaker?: Bot }
   | { key: string; kind: "approval"; approval: Approval };
 
+type Pick = { key: string; name: string } & (
+  { state: "uploading" } | { state: "ready"; attachment: Attachment }
+);
+
 const GAP_MS = 30 * 60 * 1000;
+const FOLLOW_PX = 80;
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const sub = Keyboard.addListener("keyboardWillChangeFrame", (e) => {
+      Keyboard.scheduleLayoutAnimation(e);
+      setHeight(
+        Math.max(0, Dimensions.get("window").height - e.endCoordinates.screenY),
+      );
+    });
+    return () => sub.remove();
+  }, []);
+  return height;
+}
 
 function tap() {
   if (Platform.OS !== "web")
@@ -68,6 +117,11 @@ export default function Chat() {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [composerHeight, setComposerHeight] = useState(72);
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const [sheet, setSheet] = useState<Sheet | null>(null);
+  const keyboard = useKeyboardHeight();
+  const thread = useRef<FlatList<Row>>(null);
+  const following = useRef(true);
 
   useEffect(() => {
     void openChat(id);
@@ -132,12 +186,41 @@ export default function Chat() {
         speaker: isTeam ? bot : undefined,
       });
     }
+    const active = Object.values(chat.turns)
+      .filter((turn) => turn.state === "running" || turn.state === "queued")
+      .sort((a, b) =>
+        a.state === b.state
+          ? b.startedAt.localeCompare(a.startedAt)
+          : a.state === "running"
+            ? -1
+            : 1,
+      )[0];
+    if (
+      active &&
+      chat.draft?.turn !== active.id &&
+      !ordered.some(
+        (m) =>
+          m.turn === active.id && (m.kind === "assistant" || m.kind === "step"),
+      )
+    ) {
+      list.push({
+        key: `w-${active.id}`,
+        kind: "working",
+        label: active.status ?? tr("chat.thinking"),
+        speaker: isTeam ? bot : undefined,
+      });
+    }
     for (const a of Object.values(approvals)) {
       if (a.state === "pending" && a.conversation === id)
         list.push({ key: `a-${a.id}`, kind: "approval", approval: a });
     }
     return list.reverse();
-  }, [chat, approvals, id, speakerOf, isTeam, bot]);
+  }, [chat, approvals, id, speakerOf, isTeam, bot, tr]);
+
+  useEffect(() => {
+    if (following.current)
+      thread.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [rows, keyboard]);
 
   const running = useMemo(
     () =>
@@ -147,17 +230,102 @@ export default function Chat() {
     [chat],
   );
 
+  const uploading = picks.some((p) => p.state === "uploading");
+  const ready = picks.flatMap((p) =>
+    p.state === "ready" ? [p.attachment] : [],
+  );
+
+  const attach = (files: LocalFile[]) => {
+    setError(null);
+    for (const file of files.slice(0, MESSAGE_ATTACHMENTS_MAX - picks.length)) {
+      const key = newId("f");
+      setPicks((p) => [...p, { key, name: file.name, state: "uploading" }]);
+      uploadFile(file).then(
+        (attachment) =>
+          setPicks((p) =>
+            p.map((x) =>
+              x.key === key
+                ? { key, name: x.name, state: "ready", attachment }
+                : x,
+            ),
+          ),
+        (e: unknown) => {
+          setPicks((p) => p.filter((x) => x.key !== key));
+          setError(
+            tr("chat.uploadFailed", { name: file.name, reason: errorText(e) }),
+          );
+        },
+      );
+    }
+  };
+  const pickPhotos = async () => {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images", "videos"],
+      allowsMultipleSelection: true,
+      selectionLimit: MESSAGE_ATTACHMENTS_MAX - picks.length,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    });
+    if (result.canceled) return;
+    attach(
+      result.assets.map((a) => ({
+        uri: a.uri,
+        name: a.fileName ?? a.uri.split("/").pop() ?? "photo",
+        type: a.mimeType ?? (a.type === "video" ? "video/mp4" : "image/jpeg"),
+      })),
+    );
+  };
+  const pickFiles = async () => {
+    const result = await DocumentPicker.getDocumentAsync({
+      multiple: true,
+      copyToCacheDirectory: true,
+    });
+    if (result.canceled) return;
+    attach(
+      result.assets.map((a) => ({
+        uri: a.uri,
+        name: a.name,
+        type: a.mimeType ?? "application/octet-stream",
+      })),
+    );
+  };
+  const openAttach = () => {
+    tap();
+    Keyboard.dismiss();
+    setSheet({
+      actions: [
+        {
+          label: tr("chat.attachPhoto"),
+          icon: ImageIcon,
+          onPress: () =>
+            void pickPhotos().catch((e: unknown) => setError(errorText(e))),
+        },
+        {
+          label: tr("chat.attachFile"),
+          icon: FileIcon,
+          onPress: () =>
+            void pickFiles().catch((e: unknown) => setError(errorText(e))),
+        },
+      ],
+    });
+  };
+
   const send = async () => {
     const body = text.trim();
-    if (!body) return;
+    if ((!body && ready.length === 0) || uploading) return;
     tap();
     setError(null);
     setText("");
+    const kept = picks;
+    setPicks([]);
+    following.current = true;
+    thread.current?.scrollToOffset({ offset: 0, animated: true });
     try {
-      await sendMessage(id, body);
+      await sendMessage(id, body, ready);
     } catch (e) {
       setText(body);
-      setError(e instanceof Error ? e.message : String(e));
+      setPicks(kept);
+      setError(errorText(e));
     }
   };
   const stop = async () => {
@@ -165,7 +333,7 @@ export default function Chat() {
     try {
       await stopTurn(id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorText(e));
     }
   };
 
@@ -174,21 +342,23 @@ export default function Chat() {
   const members = (conversation?.members ?? [])
     .map((m) => bots[m.bot])
     .filter((b): b is Bot => !!b);
-  const canSend = connected && text.trim().length > 0;
+  const canSend =
+    connected && !uploading && (text.trim().length > 0 || ready.length > 0);
+  const dockBottom = keyboard ? 10 : Math.max(insets.bottom, 10);
   const empty = chat && !chat.loading && rows.length === 0;
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: t.pane }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <View style={{ flex: 1, backgroundColor: t.pane }}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={{ flex: 1 }}>
         {empty && bot ? (
           <View
             style={[
               styles.empty,
-              { paddingBottom: composerHeight, paddingTop: headerTop + 50 },
+              {
+                paddingBottom: composerHeight + keyboard,
+                paddingTop: headerTop + 50,
+              },
             ]}
           >
             <BotAvatar botId={bot.id} appearance={bot.appearance} size={88} />
@@ -201,18 +371,25 @@ export default function Chat() {
           </View>
         ) : (
           <FlatList
+            ref={thread}
             inverted
             data={rows}
             keyExtractor={(r) => r.key}
-
             contentContainerStyle={[
               styles.thread,
-              { paddingTop: composerHeight + 8, paddingBottom: headerTop + 56 },
+              {
+                paddingTop: composerHeight + keyboard + 8,
+                paddingBottom: headerTop + 56,
+              },
             ]}
             scrollIndicatorInsets={{
-              top: composerHeight,
+              top: composerHeight + keyboard,
               bottom: headerTop + 50,
             }}
+            onScroll={(e) => {
+              following.current = e.nativeEvent.contentOffset.y < FOLLOW_PX;
+            }}
+            scrollEventThrottle={64}
             keyboardDismissMode="interactive"
             renderItem={({ item }) => {
               switch (item.kind) {
@@ -226,6 +403,10 @@ export default function Chat() {
                   return <TimeSeparator at={item.at} />;
                 case "draft":
                   return <DraftRow text={item.text} speaker={item.speaker} />;
+                case "working":
+                  return (
+                    <WorkingRow label={item.label} speaker={item.speaker} />
+                  );
                 case "approval":
                   return (
                     <View style={{ marginTop: 14 }}>
@@ -315,7 +496,7 @@ export default function Chat() {
         </View>
 
         <View
-          style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 10) }]}
+          style={[styles.dock, { bottom: keyboard, paddingBottom: dockBottom }]}
           onLayout={(e) => setComposerHeight(e.nativeEvent.layout.height)}
           pointerEvents="box-none"
         >
@@ -328,7 +509,55 @@ export default function Chat() {
               {error}
             </Text>
           )}
+          {picks.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.picks}
+            >
+              {picks.map((p) => (
+                <Glass key={p.key} style={styles.pick}>
+                  {p.state === "uploading" ? (
+                    <ActivityIndicator size="small" color={t.textSecondary} />
+                  ) : (
+                    <Paperclip size={14} color={t.textSecondary} />
+                  )}
+                  <Text
+                    variant="footnote"
+                    tone="secondary"
+                    numberOfLines={1}
+                    style={{ flexShrink: 1 }}
+                  >
+                    {p.name}
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      setPicks((all) => all.filter((x) => x.key !== p.key))
+                    }
+                    hitSlop={8}
+                    accessibilityLabel={tr("chat.attachRemove", {
+                      name: p.name,
+                    })}
+                  >
+                    <X size={14} color={t.textSecondary} />
+                  </Pressable>
+                </Glass>
+              ))}
+            </ScrollView>
+          )}
           <Glass interactive style={styles.composer}>
+            <Pressable
+              onPress={openAttach}
+              disabled={!connected || picks.length >= MESSAGE_ATTACHMENTS_MAX}
+              accessibilityLabel={tr("chat.attach")}
+              style={({ pressed }) => [
+                styles.send,
+                { opacity: pressed ? 0.6 : 1 },
+              ]}
+            >
+              <Plus size={22} color={t.textSecondary} strokeWidth={2} />
+            </Pressable>
             <TextInput
               style={[styles.input, { color: t.text }]}
               value={text}
@@ -341,7 +570,7 @@ export default function Chat() {
               placeholderTextColor={t.textSecondary}
               multiline
             />
-            {running && !text ? (
+            {running && !text && picks.length === 0 ? (
               <Pressable
                 onPress={stop}
                 accessibilityLabel={tr("chat.stop")}
@@ -372,7 +601,8 @@ export default function Chat() {
           </Glass>
         </View>
       </View>
-    </KeyboardAvoidingView>
+      <ActionSheet sheet={sheet} onClose={() => setSheet(null)} />
+    </View>
   );
 }
 
@@ -419,7 +649,7 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     gap: 8,
     borderRadius: radius.composer,
-    paddingLeft: 18,
+    paddingLeft: 7,
     paddingRight: 7,
     paddingVertical: 7,
     minHeight: 52,
@@ -431,6 +661,16 @@ const styles = StyleSheet.create({
     maxHeight: 150,
     paddingTop: 8,
     paddingBottom: 8,
+  },
+  picks: { gap: 6, paddingHorizontal: 4, paddingBottom: 6 },
+  pick: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 32,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    maxWidth: 220,
   },
   send: {
     width: 38,

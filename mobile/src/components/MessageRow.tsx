@@ -1,7 +1,7 @@
 import { useT } from '../i18n';
 import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Paperclip } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { BotAvatar } from '../avatar/BotAvatar';
 import { stamp } from '../lib/time';
 import type { Bot, Message } from '../protocol';
@@ -17,10 +17,12 @@ export function MessageRow({ message, speaker }: { message: Message; speaker?: B
     case 'user':
       return (
         <View style={[styles.user, { backgroundColor: t.userBubble }]}>
-          <Text variant="body" selectable>
-            {message.text}
-          </Text>
-          <Attachments names={message.attachments.map((a) => a.name)} />
+          {message.text ? (
+            <Text variant="body" selectable>
+              {message.text}
+            </Text>
+          ) : null}
+          <Attachments names={message.attachments.map((a) => a.name)} first={!message.text} />
         </View>
       );
     case 'assistant':
@@ -60,11 +62,11 @@ function Speaker({ bot }: { bot: Bot }) {
   );
 }
 
-function Attachments({ names }: { names: string[] }) {
+function Attachments({ names, first }: { names: string[]; first?: boolean }) {
   const t = useTheme();
   if (names.length === 0) return null;
   return (
-    <View style={styles.chips}>
+    <View style={[styles.chips, first && { marginTop: 0 }]}>
       {names.map((name) => (
         <View key={name} style={[styles.chip, { backgroundColor: t.active }]}>
           <Paperclip size={14} color={t.textSecondary} />
@@ -145,6 +147,21 @@ export function DraftRow({ text, speaker }: { text: string; speaker?: Bot }) {
   );
 }
 
+export function WorkingRow({ label, speaker }: { label: string; speaker?: Bot }) {
+  const t = useTheme();
+  return (
+    <View style={styles.bot}>
+      {speaker && <Speaker bot={speaker} />}
+      <View style={styles.working}>
+        <ActivityIndicator size="small" color={t.textTertiary} />
+        <Text variant="footnote" tone="tertiary" numberOfLines={1} style={{ flexShrink: 1 }}>
+          {label}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 export function TimeSeparator({ at }: { at: string }) {
   return (
     <Text variant="footnote" weight="medium" tone="tertiary" style={styles.time}>
@@ -164,6 +181,7 @@ const styles = StyleSheet.create({
   time: { textAlign: 'center', marginTop: 22, marginBottom: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: radius.sm, paddingHorizontal: 9, paddingVertical: 5, maxWidth: 260 },
+  working: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
   typing: { flexDirection: 'row', gap: 5, paddingVertical: 10 },
   typingDot: { width: 7, height: 7, borderRadius: 4 },
 });
