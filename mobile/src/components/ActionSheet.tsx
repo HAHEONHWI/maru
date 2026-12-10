@@ -1,6 +1,6 @@
 import { useT } from '../i18n';
 import type { LucideIcon } from 'lucide-react-native';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './Text';
@@ -25,13 +25,24 @@ export function ActionSheet({ sheet, onClose }: { sheet: Sheet | null; onClose: 
     Animated.timing(rise, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [sheet, rise]);
 
+  const pending = useRef<(() => void) | null>(null);
   const pick = (action: SheetAction) => {
+    if (Platform.OS === 'ios') {
+      pending.current = action.onPress;
+      onClose();
+      return;
+    }
     onClose();
     action.onPress();
   };
+  const runPending = () => {
+    const next = pending.current;
+    pending.current = null;
+    next?.();
+  };
 
   return (
-    <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={!!sheet} transparent animationType="fade" onRequestClose={onClose} onDismiss={runPending} statusBarTranslucent>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
       <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.45)' }]} onPress={onClose} accessibilityLabel={tr('common.close')} />
       <Animated.View
